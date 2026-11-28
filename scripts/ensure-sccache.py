@@ -21,7 +21,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import clean_host_environment, reconcile_submodule
 SUBMODULE = pathlib.Path('toolchains/sccacher')
-SCHEMA = 8
+SCHEMA = 9
 MINIMUM_RUST = (1, 91, 0)
 
 
@@ -62,7 +62,42 @@ def build_jobs(environ):
     return int(raw)
 
 
-def cargo_environment(environ, target, *, rustc=None):
+def build_profile(environ, rust_target=None):
+    """Return the exact managed host build settings used for Cargo."""
+    darwin = bool(rust_target and rust_target.endswith('-apple-darwin'))
+    selected = environ.get('WHP_SCCACHE_BUILD_PROFILE', 'auto')
+    if selected == 'auto':
+        selected = 'darwin' if darwin else 'portable'
+    if selected not in ('portable', 'darwin'):
+        raise ValueError('WHP_SCCACHE_BUILD_PROFILE must be auto, portable, or darwin')
+    if selected == 'darwin' and not darwin:
+        raise ValueError('WHP_SCCACHE_BUILD_PROFILE=darwin requires a Darwin Rust target')
+    settings = {
+        'CARGO_PROFILE_RELEASE_LTO': 'false',
+        'CARGO_PROFILE_RELEASE_CODEGEN_UNITS': '8',
+        'CARGO_PROFILE_RELEASE_DEBUG': '0',
+        'CARGO_INCREMENTAL': '0',
+    }
+    if selected == 'darwin':
+        cc = environ.get('CC_FOR_BUILD')
+        if not cc:
+            raise RuntimeError('Darwin sccacher profile requires CC_FOR_BUILD')
+        # Keep the Rust target baseline instead of assuming that a custom
+        # LLVM's CPU names or arm64e ABI are supported by the Rust seed.
+        linker = 'CARGO_TARGET_' + rust_target.upper().replace('-', '_') + '_LINKER'
+        settings.update({
+            'CARGO_PROFILE_RELEASE_LTO': 'off',
+            'CARGO_PROFILE_RELEASE_OPT_LEVEL': '2',
+            'CARGO_PROFILE_RELEASE_STRIP': 'none',
+            'CARGO_ENCODED_RUSTFLAGS': '-Cforce-frame-pointers=yes',
+            'CFLAGS': '-fno-omit-frame-pointer',
+            'CXXFLAGS': '-fno-omit-frame-pointer',
+            linker: cc,
+        })
+    return {'name': selected, 'settings': settings}
+
+
+def cargo_environment(environ, target, *, rustc=None, profile=None):
     # Cargo's BLAKE3 and zstd dependencies compile native C code.
     env = clean_host_environment(environ)
     # Keep the locked zstd-sys bundled C provider. Presence of this
@@ -129,13 +164,10 @@ def cargo_environment(environ, target, *, rustc=None):
     env.pop('RUSTC', None)
     if rustc is not None:
         env['RUSTC'] = rustc
-    env.update({
-        'CARGO_TARGET_DIR': str(target),
-        'CARGO_PROFILE_RELEASE_LTO': 'false',
-        'CARGO_PROFILE_RELEASE_CODEGEN_UNITS': '8',
-        'CARGO_PROFILE_RELEASE_DEBUG': '0',
-        'CARGO_INCREMENTAL': '0',
-    })
+    env['CARGO_TARGET_DIR'] = str(target)
+    if profile is None:
+        profile = build_profile(environ)
+    env.update(profile['settings'])
     return env
 
 
@@ -232,6 +264,7 @@ def ensure(build_dir, *, cargo_offline=False):
     cargo, rustc, rust_version, cargo_version = host_tools()
     jobs = build_jobs(os.environ)
     rust_target = rust_host_target(rustc)
+    profile = build_profile(os.environ, rust_target)
     host = f'{platform.system().lower()}-{platform.machine().lower()}'
     prefix = build_dir / 'toolchains' / 'sccache' / host
     executable = prefix / 'bin' / 'sccache'
@@ -241,7 +274,7 @@ def ensure(build_dir, *, cargo_offline=False):
                 'cargo_path': cargo, 'cargo': cargo_version,
                 'rust_target': rust_target,
                 'features': 'local-only',
-                'profile': 'lto=false,codegen-units=8,debug=0',
+                'profile': profile,
                 'native_producer': native_producer_identity(os.environ)}
     if executable.is_file() and os.access(executable, os.X_OK) and marker.is_file():
         try:
@@ -256,9 +289,11 @@ def ensure(build_dir, *, cargo_offline=False):
     target = (build_dir / 'toolchain-work' / 'sccacher' /
               f'{host}-v{SCHEMA}-{native_work_key(identity)}')
     target.mkdir(parents=True, exist_ok=True)
-    print(f'WHP sccacher: building {revision} with {jobs} Cargo jobs', file=sys.stderr)
+    print(f'WHP sccacher: building {revision} with {jobs} Cargo jobs '
+          f"(profile: {profile['name']})", file=sys.stderr)
     call(cargo_build_command(cargo, jobs, rust_target, offline=cargo_offline),
-         cwd=source, env=cargo_environment(os.environ, target, rustc=rustc))
+         cwd=source, env=cargo_environment(os.environ, target, rustc=rustc,
+                                           profile=profile))
     built = target / rust_target / 'release' / 'sccache'
     if not built.is_file():
         raise RuntimeError('Cargo succeeded without producing the sccache executable')
@@ -294,7 +329,8 @@ def verify_managed_executable(build_dir: pathlib.Path,
         identity = json.loads(marker.read_text(encoding='utf-8'))
         if (identity.get('schema') != SCHEMA or
                 identity.get('features') != 'local-only' or
-                identity.get('profile') != 'lto=false,codegen-units=8,debug=0' or
+                identity.get('profile') != build_profile(
+                    os.environ, identity.get('rust_target')) or
                 identity.get('native_producer') !=
                 native_producer_identity(os.environ)):
             return False

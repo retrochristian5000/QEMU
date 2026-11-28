@@ -137,6 +137,52 @@ class ManagedSccacheTests(unittest.TestCase):
             self.assertEqual(forwarded.returncode, 0, forwarded.stderr)
             self.assertIn('rustc 1.91.0', forwarded.stdout)
 
+    def test_darwin_build_profile(self):
+        source = {
+            'CC_FOR_BUILD': '/native/clang',
+            'CXX_FOR_BUILD': '/native/clang++',
+            'SDKROOT': '/native/MacOSX.sdk',
+            'MACOSX_DEPLOYMENT_TARGET': '27.2',
+            'CFLAGS': '-march=guest',
+            'CARGO_ENCODED_RUSTFLAGS': '-Ctarget-cpu=guest',
+            'CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER': '/guest/ld',
+            'CARGO_PROFILE_RELEASE_OPT_LEVEL': 'z',
+        }
+        target = 'aarch64-apple-darwin'
+        profile = bootstrap.build_profile(source, target)
+        self.assertEqual(profile['name'], 'darwin')
+        env = bootstrap.cargo_environment(
+            source, pathlib.Path('/tmp/sccache-target'), profile=profile)
+        self.assertEqual(env['CARGO_PROFILE_RELEASE_LTO'], 'off')
+        self.assertEqual(env['CARGO_PROFILE_RELEASE_OPT_LEVEL'], '2')
+        self.assertEqual(env['CARGO_PROFILE_RELEASE_STRIP'], 'none')
+        self.assertEqual(env['CARGO_ENCODED_RUSTFLAGS'], '-Cforce-frame-pointers=yes')
+        self.assertEqual(env['CFLAGS'], '-fno-omit-frame-pointer')
+        self.assertEqual(env['CXXFLAGS'], '-fno-omit-frame-pointer')
+        self.assertEqual(env['CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER'],
+                         '/native/clang')
+        self.assertEqual(env['SDKROOT'], source['SDKROOT'])
+        self.assertEqual(env['MACOSX_DEPLOYMENT_TARGET'], '27.2')
+        self.assertEqual(source['CFLAGS'], '-march=guest')
+
+    def test_sccache_profile_selection(self):
+        source = {'CC_FOR_BUILD': '/native/clang'}
+        for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
+            self.assertEqual(bootstrap.build_profile(source, target)['name'],
+                             'darwin')
+            portable = bootstrap.build_profile(
+                {**source, 'WHP_SCCACHE_BUILD_PROFILE': 'portable'}, target)
+            self.assertEqual(portable['name'], 'portable')
+            self.assertNotIn('CARGO_ENCODED_RUSTFLAGS', portable['settings'])
+        self.assertEqual(bootstrap.build_profile(source, 'x86_64-unknown-linux-gnu')['name'],
+                         'portable')
+        with self.assertRaisesRegex(ValueError, 'requires a Darwin'):
+            bootstrap.build_profile({'WHP_SCCACHE_BUILD_PROFILE': 'darwin'},
+                                    'x86_64-unknown-linux-gnu')
+        with self.assertRaisesRegex(ValueError, 'WHP_SCCACHE_BUILD_PROFILE'):
+            bootstrap.build_profile({'WHP_SCCACHE_BUILD_PROFILE': 'invalid'},
+                                    'aarch64-apple-darwin')
+
     def test_cargo_build_is_memory_conservative(self):
         env = bootstrap.cargo_environment({
             'RUSTC_WRAPPER': '/old/sccache',
@@ -501,7 +547,8 @@ class ManagedSccacheTests(unittest.TestCase):
             identity = {
                 'schema': bootstrap.SCHEMA, 'gitlink': revision,
                 'features': 'local-only',
-                'profile': 'lto=false,codegen-units=8,debug=0',
+                'rust_target': 'x86_64-unknown-linux-gnu',
+                'profile': bootstrap.build_profile({}, 'x86_64-unknown-linux-gnu'),
                 'native_producer': {'cc': '/native/clang', 'cxx': '/native/clang++',
                                     'sdkroot': '/sdk/MacOSX.sdk'},
             }
@@ -566,11 +613,14 @@ class ManagedSccacheTests(unittest.TestCase):
                 'rustc_path': '/native/rustc', 'rustc': 'rustc 1.91.0',
                 'cargo_path': 'cargo', 'cargo': 'cargo 1.91.0',
                 'rust_target': 'aarch64-apple-darwin',
-                'features': 'local-only', 'profile': 'lto=false,codegen-units=8,debug=0',
+                'features': 'local-only',
+                'profile': bootstrap.build_profile(
+                    {'WHP_SCCACHE_BUILD_PROFILE': 'portable'}, 'aarch64-apple-darwin'),
                 'native_producer': {'cc': '/native/clang', 'cxx': '/native/clang++'},
             }
             (prefix / '.whp-sccacher.json').write_text(json.dumps(identity))
-            with mock.patch.object(bootstrap, 'pinned_source', return_value=(build, 'a' * 40)), \
+            with mock.patch.dict(os.environ, {'WHP_SCCACHE_BUILD_PROFILE': 'portable'}), \
+                 mock.patch.object(bootstrap, 'pinned_source', return_value=(build, 'a' * 40)), \
                  mock.patch.object(bootstrap, 'host_tools', return_value=('cargo', '/native/rustc', 'rustc 1.91.0', 'cargo 1.91.0')), \
                  mock.patch.object(bootstrap, 'rust_host_target',
                                    return_value='aarch64-apple-darwin'), \
