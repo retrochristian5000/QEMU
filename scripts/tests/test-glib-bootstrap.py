@@ -134,6 +134,42 @@ class BootstrapTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "lacks its C compiler"):
             glib.glib_c_compiler(["sccache"], "bypass")
 
+    def test_glib_driver_flag_conflicts(self):
+        for flags, ldflags in (
+            (["-arch", "arm64", "-arch", "arm64e"], []),
+            (["-isysroot", "/SDK1"], ["-isysroot", "/SDK2"]),
+            (["-mmacosx-version-min=27.2"], ["-mmacosx-version-min=27.3"]),
+            (["-mtune=apple-a18-pro", "-mtune=generic"], []),
+            (["-O2", "-O3"], []),
+        ):
+            with self.subTest(flags=flags, ldflags=ldflags):
+                with self.assertRaisesRegex(RuntimeError, "conflicting"):
+                    glib.glib_build_flags(["clang"], flags, ldflags, "inherit")
+
+    def test_glib_driver_flags_preserve_order_and_operands(self):
+        flags = ["-arch", "arm64", "-I", "/one", "-arch", "arm64",
+                 "-Xclang", "-O2", "-Wpedantic", "-Wno-pedantic",
+                 "-fno-strict-aliasing", "-O3", "-I", "/two"]
+        result, option = glib.glib_build_flags(["clang"], flags, [], "inherit")
+        self.assertEqual(option, "3")
+        self.assertEqual(result, ["-arch", "arm64", "-I", "/one",
+                                  "-Xclang", "-O2", "-Wpedantic",
+                                  "-Wno-pedantic", "-fno-strict-aliasing",
+                                  "-I", "/two"])
+        self.assertEqual(glib.glib_build_flags(["clang"], ["-Oz"], [], "inherit"),
+                         (["-Oz"], "plain"))
+        self.assertEqual(glib.glib_build_flags(["clang"], [], [], "inherit"),
+                         ([], None))
+
+    def test_glib_optimization_override(self):
+        self.assertEqual(glib.glib_build_flags(
+            ["clang"], ["-O3", "-mtune=apple-a18-pro"], [], "0"),
+            (["-mtune=apple-a18-pro"], "0"))
+        with self.assertRaisesRegex(RuntimeError, "conflicts"):
+            glib.glib_build_flags(["clang", "-O3"], [], [], "0")
+        with self.assertRaisesRegex(RuntimeError, "WHP_GLIB_OPTIMIZATION"):
+            glib.glib_build_flags(["clang"], [], [], "invalid")
+
     def test_native_array(self):
         self.assertEqual(glib.machine_array(["cc", "-arch", "arm64e"]),
                          "['cc', '-arch', 'arm64e']")
@@ -379,6 +415,13 @@ class BootstrapTest(unittest.TestCase):
                     glib.bootstrap(args)
                 args.consumer_cflags = ""
                 self.assertEqual(identity["profile"], list(glib.MESON_PROFILE))
+                with mock.patch.dict(glib.os.environ, {"WHP_GLIB_OPTIMIZATION": "2"}):
+                    run.reset_mock()
+                    optimized = glib.bootstrap(args)
+                self.assertNotEqual(optimized, prefix)
+                optimized_identity = json.loads(
+                    (optimized / ".whp-glib-bootstrap").read_text())
+                self.assertIn("-Doptimization=2", optimized_identity["profile"])
                 for option in identity["profile"]:
                     self.assertIn(option, setup)
                 args.allow_download = False

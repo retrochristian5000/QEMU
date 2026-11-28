@@ -418,6 +418,97 @@ def bootstrap(args):
         return bootstrap_with_cache_mode(args, mode)
 
 
+# Restrict normalization to standalone, well-defined driver options. Do not
+# deduplicate include directories, libraries, warning flags or forwarded options.
+GLIB_DRIVER_SELECTORS = ("-arch", "-isysroot", "-target", "--target",
+                         "--sysroot", "-mmacosx-version-min", "-mtune",
+                         "-mcpu", "-march")
+GLIB_DRIVER_OPERANDS = {
+    "-Xclang", "-Xlinker", "-Xassembler", "-Xpreprocessor", "-mllvm",
+    "-I", "-L", "-F", "-isystem", "-iquote", "-idirafter", "-iframework",
+    "-include", "-imacros", "-D", "-U", "-B", "-o", "-x", "-MF", "-MT",
+    "-MQ", "-dependency-file", "-fmodule-file", "-resource-dir",
+    "-gcc-toolchain", "--gcc-toolchain", "-fuse-ld", "--ld-path",
+}
+GLIB_OPT_FLAG = re.compile(r"^-O(?:[0-3]|g|s|z|fast)?$")
+
+
+def glib_driver_options(flags):
+    """Yield driver option spans without interpreting forwarded operands."""
+    i = 0
+    while i < len(flags):
+        flag = flags[i]
+        end = i + 1
+        key = value = None
+        if flag == "--":
+            yield flags[i:], None, None
+            return
+        if flag in GLIB_DRIVER_SELECTORS or flag in GLIB_DRIVER_OPERANDS:
+            if end == len(flags):
+                raise RuntimeError(f"managed GLib: missing operand for {flag}")
+            end += 1
+            if flag in GLIB_DRIVER_SELECTORS:
+                key, value = flag, flags[i + 1]
+        elif "=" in flag and flag.split("=", 1)[0] in GLIB_DRIVER_SELECTORS:
+            key, value = flag.split("=", 1)
+        elif GLIB_OPT_FLAG.fullmatch(flag):
+            key, value = "optimization", "-O1" if flag == "-O" else flag
+        if key == "--target":
+            key = "-target"
+        yield flags[i:end], key, value
+        i = end
+
+
+def glib_build_flags(cc, cflags, ldflags, setting):
+    """Give Meson a single optimization policy and reject conflicting selectors."""
+    levels = {"0", "1", "2", "3", "g"}
+    if setting != "inherit" and setting not in levels:
+        raise RuntimeError("WHP_GLIB_OPTIMIZATION must be inherit, 0, 1, 2, 3, or g")
+    seen = {}
+    optimizations = set()
+    for label, flags in (("compiler command", cc), ("CFLAGS/CPPFLAGS", cflags),
+                         ("LDFLAGS", ldflags)):
+        for _, key, value in glib_driver_options(flags):
+            if key == "optimization":
+                if setting != "inherit" and label == "CFLAGS/CPPFLAGS":
+                    continue
+                optimizations.add(value)
+            elif key is not None:
+                previous = seen.setdefault(key, value)
+                if previous != value:
+                    raise RuntimeError(
+                        f"managed GLib: conflicting {key} values: "
+                        f"{previous!r} and {value!r} ({label})")
+    if len(optimizations) > 1:
+        raise RuntimeError("managed GLib: conflicting optimization flags: "
+                           + ", ".join(sorted(optimizations)))
+    external_opt = next(iter(optimizations), None)
+    if setting != "inherit" and external_opt not in (None, "-O" + setting):
+        raise RuntimeError("managed GLib: compiler command or LDFLAGS conflicts "
+                           "with WHP_GLIB_OPTIMIZATION")
+    # Keep unusual explicit optimization flags (e.g. -Os and -Oz) exactly as
+    # supplied, since Meson's size level is compiler-dependent.
+    option = None
+    if setting != "inherit":
+        option = setting
+    elif external_opt:
+        level = external_opt[2:]
+        option = level if level in levels else "plain"
+
+    normalized = []
+    emitted = {key for _, key, _ in glib_driver_options(cc)
+               if key == "-arch"}
+    for tokens, key, value in glib_driver_options(cflags):
+        if key == "-arch":
+            if key in emitted:
+                continue
+            emitted.add(key)
+        if key == "optimization" and option in levels:
+            continue
+        normalized.extend(tokens)
+    return normalized, option
+
+
 def bootstrap_with_cache_mode(args, cache_mode):
     if platform.system() not in ("Linux", "Darwin"):
         raise RuntimeError("managed GLib supports native Linux and macOS")
@@ -450,6 +541,12 @@ def bootstrap_with_cache_mode(args, cache_mode):
         else:
             print("WHP GLib: installed provider is usable", file=sys.stderr)
             return None
+
+    cflags, optimization = glib_build_flags(
+        cc, cflags, ldflags, os.environ.get("WHP_GLIB_OPTIMIZATION", "inherit"))
+    if optimization is not None:
+        profile += ("-Doptimization=" + optimization,)
+        print(f"WHP GLib: Meson optimization level: {optimization}", file=sys.stderr)
 
     validate_managed_flags(cc[1:], "compiler command")
     validate_managed_flags(consumer_cflags, "CFLAGS/CPPFLAGS/extra CFLAGS")
