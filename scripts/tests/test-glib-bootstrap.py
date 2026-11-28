@@ -96,6 +96,44 @@ class BootstrapTest(unittest.TestCase):
                 glib.record_cache_identity(work, "second")
             self.assertEqual(record.read_text(), "first")
 
+    def test_glib_sccache_modes_are_scoped(self):
+        keys = ("SCCACHE_RECACHE", "SCCACHE_NO_CACHE")
+        cases = (
+            ("inherit", ("old", "old")),
+            ("normal", (None, None)),
+            ("recache", ("1", None)),
+            ("no-cache", (None, "1")),
+            ("bypass", (None, None)),
+        )
+        for mode, expected in cases:
+            with self.subTest(mode=mode), mock.patch.dict(
+                    glib.os.environ, dict.fromkeys(keys, "old"), clear=True):
+                with glib.glib_sccache_environment(mode):
+                    self.assertEqual(tuple(glib.os.environ.get(k) for k in keys),
+                                     expected)
+                self.assertEqual(tuple(glib.os.environ.get(k) for k in keys),
+                                 ("old", "old"))
+        with mock.patch.dict(glib.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "WHP_GLIB_SCCACHE_MODE"):
+                with glib.glib_sccache_environment("invalid"):
+                    self.fail("invalid cache mode accepted")
+            with self.assertRaisesRegex(ValueError, "test failure"):
+                with glib.glib_sccache_environment("recache"):
+                    raise ValueError("test failure")
+            self.assertNotIn("SCCACHE_RECACHE", glib.os.environ)
+
+    def test_glib_sccache_bypass_preserves_compiler_arguments(self):
+        wrapped = ["/opt/bin/sccache", "/opt/bin/clang", "-arch", "arm64"]
+        with mock.patch.object(glib.shutil, "which",
+                               return_value="/opt/bin/clang"):
+            self.assertEqual(glib.glib_c_compiler(wrapped, "bypass"),
+                             wrapped[1:])
+        self.assertEqual(glib.glib_c_compiler(wrapped, "no-cache"), wrapped)
+        with self.assertRaisesRegex(RuntimeError, "requires sccache"):
+            glib.glib_c_compiler(["clang"], "recache")
+        with self.assertRaisesRegex(RuntimeError, "lacks its C compiler"):
+            glib.glib_c_compiler(["sccache"], "bypass")
+
     def test_native_array(self):
         self.assertEqual(glib.machine_array(["cc", "-arch", "arm64e"]),
                          "['cc', '-arch', 'arm64e']")
@@ -177,6 +215,9 @@ class BootstrapTest(unittest.TestCase):
         configure = (ROOT / "configure").read_text(encoding="utf-8")
         self.assertIn('--consumer-cflags="$EXTRA_CFLAGS"', configure)
         self.assertIn('--consumer-ldflags="$EXTRA_LDFLAGS"', configure)
+        stage = (ROOT / "scripts/whp-build/configure.bash").read_text(
+            encoding="utf-8")
+        self.assertIn("WHP_GLIB_SCCACHE_MODE=%s", stage)
 
     def test_dependency_version_contract(self):
         self.assertEqual(glib.INPUTS,

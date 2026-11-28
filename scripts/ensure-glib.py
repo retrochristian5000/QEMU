@@ -367,10 +367,65 @@ def cache_lock(work):
         os.close(fd)
 
 
+@contextmanager
+def glib_sccache_environment(mode):
+    """Apply request-level cache controls to this bootstrap process only."""
+    if mode not in ("inherit", "normal", "recache", "no-cache", "bypass"):
+        raise RuntimeError(
+            "WHP_GLIB_SCCACHE_MODE must be inherit, normal, recache, "
+            "no-cache, or bypass")
+    if mode == "inherit":
+        yield
+        return
+    controls = ("SCCACHE_RECACHE", "SCCACHE_NO_CACHE")
+    previous = {key: os.environ.get(key) for key in controls}
+    try:
+        for key in controls:
+            os.environ.pop(key, None)
+        if mode == "recache":
+            os.environ["SCCACHE_RECACHE"] = "1"
+        elif mode == "no-cache":
+            os.environ["SCCACHE_NO_CACHE"] = "1"
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def glib_c_compiler(cc, mode):
+    """Select the managed C compiler without changing its flags."""
+    wrapped = Path(cc[0]).name == "sccache"
+    if mode in ("recache", "no-cache") and not wrapped:
+        raise RuntimeError(f"WHP_GLIB_SCCACHE_MODE={mode} requires sccache")
+    if mode == "bypass" and wrapped:
+        if len(cc) < 2:
+            raise RuntimeError("sccache command lacks its C compiler")
+        compiler = shutil.which(cc[1])
+        if not compiler:
+            raise RuntimeError(f"compiler unavailable behind cache: {cc[1]}")
+        return [str(Path(compiler).absolute()), *cc[2:]]
+    if mode == "bypass" and Path(cc[0]).name == "ccache":
+        raise RuntimeError("GLib sccache bypass does not support ccache")
+    return cc
+
+
 def bootstrap(args):
+    mode = os.environ.get("WHP_GLIB_SCCACHE_MODE", "inherit")
+    with glib_sccache_environment(mode):
+        return bootstrap_with_cache_mode(args, mode)
+
+
+def bootstrap_with_cache_mode(args, cache_mode):
     if platform.system() not in ("Linux", "Darwin"):
         raise RuntimeError("managed GLib supports native Linux and macOS")
-    cc, ar = command(args.cc), command(args.ar)
+    cc = glib_c_compiler(command(args.cc), cache_mode)
+    ar = command(args.ar)
+    if cache_mode != "inherit":
+        print(f"WHP GLib: sccache request mode: {cache_mode}",
+              file=sys.stderr)
     pc = command(args.pkg_config)
     cflags = shlex.split(args.cflags) + shlex.split(os.environ.get("CPPFLAGS", ""))
     ldflags = shlex.split(args.ldflags)
