@@ -468,6 +468,21 @@ class BootstrapTest(unittest.TestCase):
                 self.assertIn("--wrap-mode=nodownload",
                               run.call_args_list[0].args[0])
 
+    def test_clang_verbose_flag_reaches_managed_glib(self):
+        configure = (ROOT / "configure").read_text(encoding="utf-8")
+        stage = (ROOT / "scripts/whp-build/configure.bash").read_text(
+            encoding="utf-8")
+        self.assertIn("WHP_CLANG_VERBOSE must be 0 or 1", configure)
+        self.assertIn('CFLAGS="${CFLAGS:+$CFLAGS }-v"', configure)
+        self.assertIn('CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-v"', configure)
+        self.assertLess(configure.index('CFLAGS="${CFLAGS:+$CFLAGS }-v"'),
+                        configure.index('c_args = [$(meson_quote'))
+        self.assertLess(configure.index('CFLAGS="${CFLAGS:+$CFLAGS }-v"'),
+                        configure.index('--cflags="$CFLAGS $CPU_CFLAGS"'))
+        self.assertIn("WHP_CLANG_VERBOSE=%s", stage)
+        self.assertEqual(glib.glib_build_flags(["clang"], ["-v"], [], "inherit"),
+                         (["-v"], None))
+
     def test_configure_forwards_download_permission(self):
         configure = (ROOT / "configure").read_text(encoding="utf-8")
         block = configure.split("    whp_glib_init=\n", 1)[1]

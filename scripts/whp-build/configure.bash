@@ -745,6 +745,7 @@ fi
     printf 'CC=%s\n' "${CC:-cc}"
     printf 'CXX=%s\n' "${CXX:-c++}"
     printf 'OBJC=%s\n' "${OBJC:-}"
+    printf 'WHP_CLANG_VERBOSE=%s\n' "${WHP_CLANG_VERBOSE-0}"
     printf 'CFLAGS=%s\n' "${CFLAGS:-}"
     printf 'CXXFLAGS=%s\n' "${CXXFLAGS:-}"
     printf 'OBJCFLAGS=%s\n' "${OBJCFLAGS:-}"

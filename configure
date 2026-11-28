@@ -1894,6 +1894,37 @@ if test "$tcg" = "enabled"; then
 fi
 
 if test "$skip_meson" = no; then
+  # Enable compiler diagnostics after compiler identification and target
+  # tests, so verbosity cannot change the early toolchain detection.
+  case "${WHP_CLANG_VERBOSE-0}" in
+    0) ;;
+    1)
+      if whp_version=$($cc --version 2>/dev/null); then
+        case "$whp_version" in
+          *"clang version "*)
+            case " $CFLAGS " in
+              *" -v "*) ;;
+              *) CFLAGS="${CFLAGS:+$CFLAGS }-v" ;;
+            esac
+            ;;
+        esac
+      else
+        error_exit "Cannot identify C compiler for WHP_CLANG_VERBOSE=1"
+      fi
+      if test -n "$cxx" && whp_version=$($cxx --version 2>/dev/null); then
+        case "$whp_version" in
+          *"clang version "*)
+            case " $CXXFLAGS " in
+              *" -v "*) ;;
+              *) CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }-v" ;;
+            esac
+            ;;
+        esac
+      fi
+      unset whp_version
+      ;;
+    *) error_exit "WHP_CLANG_VERBOSE must be 0 or 1" ;;
+  esac
   cross="config-meson.cross.new"
   meson_quote() {
     test $# = 0 && return

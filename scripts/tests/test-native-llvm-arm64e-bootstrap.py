@@ -67,6 +67,13 @@ assert 'ABI executable failed' in arch_probe
 # The selected Mach-O ABI must be part of the cached toolchain identity so an
 # older arm64 toolchain cannot be reused after an arm64e-capable host switches.
 assert 'MACOS_BOOTSTRAP_ARCH=$darwin_cmake_arch' in text
+assert 'WHP_CLANG_VERBOSE must be 0 or 1' in text
+assert "llvm_bootstrap_cflags+=' -v'" in text
+assert "llvm_bootstrap_cxxflags+=' -v'" in text
+assert text.index("llvm_bootstrap_cflags+=' -v'") < text.index(
+    'CMAKE_C_FLAGS_RELEASE=$llvm_bootstrap_cflags')
+assert text.index("llvm_bootstrap_cxxflags+=' -v'") < text.index(
+    'CMAKE_CXX_FLAGS_RELEASE=$llvm_bootstrap_cxxflags')
 assert 'LLVM_HOST_ALLOCATOR=$llvm_host_allocator' in text
 assert 'LLVM_JEMALLOC_SHA256=$llvm_jemalloc_sha256' in text
 assert '-DLLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library' in text

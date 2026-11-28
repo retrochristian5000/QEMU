@@ -1025,9 +1025,6 @@ if [[ "$host_os" == macos && "$host_tag" == aarch64 ]]; then
             "$bootstrap_cxx" >&2
     fi
 fi
-printf 'WHP native LLVM C flags: %s\n' "$llvm_bootstrap_cflags" >&2
-printf 'WHP native LLVM C++ flags: %s\n' "$llvm_bootstrap_cxxflags" >&2
-
 query_target_triple()
 {
     local compiler="$1"
@@ -1272,6 +1269,24 @@ whp_git_submodule_prepare "$SOURCE_DIR" "$LLVM_SUBMODULE_PATH"
 llvm_revision="$(git -C "$LLVM_SOURCE_DIR" rev-parse HEAD)"
 bootstrap_cc_version="$("$bootstrap_cc" --version 2>&1 | sed -n '1p')"
 bootstrap_cxx_version="$("$bootstrap_cxx" --version 2>&1 | sed -n '1p')"
+# This affects the native LLVM Release graph, not target runtime code.
+case "${WHP_CLANG_VERBOSE-0}" in
+    0) ;;
+    1)
+        case "$bootstrap_cc_version" in
+            *"clang version "*) llvm_bootstrap_cflags+=' -v' ;;
+        esac
+        case "$bootstrap_cxx_version" in
+            *"clang version "*) llvm_bootstrap_cxxflags+=' -v' ;;
+        esac
+        ;;
+    *)
+        printf 'error: WHP_CLANG_VERBOSE must be 0 or 1\n' >&2
+        exit 1
+        ;;
+esac
+printf 'WHP native LLVM C flags: %s\n' "$llvm_bootstrap_cflags" >&2
+printf 'WHP native LLVM C++ flags: %s\n' "$llvm_bootstrap_cxxflags" >&2
 # WHP_NATIVE_LLVM_PCH_POLICY_BEGIN
 # This fork has a real LLVMSupport PCH and target reuse. Select PCH only
 # after discovering the build compiler and cache launcher. Apple's Clang
