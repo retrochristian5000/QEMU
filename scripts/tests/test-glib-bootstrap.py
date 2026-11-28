@@ -70,6 +70,32 @@ class BootstrapTest(unittest.TestCase):
             self.assertEqual(result["path"], str(tool.resolve()))
             self.assertEqual(result["version"], "")
 
+    def test_wrapped_compiler_identity_changes_when_compiler_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory) / "sccache"
+            compiler = Path(directory) / "clang"
+            launcher.touch()
+            compiler.write_text("old")
+            compiler.chmod(0o700)
+            with mock.patch.object(glib, "run", return_value="clang version 24"):
+                first = glib.tool_identity([str(launcher), str(compiler)])
+                compiler.write_text("new compiler")
+                second = glib.tool_identity([str(launcher), str(compiler)])
+            self.assertEqual(first["path"], second["path"])
+            self.assertNotEqual(first["compiler"], second["compiler"])
+
+    def test_cache_identity_persists_and_rejects_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / "cache-key"
+            record = work.parent / (work.name + ".identity.json")
+            glib.record_cache_identity(work, "first")
+            self.assertEqual(record.read_text(), "first")
+            self.assertFalse(work.exists())
+            glib.record_cache_identity(work, "first")
+            with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
+                glib.record_cache_identity(work, "second")
+            self.assertEqual(record.read_text(), "first")
+
     def test_native_array(self):
         self.assertEqual(glib.machine_array(["cc", "-arch", "arm64e"]),
                          "['cc', '-arch', 'arm64e']")
@@ -289,13 +315,16 @@ class BootstrapTest(unittest.TestCase):
                 marker = prefix / ".whp-glib-bootstrap"
                 identity = json.loads(marker.read_text())
                 self.assertEqual(identity["inputs"], inputs)
-                self.assertEqual(identity["schema"], 9)
+                self.assertEqual(identity["schema"], 10)
                 self.assertEqual(identity["gettext"], {})
                 self.assertEqual(identity["python"]["version"], glib.sys.version)
                 native = Path(setup[setup.index("--native-file") + 1])
                 self.assertIn("python = " + glib.machine_array([glib.sys.executable]),
                               native.read_text(encoding="utf-8"))
                 self.assertIn([glib.sys.executable], identity["tools"])
+                self.assertEqual(
+                    native.with_suffix(".identity.json").read_text(),
+                    marker.read_text())
                 with mock.patch.object(glib, "gettext_provider",
                                        return_value={"prefix": "/selected/gettext"}):
                     run.reset_mock()
@@ -316,6 +345,15 @@ class BootstrapTest(unittest.TestCase):
                 run.reset_mock()
                 self.assertEqual(glib.bootstrap(args), prefix)
                 run.assert_not_called()
+                args.consumer_cflags = "-Wall"
+                args.consumer_ldflags = "-Wl,-dead_strip"
+                with mock.patch.object(glib, "probe") as probe:
+                    self.assertEqual(glib.bootstrap(args), prefix)
+                    self.assertEqual(probe.call_args.args[2], ["-Wall"])
+                    self.assertEqual(probe.call_args.args[3], ["-Wl,-dead_strip"])
+                run.assert_not_called()
+                args.consumer_cflags = ""
+                args.consumer_ldflags = ""
                 with mock.patch.object(glib, "probe", side_effect=
                                        subprocess.CalledProcessError(-signal.SIGSEGV,
                                                                      ["probe"])):

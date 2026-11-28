@@ -134,10 +134,23 @@ def tool_identity(tool):
         if is_signal_failure(exc):
             raise
         version = ""
-    return {
+    identity = {
         "argv": tool, "path": str(executable), "size": stat.st_size,
         "mtime_ns": stat.st_mtime_ns, "version": version,
     }
+    # A compiler launcher may survive a compiler rebuild with the same
+    # version banner. Fingerprint the actual compiler as well as the launcher.
+    if Path(tool[0]).name in ("sccache", "ccache") and len(tool) > 1:
+        compiler = shutil.which(tool[1])
+        if not compiler:
+            raise RuntimeError(f"compiler unavailable behind cache: {tool[1]}")
+        actual = Path(compiler).resolve()
+        metadata = actual.stat()
+        identity["compiler"] = {
+            "path": str(actual), "size": metadata.st_size,
+            "mtime_ns": metadata.st_mtime_ns,
+        }
+    return identity
 
 
 def pinned_source(parent, relative, git, allow_init):
@@ -404,15 +417,15 @@ def bootstrap(args):
         print(f"WHP GLib: selected gettext runtime at {gettext['prefix']}",
               file=sys.stderr)
     identity = {
-        "schema": 9, "gettext": gettext, "source": str(source), "glib": revision, "gvdb": gvdb,
+        "schema": 10, "gettext": gettext, "source": str(source), "glib": revision, "gvdb": gvdb,
         "host": [platform.system(), platform.machine()],
         "tools": [tool_identity(tool)
                   for tool in (cc, ar, pc, meson, ninja, [sys.executable])],
         "python": {"version": sys.version, "base_prefix": sys.base_prefix,
                    "prefix": sys.prefix},
         "cflags": cflags, "ldflags": ldflags,
-        "consumer_cflags": consumer_cflags,
-        "consumer_ldflags": consumer_ldflags,
+        # Consumer-only flags are validated on every reuse, but are not
+        # passed to Meson when building GLib. Do not key artifacts on them.
         "environment": {key: os.environ.get(key, "") for key in (
             "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET",
             "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
@@ -434,10 +447,31 @@ def bootstrap(args):
             raise RuntimeError(f"refusing symlinked GLib build path: {directory}")
     work.parent.mkdir(parents=True, exist_ok=True)
     with cache_lock(work):
+        # Retain the exact identity even if setup or compilation fails.
+        # Keep it outside the Meson build directory, which may not exist yet.
+        record_cache_identity(work, manifest)
         return prepare_cache(args, source, revision, manifest, prefix, work,
                              cc, ar, pc, meson, ninja, cflags, ldflags,
                              consumer_cflags, consumer_ldflags, profile,
                              run_tests)
+
+
+def record_cache_identity(work, manifest):
+    record = work.parent / (work.name + ".identity.json")
+    if record.is_symlink():
+        raise RuntimeError(f"refusing symlinked GLib identity: {record}")
+    if record.exists():
+        if not record.is_file() or record.read_text(encoding="utf-8") != manifest:
+            raise RuntimeError(f"GLib cache identity mismatch: {record}")
+        return
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                     dir=work.parent, delete=False) as stamp:
+        stamp.write(manifest)
+        temporary = Path(stamp.name)
+    try:
+        temporary.replace(record)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
