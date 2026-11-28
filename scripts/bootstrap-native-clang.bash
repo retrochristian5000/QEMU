@@ -351,8 +351,11 @@ printf 'WHP native LLVM pools: compile=%s, link=%s, tablegen=%s\n' \
     "${LLVM_COMPILE_JOBS:-unlimited}" "$LLVM_LINK_JOBS" \
     "${LLVM_TABLEGEN_JOBS:-unlimited}" >&2
 host_id="$host_tag-$host_platform"
-TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$SOURCE_DIR/build/toolchains/native-llvm/$host_id}"
-TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$SOURCE_DIR/build/toolchain-work/native-llvm-$host_id}"
+source "$SCRIPT_DIR/whp-build/llvm-host-allocator.bash"
+whp_select_llvm_host_allocator "$host_os" || exit 1
+llvm_profile_id="$host_id$llvm_allocator_suffix"
+TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$SOURCE_DIR/build/toolchains/native-llvm/$llvm_profile_id}"
+TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$SOURCE_DIR/build/toolchain-work/native-llvm-$llvm_profile_id}"
 LLVM_BUILD_DIR="${NATIVE_LLVM_BUILD_DIR:-$TOOLCHAIN_WORK_DIR/llvm-build}"
 
 cleanup()
@@ -1388,6 +1391,9 @@ LLVM_DEFAULT_TARGET_TRIPLE=$llvm_default_target_triple
 CLANG_DEFAULT_LINKER=
 LLVM_ENABLE_PROJECTS=$llvm_enable_projects
 LLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes
+LLVM_HOST_ALLOCATOR=$llvm_host_allocator
+LLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library
+LLVM_JEMALLOC_SHA256=$llvm_jemalloc_sha256
 LLVM_INCLUDE_RUNTIMES=$llvm_include_runtimes
 LLVM_DISTRIBUTION_COMPONENTS=$llvm_distribution_components
 CMAKE_C_FLAGS=
@@ -2019,6 +2025,8 @@ cmake_args=(
     -DCMAKE_INSTALL_MESSAGE=NEVER
     "-DLLVM_ENABLE_PROJECTS=$llvm_enable_projects"
     "-DLLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes"
+    "-DLLVM_HOST_ALLOCATOR=$llvm_host_allocator"
+    "-DLLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library"
     "-DLLVM_TARGETS_TO_BUILD=$LLVM_TARGETS_TO_BUILD"
     # Prevent a stale CMakeCache from selecting a different native backend.
     # LLVM derives host from the separately validated LLVM_HOST_TRIPLE.
@@ -2190,6 +2198,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_HOST_TRIPLE LLVM_DEFAULT_TARGET_TRIPLE CLANG_DEFAULT_LINKER " \
                 "LLVM_TARGETS_TO_BUILD LLVM_TARGET_ARCH " \
                 "LLVM_ENABLE_PROJECTS LLVM_ENABLE_RUNTIMES " \
+                "LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY " \
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \

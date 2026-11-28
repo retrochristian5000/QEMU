@@ -67,6 +67,11 @@ assert 'ABI executable failed' in arch_probe
 # The selected Mach-O ABI must be part of the cached toolchain identity so an
 # older arm64 toolchain cannot be reused after an arm64e-capable host switches.
 assert 'MACOS_BOOTSTRAP_ARCH=$darwin_cmake_arch' in text
+assert 'LLVM_HOST_ALLOCATOR=$llvm_host_allocator' in text
+assert 'LLVM_JEMALLOC_SHA256=$llvm_jemalloc_sha256' in text
+assert '-DLLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library' in text
+assert 'llvm_profile_id="$host_id$llvm_allocator_suffix"' in text
+assert 'LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY' in text
 
 # CMake's parent graph and compiler-rt ExternalProjects must consume the same
 # selected architecture; otherwise clang could be arm64e while its runtimes are
