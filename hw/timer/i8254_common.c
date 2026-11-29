@@ -157,24 +157,34 @@ int pit_get_out(PITChannelState *s, int64_t current_time)
 }
 
 static int64_t pit_transition_time(PITChannelState *s, int64_t current_time,
-                                   uint64_t elapsed, PITTiming timing)
+                                   PITTiming timing)
 {
+    uint64_t elapsed_ns, fraction, delay;
+    int64_t base;
+
     if (!timing.ticks_to_edge) {
         return -1;
     }
 
-    /* Round up to the first nanosecond at or after the hardware edge. */
-    uint64_t next_time = (uint64_t)s->count_load_time +
-        muldiv64_round_up(elapsed + timing.ticks_to_edge,
-                          NANOSECONDS_PER_SECOND, PIT_FREQ);
-
-    if (next_time > INT64_MAX || current_time == INT64_MAX) {
+    /*
+     * Work relative to the later of the load epoch and current clock.
+     * Retain the fractional PIT tick exactly: reducing elapsed_ns modulo
+     * one second before multiplication cannot change that fraction.
+     * This avoids converting an arbitrarily large absolute tick index
+     * back to nanoseconds, which can exceed uint64_t before adding the epoch.
+     * Only the next edge (at most one 16-bit period away) is converted.
+     */
+    base = current_time < s->count_load_time ? s->count_load_time : current_time;
+    elapsed_ns = (uint64_t)base - (uint64_t)s->count_load_time;
+    fraction = ((elapsed_ns % NANOSECONDS_PER_SECOND) * PIT_FREQ) %
+               NANOSECONDS_PER_SECOND;
+    delay = ((uint64_t)timing.ticks_to_edge * NANOSECONDS_PER_SECOND -
+             fraction + PIT_FREQ - 1) / PIT_FREQ;
+    if (delay > (uint64_t)INT64_MAX - (uint64_t)base) {
         return -1;
     }
-    if ((int64_t)next_time <= current_time) {
-        return current_time + 1;
-    }
-    return next_time;
+    /* delay is positive and bounded by a single PIT period. */
+    return base + (int64_t)delay;
 }
 
 int64_t pit_get_next_transition_time(PITChannelState *s, int64_t current_time)
@@ -182,7 +192,7 @@ int64_t pit_get_next_transition_time(PITChannelState *s, int64_t current_time)
     uint64_t elapsed = pit_elapsed_ticks(s, current_time);
     PITTiming timing = pit_timing_elapsed(s, elapsed);
 
-    return pit_transition_time(s, current_time, elapsed, timing);
+    return pit_transition_time(s, current_time, timing);
 }
 
 void pit_get_irq_timing(PITChannelState *s, int64_t current_time,
@@ -192,7 +202,7 @@ void pit_get_irq_timing(PITChannelState *s, int64_t current_time,
     PITTiming timing = pit_timing_elapsed(s, elapsed);
 
     *out = timing.out;
-    *next_transition = pit_transition_time(s, current_time, elapsed, timing);
+    *next_transition = pit_transition_time(s, current_time, timing);
 }
 
 void pit_get_channel_info_common(PITCommonState *s, PITChannelState *sc,

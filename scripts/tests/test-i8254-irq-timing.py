@@ -41,15 +41,9 @@ static unsigned int muldiv_calls;
 static uint64_t muldiv64(uint64_t value, uint32_t mul, uint32_t div)
 {
     muldiv_calls++;
-    /* All test timestamps are below one second: multiplication fits. */
-    assert(value <= 1000000000ULL);
-    return value * mul / div;
-}
-static uint64_t muldiv64_round_up(uint64_t value, uint32_t mul, uint32_t div)
-{
-    muldiv_calls++;
-    assert(value <= 1000000000ULL);
-    return (value * mul + div - 1) / div;
+    /* Exact for the PIT's elapsed conversion (mul < div). */
+    assert(mul < div);
+    return (value / div) * mul + ((value % div) * mul) / div;
 }
 """
 
@@ -66,7 +60,7 @@ static void check_case(PITChannelState *state, int64_t now)
 
     muldiv_calls = 0;
     pit_get_irq_timing(state, now, &paired_out, &paired_next);
-    /* Both paths still convert the next PIT tick back to nanoseconds. */
+    /* The paired path performs only one elapsed tick conversion. */
     assert(muldiv_calls + 1 == separate_muldivs);
     assert(paired_out == expected_out);
     assert(paired_next == expected_next);
@@ -153,6 +147,13 @@ int main(void)
     assert(pit_get_out(&s, 0) == 1);
     assert(pit_get_next_transition_time(&s, 0) ==
            1000 + ns_for_ticks(32768));
+    /* A signed epoch must not be mistaken for an unsigned overflow. */
+    s.count = 5;
+    s.count_load_time = -10000;
+    assert(pit_get_next_transition_time(&s, -10000) == -7485);
+    s.count_load_time = INT64_MIN;
+    check_case(&s, INT64_MAX - 1);
+    assert(pit_get_next_transition_time(&s, INT64_MAX - 1) == -1);
     return 0;
 }
 """
