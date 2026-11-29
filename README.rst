@@ -27,8 +27,9 @@ layers, by providing a stable command line interface and monitor API.
 It is commonly invoked indirectly via the libvirt library when using
 open source applications such as oVirt, OpenStack and virt-manager.
 
-QEMU as a whole is released under the GNU General Public License,
-version 2. For full licensing details, consult the LICENSE file.
+The QEMU emulator as a whole is released under the GNU General Public
+License, version 2. For full licensing details, including separately
+licensed firmware, consult the LICENSE file.
 
 
 Documentation
@@ -67,21 +68,27 @@ Additional information can also be found online via the QEMU website:
 WHP build dependencies
 ----------------------
 
-The WHP fork uses Git submodules to fetch independently maintained projects
-at recorded revisions for build tools, libraries, firmware, and optional
-development and compatibility testing. They are separate source projects,
-not all part of QEMU's own implementation. The QEMU license statement above
-does not relicense their sources. Each dependency retains its own license
-terms, copyright notices, and attribution requirements.
+The WHP fork uses Git submodules as a dependency download mechanism.
+A submodule records a separate project's repository and exact source
+revision. Projects may use different licenses; the presence of their
+download references does not relicense their source or establish that
+they form one combined program.
 
-A recorded submodule does not by itself authorize linking, installation,
-bundling, or redistribution. Build-only tools and source references should
-not be included in runtime packages by default. Review each enabled
-dependency and the actual combined or distributed artifacts for license
-compatibility and any required notices or corresponding source. See
-`the WHP dependency ledger <docs/devel/whp-dependency-ledger.rst>`_ for
-the dependency roles and source-fetch policy.
+When downloads are permitted, the supported build workflow may
+automatically fetch missing, approved dependencies needed by the
+selected build configuration. Users need not manually clone each
+project just because its license differs from QEMU's. Existing
+download restrictions and dependency-specific options still apply.
 
+Each dependency retains its own license, notices and applicable
+conditions. Fetching and building a separate tool are distinct from
+incorporating its code into QEMU, linking a library, or distributing
+firmware or other artifacts. Those uses must satisfy the applicable
+licenses. The build does not grant additional license rights or accept
+special terms on a user's behalf.
+
+See `the WHP dependency ledger <docs/devel/whp-dependency-ledger.rst>`_
+for dependency roles, automatic source acquisition and release checks.
 
 Submitting patches
 ==================

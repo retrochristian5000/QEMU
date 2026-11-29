@@ -1,5 +1,7 @@
-# Git fetches separate dependency projects at recorded revisions.
-# Their own licenses and notices apply; see docs/devel/whp-dependency-ledger.rst.
+# Dependency download references: Git fetches separate projects at pinned revisions.
+# Approved missing build dependencies may be fetched automatically when allowed.
+# Each project's license applies; gitlinks alone do not authorize combining code
+# or redistributing it. See docs/devel/whp-dependency-ledger.rst.
 [submodule "roms/seabios"]
 	path = roms/seabios
 	url = https://github.com/retrochristian5000/X86-Firmware.git

@@ -21,28 +21,89 @@ A dependency belongs here when it is one of the following:
 Independent source projects and licensing
 -----------------------------------------
 
-Git submodules are a source acquisition and revision-pinning mechanism.
-The parent records a URL and immutable commit for each separate project.
-Ordinary bootstrap uses the recorded revision; remote branch refreshes
-are explicit development operations. Fetch only the dependency needed by
-the selected build stage. The existence of a gitlink does not imply a
-runtime dependency, ownership of the dependency, or a change in its license.
+Purpose and licensing boundary
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Classify each dependency by its actual role: build-machine executable or
-generator, source reference or test fixture, linked host library, guest
-firmware, or explicitly bundled runtime artifact. Build-only tools and
-reference sources are not copied into runtime packages by default.
-Where a build tool generates material included in a shipped artifact,
-review the license of that generated output as well.
+Git submodules are a dependency acquisition and revision-pinning
+mechanism. The parent records the source repository and exact commit
+for each project. These references are intended to make obtaining the
+sources needed for a build straightforward, not to merge every
+dependency into QEMU's implementation or place them under one license.
+Projects with different licenses may be registered as dependencies
+when their intended acquisition and use are permitted by their terms.
+A license difference alone is not grounds to reject a genuinely
+independent build tool or source reference.
 
-Keep upstream notices, license texts and source histories in their
-respective repositories, and retain required notices and source offers
-with any distribution. Review the exact revisions, file-specific terms,
-linkage, generated output and packaging before releasing a combined
-artifact. Separate repositories and on-demand Git checkout do not
-waive license obligations. A release requiring unresolved compatibility
-must not be published until the issue is resolved; obtain qualified
-license advice when necessary.
+GPLv2 sections 0 and 2 distinguish running a program and aggregating
+independent works from distributing a work based on the GPL program.
+See https://www.gnu.org/licenses/old-licenses/gpl-2.0.html and the
+FSF's guidance at
+https://www.gnu.org/licenses/old-licenses/gpl-2.0-faq.html.
+Whether a particular integration constitutes a combined work depends
+on its substance, not on Git paths, repository boundaries or who
+performs the download.
+
+Automatic dependency acquisition
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For dependencies whose intended role and license conditions have been
+reviewed, automatic Git downloads are the normal convenience when
+the selected build stage requires missing sources and its download
+policy permits network access. Do not impose a separate manual clone
+requirement solely because a dependency uses a different license.
+
+Keep each checkout separate and use the recorded gitlink by default.
+Remote branch refreshes remain explicit development operations.
+Do not fetch unused optional projects merely because they are listed
+in ``.gitmodules``. Reuse suitable existing sources and caches. Respect
+the owning stage's download restrictions and preserve local changes.
+If a required source cannot be obtained, identify the dependency,
+repository, revision and applicable download setting in the error.
+The existing configure download option and source-update controls
+have different scopes; neither is described as a global offline
+switch. See :doc:`whp-build-orchestration` for their behavior.
+
+Automatic downloading does not override access restrictions or
+license-specific conditions. Where separate affirmative acceptance
+or authorization is required, obtain it before the affected action;
+do not treat a build invocation as acceptance of unrelated terms.
+Ordinary permitted source fetching need not introduce additional
+manual license confirmation steps.
+
+Review by actual dependency role
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Classify each dependency by what the build actually does with it:
+
+* Independent build-machine tools and generators: fetch, build and
+  execute under their respective terms. A different tool license
+  does not automatically determine the license of the resulting
+  QEMU executable. Review generated output that incorporates
+  copyrighted material from the tool.
+* Source references and test fixtures: fetch when selected; do not
+  copy their implementation into QEMU or include them in runtime
+  packages by default.
+* Linked host libraries and incorporated code: review the actual
+  linkage, file-specific licenses, relevant exceptions and combined
+  artifact before enabling distribution. Separate repositories or
+  dynamic linking alone do not resolve incompatibility.
+* Guest firmware and explicitly bundled runtime programs: assess
+  their actual relationship to QEMU and applicable distribution
+  obligations. Independent programs may be distributed together
+  when their respective terms permit it.
+
+For new dependencies, record the source URL, pinned revision,
+applicable license information, intended role, acquisition conditions
+and any planned linking or distribution. Retain copyright notices,
+license texts and source histories in their own repositories. For
+distributions, provide required notices, corresponding source or
+source offers as applicable; a reference URL alone is not necessarily
+sufficient. Do not publish an artifact with unresolved applicable
+license incompatibility. Obtain qualified license advice if necessary.
+
+This policy supports automatic dependency acquisition without
+relicensing any project, amending QEMU's license or declaring all
+possible combinations legally permissible.
 
 Apple Libc source reference (optional)
 -------------------------------------
@@ -71,8 +132,9 @@ organization, not an exemption from either license. The Free Software
 Foundation considers APSL 2.0 incompatible with the GPL; see
 https://www.gnu.org/philosophy/apsl.html. This is a compatibility concern
 requiring review, not a determination that all uses of the fork are
-prohibited. Do not copy the covered code into QEMU, include it in QEMU
-distribution artifacts, or
+prohibited. Fetching this source for its approved reference and test
+role is distinct from incorporation or redistribution. Do not copy the
+covered code into QEMU, include it in QEMU distribution artifacts, or
 link an independently built replacement into QEMU without an explicit
 license and compatibility review. Preserve any applicable source
 availability and notice obligations when externally deploying covered code.
