@@ -6067,3 +6067,25 @@ GLib family dylibs and QEMU Meson verifies GTK package origin. Installed
 X11 GTK and VTE are excluded from this lane. The Bash frontend re-enters
 configure to validate the private GTK on each invocation; matching library
 artifacts are reused. Normal installed GTK remains optional and unchanged.
+
+Managed PulseAudio client lane (experimental)
+--------------------------------------------
+
+The separate toolchains/pulseaudio gitlink selects the PulseAudio fork.
+Native macOS opt-in::
+
+  BOOTSTRAP_GLIB=1 BOOTSTRAP_PULSEAUDIO=1 MACOS_ENABLE_PA=1 ./build.sh
+
+The validated private GLib is required before the client build, which
+includes libpulse, libpulse-simple and libpulse-mainloop-glib. The daemon,
+GTK/X11 integration and automatic optional features are disabled. No server
+is started and no system installation occurs. libsndfile, gettext/intl,
+threads, SDK headers, m4 and the normal version-generation tools must be
+available. The source requires Git tag history for version generation;
+use a full checkout and do not invent a version for shallow clones.
+The runtime probe constructs a GLib main loop and PulseAudio context without
+connecting to a server, then checks the loaded library origins. QEMU selects
+only the validated libpulse prefix. CoreAudio remains independently selectable.
+The explicit lane re-enters configure to validate its cached provider;
+matching artifacts may be reused. The audio backend still needs a reachable
+PulseAudio server when actually selected at runtime.

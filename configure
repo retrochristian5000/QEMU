@@ -1974,6 +1974,23 @@ if test "$skip_meson" = no; then
     *) error_exit "BOOTSTRAP_GTK must be 0 or 1" ;;
   esac
 
+  # PulseAudio's GLib main-loop adapter is a consumer of this provider.
+  whp_pulse_prefix=
+  case "${BOOTSTRAP_PULSEAUDIO:-0}" in
+    0|n) ;;
+    1|y)
+      test "$host_os" = darwin || error_exit "Managed PulseAudio currently requires macOS"
+      test -n "$whp_glib_prefix" || error_exit "Managed PulseAudio requires validated private GLib (BOOTSTRAP_GLIB=1)"
+      echo "WHP host-library stage: PulseAudio client (after GLib)" >&2
+      whp_pulse_prefix=$($python "$source_path/scripts/ensure-pulseaudio.py" \
+        --build-dir "$PWD" --glib-prefix "$whp_glib_prefix" $whp_glib_init \
+        --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
+        --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
+        --ldflags="$LDFLAGS") || error_exit "Managed PulseAudio preparation failed"
+      ;;
+    *) error_exit "BOOTSTRAP_PULSEAUDIO must be 0 or 1" ;;
+  esac
+
   cross="config-meson.cross.new"
   meson_quote() {
     test $# = 0 && return
@@ -2151,8 +2168,9 @@ if test "$skip_meson" = no; then
   # environment variable (which an existing Meson cache can ignore).
   meson_option_add "-Dwhp_glib_prefix=$whp_glib_prefix"
   meson_option_add "-Dwhp_gtk_prefix=$whp_gtk_prefix"
+  meson_option_add "-Dwhp_pulse_prefix=$whp_pulse_prefix"
   if test -n "$whp_glib_prefix" || test -f .whp-glib-provider; then
-    whp_glib_pc_path=$($python -c 'import os,sys; print(repr([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))' "$whp_glib_prefix" "$whp_gtk_prefix") ||
+    whp_glib_pc_path=$($python -c 'import os,sys; print(repr([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))' "$whp_glib_prefix" "$whp_gtk_prefix" "$whp_pulse_prefix") ||
       error_exit "Could not construct managed GLib pkg-config path"
     meson_option_add "-Dpkg_config_path=$whp_glib_pc_path"
     # Meson otherwise retains dependency objects from a previous provider.
@@ -2239,6 +2257,7 @@ preserve_env PATH
 preserve_env WHP_MESON_PROVIDER
 preserve_env BOOTSTRAP_GLIB
 preserve_env BOOTSTRAP_GTK
+preserve_env BOOTSTRAP_PULSEAUDIO
 preserve_env PKG_CONFIG
 preserve_env PKG_CONFIG_LIBDIR
 preserve_env PKG_CONFIG_PATH

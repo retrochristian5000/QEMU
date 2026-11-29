@@ -153,7 +153,7 @@ def tool_identity(tool):
     return identity
 
 
-def pinned_source(parent, relative, git, allow_init):
+def pinned_source(parent, relative, git, allow_init, *, shallow=True):
     target = parent / relative
     entry = run([*git, "-C", str(parent), "ls-tree", "HEAD", "--",
                  relative]).split()
@@ -164,8 +164,9 @@ def pinned_source(parent, relative, git, allow_init):
     if not (target / ".git").exists():
         if not allow_init:
             raise RuntimeError(f"initialize pinned source first: {target}")
+        depth = ["--depth", "1"] if shallow else ["--no-recommend-shallow"]
         run([*git, "-C", str(parent), "submodule", "update", "--init",
-             "--depth", "1", "--", relative], capture=False)
+             *depth, "--", relative], capture=False)
     top = Path(run([*git, "-C", str(target), "rev-parse",
                     "--show-toplevel"]))
     if not top.samefile(target):

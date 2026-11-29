@@ -211,3 +211,9 @@
 	url = https://github.com/retrochristian5000/GTK-port.git
 	branch = gtk-3-24
 	shallow = true
+
+[submodule "toolchains/pulseaudio"]
+	path = toolchains/pulseaudio
+	url = https://github.com/retrochristian5000/PulseAudio.git
+	branch = master
+	shallow = false

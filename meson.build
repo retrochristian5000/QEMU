@@ -894,9 +894,18 @@ if vde.found() and not cc.links('''
 endif
 
 pulse = not_found
-if not get_option('pa').auto() or (host_os == 'linux' and have_system)
+whp_pulse_prefix = get_option('whp_pulse_prefix')
+if not get_option('pa').auto() or (host_os == 'linux' and have_system) or (whp_pulse_prefix != '' and have_system)
   pulse = dependency('libpulse', version: '>=0.9.13', required: get_option('pa'),
                      method: 'pkg-config')
+  if whp_pulse_prefix != '' and get_option('pa').allowed()
+    if not pulse.found() or pulse.get_variable(pkgconfig: 'prefix') != whp_pulse_prefix
+      error('Selected libpulse does not belong to the managed WHP PulseAudio prefix')
+    endif
+    pulse = declare_dependency(dependencies: pulse,
+                               link_args: ['-Wl,-rpath,' + (whp_pulse_prefix / 'lib')],
+                               version: pulse.version())
+  endif
 endif
 alsa = not_found
 if not get_option('alsa').auto() or (host_os == 'linux' and have_system)
