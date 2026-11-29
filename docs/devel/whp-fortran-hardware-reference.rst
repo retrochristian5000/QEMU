@@ -69,3 +69,25 @@ are arbitrary nontrapping representatives, not new guest instruction
 semantics. Guest frontends remain responsible for architecturally required
 exceptions. Runtime helpers, TCI and JIT backends are not altered or
 validated by this isolated test. No Fortran runtime is linked to QEMU.
+
+SoftFloat significand shifts
+---------------------------
+
+Run the native Fortran comparison::
+
+  python3 scripts/tests/test-softfloat-fortran.py
+
+The oracle independently moves individual bits of a 128-bit integer,
+recording discarded bits for right-shift jamming. The C harness extracts
+shift128Left, shift128Right and shift128RightJamming from the real header
+and runs them with undefined-behavior sanitizer recovery disabled. It
+covers nonnegative counts through INT32_MAX, every single-bit position,
+word boundaries and deterministic random cases. Left shifts of 128 or
+more bits now produce zero instead of executing an oversized host shift.
+Negative shift counts remain outside the helper contract.
+
+The reference complements, not replaces, Berkeley TestFloat and tests/fp.
+It checks significand mechanics, not whole floating-point operations,
+IEEE rounding modes, exception flags, target-specific NaN propagation,
+or the reachability of oversized shifts in a guest instruction. It is
+not linked into the QEMU executable.

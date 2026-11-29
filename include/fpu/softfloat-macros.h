@@ -388,7 +388,7 @@ static inline void shift128Left(uint64_t a0, uint64_t a1, int count,
         *z0Ptr = count == 0 ? a0 : (a0 << count) | (a1 >> (-count & 63));
     } else {
         *z1Ptr = 0;
-        *z0Ptr = a1 << (count - 64);
+        *z0Ptr = count < 128 ? a1 << (count - 64) : 0;
     }
 }
 
