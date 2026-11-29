@@ -64,6 +64,25 @@ Additional information can also be found online via the QEMU website:
 * `<https://wiki.qemu.org/Hosts/W32>`_
 
 
+WHP build dependencies
+----------------------
+
+The WHP fork uses Git submodules to fetch independently maintained projects
+at recorded revisions for build tools, libraries, firmware, and optional
+development and compatibility testing. They are separate source projects,
+not all part of QEMU's own implementation. The QEMU license statement above
+does not relicense their sources. Each dependency retains its own license
+terms, copyright notices, and attribution requirements.
+
+A recorded submodule does not by itself authorize linking, installation,
+bundling, or redistribution. Build-only tools and source references should
+not be included in runtime packages by default. Review each enabled
+dependency and the actual combined or distributed artifacts for license
+compatibility and any required notices or corresponding source. See
+`the WHP dependency ledger <docs/devel/whp-dependency-ledger.rst>`_ for
+the dependency roles and source-fetch policy.
+
+
 Submitting patches
 ==================
 

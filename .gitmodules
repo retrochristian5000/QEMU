@@ -1,3 +1,5 @@
+# Git fetches separate dependency projects at recorded revisions.
+# Their own licenses and notices apply; see docs/devel/whp-dependency-ledger.rst.
 [submodule "roms/seabios"]
 	path = roms/seabios
 	url = https://github.com/retrochristian5000/X86-Firmware.git

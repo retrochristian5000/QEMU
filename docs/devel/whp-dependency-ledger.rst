@@ -18,12 +18,40 @@ A dependency belongs here when it is one of the following:
 * a dependency required by one of the pinned submodules; or
 * a conditional edge whose activation can change build order.
 
+Independent source projects and licensing
+-----------------------------------------
+
+Git submodules are a source acquisition and revision-pinning mechanism.
+The parent records a URL and immutable commit for each separate project.
+Ordinary bootstrap uses the recorded revision; remote branch refreshes
+are explicit development operations. Fetch only the dependency needed by
+the selected build stage. The existence of a gitlink does not imply a
+runtime dependency, ownership of the dependency, or a change in its license.
+
+Classify each dependency by its actual role: build-machine executable or
+generator, source reference or test fixture, linked host library, guest
+firmware, or explicitly bundled runtime artifact. Build-only tools and
+reference sources are not copied into runtime packages by default.
+Where a build tool generates material included in a shipped artifact,
+review the license of that generated output as well.
+
+Keep upstream notices, license texts and source histories in their
+respective repositories, and retain required notices and source offers
+with any distribution. Review the exact revisions, file-specific terms,
+linkage, generated output and packaging before releasing a combined
+artifact. Separate repositories and on-demand Git checkout do not
+waive license obligations. A release requiring unresolved compatibility
+must not be published until the issue is resolved; obtain qualified
+license advice when necessary.
+
 Apple Libc source reference (optional)
 -------------------------------------
 
 The independently maintained Apple Libc fork is recorded at
 ``toolchains/apple-libc``, initially pinned to
 ``71bbe350ab79eef58113991d817ccc6165061a64`` (Libc-1752.100.10).
+The current pin includes the independently tested radix-64 arithmetic
+correction at ``32e683b7c3f88fb8982c1a052be8e1c79d91b1d0``.
 It is a source reference for Darwin ABI, headers and libc implementation
 research, not an admitted host runtime or a QEMU guest dependency.
 Normal builds do not initialize this optional source tree. Fetch the
@@ -39,8 +67,12 @@ local changes and attached development branches.
 The fork contains ``APPLE_LICENSE`` (APSL 2.0); individual files may carry
 other notices. Keep its source, modifications, copyright notices and
 licensing in the separate repository. Submodule separation is source
-organization, not an exemption from either license. Do not copy the
-covered code into QEMU, include it in QEMU distribution artifacts, or
+organization, not an exemption from either license. The Free Software
+Foundation considers APSL 2.0 incompatible with the GPL; see
+https://www.gnu.org/philosophy/apsl.html. This is a compatibility concern
+requiring review, not a determination that all uses of the fork are
+prohibited. Do not copy the covered code into QEMU, include it in QEMU
+distribution artifacts, or
 link an independently built replacement into QEMU without an explicit
 license and compatibility review. Preserve any applicable source
 availability and notice obligations when externally deploying covered code.
