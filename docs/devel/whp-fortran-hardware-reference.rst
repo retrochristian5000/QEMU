@@ -26,3 +26,23 @@ from the fractional PIT tick relative to the current/load epoch, avoiding
 an intermediate unbounded nanosecond conversion. Other numerical devices
 can adopt a separate reference as warranted without linking Fortran into
 the QEMU executable.
+
+X86 timestamp counter (TSC)
+---------------------------
+
+Run the optional native Fortran comparison::
+
+  python3 scripts/tests/test-x86-tcg-tsc.py
+  python3 scripts/tests/test-tsc-fortran.py
+
+The reference uses wide integers to compute floor(elapsed_ns * kHz /
+1000000), modulo 2**64, and the RDTSC offset and EDX:EAX result.
+It extracts both C helpers and supplies synthetic clock values. It covers
+configured frequencies, unconfigured/non-TCG fallback, high frequencies,
+clock bounds, fractional ticks, unsigned wraparound and offset addition.
+A negative elapsed virtual-clock value is treated as outside the valid
+clock domain and clamped to zero for configured TCG scaling only. This
+is a defensive policy, not a claim that normal VM clocks go negative.
+No changes are made to the historical fallback source, migration format,
+MSR handling, instruction permission checks or nested virtualization.
+The synthetic test does not measure host scheduling or guest clock drift.

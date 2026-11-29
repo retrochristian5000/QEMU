@@ -37,7 +37,10 @@
 uint64_t cpu_get_tsc(CPUX86State *env)
 {
     if (tcg_enabled() && env->tsc_khz > 0) {
-        uint64_t ns = cpus_get_virtual_clock();
+        int64_t clock_ns = cpus_get_virtual_clock();
+        /* Elapsed VM time cannot precede its zero origin. Do not turn a
+         * negative clock value into a large unsigned tick count. */
+        uint64_t ns = clock_ns > 0 ? clock_ns : 0;
         uint64_t khz = env->tsc_khz;
 
         /*

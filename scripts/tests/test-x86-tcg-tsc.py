@@ -54,6 +54,12 @@ int main(void)
     now = 5;
     assert(cpu_get_tsc(&cpu[0]) == 1);
 
+    /* Negative virtual time is outside the elapsed-clock domain. */
+    now = -1;
+    assert(cpu_get_tsc(&cpu[0]) == 0);
+    now = INT64_MIN;
+    assert(cpu_get_tsc(&cpu[0]) == 0);
+
     /* Unconfigured frequency retains the historical tick source. */
     cpu[0].tsc_khz = 0;
     assert(cpu_get_tsc(&cpu[0]) == (uint64_t)elapsed);
