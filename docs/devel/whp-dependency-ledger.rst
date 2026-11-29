@@ -1055,8 +1055,13 @@ and QEMU's scripts/bootstrap-native-clang.bash.
   also probes Python3 and retains an old Python2 fallback. Audit forwarding
   the selected QEMU Python as Python3_EXECUTABLE before creating another
   interpreter selection or treating Python2 as required.
-* Apple developer tools: xcrun, sw_vers, SDK and native linker discovery
-  are macOS capabilities supplied by Xcode/CLT. An xcrun seed wrapper may
+* Apple developer tools: xcrun, SDK and native linker discovery
+  are macOS capabilities supplied by Xcode/CLT. System product identity
+  comes from the installed OS via ``/usr/bin/sw_vers -productVersion``
+  with compatibility version reporting disabled, not from Xcode or
+  Clang. The native LLVM bootstrap reports the full system triple and
+  separately constructs its deployment triple from the selected ABI and
+  deployment minimum. An xcrun seed wrapper may
   help maintain coherent identity, but it is not a source-fork dependency.
 * Apple libtool: Darwin compiler-rt includes CMake UseLibtool for archive
   handling. Do not confuse the Apple developer-tool executable with the

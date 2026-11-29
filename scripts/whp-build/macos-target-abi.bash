@@ -13,6 +13,15 @@ macos_system_product_version()
     printf '%s\n' "$version"
 }
 
+# Keep the established major.minor deployment default without losing the
+# full product version in the independent system identity.
+macos_default_deployment_version()
+{
+    local version="$1"
+    [[ "$version" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
 # Construct a macOS triple from the selected process/output ABI and version.
 # The caller supplies either the real OS version or the deployment minimum;
 # neither value is inferred from a compiler's configured target.

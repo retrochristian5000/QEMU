@@ -205,6 +205,10 @@ fi
 
 sanitize_macos_build_environment
 
+# System product identity must precede developer-directory/SDK resolution.
+source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
+host_product_version="$(macos_system_product_version)" || exit 1
+
 # Hygiene removes inherited dependency search paths, including metadata
 # from private libraries built by build.sh. Restore only bootstrap products
 # under this QEMU build tree, with their own install markers and .pc files.
@@ -250,10 +254,7 @@ case "$SDKROOT" in
         ;;
 esac
 
-source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
-host_product_version="$(macos_system_product_version)" || exit 1
-host_deployment_target="$(printf '%s\n' "$host_product_version" |
-    awk -F. '{ print $1 "." ($2 == "" ? 0 : $2) }')"
+host_deployment_target="$(macos_default_deployment_version "$host_product_version")" || exit 1
 
 if ! validate_version "$MACOS_SDK_VERSION"; then
     printf 'error: xcrun returned an invalid macOS SDK version: %s\n' \

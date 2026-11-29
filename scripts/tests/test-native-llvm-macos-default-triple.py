@@ -24,6 +24,22 @@ assert 'macos_native_triple' in block
 assert 'llvm_default_target_triple="$llvm_host_triple"' in block
 
 abi_helpers = (root / 'scripts/whp-build/macos-target-abi.bash').read_text()
+assert 'SYSTEM_VERSION_COMPAT=0 /usr/bin/sw_vers -productVersion' in abi_helpers
+assert s.index('host_product_version="$(macos_system_product_version)"') < s.index(
+    '# WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN')
+for version, expected in (('15.6', '15.6'), ('26.2.1', '26.2'),
+                          ('27.0', '27.0')):
+    result = subprocess.run(
+        ['bash', '-c', abi_helpers + '\nmacos_default_deployment_version "$1"',
+         '--', version], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == expected
+for arch, version in (('arm64', '10.15'), ('arm64e', 'invalid'),
+                      ('unknown', '26.0'), ('arm64', '26.0.1.2')):
+    result = subprocess.run(
+        ['bash', '-c', abi_helpers + '\nmacos_native_triple "$1" "$2"',
+         '--', arch, version], capture_output=True, text=True)
+    assert result.returncode != 0
+
 
 for host_os, arch, version, seed, wanted in [
     ("macos", "arm64", "26.0", "aarch64-apple-darwin25.0.0", "aarch64-apple-macosx26.0"),

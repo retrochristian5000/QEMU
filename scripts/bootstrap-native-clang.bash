@@ -290,6 +290,11 @@ case "$host_os" in
         ;;
 esac
 
+# Capture native system data before selecting any seed compiler or SDK.
+if [[ "$host_os" == macos ]]; then
+    host_product_version="$(macos_system_product_version)" || exit 1
+fi
+
 # WHP_NATIVE_LLVM_PLATFORM_MENU_GUARD_BEGIN
 # The macOS-only ABI/ASan menu settings must never be accepted as no-ops on
 # another host. An automatic ASan request remains host-sensitive by design.
@@ -557,7 +562,6 @@ fi
 # WHP_NATIVE_LLVM_SEED_SELECTION_END
 
 if [[ "$host_os" == macos ]]; then
-    host_product_version="$(macos_system_product_version)" || exit 1
     for tool in xcrun; do
         command -v "$tool" >/dev/null 2>&1 || {
             printf 'error: native LLVM macOS dependency not found: %s\n' "$tool" >&2
@@ -572,11 +576,7 @@ if [[ "$host_os" == macos ]]; then
     else
         sdkroot="$(whp_apple_find_sdk)" || exit 1
     fi
-    host_deployment_target="${host_product_version%.*}"
-    if [[ "$host_product_version" == "$host_deployment_target".* &&
-          "$host_deployment_target" != *.* ]]; then
-        host_deployment_target="$host_product_version"
-    fi
+    host_deployment_target="$(macos_default_deployment_version "$host_product_version")" || exit 1
     deployment_target="${MACOSX_DEPLOYMENT_TARGET:-$host_deployment_target}"
     [[ -d "$sdkroot" ]] || {
         printf 'error: native LLVM macOS SDK does not exist: %s\n' "$sdkroot" >&2
