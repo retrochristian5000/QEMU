@@ -424,6 +424,18 @@ static bool tcg_opt_gen_movi(OptContext *ctx, TCGOp *op,
     return tcg_opt_gen_mov(ctx, op, dst, arg_new_constant(ctx, val));
 }
 
+static uint64_t fold_signed_divrem(int64_t x, int64_t y, bool remainder)
+{
+    /* Undefined TCG inputs must not trigger undefined host arithmetic. */
+    if (y == 0) {
+        y = 1;
+    }
+    if (x == INT64_MIN && y == -1) {
+        return remainder ? 0 : (uint64_t)x;
+    }
+    return remainder ? x % y : x / y;
+}
+
 static uint64_t do_constant_folding_2(TCGOpcode op, TCGType type,
                                       uint64_t x, uint64_t y)
 {
@@ -559,11 +571,14 @@ static uint64_t do_constant_folding_2(TCGOpcode op, TCGType type,
         return h64;
 
     case INDEX_op_divs:
-        /* Avoid crashing on divide by zero, otherwise undefined.  */
+        /*
+         * Widen i32 operands before division; the outer folding wrapper
+         * restores the result width. Guard i64 overflow in the helper.
+         */
         if (type == TCG_TYPE_I32) {
-            return (int32_t)x / ((int32_t)y ? : 1);
+            return fold_signed_divrem((int32_t)x, (int32_t)y, false);
         }
-        return (int64_t)x / ((int64_t)y ? : 1);
+        return fold_signed_divrem(x, y, false);
 
     case INDEX_op_divu:
         if (type == TCG_TYPE_I32) {
@@ -573,9 +588,9 @@ static uint64_t do_constant_folding_2(TCGOpcode op, TCGType type,
 
     case INDEX_op_rems:
         if (type == TCG_TYPE_I32) {
-            return (int32_t)x % ((int32_t)y ? : 1);
+            return fold_signed_divrem((int32_t)x, (int32_t)y, true);
         }
-        return (int64_t)x % ((int64_t)y ? : 1);
+        return fold_signed_divrem(x, y, true);
 
     case INDEX_op_remu:
         if (type == TCG_TYPE_I32) {

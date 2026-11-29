@@ -46,3 +46,26 @@ is a defensive policy, not a claim that normal VM clocks go negative.
 No changes are made to the historical fallback source, migration format,
 MSR handling, instruction permission checks or nested virtualization.
 The synthetic test does not measure host scheduling or guest clock drift.
+
+TCG integer constant folding
+----------------------------
+
+Run the host-only numerical reference::
+
+  python3 scripts/tests/test-tcg-fortran.py
+
+The test compares the optimizer's signed and unsigned division/remainder
+switch arms and result-width normalization against a wide-integer Fortran
+oracle. It includes 32/64-bit bounds, upper-bit truncation, sign extension,
+zero divisors, minimum signed values divided by -1, and seeded random inputs.
+The C harness enables UBSan with recovery disabled. The original optimizer
+handled zero divisors but could perform overflowing signed division or
+remainder in the host compiler. The new helper widens i32 operands and
+avoids the unrepresentable i64 quotient.
+
+The TCG operation contract still defines division by zero and signed
+quotient overflow as undefined (see tcg-ops.rst). The chosen folded values
+are arbitrary nontrapping representatives, not new guest instruction
+semantics. Guest frontends remain responsible for architecturally required
+exceptions. Runtime helpers, TCI and JIT backends are not altered or
+validated by this isolated test. No Fortran runtime is linked to QEMU.
