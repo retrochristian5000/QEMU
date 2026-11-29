@@ -153,9 +153,10 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
              mock.patch.object(mod.sys, 'executable', '/usr/bin/python3'):
             marker = mod.marker_text(
                 'revision', '/usr/bin/clang++', 'clang version',
-                '/SDKs/MacOSX.sdk', 'arm64e'
+                '/SDKs/MacOSX.sdk', 'arm64e', producer='producer-id'
             )
         self.assertIn('NINJA_MACOS_ARCH=arm64e\n', marker)
+        self.assertIn('PRODUCER_ID=producer-id\n', marker)
 
 
     def test_arm64e_probe_requires_pointer_auth_and_executable_slice(self):
@@ -253,16 +254,75 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
                  mock.patch.object(mod, 'select_host_sdkroot', return_value='/SDKs/MacOSX.sdk'), \
                  mock.patch.object(mod, 'select_compiler_cache', return_value=''), \
                  mock.patch.object(mod, 'compiler_version', return_value='clang version'), \
+                 mock.patch.object(mod, 'producer_identity', return_value='producer-id'), \
                  mock.patch.object(mod, 'binary_has_macos_arch', return_value=True), \
                  mock.patch.object(mod, 'binary_is_usable', return_value=True), \
                  mock.patch.object(mod, 'select_host_macos_arch') as arch_probe:
                 expected = mod.marker_text(
                     'revision', '/usr/bin/clang++', 'clang version',
-                    '/SDKs/MacOSX.sdk', 'arm64e')
+                    '/SDKs/MacOSX.sdk', 'arm64e', producer='producer-id')
                 (installation / '.whp-ninja-tool').write_text(
                     expected, encoding='utf-8')
                 self.assertEqual(mod.ensure_bundled_ninja(build), binary.resolve())
                 arch_probe.assert_not_called()
+
+
+class NinjaProducerIdentityTests(unittest.TestCase):
+    def test_same_version_compiler_and_sdk_updates_invalidate_identity(self):
+        mod = load_bootstrap_module()
+        with tempfile.TemporaryDirectory(prefix='whp-ninja-producer-') as tmp:
+            root = pathlib.Path(tmp)
+            compiler = root / 'clang++'
+            compiler.write_bytes(b'old compiler')
+            compiler.chmod(0o755)
+            sdk = root / 'MacOSX.sdk'
+            sdk.mkdir()
+            settings = sdk / 'SDKSettings.json'
+            settings.write_text('{"Version":"15.0"}', encoding='utf-8')
+            archiver = root / 'ar'
+            archiver.write_bytes(b'old ar')
+            archiver.chmod(0o755)
+            with mock.patch.dict(os.environ, {'AR_FOR_BUILD': str(archiver)},
+                                 clear=True), \
+                 mock.patch.object(mod.platform, 'system', return_value='Darwin'):
+                def identity():
+                    return mod.producer_identity(str(compiler), str(sdk))
+
+                initial = identity()
+                self.assertEqual(identity(), initial)
+                replacement = root / 'replacement'
+                replacement.write_bytes(b'new compiler')
+                replacement.chmod(0o755)
+                replacement.replace(compiler)
+                changed_compiler = identity()
+                self.assertNotEqual(changed_compiler, initial)
+                settings.write_text('{"Version":"15.1"}', encoding='utf-8')
+                changed_sdk = identity()
+                self.assertNotEqual(changed_sdk, changed_compiler)
+                archiver.write_bytes(b'updated archiver')
+                changed_ar = identity()
+                self.assertNotEqual(changed_ar, changed_sdk)
+                with mock.patch.dict(os.environ, {'MACOSX_DEPLOYMENT_TARGET': '15.0'}):
+                    self.assertNotEqual(identity(), changed_ar)
+                with mock.patch.dict(os.environ, {'DEVELOPER_DIR': '/another/Xcode'}):
+                    self.assertNotEqual(identity(), changed_ar)
+                with mock.patch.dict(os.environ, {'JOBS': '4'}):
+                    self.assertEqual(identity(), changed_ar)
+
+    def test_compiler_cache_launcher_does_not_hide_compiler_replacement(self):
+        mod = load_bootstrap_module()
+        with tempfile.TemporaryDirectory(prefix='whp-ninja-wrapper-') as tmp:
+            root = pathlib.Path(tmp)
+            wrapper = root / 'sccache'
+            compiler = root / 'clang++'
+            for path in (wrapper, compiler):
+                path.write_bytes(b'original')
+                path.chmod(0o755)
+            command = f'{wrapper} {compiler}'
+            with mock.patch.object(mod.platform, 'system', return_value='Linux'):
+                before = mod.producer_identity(command, '')
+                compiler.write_bytes(b'changed compiler')
+                self.assertNotEqual(mod.producer_identity(command, ''), before)
 
 
 class NinjaHostArchiverPathTests(unittest.TestCase):
