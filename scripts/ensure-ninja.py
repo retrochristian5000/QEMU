@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import platform
@@ -21,7 +22,7 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-NINJA_BOOTSTRAP_SCHEMA='5'
+NINJA_BOOTSTRAP_SCHEMA='6'
 
 
 def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
@@ -287,12 +288,74 @@ def compiler_version(command: str) -> str:
     return first
 
 
+def producer_file_identity(path: pathlib.Path) -> dict:
+    """Cheap change detection for a resolved native producer."""
+    actual = path.resolve(strict=True)
+    metadata = actual.stat()
+    return {
+        'path': str(actual),
+        'device': metadata.st_dev,
+        'inode': metadata.st_ino,
+        'size': metadata.st_size,
+        'mtime_ns': metadata.st_mtime_ns,
+        'ctime_ns': metadata.st_ctime_ns,
+    }
+
+
+def producer_identity(cxx: str, sdkroot: str) -> str:
+    """Revalidate producer inputs on every installed-tool cache lookup.
+
+    Do not hash the whole SDK or compiler on every QEMU invocation.
+    SDK settings are small, and file metadata detects ordinary tool updates.
+    """
+    argv = shlex.split(cxx)
+    if not argv:
+        raise RuntimeError('empty host C++ compiler command')
+    tools = argv[:1]
+    if pathlib.Path(argv[0]).name in ('ccache', 'sccache'):
+        if len(argv) < 2:
+            raise RuntimeError('host C++ cache launcher lacks a compiler')
+        tools.append(argv[1])
+    compiler = []
+    for tool in tools:
+        executable = shutil.which(tool)
+        if not executable:
+            raise RuntimeError(f'host C++ tool is not executable: {tool}')
+        compiler.append(producer_file_identity(pathlib.Path(executable)))
+
+    ar = os.environ.get('AR_FOR_BUILD', '')
+    archiver = resolve_build_archiver(ar) if ar else shutil.which('ar')
+    identity = {
+        'compiler': compiler,
+        'archiver': producer_file_identity(pathlib.Path(archiver)) if archiver else None,
+        'python_version': sys.version,
+    }
+    if platform.system() == 'Darwin':
+        identity['developer_dir'] = os.environ.get('DEVELOPER_DIR', '')
+        identity['deployment_target'] = os.environ.get('MACOSX_DEPLOYMENT_TARGET', '')
+        if sdkroot:
+            sdk = pathlib.Path(sdkroot).resolve(strict=True)
+            identity['sdk'] = str(sdk)
+            settings = {}
+            for name in ('SDKSettings.json', 'SDKSettings.plist'):
+                path = sdk / name
+                if path.is_file():
+                    with path.open('rb') as stream:
+                        digest = hashlib.sha256()
+                        for chunk in iter(lambda: stream.read(65536), b''):
+                            digest.update(chunk)
+                    settings[name] = digest.hexdigest()
+            identity['sdk_settings'] = settings
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode('utf-8')).hexdigest()
+
+
 def marker_text(
     revision: str,
     cxx: str,
     cxx_version: str,
     sdkroot: str,
     macos_arch: str = '',
+    *, producer: str,
 ) -> str:
     return (
         f'NINJA_BOOTSTRAP_SCHEMA={NINJA_BOOTSTRAP_SCHEMA}\n'
@@ -303,6 +366,7 @@ def marker_text(
         f'PYTHON={pathlib.Path(sys.executable).resolve()}\n'
         f'CXX={cxx}\n'
         f'CXX_VERSION={cxx_version}\n'
+        f'PRODUCER_ID={producer}\n'
         f'SDKROOT={sdkroot}\n'
         f'NINJA_MACOS_ARCH={macos_arch}\n'
     )
@@ -516,6 +580,7 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
     sdkroot = select_host_sdkroot()
     compiler_cache = select_compiler_cache()
     cxx_version = compiler_version(cxx)
+    producer = producer_identity(cxx, sdkroot)
 
     host_tag = f'{platform.system().lower()}-{platform.machine().lower()}'
     host_tools_root = qemu_build_dir.parent / '.whp-host-tools'
@@ -526,13 +591,15 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
     # On repeated Apple Silicon builds, a matching installed ARM64e Ninja
     # is already a stronger runtime check than another temporary C++ link.
     # This fast path avoids the compiler probe only for auto selection.
-    arm64e_marker = marker_text(revision, cxx, cxx_version, sdkroot, 'arm64e')
+    arm64e_marker = marker_text(revision, cxx, cxx_version, sdkroot, 'arm64e',
+                             producer=producer)
     if cached_auto_arm64e_ninja(binary, marker, arm64e_marker):
         print(f'Reused bundled Ninja: {binary}', file=sys.stderr)
         return binary.resolve()
 
     macos_arch = select_host_macos_arch(cxx, sdkroot)
-    expected_marker = marker_text(revision, cxx, cxx_version, sdkroot, macos_arch)
+    expected_marker = marker_text(revision, cxx, cxx_version, sdkroot, macos_arch,
+                                  producer=producer)
     if (
         marker.is_file()
         and marker.read_text(encoding='utf-8') == expected_marker
@@ -542,6 +609,9 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
         print(f'Reused bundled Ninja: {binary}', file=sys.stderr)
         return binary.resolve()
 
+    if marker.is_file():
+        print('WHP Ninja: cached helper identity or runtime validation changed; '
+              'rebuilding bundled Ninja', file=sys.stderr)
     host_tools_root.mkdir(parents=True, exist_ok=True)
     staging = host_tools_root / f'{final_dir.name}.new.{os.getpid()}'
     shutil.rmtree(staging, ignore_errors=True)
