@@ -509,6 +509,37 @@ def glib_build_flags(cc, cflags, ldflags, setting):
     return normalized, option
 
 
+def darwin_objc(cc, cflags, ldflags):
+    """Use the selected C driver/SDK for GLib's Objective-C framework checks."""
+    if platform.system() != "Darwin":
+        return None, []
+    explicit = os.environ.get("OBJC", "")
+    objc = command(explicit) if explicit else list(cc)
+    flags = [*cflags, *shlex.split(os.environ.get("OBJCFLAGS", ""))]
+    # A separate Objective-C command still needs the architecture and SDK
+    # selectors embedded in the C driver command (not just its CFLAGS).
+    selectors = {}
+    for tokens, key, value in glib_driver_options([*cc, *cflags, *ldflags]):
+        if key is not None and key != "optimization":
+            selectors[key] = (tokens, value)
+    selected = {}
+    for _, key, value in glib_driver_options([*objc, *flags]):
+        if key is None or key == "optimization":
+            continue
+        if (key in selectors and selectors[key][1] != value or
+                key in selected and selected[key] != value):
+            raise RuntimeError(f"managed GLib: conflicting Objective-C {key}: {value!r}")
+        selected[key] = value
+    # Only inherit compile-time selectors here; link-only options stay in
+    # LDFLAGS. If the C command already contains them, do not duplicate them.
+    for tokens, key, value in glib_driver_options([*cc, *cflags]):
+        if key is not None and key != "optimization":
+            if key not in selected:
+                flags = [*tokens, *flags]
+                selected[key] = value
+    return objc, flags
+
+
 def bootstrap_with_cache_mode(args, cache_mode):
     if platform.system() not in ("Linux", "Darwin"):
         raise RuntimeError("managed GLib supports native Linux and macOS")
@@ -548,6 +579,10 @@ def bootstrap_with_cache_mode(args, cache_mode):
         profile += ("-Doptimization=" + optimization,)
         print(f"WHP GLib: Meson optimization level: {optimization}", file=sys.stderr)
 
+    objc, objc_flags = darwin_objc(cc, cflags, ldflags)
+    if objc:
+        validate_managed_flags(objc[1:], "Objective-C compiler command")
+        validate_managed_flags(objc_flags, "Objective-C flags")
     validate_managed_flags(cc[1:], "compiler command")
     validate_managed_flags(consumer_cflags, "CFLAGS/CPPFLAGS/extra CFLAGS")
     validate_managed_flags(consumer_ldflags, "LDFLAGS/extra LDFLAGS")
@@ -569,10 +604,12 @@ def bootstrap_with_cache_mode(args, cache_mode):
         print(f"WHP GLib: selected gettext runtime at {gettext['prefix']}",
               file=sys.stderr)
     identity = {
-        "schema": 10, "gettext": gettext, "source": str(source), "glib": revision, "gvdb": gvdb,
+        "schema": 11, "gettext": gettext, "source": str(source), "glib": revision, "gvdb": gvdb,
         "host": [platform.system(), platform.machine()],
         "tools": [tool_identity(tool)
-                  for tool in (cc, ar, pc, meson, ninja, [sys.executable])],
+                  for tool in (cc, ar, pc, meson, ninja, [sys.executable]) +
+                  ((objc,) if objc else ())],
+        "objc_flags": objc_flags,
         "python": {"version": sys.version, "base_prefix": sys.base_prefix,
                    "prefix": sys.prefix},
         "cflags": cflags, "ldflags": ldflags,
@@ -581,7 +618,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
         "environment": {key: os.environ.get(key, "") for key in (
             "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET",
             "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
-            "CC_LD", "CXX", "CXXFLAGS", "CXX_LD", "OBJC", "OBJCFLAGS",
+            "CC_LD", "CXX", "CXXFLAGS", "CXX_LD", "OBJC", "OBJCFLAGS", "OBJC_LD",
             "OBJCXX", "OBJCXXFLAGS", "PATH", *SEARCH_ENV)},
         "inputs": inputs,
         "artifact_zlib": artifact_zlib,
@@ -605,7 +642,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
         return prepare_cache(args, source, revision, manifest, prefix, work,
                              cc, ar, pc, meson, ninja, cflags, ldflags,
                              consumer_cflags, consumer_ldflags, profile,
-                             run_tests)
+                             run_tests, objc, objc_flags)
 
 
 def record_cache_identity(work, manifest):
@@ -628,7 +665,7 @@ def record_cache_identity(work, manifest):
 
 def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
                   meson, ninja, cflags, ldflags, consumer_cflags,
-                  consumer_ldflags, profile, run_tests):
+                  consumer_ldflags, profile, run_tests, objc, objc_flags):
     marker = prefix / ".whp-glib-bootstrap"
     if marker.is_symlink():
         raise RuntimeError(f"refusing symlinked GLib marker: {marker}")
@@ -655,13 +692,22 @@ def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
         "\nar = " + machine_array(ar) +
         "\npython = " + machine_array([sys.executable]) +
         "\npkg-config = " + machine_array(pc) +
+        ("\nobjc = " + machine_array(objc) if objc else "") +
         "\n[built-in options]\nc_args = " + machine_array(cflags) +
-        "\nc_link_args = " + machine_array(cflags + ldflags) + "\n",
+        "\nc_link_args = " + machine_array(cflags + ldflags) +
+        ("\nobjc_args = " + machine_array(objc_flags) +
+         "\nobjc_link_args = " + machine_array(objc_flags + ldflags)
+         if objc else "") + "\n",
         encoding="utf-8",
     )
     env = pc_environment()
     for key in ("CC", "AR", "CFLAGS", "CPPFLAGS", "LDFLAGS", "DESTDIR"):
         env.pop(key, None)
+    if objc:
+        env.pop("OBJC", None)
+        env.pop("OBJCFLAGS", None)
+        if not env.get("OBJC_LD") and env.get("CC_LD"):
+            env["OBJC_LD"] = env["CC_LD"]
     if len(ninja) != 1:
         raise RuntimeError("Ninja must name one executable")
     env["NINJA"] = ninja[0]

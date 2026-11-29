@@ -366,6 +366,28 @@ class BootstrapTest(unittest.TestCase):
                 self.assertEqual(glib.gettext_provider()["prefix"], str(prefix.resolve()))
                 run.assert_not_called()
 
+    def test_darwin_objc_inherits_native_driver_and_flags(self):
+        cc = ["/tools/clang", "-arch", "arm64", "-isysroot", "/SDK"]
+        flags = ["-mmacosx-version-min=13.0", "-Wall"]
+        with mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+             mock.patch.dict(glib.os.environ, {}, clear=True):
+            self.assertEqual(glib.darwin_objc(cc, flags, []), (cc, flags))
+        with mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+             mock.patch.dict(glib.os.environ, {"OBJC": "/other/clang",
+                                               "OBJCFLAGS": "-g"}, clear=True), \
+             mock.patch.object(glib, "command", side_effect=lambda v: [v]):
+            objc, objcflags = glib.darwin_objc(cc, flags, [])
+            self.assertEqual(objc, ["/other/clang"])
+            self.assertIn("-arch", objcflags)
+            self.assertIn("arm64", objcflags)
+            self.assertIn("/SDK", objcflags)
+            self.assertIn("-g", objcflags)
+            with mock.patch.dict(glib.os.environ, {"OBJCFLAGS": "-arch x86_64"}):
+                with self.assertRaisesRegex(RuntimeError, "Objective-C -arch"):
+                    glib.darwin_objc(cc, flags, [])
+        with mock.patch.object(glib.platform, "system", return_value="Linux"):
+            self.assertEqual(glib.darwin_objc(cc, flags, []), (None, []))
+
     def test_wrap_mode_and_cache_reuse(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -392,13 +414,23 @@ class BootstrapTest(unittest.TestCase):
                 marker = prefix / ".whp-glib-bootstrap"
                 identity = json.loads(marker.read_text())
                 self.assertEqual(identity["inputs"], inputs)
-                self.assertEqual(identity["schema"], 10)
+                self.assertEqual(identity["schema"], 11)
                 self.assertEqual(identity["gettext"], {})
                 self.assertEqual(identity["python"]["version"], glib.sys.version)
                 native = Path(setup[setup.index("--native-file") + 1])
                 self.assertIn("python = " + glib.machine_array([glib.sys.executable]),
                               native.read_text(encoding="utf-8"))
                 self.assertIn([glib.sys.executable], identity["tools"])
+                self.assertIn("objc = ['cc']", native.read_text(encoding="utf-8"))
+                self.assertIn("objc_args = []", native.read_text(encoding="utf-8"))
+                self.assertIn("objc_link_args = []", native.read_text(encoding="utf-8"))
+                with mock.patch.dict(glib.os.environ, {"OBJCFLAGS": "-g"}):
+                    run.reset_mock()
+                    objc_prefix = glib.bootstrap(args)
+                    self.assertNotEqual(objc_prefix, prefix)
+                    objc_setup = run.call_args_list[0].args[0]
+                    objc_native = Path(objc_setup[objc_setup.index("--native-file") + 1])
+                    self.assertIn("objc_args = ['-g']", objc_native.read_text())
                 self.assertEqual(
                     native.with_suffix(".identity.json").read_text(),
                     marker.read_text())

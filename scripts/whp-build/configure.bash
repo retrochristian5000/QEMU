@@ -780,6 +780,10 @@ fi
         printf 'WHP_GLIB_TESTS=%s\n' "${WHP_GLIB_TESTS:-0}"
         printf 'WHP_GLIB_SCCACHE_MODE=%s\n' "${WHP_GLIB_SCCACHE_MODE-inherit}"
         printf 'WHP_GLIB_OPTIMIZATION=%s\n' "${WHP_GLIB_OPTIMIZATION-inherit}"
+        printf 'WHP_GLIB_OBJC=%s\n' "${OBJC:-}"
+        printf 'WHP_GLIB_OBJC_LD=%s\n' "${OBJC_LD:-}"
+        printf 'WHP_GLIB_CC_LD=%s\n' "${CC_LD:-}"
+        printf 'WHP_GLIB_BOOTSTRAP_BLOB=%s\n' "$("${GIT:-git}" -C "$SOURCE_DIR" hash-object scripts/ensure-glib.py)"
         printf 'WHP_ZLIB_PREFIX=%s\n' "${WHP_ZLIB_PREFIX:-}"
         glib_gettext_identity="$("${PYTHON:-python3}" "$SOURCE_DIR/scripts/ensure-glib.py" --gettext-identity)" || return 1
         printf 'WHP_GLIB_GETTEXT_IDENTITY=%s\n' "$glib_gettext_identity"
