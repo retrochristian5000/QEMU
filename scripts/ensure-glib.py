@@ -604,7 +604,10 @@ def bootstrap_with_cache_mode(args, cache_mode):
         profile += ("-Dwhp_gettext_prefix=" + gettext["prefix"],)
         print(f"WHP GLib: selected gettext runtime at {gettext['prefix']}",
               file=sys.stderr)
+    root = Path(args.build_dir).resolve()
+    dep_root = dependency_root(root, args.install_prefix)
     identity = {
+        **dependency_location_identity(root, dep_root, args.install_prefix),
         "schema": 11, "gettext": gettext, "source": str(source), "glib": revision, "gvdb": gvdb,
         "host": [platform.system(), platform.machine()],
         "tools": [tool_identity(tool)
@@ -629,8 +632,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
     }
     manifest = json.dumps(identity, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(manifest.encode()).hexdigest()[:24]
-    root = Path(args.build_dir).resolve()
-    prefix = root / "deps/glib" / key
+    prefix = dep_root / "glib" / key
     work = root / "bootstrap/glib" / key
     for directory in (prefix, work):
         if directory.resolve() != directory:
@@ -644,6 +646,29 @@ def bootstrap_with_cache_mode(args, cache_mode):
                              cc, ar, pc, meson, ninja, cflags, ldflags,
                              consumer_cflags, consumer_ldflags, profile,
                              run_tests, objc, objc_flags)
+
+
+def dependency_root(build_root, install_prefix=""):
+    """Return the private dependency root without creating directories."""
+    if not install_prefix:
+        return build_root / "deps"
+    prefix = Path(install_prefix)
+    if not prefix.is_absolute() or prefix == Path("/") or prefix.resolve() != prefix:
+        raise RuntimeError("managed runtime prefix must be an absolute, non-symlink path other than /")
+    if os.environ.get("DESTDIR"):
+        raise RuntimeError("managed runtime prefix does not support DESTDIR staging")
+    root = prefix / "lib/qemu/whp-deps"
+    if root.resolve() != root:
+        raise RuntimeError(f"refusing symlinked dependency root: {root}")
+    return root
+
+
+def dependency_location_identity(build_root, dep_root, install_prefix):
+    # Keep the default GLib cache key unchanged. In the opt-in layout,
+    # bind the key to its work tree so separate builds do not share a lock.
+    if not install_prefix:
+        return {}
+    return {"dependency_root": str(dep_root), "build_root": str(build_root)}
 
 
 def record_cache_identity(work, manifest):
@@ -755,6 +780,7 @@ def main():
         return 0
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", required=True)
+    parser.add_argument("--install-prefix", default="", help="opt-in final private dependency root")
     parser.add_argument("--mode", required=True, choices=("auto", "1"))
     parser.add_argument("--allow-source-init", action="store_true",
                         help="initialize missing pinned GLib/GVDB sources")

@@ -162,9 +162,10 @@ def bootstrap(args):
     if platform.system() != "Darwin":
         raise RuntimeError("managed GTK currently supports native macOS Quartz only")
     root = Path(args.build_dir).resolve()
+    dep_root = glib.dependency_root(root, args.install_prefix)
     glib_prefix = Path(args.glib_prefix).resolve()
     marker = glib_prefix / ".whp-glib-bootstrap"
-    if (not glib_prefix.is_relative_to(root / "deps/glib") or
+    if (glib_prefix.parent != dep_root / "glib" or
             not marker.is_file() or marker.is_symlink()):
         raise RuntimeError("GTK requires the validated managed GLib installation")
     cc = glib.glib_c_compiler(glib.command(args.cc), os.environ.get("WHP_GLIB_SCCACHE_MODE", "inherit"))
@@ -195,6 +196,7 @@ def bootstrap(args):
                                          glib.command(os.environ.get("GIT", "git")),
                                          args.allow_source_init)
     identity = json.dumps({
+        **glib.dependency_location_identity(root, dep_root, args.install_prefix),
         "schema": 2, "gtk": revision, "source": str(source),
         "gettext": gettext,
         "helper": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
@@ -211,7 +213,7 @@ def bootstrap(args):
                          "CC_LD", "OBJC_LD", "PATH", *glib.SEARCH_ENV)}
     }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
-    prefix, work = root / "deps/gtk" / key, root / "bootstrap/gtk" / key
+    prefix, work = dep_root / "gtk" / key, root / "bootstrap/gtk" / key
     for path in (prefix, work):
         if path.resolve() != path:
             raise RuntimeError(f"refusing symlinked GTK path: {path}")
@@ -259,6 +261,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build-dir", "glib-prefix", "meson", "ninja", "cc", "ar", "pkg-config"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--install-prefix", default="", help="opt-in final private dependency root")
     parser.add_argument("--allow-source-init", action="store_true")
     parser.add_argument("--check-only", action="store_true",
                         help="validate prerequisite providers without building")

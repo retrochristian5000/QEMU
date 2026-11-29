@@ -575,6 +575,10 @@ local host_tag=""
 local meson_gitlink=""
 local glib_source
 local glib_selected_prefix=""
+local glib_expected_root="$BUILD_DIR/deps/glib"
+if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
+    glib_expected_root="$PREFIX/lib/qemu/whp-deps/glib"
+fi
 local glib_cache_missing=0
 
 # BUILD_DIR is persistent state, not scratch space.  Establish ownership before
@@ -584,7 +588,7 @@ whp_configure_validate_build_tree_owner || return 1
 meson_gitlink="$(whp_configure_meson_identity)" || return 1
 if [[ -f "$BUILD_DIR/.whp-glib-provider" ]]; then
     IFS= read -r glib_selected_prefix < "$BUILD_DIR/.whp-glib-provider" || return 1
-    if [[ "$glib_selected_prefix" != "$BUILD_DIR"/deps/glib/* ||
+    if [[ "$glib_selected_prefix" != "$glib_expected_root"/* ||
           ! -f "$glib_selected_prefix/.whp-glib-bootstrap" ||
           ! -f "$glib_selected_prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
         glib_cache_missing=1
@@ -785,6 +789,7 @@ fi
         "${GIT:-git}" -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gtk || return 1
         printf 'WHP_GTK_BOOTSTRAP_BLOB=%s\n' "$("${GIT:-git}" -C "$SOURCE_DIR" hash-object scripts/ensure-gtk.py)" || return 1
     fi
+    printf 'WHP_BOOTSTRAP_RUNTIME_PREFIX=%s\n' "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}"
     printf 'BOOTSTRAP_GLIB=%s\n' "${BOOTSTRAP_GLIB:-0}"
     if [[ "${BOOTSTRAP_GLIB:-0}" != 0 && "${BOOTSTRAP_GLIB:-0}" != n ]]; then
         printf 'WHP_GLIB_TESTS=%s\n' "${WHP_GLIB_TESTS:-0}"

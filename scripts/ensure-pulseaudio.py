@@ -99,9 +99,10 @@ def bootstrap(args):
     if platform.system() != "Darwin":
         raise RuntimeError("managed PulseAudio currently supports native macOS only")
     root = Path(args.build_dir).resolve()
+    dep_root = glib.dependency_root(root, args.install_prefix)
     glib_prefix = Path(args.glib_prefix).resolve()
     marker = glib_prefix / ".whp-glib-bootstrap"
-    if (not glib_prefix.is_relative_to(root / "deps/glib") or
+    if (glib_prefix.parent != dep_root / "glib" or
             not marker.is_file() or marker.is_symlink()):
         raise RuntimeError("PulseAudio requires validated private GLib")
     cc, ar, pc, meson, ninja = (glib.command(x) for x in
@@ -157,6 +158,7 @@ def bootstrap(args):
         raise RuntimeError("PulseAudio needs reachable version tags; initialize full Git history") from exc
     env["GIT_DESCRIBE_FOR_BUILD"] = version
     identity = json.dumps({
+        **glib.dependency_location_identity(root, dep_root, args.install_prefix),
         "schema": 1, "source": str(source), "revision": revision, "version": version,
         "helper": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "glib_helper": hashlib.sha256(Path(glib.__file__).read_bytes()).hexdigest(),
@@ -170,7 +172,7 @@ def bootstrap(args):
                          "CC_LD", "PATH", *glib.SEARCH_ENV)}
     }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
-    prefix, work = root / "deps/pulseaudio" / key, root / "bootstrap/pulseaudio" / key
+    prefix, work = dep_root / "pulseaudio" / key, root / "bootstrap/pulseaudio" / key
     for path in (prefix, work):
         if path.resolve() != path:
             raise RuntimeError(f"refusing symlinked PulseAudio path: {path}")
@@ -219,6 +221,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build-dir", "glib-prefix", "meson", "ninja", "cc", "ar", "pkg-config"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--install-prefix", default="", help="opt-in final private dependency root")
     parser.add_argument("--allow-source-init", action="store_true")
     parser.add_argument("--check-only", action="store_true",
                         help="validate prerequisite providers without building")

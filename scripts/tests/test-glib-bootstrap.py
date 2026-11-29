@@ -19,6 +19,29 @@ spec.loader.exec_module(glib)
 
 
 class BootstrapTest(unittest.TestCase):
+    def test_dependency_root_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build, prefix = root / "build", root / "install"
+            self.assertEqual(glib.dependency_root(build), build / "deps")
+            self.assertEqual(glib.dependency_location_identity(build, build / "deps", ""), {})
+            with mock.patch.dict(glib.os.environ, {"DESTDIR": ""}):
+                selected = glib.dependency_root(build, str(prefix))
+                self.assertEqual(selected, prefix / "lib/qemu/whp-deps")
+                self.assertFalse(prefix.exists())
+                self.assertNotEqual(
+                    glib.dependency_location_identity(build, selected, str(prefix)),
+                    glib.dependency_location_identity(root / "other", selected, str(prefix)))
+                for invalid in ("relative", "/"):
+                    with self.assertRaises(RuntimeError):
+                        glib.dependency_root(build, invalid)
+                prefix.symlink_to(build, target_is_directory=True)
+                with self.assertRaises(RuntimeError):
+                    glib.dependency_root(build, str(prefix))
+            with mock.patch.dict(glib.os.environ, {"DESTDIR": str(root / "stage")}):
+                with self.assertRaises(RuntimeError):
+                    glib.dependency_root(build, str(root / "final"))
+
     def test_signal_diagnostics(self):
         direct = subprocess.CalledProcessError(-signal.SIGSEGV,
                                                ["clang", "file name.c"])
@@ -392,7 +415,7 @@ class BootstrapTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = argparse.Namespace(
-                mode="1", build_dir=str(root), allow_source_init=True,
+                mode="1", build_dir=str(root), install_prefix="", allow_source_init=True,
                 allow_download=True, cc="cc", ar="ar", pkg_config="pkg-config",
                 meson="meson", ninja="ninja", cflags="", ldflags="",
                 consumer_cflags="", consumer_ldflags="",
