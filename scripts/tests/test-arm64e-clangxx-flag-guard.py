@@ -47,7 +47,7 @@ dangerous_flags = (
     "-fno-ptrauth-vtable-pointer-address-discrimination",
     "-fno-ptrauth-vtable-pointer-type-discrimination",
     "-fno-ptrauth-type-info-vtable-pointer-discrimination",
-    "-fno-ptrauth-function-pointer-type-discrimination",
+    "-fptrauth-function-pointer-type-discrimination",
 )
 
 
@@ -84,8 +84,10 @@ for variable in variables:
         result = run_case("arm64", {variable: flag})
         assert result.returncode == 0, (variable, flag, result.stderr)
 
-    result = run_case("arm64e", {variable: prefix + "-fno-omit-frame-pointer"})
-    assert result.returncode == 0, (variable, result.stderr)
+    for compatible_flag in ("-fno-omit-frame-pointer",
+                            "-fno-ptrauth-function-pointer-type-discrimination"):
+        result = run_case("arm64e", {variable: prefix + compatible_flag})
+        assert result.returncode == 0, (variable, compatible_flag, result.stderr)
 
 # No global ban on return-address policy: there are distinct PAC operations.
 # We specifically reject the option that defeats arm64e indirect call ABI.

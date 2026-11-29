@@ -97,10 +97,15 @@ whp_macos_audit_arm64e_codegen_flags()
                         "$variable" "$token" >&2
                     return 1
                     ;;
+                -fptrauth-function-pointer-type-discrimination)
+                    # Clang documents this as a distinct, incompatible ABI.
+                    printf 'error: %s selects a nonstandard ARM64e function-pointer ABI: %s\n' \
+                        "$variable" "$token" >&2
+                    return 1
+                    ;;
                 -fno-ptrauth-vtable-pointer-address-discrimination|\
                 -fno-ptrauth-vtable-pointer-type-discrimination|\
-                -fno-ptrauth-type-info-vtable-pointer-discrimination|\
-                -fno-ptrauth-function-pointer-type-discrimination)
+                -fno-ptrauth-type-info-vtable-pointer-discrimination)
                     # Signed pointers with different discriminators are not
                     # interchangeable across C++ translation units.
                     printf 'error: %s weakens ARM64e C++ pointer authentication: %s\n' \
@@ -358,15 +363,25 @@ whp_select_macos_arch()
             ;;
     esac
 
-    if [[ "$requested" == arm64e ]] &&
-       ! whp_macos_arch_probe_arm64e \
-           "$compiler" "$sdkroot" "$deployment_target"; then
-        printf '%s\n' \
-            'error: requested arm64e, but the selected compiler/SDK/deployment target cannot link it.' \
-            "compiler: $compiler" \
-            "SDK:      $sdkroot" \
-            "target:   $deployment_target" >&2
-        return 1
+    if [[ "$requested" == arm64e ]]; then
+        if ! whp_macos_arch_probe_arm64e \
+                "$compiler" "$sdkroot" "$deployment_target" c no; then
+            printf '%s\n' \
+                'error: requested arm64e, but the selected C compiler cannot link it.' \
+                "compiler: $compiler" \
+                "SDK:      $sdkroot" \
+                "target:   $deployment_target" >&2
+            return 1
+        fi
+        if ! whp_macos_arch_probe_arm64e \
+                "$cxx_compiler" "$sdkroot" "$deployment_target" c++ no; then
+            printf '%s\n' \
+                'error: requested arm64e, but the selected C++ compiler cannot link it.' \
+                "compiler: $cxx_compiler" \
+                "SDK:      $sdkroot" \
+                "target:   $deployment_target" >&2
+            return 1
+        fi
     fi
 
     printf '%s\n' "$requested"

@@ -1059,12 +1059,17 @@ virtual-table function pointers even though ``llvm-objdump`` and
 
 In explicit WHP ``WHP_MACOS_ARCH=arm64e`` builds,
 ``whp_macos_audit_arm64e_codegen_flags`` rejects
-``-fno-ptrauth-calls`` and the related C++ vtable, type-info vtable,
-and function-pointer type-discrimination opt-outs in ``CC``, ``CXX``,
+``-fno-ptrauth-calls`` and the related C++ vtable and type-info vtable
+opt-outs, as well as ``-fptrauth-function-pointer-type-discrimination``, in
+``CC``, ``CXX``,
 ``OBJC``, ``CFLAGS``, ``CXXFLAGS``, ``OBJCFLAGS``,
 ``CPPFLAGS``, and ``LDFLAGS`` before managed flags are appended.
 Even signed pointers become incompatible across translation units if
-their authentication discriminators differ.
+their authentication discriminators differ. Clang documents function-pointer
+type discrimination as a separate ABI; the standard arm64e function-pointer
+schema does not use it. The explicit negative option is therefore compatible
+with this standard policy. Explicit arm64e selection requires both C and C++
+compile/link probes, without executing the probe binaries.
 The ordinary ``arm64`` lane is unaffected. Return-address signing
 policy is separate from this C++ authenticated-indirect-call requirement;
 do not infer that ``-fno-ptrauth-returns`` has the same effects.

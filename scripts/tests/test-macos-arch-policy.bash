@@ -154,12 +154,22 @@ if UBSAN_TEST_SLICES=arm64e whp_macos_verify_ubsan_abi \
 fi
 grep -Fq 'matching compiler-rt UBSan dylib is missing' "$TEST_DIR/ubsan.err"
 
-# Explicit arm64e remains a probe-gated development lane.
+# Explicit arm64e requires both frontends but remains link-only.
 : > "$TEST_COMPILER_LOG"
-selected="$(TEST_ARM64E_SUPPORTED=1 WHP_MACOS_ARCH=arm64e \
-    whp_select_macos_arch "$FAKE_CLANG" /tmp/MacOSX.sdk 15.0 arm64)"
+selected="$(TEST_ARM64E_SUPPORTED=1 TEST_ARM64E_RUNTIME=1 WHP_MACOS_ARCH=arm64e \
+    whp_select_macos_arch "$FAKE_CLANG" /tmp/MacOSX.sdk 15.0 arm64 "$FAKE_CLANG")"
 [[ "$selected" == arm64e ]]
 grep -Fq -- '-arch arm64e' "$TEST_COMPILER_LOG"
+grep -Fq -- '-x c -' "$TEST_COMPILER_LOG"
+grep -Fq -- '-x c++ -' "$TEST_COMPILER_LOG"
+
+if TEST_ARM64E_CXX_SUPPORTED=0 WHP_MACOS_ARCH=arm64e \
+    whp_select_macos_arch "$FAKE_CLANG" /tmp/MacOSX.sdk 15.0 arm64 "$FAKE_CLANG" \
+        >"$TEST_DIR/explicit-cxx.out" 2>"$TEST_DIR/explicit-cxx.err"; then
+    printf 'error: explicit arm64e accepted an incompatible C++ compiler\n' >&2
+    exit 1
+fi
+grep -Fq 'selected C++ compiler cannot link it' "$TEST_DIR/explicit-cxx.err"
 
 # A driver accepting -arch arm64e without the arm64e call-authentication ABI
 # is not a valid compiler for the explicit development lane.
