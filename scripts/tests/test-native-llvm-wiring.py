@@ -658,8 +658,8 @@ assert 'CRITICAL_PATH_TIMES' not in marker_block
 # Native LLVM pool overrides must stay independent of the ABI cache marker.
 assert 'LLVM_COMPILE_JOBS="${NATIVE_LLVM_COMPILE_JOBS-}"' in bootstrap
 assert 'LLVM_TABLEGEN_JOBS="${NATIVE_LLVM_TABLEGEN_JOBS-}"' in bootstrap
-assert '[[ -n "${NATIVE_LLVM_COMPILE_JOBS+x}" ]] || LLVM_COMPILE_JOBS=2' in bootstrap
-assert '[[ -n "${NATIVE_LLVM_TABLEGEN_JOBS+x}" ]] || LLVM_TABLEGEN_JOBS=1' in bootstrap
+assert '[[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=2' in bootstrap
+assert '[[ -n "${NATIVE_LLVM_TABLEGEN_JOBS:-}" ]] || LLVM_TABLEGEN_JOBS=1' in bootstrap
 assert '"-DLLVM_PARALLEL_COMPILE_JOBS=$LLVM_COMPILE_JOBS"' in bootstrap
 assert '"-DLLVM_PARALLEL_TABLEGEN_JOBS=$LLVM_TABLEGEN_JOBS"' in bootstrap
 assert 'if [[ "$pool_jobs" == 0 ]]; then' in bootstrap
@@ -695,10 +695,40 @@ def check_native_pool(host, overrides, expected_output=None):
         assert outcome.stdout.strip() == expected_output
 
 check_native_pool('macos', {}, '2|1')
+check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '', 'NATIVE_LLVM_TABLEGEN_JOBS': ''}, '2|1')
+check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': 'auto', 'NATIVE_LLVM_TABLEGEN_JOBS': 'auto'}, '2|1')
 check_native_pool('linux', {}, 'unlimited|unlimited')
 check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '0', 'NATIVE_LLVM_TABLEGEN_JOBS': '0'}, 'unlimited|unlimited')
 check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '4', 'NATIVE_LLVM_TABLEGEN_JOBS': '2'}, '4|2')
 check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': 'invalid'})
+# Standalone macOS must use the shared budget without changing other hosts.
+standalone_policy = bootstrap.split(
+    '# WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_BEGIN\n', 1
+)[1].split('# WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_END', 1)[0]
+with tempfile.TemporaryDirectory(prefix='whp-llvm-budget-') as tmp:
+    scripts = Path(tmp) / 'scripts'
+    scripts.mkdir()
+    budget = scripts / 'job-budget.py'
+    budget.write_text('print(2)\n', encoding='utf-8')
+    for host, jobs, expected in (
+        ('macos', '', '--parallel 2'),
+        ('macos', '3', '--parallel 3'),
+        ('linux', '', '--parallel'),
+    ):
+        env = dict(os.environ, host_os=host, JOBS=jobs, SOURCE_DIR=tmp,
+                   PYTHON=shutil.which('python3') or 'python3')
+        probe = ('set -euo pipefail\ncmake_parallel_args=(--parallel)\n'
+                 'if [[ -n "$JOBS" ]]; then cmake_parallel_args+=("$JOBS"); fi\n'
+                 + standalone_policy + 'printf "%s\\n" "${cmake_parallel_args[*]}"\n')
+        result = subprocess.run(['bash', '-c', probe], env=env,
+                                capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == expected, result.stderr
+    budget.write_text('print(0)\n', encoding='utf-8')
+    env.update(host_os='macos', JOBS='')
+    result = subprocess.run(['bash', '-c', probe], env=env,
+                            capture_output=True, text=True)
+    assert result.returncode != 0 and 'invalid count' in result.stderr
+
 link_job_policies = (
     (bootstrap, 'NATIVE_LLVM_LINK_JOBS'),
     (i386_bootstrap, 'I386_LLVM_LINK_JOBS'),

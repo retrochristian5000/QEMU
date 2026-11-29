@@ -322,8 +322,8 @@ fi
 # Cap expensive LLVM compile and TableGen work independently of -j and links.
 # Scheduling controls do not affect the installed compiler ABI or cache key.
 if [[ "$host_os" == macos ]]; then
-    [[ -n "${NATIVE_LLVM_COMPILE_JOBS+x}" ]] || LLVM_COMPILE_JOBS=2
-    [[ -n "${NATIVE_LLVM_TABLEGEN_JOBS+x}" ]] || LLVM_TABLEGEN_JOBS=1
+    [[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=2
+    [[ -n "${NATIVE_LLVM_TABLEGEN_JOBS:-}" ]] || LLVM_TABLEGEN_JOBS=1
 fi
 for pool_name in COMPILE TABLEGEN; do
     pool_var="LLVM_${pool_name}_JOBS"
@@ -1920,6 +1920,20 @@ fi
 
 # Rebuild-only tools must not become mandatory dependencies of an installed
 # and validated LLVM toolchain. Preserve the existing CMake/Ninja build graph.
+# WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_BEGIN
+# Direct macOS invocations bypass build.sh's memory-aware job budget.
+# Resolve the same policy only on a cache miss; explicit JOBS still wins.
+if [[ "$host_os" == macos && -z "$JOBS" ]]; then
+    JOBS=$("${PYTHON:-python3}" "$SOURCE_DIR/scripts/job-budget.py" --print-jobs) || exit 1
+    if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+        printf 'error: native LLVM job budget returned an invalid count: %s\n' "$JOBS" >&2
+        exit 1
+    fi
+    cmake_parallel_args=(--parallel "$JOBS")
+    printf 'WHP native LLVM standalone macOS budget: %s jobs\n' "$JOBS" >&2
+fi
+# WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_END
+
 # Obtain one validated independent CMake executable after the installed-toolchain cache miss.
 cmake_cmd=$(/bin/sh "$SOURCE_DIR/seeds/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
