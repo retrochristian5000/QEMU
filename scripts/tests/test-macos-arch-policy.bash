@@ -207,7 +207,7 @@ grep -Fq 'WHP_MACOS_ARCH must be auto, arm64, arm64e, or x86_64' \
 : > "$TEST_COMPILER_LOG"
 selected="$(NATIVE_LLVM_LDFLAG=-fuse-ld=lld \
     TEST_ARM64E_SUPPORTED=1 WHP_MACOS_ARCH=arm64e \
-    whp_select_macos_arch "$FAKE_CLANG" /tmp/MacOSX.sdk 15.0 arm64)"
+    whp_select_macos_arch "$FAKE_CLANG" /tmp/MacOSX.sdk 15.0 arm64 "$FAKE_CLANG")"
 [[ "$selected" == arm64e ]]
 grep -Fq -- '-fuse-ld=lld' "$TEST_COMPILER_LOG"
 
