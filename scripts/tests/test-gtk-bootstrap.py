@@ -20,6 +20,8 @@ class GTKBootstrapTest(unittest.TestCase):
                    for name in ("gtk", "gdk")]
         gtk.check_images(images, glib, prefix)
         with self.assertRaisesRegex(RuntimeError, "foreign glib"):
+            gtk.check_images(images + [str(glib / "lib/qemu/old/lib/libglib-2.0.0.dylib")], glib, prefix)
+        with self.assertRaisesRegex(RuntimeError, "foreign glib"):
             gtk.check_images(images + ["/opt/homebrew/lib/libglib-2.0.0.dylib"], glib, prefix)
         with self.assertRaisesRegex(RuntimeError, "missing"):
             gtk.check_images(images[:-1], glib, prefix)

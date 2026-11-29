@@ -56,7 +56,7 @@ def check_images(images, glib_prefix, gtk_prefix):
             stems = ("lib" + family + "-3", "lib" + family + "-quartz-3") if family in ("gtk", "gdk") else ("lib" + family + "-2.0",)
             if any(path.name.startswith(stem + ".") or path.name.startswith(stem + "-") for stem in stems):
                 prefix = gtk_prefix if family in ("gtk", "gdk") else glib_prefix
-                if not path.resolve().is_relative_to(prefix):
+                if path.resolve().parent != prefix / "lib":
                     raise RuntimeError(f"GTK runtime selected foreign {family}: {path}")
                 required.discard(family)
     if required:
@@ -130,7 +130,7 @@ def check_input_images(images, glib_prefix):
         path = Path(image)
         if any(path.name.startswith("lib" + family + "-2.0.")
                for family in ("glib", "gobject", "gio", "gmodule", "gthread")):
-            if not path.resolve().is_relative_to(glib_prefix):
+            if path.resolve().parent != glib_prefix / "lib":
                 raise RuntimeError(
                     f"GTK prerequisite loads foreign GLib family dylib: {path}; "
                     "rebuild the supporting library against the selected GLib first")
@@ -165,7 +165,7 @@ def bootstrap(args):
     dep_root = glib.dependency_root(root, args.install_prefix)
     glib_prefix = Path(args.glib_prefix).resolve()
     marker = glib_prefix / ".whp-glib-bootstrap"
-    if (glib_prefix.parent != dep_root / "glib" or
+    if (not glib.selected_glib_prefix(dep_root, glib_prefix, args.install_prefix) or
             not marker.is_file() or marker.is_symlink()):
         raise RuntimeError("GTK requires the validated managed GLib installation")
     cc = glib.glib_c_compiler(glib.command(args.cc), os.environ.get("WHP_GLIB_SCCACHE_MODE", "inherit"))
@@ -213,12 +213,17 @@ def bootstrap(args):
                          "CC_LD", "OBJC_LD", "PATH", *glib.SEARCH_ENV)}
     }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
-    prefix, work = dep_root / "gtk" / key, root / "bootstrap/gtk" / key
+    prefix = dep_root if args.install_prefix else dep_root / "gtk" / key
+    work = root / "bootstrap/gtk" / key
     for path in (prefix, work):
         if path.resolve() != path:
             raise RuntimeError(f"refusing symlinked GTK path: {path}")
     work.parent.mkdir(parents=True, exist_ok=True)
-    with glib.cache_lock(work):
+    with glib.dependency_install_lock(work, prefix, root, args.install_prefix):
+        if marker.read_text() != json.loads(identity)["glib"]:
+            raise RuntimeError("managed GLib changed during consumer preparation")
+        if args.install_prefix:
+            glib.claim_runtime_provider(prefix, "gtk", GTK_MODULES)
         glib.record_cache_identity(work, identity)
         stamp = prefix / ".whp-gtk-bootstrap"
         if stamp.is_symlink():
@@ -245,6 +250,8 @@ def bootstrap(args):
                   "--wrap-mode=nofallback", *profile], env=env, capture=False)
         jobs = max(1, int(os.environ.get("JOBS") or min(os.cpu_count() or 1, 8)))
         glib.run([*ninja, "-C", str(work), "-j", str(jobs)], env=env, capture=False)
+        if args.install_prefix:
+            stamp.unlink(missing_ok=True)
         glib.run([*meson, "install", "-C", str(work), "--no-rebuild"], env=env, capture=False)
         validate(pc, cc, cflags, ldflags, glib_prefix, prefix)
         with tempfile.NamedTemporaryFile(mode="w", dir=prefix, delete=False) as tmp:

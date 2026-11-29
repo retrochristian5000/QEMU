@@ -575,10 +575,6 @@ local host_tag=""
 local meson_gitlink=""
 local glib_source
 local glib_selected_prefix=""
-local glib_expected_root="$BUILD_DIR/deps/glib"
-if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
-    glib_expected_root="$PREFIX/lib/qemu/whp-deps/glib"
-fi
 local glib_cache_missing=0
 
 # BUILD_DIR is persistent state, not scratch space.  Establish ownership before
@@ -588,8 +584,12 @@ whp_configure_validate_build_tree_owner || return 1
 meson_gitlink="$(whp_configure_meson_identity)" || return 1
 if [[ -f "$BUILD_DIR/.whp-glib-provider" ]]; then
     IFS= read -r glib_selected_prefix < "$BUILD_DIR/.whp-glib-provider" || return 1
-    if [[ "$glib_selected_prefix" != "$glib_expected_root"/* ||
-          ! -f "$glib_selected_prefix/.whp-glib-bootstrap" ||
+    if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
+        [[ "$glib_selected_prefix" == "${PREFIX%/}" ]] || glib_cache_missing=1
+    else
+        [[ "$glib_selected_prefix" == "$BUILD_DIR"/deps/glib/* ]] || glib_cache_missing=1
+    fi
+    if [[ ! -f "$glib_selected_prefix/.whp-glib-bootstrap" ||
           ! -f "$glib_selected_prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
         glib_cache_missing=1
     fi

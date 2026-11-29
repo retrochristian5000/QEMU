@@ -251,7 +251,7 @@ def probe(pc, cc, cflags, ldflags, prefix=None):
         libs = run([str(binary)], env=env).splitlines()
         if len(libs) != 4:
             raise RuntimeError("GLib loader probe did not identify four libraries")
-        if prefix and any(not Path(lib).resolve().is_relative_to(prefix)
+        if prefix and any(Path(lib).resolve().parent != prefix / "lib"
                           for lib in libs):
             raise RuntimeError(f"GLib loader selected external libraries: {libs}")
 
@@ -632,13 +632,15 @@ def bootstrap_with_cache_mode(args, cache_mode):
     }
     manifest = json.dumps(identity, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(manifest.encode()).hexdigest()[:24]
-    prefix = dep_root / "glib" / key
+    prefix = dep_root if args.install_prefix else dep_root / "glib" / key
     work = root / "bootstrap/glib" / key
     for directory in (prefix, work):
         if directory.resolve() != directory:
             raise RuntimeError(f"refusing symlinked GLib build path: {directory}")
     work.parent.mkdir(parents=True, exist_ok=True)
-    with cache_lock(work):
+    with dependency_install_lock(work, prefix, root, args.install_prefix):
+        if args.install_prefix:
+            claim_runtime_provider(prefix, "glib", MODULES)
         # Retain the exact identity even if setup or compilation fails.
         # Keep it outside the Meson build directory, which may not exist yet.
         record_cache_identity(work, manifest)
@@ -657,18 +659,53 @@ def dependency_root(build_root, install_prefix=""):
         raise RuntimeError("managed runtime prefix must be an absolute, non-symlink path other than /")
     if os.environ.get("DESTDIR"):
         raise RuntimeError("managed runtime prefix does not support DESTDIR staging")
-    root = prefix / "lib/qemu/whp-deps"
-    if root.resolve() != root:
-        raise RuntimeError(f"refusing symlinked dependency root: {root}")
-    return root
+    for name in ("bin", "lib", "lib/pkgconfig", "include", "share", "libexec", "etc"):
+        directory = prefix / name
+        if directory.resolve() != directory:
+            raise RuntimeError(f"refusing symlinked installation directory: {directory}")
+    return prefix
 
 
 def dependency_location_identity(build_root, dep_root, install_prefix):
     # Keep the default GLib cache key unchanged. In the opt-in layout,
-    # bind the key to its work tree so separate builds do not share a lock.
+    # bind the key to its work tree; the prefix itself has a shared lock.
     if not install_prefix:
         return {}
     return {"dependency_root": str(dep_root), "build_root": str(build_root)}
+
+
+@contextmanager
+def dependency_install_lock(work, prefix, build_root, install_prefix):
+    """Serialize the normal-prefix installs across providers and cache keys."""
+    with cache_lock(work):
+        if not install_prefix:
+            yield
+            return
+        prefix.mkdir(parents=True, exist_ok=True)
+        owner = prefix / ".whp-runtime-bootstrap"
+        with cache_lock(owner):
+            record_cache_identity(owner, json.dumps({"build_root": str(build_root)},
+                                                    sort_keys=True) + "\n")
+            yield
+
+
+def claim_runtime_provider(prefix, provider, modules):
+    # A dedicated QEMU prefix may be upgraded by its owning build tree.
+    # Refuse to take over an existing, independently installed provider.
+    claim = prefix / (".whp-runtime-" + provider)
+    record = claim.with_name(claim.name + ".identity.json")
+    if not record.exists() and not record.is_symlink():
+        for module in modules:
+            pc = prefix / "lib/pkgconfig" / (module + ".pc")
+            if pc.exists() or pc.is_symlink():
+                raise RuntimeError(f"refusing to overwrite unmanaged provider: {pc}")
+    record_cache_identity(claim, json.dumps({"provider": provider}) + "\n")
+
+
+def selected_glib_prefix(dep_root, glib_prefix, install_prefix):
+    if install_prefix:
+        return glib_prefix == dep_root
+    return glib_prefix.parent == dep_root / "glib"
 
 
 def record_cache_identity(work, manifest):
@@ -753,6 +790,8 @@ def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
              "--print-errorlogs", "--num-processes", str(jobs),
              "atomic", "thread", "convert", "regex", "closure", "signals"],
              env=env, capture=False)
+    if args.install_prefix:
+        marker.unlink(missing_ok=True)
     run([*meson, "install", "-C", str(work), "--no-rebuild"],
         env=env, capture=False)
     probe(pc, cc, consumer_cflags, consumer_ldflags, prefix)

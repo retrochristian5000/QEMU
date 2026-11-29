@@ -27,7 +27,9 @@ class BootstrapTest(unittest.TestCase):
             self.assertEqual(glib.dependency_location_identity(build, build / "deps", ""), {})
             with mock.patch.dict(glib.os.environ, {"DESTDIR": ""}):
                 selected = glib.dependency_root(build, str(prefix))
-                self.assertEqual(selected, prefix / "lib/qemu/whp-deps")
+                self.assertEqual(selected, prefix)
+                self.assertTrue(glib.selected_glib_prefix(selected, prefix, str(prefix)))
+                self.assertFalse(glib.selected_glib_prefix(selected, prefix / "other", str(prefix)))
                 self.assertFalse(prefix.exists())
                 self.assertNotEqual(
                     glib.dependency_location_identity(build, selected, str(prefix)),
@@ -41,6 +43,28 @@ class BootstrapTest(unittest.TestCase):
             with mock.patch.dict(glib.os.environ, {"DESTDIR": str(root / "stage")}):
                 with self.assertRaises(RuntimeError):
                     glib.dependency_root(build, str(root / "final"))
+
+    def test_shared_prefix_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            prefix = root / "install"
+            work = root / "work"
+            with glib.dependency_install_lock(work, prefix, root, str(prefix)):
+                pc = prefix / "lib/pkgconfig/glib-2.0.pc"
+                pc.parent.mkdir(parents=True)
+                pc.write_text("unmanaged")
+                with self.assertRaisesRegex(RuntimeError, "unmanaged provider"):
+                    glib.claim_runtime_provider(prefix, "glib", glib.MODULES)
+                pc.unlink()
+                glib.claim_runtime_provider(prefix, "glib", glib.MODULES)
+                pc.write_text("managed")
+                glib.claim_runtime_provider(prefix, "glib", glib.MODULES)
+                with self.assertRaisesRegex(RuntimeError, "already being prepared"):
+                    with glib.dependency_install_lock(root / "other", prefix, root, str(prefix)):
+                        pass
+            with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
+                with glib.dependency_install_lock(work, prefix, root / "different", str(prefix)):
+                    pass
 
     def test_signal_diagnostics(self):
         direct = subprocess.CalledProcessError(-signal.SIGSEGV,

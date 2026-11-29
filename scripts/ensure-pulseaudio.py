@@ -62,7 +62,10 @@ def check_images(images, glib_prefix, pulse_prefix):
                        "libgmodule-2.0", "libgthread-2.0"):
             if path.name.startswith(family + ".") or path.name.startswith(family + "-"):
                 prefix = pulse_prefix if family.startswith("libpulse") else glib_prefix
-                if not path.resolve().is_relative_to(prefix):
+                allowed = {prefix / "lib"}
+                if family == "libpulsecommon":
+                    allowed.add(prefix / "lib/pulseaudio")
+                if path.resolve().parent not in allowed:
                     raise RuntimeError(f"foreign runtime library {family}: {path}")
                 required.discard(family)
                 break
@@ -102,7 +105,7 @@ def bootstrap(args):
     dep_root = glib.dependency_root(root, args.install_prefix)
     glib_prefix = Path(args.glib_prefix).resolve()
     marker = glib_prefix / ".whp-glib-bootstrap"
-    if (glib_prefix.parent != dep_root / "glib" or
+    if (not glib.selected_glib_prefix(dep_root, glib_prefix, args.install_prefix) or
             not marker.is_file() or marker.is_symlink()):
         raise RuntimeError("PulseAudio requires validated private GLib")
     cc, ar, pc, meson, ninja = (glib.command(x) for x in
@@ -172,12 +175,17 @@ def bootstrap(args):
                          "CC_LD", "PATH", *glib.SEARCH_ENV)}
     }, sort_keys=True, indent=2) + "\n"
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
-    prefix, work = dep_root / "pulseaudio" / key, root / "bootstrap/pulseaudio" / key
+    prefix = dep_root if args.install_prefix else dep_root / "pulseaudio" / key
+    work = root / "bootstrap/pulseaudio" / key
     for path in (prefix, work):
         if path.resolve() != path:
             raise RuntimeError(f"refusing symlinked PulseAudio path: {path}")
     work.parent.mkdir(parents=True, exist_ok=True)
-    with glib.cache_lock(work):
+    with glib.dependency_install_lock(work, prefix, root, args.install_prefix):
+        if marker.read_text() != json.loads(identity)["glib"]:
+            raise RuntimeError("managed GLib changed during consumer preparation")
+        if args.install_prefix:
+            glib.claim_runtime_provider(prefix, "pulseaudio", MODULES)
         glib.record_cache_identity(work, identity)
         stamp = prefix / ".whp-pulse-bootstrap"
         if stamp.is_symlink():
@@ -204,6 +212,8 @@ def bootstrap(args):
                   "--wrap-mode=nodownload", *profile], env=env, capture=False)
         jobs = max(1, int(os.environ.get("JOBS") or min(os.cpu_count() or 1, 8)))
         glib.run([*ninja, "-C", str(work), "-j", str(jobs)], env=env, capture=False)
+        if args.install_prefix:
+            stamp.unlink(missing_ok=True)
         glib.run([*meson, "install", "-C", str(work), "--no-rebuild"], env=env, capture=False)
         validate(pc, cc, cflags, ldflags, env, glib_prefix, prefix)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",

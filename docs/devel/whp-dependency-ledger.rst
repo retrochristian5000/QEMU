@@ -308,7 +308,7 @@ absolute, writable QEMU install prefix, set
 ``WHP_BOOTSTRAP_RUNTIME_PREFIX=1`` in the environment before invoking
 ``build.sh`` (with the desired prefix configured), or before running
 ``configure --prefix=/absolute/path``. The three managed providers instead
-install directly under ``PREFIX/lib/qemu/whp-deps/<provider>/<identity>``.
+install directly into the normal ``PREFIX/lib``, ``PREFIX/bin``,\n``PREFIX/include`` and ``PREFIX/share`` directories. The cache identity\nand intermediate build directories remain under ``BUILD_DIR/bootstrap``.
 Only enabled providers are built. GTK and PulseAudio still consume the
 validated managed GLib, not a system copy. Existing source pins and loader
 probes are preserved. The default layout is unchanged.
@@ -319,9 +319,9 @@ cross/static builds, or a symlinked prefix. Use a user-writable location;
 do not elevate privileges for the bootstrap. It is not a relocatable
 bundle, does not package system or Homebrew dependencies, and does not
 copy build-only tools into the final prefix. Keep the prefix outside the
-build directory if it must survive removal of the latter. Old hashed
-provider directories are not automatically removed, since previous QEMU
-binaries may still use them. Distribution licensing remains the
+build directory if it must survive removal of the latter. Use a dedicated
+QEMU prefix: a single build tree owns the shared\ninstallation, and provider upgrades replace the installed version in place.\nExisting unmanaged provider pkg-config files are rejected. This is not a\ngeneral package manager or a complete collision/rollback mechanism. Old\nhashed provider directories from the previous layout are not removed.
+Distribution licensing remains the
 distributor's responsibility.
 
 Optional Bash in the final QEMU installation prefix

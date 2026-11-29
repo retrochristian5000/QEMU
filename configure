@@ -2215,7 +2215,7 @@ if test "$skip_meson" = no; then
   meson_option_add "-Dwhp_gtk_prefix=$whp_gtk_prefix"
   meson_option_add "-Dwhp_pulse_prefix=$whp_pulse_prefix"
   if test -n "$whp_glib_prefix" || test -f .whp-glib-provider; then
-    whp_glib_pc_path=$($python -c 'import os,sys; print(repr([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))' "$whp_glib_prefix" "$whp_gtk_prefix" "$whp_pulse_prefix") ||
+    whp_glib_pc_path=$($python -c 'import os,sys; print(repr(list(dict.fromkeys([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))))' "$whp_glib_prefix" "$whp_gtk_prefix" "$whp_pulse_prefix") ||
       error_exit "Could not construct managed GLib pkg-config path"
     meson_option_add "-Dpkg_config_path=$whp_glib_pc_path"
     # Meson otherwise retains dependency objects from a previous provider.
