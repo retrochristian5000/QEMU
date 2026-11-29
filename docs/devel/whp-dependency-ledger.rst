@@ -18,6 +18,40 @@ A dependency belongs here when it is one of the following:
 * a dependency required by one of the pinned submodules; or
 * a conditional edge whose activation can change build order.
 
+Apple Libc source reference (optional)
+-------------------------------------
+
+The independently maintained Apple Libc fork is recorded at
+``toolchains/apple-libc``, initially pinned to
+``71bbe350ab79eef58113991d817ccc6165061a64`` (Libc-1752.100.10).
+It is a source reference for Darwin ABI, headers and libc implementation
+research, not an admitted host runtime or a QEMU guest dependency.
+Normal builds do not initialize this optional source tree. Fetch the
+recorded revision explicitly when needed::
+
+  git submodule update --init --checkout -- toolchains/apple-libc
+  git -C toolchains/apple-libc rev-parse HEAD
+
+Use the parent gitlink rather than an arbitrary branch tip. The existing
+submodule reconciliation policy applies to initialized checkouts; preserve
+local changes and attached development branches.
+
+The fork contains ``APPLE_LICENSE`` (APSL 2.0); individual files may carry
+other notices. Keep its source, modifications, copyright notices and
+licensing in the separate repository. Submodule separation is source
+organization, not an exemption from either license. Do not copy the
+covered code into QEMU, include it in QEMU distribution artifacts, or
+link an independently built replacement into QEMU without an explicit
+license and compatibility review. Preserve any applicable source
+availability and notice obligations when externally deploying covered code.
+
+This registration does not change SDKROOT, compiler include or link flags,
+bootstrap ordering, installation, dyld configuration, or system libraries.
+Darwin Libc is only one component of LibSystem; other runtime components,
+kernel interfaces, SDK headers and ARM64e ABI requirements remain.
+A future experimental build needs a private prefix and independent
+compile/link/runtime verification before it can be admitted as a provider.
+
 Experimental libsamplerate playback
 -----------------------------------
 

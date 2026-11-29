@@ -195,3 +195,9 @@
 	path = tests/whp-drivers
 	url = https://github.com/retrochristian5000/WHP-Drivers.git
 	shallow = true
+
+[submodule "toolchains/apple-libc"]
+	path = toolchains/apple-libc
+	url = https://github.com/retrochristian5000/Apple-Libc.git
+	branch = main
+	shallow = true
