@@ -124,6 +124,18 @@ or change guest disk buffers.
 
 Regression coverage: ``python3 scripts/tests/test-ninja-macos-host-compiler.py``.
 
+Ninja dependency-log integrity
+------------------------------
+
+The pinned Ninja fork checks nonempty GCC-style depfile output names against
+all outputs declared by the edge, after canonicalizing the paths. A foreign
+output rejects the command result before recording its dependencies or
+releasing downstream work. Multi-output edges may still name only one of
+their declared outputs, and GCC -MP phony header rules remain supported.
+This check does not infer missing first-build generator edges or invalidate
+previously recorded dependency logs automatically. Use Ninja's missingdeps
+tool to audit generated-file ordering after a successful build.
+
 LLVM precompiled headers with sccache
 -------------------------------------
 
