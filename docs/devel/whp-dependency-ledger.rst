@@ -1470,8 +1470,9 @@ The recorded ``toolchains/glib`` gitlink points at the editable WHP
 itself as GLib 2.89.3 (development series), with Meson >= 1.4.0 and a
 C11-capable host compiler. QEMU's ``meson.build`` independently requires
 ``glib-2.0 >= 2.66.0``. The optional ``scripts/ensure-glib.py`` stage runs
-from configure after the final native compiler, SDK, Python, Meson and
-Ninja are selected. The default remains ``BOOTSTRAP_GLIB=0`` (installed
+from configure as an independent host-library stage after the final native
+compiler, SDK, Python, Meson and Ninja are selected, but before QEMU Meson
+machine-file generation and DTC reconciliation. The default remains ``BOOTSTRAP_GLIB=0`` (installed
 provider); ``auto`` keeps a usable installed provider and otherwise builds
 the fork; ``1`` explicitly selects the fork and fails if it cannot be built.
 
@@ -1567,7 +1568,14 @@ from generic repository search alone.
 
 The managed fallback is ordered **after** independent Git/compiler/SDK,
 Meson/Ninja/Python and artifact zlib, but **before** QEMU's own Meson
-dependency probe. It uses the selected Meson, including the configure
+machine-file generation, DTC preparation and dependency probes.
+The currently independent SDL3, JACK and libisofs bootstrap stages do not
+consume the private GLib prefix. If a source-built GTK or PulseAudio
+GLib main-loop adapter is added, it must be scheduled after the selected
+GLib provider and consume its matching pkg-config metadata; do not make
+that adapter a prerequisite of GLib. The existing installed GTK provider
+is independent and an explicitly forced private GLib plus explicit GTK
+is rejected before the Bash frontend's GTK probe. It uses the selected Meson, including the configure
 ``pyvenv`` when that provider was explicitly chosen. The shared GLib
 installation lives under ``BUILD_DIR/deps/glib/<identity>``; no global
 installation is performed. The helper checks package origin, generated

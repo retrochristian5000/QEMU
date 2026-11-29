@@ -112,6 +112,16 @@ whp_apply_qemu_diagnostics
 if [[ "$HOST_OS" == Darwin ]]; then
     whp_refresh_macos_dependency_identity
 fi
+# Explicit system GTK cannot consume the private GLib provider. Fail before
+# GTK's transitive GLib probes rather than discovering the conflict in Meson.
+if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then
+    case "${BOOTSTRAP_GLIB:-0}" in
+        1|y)
+            printf '%s\n' 'error: MACOS_ENABLE_GTK=1 conflicts with BOOTSTRAP_GLIB=1; select installed GLib or disable GTK' >&2
+            exit 1
+            ;;
+    esac
+fi
 if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then
     source "$SOURCE_DIR/scripts/macos-gtk-environment.bash"
     "$WHP_BUILD_BASH" --noprofile --norc \

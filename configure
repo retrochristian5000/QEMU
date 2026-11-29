@@ -1925,6 +1925,38 @@ if test "$skip_meson" = no; then
       ;;
     *) error_exit "WHP_CLANG_VERBOSE must be 0 or 1" ;;
   esac
+  # Independent host-library stage: the final native compiler, SDK,
+  # Python, Meson and Ninja are now selected. Complete GLib before
+  # constructing the QEMU Meson graph or preparing its DTC subproject.
+  # Do not export private GLib to unrelated firmware or seed-tool builds.
+  whp_glib_policy="${BOOTSTRAP_GLIB:-0}"
+  case "$whp_glib_policy" in
+    y) whp_glib_policy=1 ;;
+    n) whp_glib_policy=0 ;;
+    0|1|auto) ;;
+    *) error_exit "BOOTSTRAP_GLIB must be 0, 1, or auto" ;;
+  esac
+  whp_glib_prefix=
+  if test "$whp_glib_policy" != 0; then
+    if test "$cross_compile" = yes || test "$static" = yes; then
+      error_exit "Managed GLib currently requires a native shared-library QEMU build; use BOOTSTRAP_GLIB=0 for cross/static builds"
+    fi
+    echo "WHP host-library stage: GLib (policy=$whp_glib_policy)" >&2
+    whp_glib_init=
+    whp_glib_download=
+    if test "$download" = enabled; then
+      whp_glib_init=--allow-source-init
+      whp_glib_download=--allow-download
+    fi
+    whp_glib_prefix=$($python "$source_path/scripts/ensure-glib.py" \
+      --build-dir "$PWD" --mode "$whp_glib_policy" $whp_glib_init \
+      $whp_glib_download \
+      --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
+      --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
+      --ldflags="$LDFLAGS" --consumer-cflags="$EXTRA_CFLAGS" \
+      --consumer-ldflags="$EXTRA_LDFLAGS") || error_exit "Managed GLib preparation failed"
+  fi
+
   cross="config-meson.cross.new"
   meson_quote() {
     test $# = 0 && return
@@ -2098,34 +2130,6 @@ if test "$skip_meson" = no; then
     unset dtc_prefetch
   fi
 
-  # GLib is a host library. Use the already selected native compiler,
-  # SDK, Python, Meson and Ninja, not the firmware/guest toolchain.
-  whp_glib_policy="${BOOTSTRAP_GLIB:-0}"
-  case "$whp_glib_policy" in
-    y) whp_glib_policy=1 ;;
-    n) whp_glib_policy=0 ;;
-    0|1|auto) ;;
-    *) error_exit "BOOTSTRAP_GLIB must be 0, 1, or auto" ;;
-  esac
-  whp_glib_prefix=
-  if test "$whp_glib_policy" != 0; then
-    if test "$cross_compile" = yes || test "$static" = yes; then
-      error_exit "Managed GLib currently requires a native shared-library QEMU build; use BOOTSTRAP_GLIB=0 for cross/static builds"
-    fi
-    whp_glib_init=
-    whp_glib_download=
-    if test "$download" = enabled; then
-      whp_glib_init=--allow-source-init
-      whp_glib_download=--allow-download
-    fi
-    whp_glib_prefix=$($python "$source_path/scripts/ensure-glib.py" \
-      --build-dir "$PWD" --mode "$whp_glib_policy" $whp_glib_init \
-      $whp_glib_download \
-      --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
-      --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
-      --ldflags="$LDFLAGS" --consumer-cflags="$EXTRA_CFLAGS" \
-      --consumer-ldflags="$EXTRA_LDFLAGS") || error_exit "Managed GLib preparation failed"
-  fi
   # Persist the selected search path as a Meson option, not merely an
   # environment variable (which an existing Meson cache can ignore).
   meson_option_add "-Dwhp_glib_prefix=$whp_glib_prefix"

@@ -350,8 +350,14 @@ configure = (ROOT / "configure").read_text(encoding="utf-8")
 if not (configure.index('meson="$python $source_path/toolchains/meson/meson.py"') <
         configure.index('ninja=$(command -v "$c")') <
         configure.index("scripts/ensure-glib.py") <
+        configure.index('cross="config-meson.cross.new"') <
+        configure.index("scripts/ensure-dtc-subproject.py") <
         configure.index("eval run_meson $meson_reconfigure $meson_options")):
-    raise SystemExit("error: expected Meson/Ninja -> GLib -> QEMU Meson setup")
+    raise SystemExit("error: expected Meson/Ninja -> GLib -> QEMU machine files/DTC -> Meson setup")
+builder = (ROOT / "builder.bash").read_text(encoding="utf-8")
+if not (builder.index("MACOS_ENABLE_GTK=1 conflicts with BOOTSTRAP_GLIB=1") <
+        builder.index('source "$SOURCE_DIR/scripts/macos-gtk-environment.bash"')):
+    raise SystemExit("error: forced private GLib/GTK conflict must fail before GTK probes")
 config_stage = (ROOT / "scripts/whp-build/configure.bash").read_text(encoding="utf-8")
 require(config_stage, "WHP_GLIB_TESTS=%s", "GLib diagnostic configure identity")
 require(config_stage, "WHP_ZLIB_PREFIX=%s", "artifact zlib configure identity")
