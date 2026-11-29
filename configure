@@ -1936,6 +1936,18 @@ if test "$skip_meson" = no; then
     0|1|auto) ;;
     *) error_exit "BOOTSTRAP_GLIB must be 0, 1, or auto" ;;
   esac
+  whp_gtk_policy="${BOOTSTRAP_GTK:-0}"
+  whp_pulse_policy="${BOOTSTRAP_PULSEAUDIO:-0}"
+  for whp_consumer_policy in "$whp_gtk_policy" "$whp_pulse_policy"; do
+    case "$whp_consumer_policy" in
+      0|n) ;;
+      1|y)
+        test "$host_os" = darwin || error_exit "Managed GTK/PulseAudio requires macOS"
+        test "$whp_glib_policy" = 1 || error_exit "Managed GTK/PulseAudio requires BOOTSTRAP_GLIB=1"
+        ;;
+      *) error_exit "BOOTSTRAP_GTK and BOOTSTRAP_PULSEAUDIO must be 0 or 1" ;;
+    esac
+  done
   whp_glib_prefix=
   if test "$whp_glib_policy" != 0; then
     if test "$cross_compile" = yes || test "$static" = yes; then
@@ -1957,6 +1969,26 @@ if test "$skip_meson" = no; then
       --consumer-ldflags="$EXTRA_LDFLAGS") || error_exit "Managed GLib preparation failed"
   fi
 
+  # Resolve all requested consumer inputs before spending CPU on either
+  # library. GTK and PulseAudio are siblings, not dependencies of each other.
+  whp_glib_consumer() {
+    whp_consumer_script=$1
+    shift
+    $python "$source_path/scripts/$whp_consumer_script" \
+      --build-dir "$PWD" --glib-prefix "$whp_glib_prefix" $whp_glib_init \
+      --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
+      --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
+      --ldflags="$LDFLAGS" "$@"
+  }
+  case "$whp_gtk_policy" in
+    1|y) whp_glib_consumer ensure-gtk.py --check-only ||
+      error_exit "GTK prerequisite validation failed" ;;
+  esac
+  case "$whp_pulse_policy" in
+    1|y) whp_glib_consumer ensure-pulseaudio.py --check-only ||
+      error_exit "PulseAudio prerequisite validation failed" ;;
+  esac
+
   # GTK is a consumer, never a prerequisite of GLib.
   whp_gtk_prefix=
   case "${BOOTSTRAP_GTK:-0}" in
@@ -1965,11 +1997,7 @@ if test "$skip_meson" = no; then
       test "$host_os" = darwin || error_exit "Managed GTK requires macOS"
       test -n "$whp_glib_prefix" || error_exit "Managed GTK requires validated private GLib (BOOTSTRAP_GLIB=1)"
       echo "WHP host-library stage: GTK (after GLib)" >&2
-      whp_gtk_prefix=$($python "$source_path/scripts/ensure-gtk.py" \
-        --build-dir "$PWD" --glib-prefix "$whp_glib_prefix" $whp_glib_init \
-        --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
-        --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
-        --ldflags="$LDFLAGS") || error_exit "Managed GTK preparation failed"
+      whp_gtk_prefix=$(whp_glib_consumer ensure-gtk.py) || error_exit "Managed GTK preparation failed"
       ;;
     *) error_exit "BOOTSTRAP_GTK must be 0 or 1" ;;
   esac
@@ -1982,11 +2010,7 @@ if test "$skip_meson" = no; then
       test "$host_os" = darwin || error_exit "Managed PulseAudio currently requires macOS"
       test -n "$whp_glib_prefix" || error_exit "Managed PulseAudio requires validated private GLib (BOOTSTRAP_GLIB=1)"
       echo "WHP host-library stage: PulseAudio client (after GLib)" >&2
-      whp_pulse_prefix=$($python "$source_path/scripts/ensure-pulseaudio.py" \
-        --build-dir "$PWD" --glib-prefix "$whp_glib_prefix" $whp_glib_init \
-        --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
-        --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
-        --ldflags="$LDFLAGS") || error_exit "Managed PulseAudio preparation failed"
+      whp_pulse_prefix=$(whp_glib_consumer ensure-pulseaudio.py) || error_exit "Managed PulseAudio preparation failed"
       ;;
     *) error_exit "BOOTSTRAP_PULSEAUDIO must be 0 or 1" ;;
   esac

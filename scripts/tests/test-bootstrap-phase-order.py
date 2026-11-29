@@ -350,8 +350,12 @@ configure = (ROOT / "configure").read_text(encoding="utf-8")
 if not (configure.index('meson="$python $source_path/toolchains/meson/meson.py"') <
         configure.index('ninja=$(command -v "$c")') <
         configure.index("scripts/ensure-glib.py") <
-        configure.index("scripts/ensure-gtk.py") <
-        configure.index("scripts/ensure-pulseaudio.py") <
+        configure.index("whp_glib_consumer ensure-gtk.py --check-only") <
+        configure.index("whp_glib_consumer ensure-pulseaudio.py --check-only") <
+        min(configure.index("$(whp_glib_consumer ensure-gtk.py)"),
+            configure.index("$(whp_glib_consumer ensure-pulseaudio.py)")) and
+        max(configure.index("$(whp_glib_consumer ensure-gtk.py)"),
+            configure.index("$(whp_glib_consumer ensure-pulseaudio.py)")) <
         configure.index('cross="config-meson.cross.new"') <
         configure.index("scripts/ensure-dtc-subproject.py") <
         configure.index("eval run_meson $meson_reconfigure $meson_options")):

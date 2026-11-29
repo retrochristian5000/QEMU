@@ -6089,3 +6089,19 @@ only the validated libpulse prefix. CoreAudio remains independently selectable.
 The explicit lane re-enters configure to validate its cached provider;
 matching artifacts may be reused. The audio backend still needs a reachable
 PulseAudio server when actually selected at runtime.
+
+GLib consumer prerequisite barrier
+----------------------------------
+
+For explicit managed GTK or PulseAudio, require BOOTSTRAP_GLIB=1 before
+starting GLib compilation. After GLib validation and before either consumer
+compiles, check all requested consumer inputs. GTK verifies versioned Cairo,
+Pango, ATK, GdkPixbuf, epoxy and FriBidi packages, managed GLib generators,
+and native loaded GLib origins of its supporting libraries. PulseAudio
+validates the selected GNU M4 seed and links/runs a libsndfile probe.
+Meson receives the selected M4 as a native-file binary; gettext tools from
+the selected gettext prefix are made visible to consumer builds. Neither
+consumer requires the other. On Darwin SDL3 does not execute the non-Apple
+Unix PulseAudio probe, so its earlier independent bootstrap remains in place.
+Missing or incompatible supporting libraries are reported, not silently
+installed; they need compatible providers before the consumer stage.

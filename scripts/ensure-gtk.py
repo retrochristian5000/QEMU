@@ -26,8 +26,12 @@ PROFILE = ("--default-library=shared", "--buildtype=release",
            "-Dinstalled_tests=false", "-Dgtk_doc=false", "-Dman=false",
            "-Dcolord=no", "-Dprint_backends=file")
 GTK_MODULES = ("gtk+-3.0", "gtk+-quartz-3.0", "gdk-3.0", "gdk-quartz-3.0")
-INPUTS = ("cairo", "cairo-gobject", "cairo-quartz", "pango", "pangocairo",
-          "gdk-pixbuf-2.0", "atk", "epoxy", "fribidi", "harfbuzz")
+INPUTS = ("cairo >= 1.14.0", "cairo-gobject >= 1.14.0",
+          "cairo-quartz >= 1.14.0", "pango >= 1.41.0",
+          "pangocairo >= 1.14.0", "gdk-pixbuf-2.0 >= 2.30.0",
+          "atk >= 2.35.1", "epoxy >= 1.4", "fribidi >= 0.19.7")
+GLIB_TOOLS = ("glib-compile-resources", "glib-compile-schemas",
+              "glib-mkenums", "glib-genmarshal")
 PROBE = r"""
 #include <gtk/gtk.h>
 #include <mach-o/dyld.h>
@@ -91,6 +95,69 @@ def validate(pc, cc, cflags, ldflags, glib_prefix, prefix):
         check_images(glib.run([str(binary)], env=env).splitlines(), glib_prefix, prefix)
 
 
+# Exercise actual symbols so the loader cannot discard GLib-dependent
+# libraries merely because they appeared on the pkg-config link line.
+INPUT_PROBE = r"""
+#include <glib-object.h>
+#include <pango/pangocairo.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <atk/atk.h>
+#include <cairo-gobject.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+
+int main(void)
+{
+    printf("%d %s %lu %lu %lu\n", pango_version(), atk_get_version(),
+           (unsigned long)gdk_pixbuf_get_type(),
+           (unsigned long)cairo_gobject_context_get_type(),
+           (unsigned long)G_TYPE_OBJECT);
+    PangoFontMap *map = pango_cairo_font_map_get_default();
+    if (!map)
+        return 1;
+    for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
+        const char *name = _dyld_get_image_name(i);
+        if (name) puts(name);
+    }
+    return 0;
+}
+"""
+
+
+def check_input_images(images, glib_prefix):
+    found = False
+    for image in images:
+        path = Path(image)
+        if any(path.name.startswith("lib" + family + "-2.0.")
+               for family in ("glib", "gobject", "gio", "gmodule", "gthread")):
+            if not path.resolve().is_relative_to(glib_prefix):
+                raise RuntimeError(
+                    f"GTK prerequisite loads foreign GLib family dylib: {path}; "
+                    "rebuild the supporting library against the selected GLib first")
+            if path.name.startswith("libglib-2.0."):
+                found = True
+    if not found:
+        raise RuntimeError("GTK prerequisite probe did not load managed GLib")
+
+
+def check_inputs(pc, cc, cflags, ldflags, glib_prefix, env):
+    check_modules(pc, glib.MODULES, glib_prefix, env)
+    for tool in GLIB_TOOLS:
+        path = glib_prefix / "bin" / tool
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise RuntimeError(f"GTK requires managed GLib tool: {path}")
+    for requirement in INPUTS:
+        glib.run([*pc, "--print-errors", "--exists", requirement], env=env)
+    flags = shlex.split(glib.run(
+        [*pc, "--cflags", "--libs", "gobject-2.0", *INPUTS], env=env))
+    with tempfile.TemporaryDirectory(prefix="whp-gtk-inputs-") as tmp:
+        source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
+        source.write_text(INPUT_PROBE, encoding="utf-8")
+        glib.run([*cc, *cflags, str(source), "-o", str(binary), *ldflags,
+                  *flags, f"-Wl,-rpath,{glib_prefix / 'lib'}"], env=env)
+        check_input_images(glib.run([str(binary)], env=env).splitlines(), glib_prefix)
+
+
 def bootstrap(args):
     if platform.system() != "Darwin":
         raise RuntimeError("managed GTK currently supports native macOS Quartz only")
@@ -109,11 +176,18 @@ def bootstrap(args):
     profile = PROFILE + (("-Doptimization=" + optimization,) if optimization else ())
     objc, objcflags = glib.darwin_objc(cc, cflags, ldflags)
     env = gtk_env(glib_prefix)
+    gettext = glib.gettext_provider()
+    if gettext:
+        bin_dir = str(Path(gettext["prefix"]) / "bin")
+        env["PATH"] = os.pathsep.join([str(glib_prefix / "bin"), bin_dir, env["PATH"]])
+    if not env.get("OBJC_LD") and env.get("CC_LD"):
+        env["OBJC_LD"] = env["CC_LD"]
     if len(ninja) != 1:
         raise RuntimeError("Ninja must name one executable")
     env["NINJA"] = ninja[0]
-    check_modules(pc, glib.MODULES, glib_prefix, env)
-    glib.run([*pc, "--exists", *INPUTS], env=env)
+    check_inputs(pc, cc, cflags, ldflags, glib_prefix, env)
+    if args.check_only:
+        return None
     inputs = {name: [glib.run([*pc, flag, name], env=env)
                      for flag in ("--modversion", "--cflags", "--libs", "--variable=pcfiledir")]
               for name in INPUTS}
@@ -121,7 +195,12 @@ def bootstrap(args):
                                          glib.command(os.environ.get("GIT", "git")),
                                          args.allow_source_init)
     identity = json.dumps({
-        "schema": 1, "gtk": revision, "source": str(source),
+        "schema": 2, "gtk": revision, "source": str(source),
+        "gettext": gettext,
+        "helper": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "glib_helper": hashlib.sha256(Path(glib.__file__).read_bytes()).hexdigest(),
+        "glib_tools": [glib.tool_identity([str(glib_prefix / "bin" / name)])
+                       for name in GLIB_TOOLS],
         "glib_prefix": str(glib_prefix), "glib": marker.read_text(),
         "tools": [glib.tool_identity(x) for x in (cc, objc, ar, pc, meson, ninja, [sys.executable])],
         "cflags": cflags, "objcflags": objcflags, "ldflags": ldflags,
@@ -181,10 +260,14 @@ def main():
     for name in ("build-dir", "glib-prefix", "meson", "ninja", "cc", "ar", "pkg-config"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--allow-source-init", action="store_true")
+    parser.add_argument("--check-only", action="store_true",
+                        help="validate prerequisite providers without building")
     parser.add_argument("--cflags", default="")
     parser.add_argument("--ldflags", default="")
     try:
-        print(bootstrap(parser.parse_args()))
+        result = bootstrap(parser.parse_args())
+        if result is not None:
+            print(result)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print("error: WHP GTK bootstrap failed: " + glib.describe_failure(exc), file=sys.stderr)
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:

@@ -83,7 +83,8 @@ whp_prepare_qemu_host_libraries()
 
     # GLib's independent host-library stage runs in configure after the final
     # SDK/ABI, compiler and Meson/Ninja selection, before QEMU machine files
-    # and DTC. SDL3/JACK below have no mandatory private GLib dependency.
+    # and DTC. Native macOS SDL3 does not enter its non-Apple Unix PulseAudio
+    # detection branch; SDL3/JACK below have no mandatory private GLib edge.
     # A future GLib-consuming source bootstrap must run after that stage,
     # not be added to this early independent-library phase.
 

@@ -116,6 +116,14 @@ def bootstrap(args):
         ldflags += ["-L" + str(Path(gettext["prefix"]) / "lib")]
     profile = PROFILE + (("-Doptimization=" + optimization,) if optimization else ())
     env = glib.pc_environment(glib_prefix)
+    if gettext:
+        env["PATH"] = os.pathsep.join([str(Path(gettext["prefix"]) / "bin"),
+                                       env.get("PATH", "")])
+    # The Autoconf phase may already have selected GNU M4. Use its seed
+    # contract rather than letting Meson silently pick a different m4.
+    m4_path = glib.run(["/bin/sh", str(glib.ROOT / "seeds/gnum4.sh"),
+                        "--print-seed"], env=env)
+    m4 = glib.command(shlex.quote(m4_path))
     if len(ninja) != 1:
         raise RuntimeError("Ninja must name a single executable")
     env["NINJA"] = ninja[0]
@@ -123,7 +131,18 @@ def bootstrap(args):
                 "GIT_DESCRIBE_FOR_BUILD"):
         env.pop(key, None)
     check_modules(pc, glib.MODULES, glib_prefix, env)
-    glib.run([*pc, "--exists", "sndfile >= 1.0.20"], env=env)
+    glib.run([*pc, "--print-errors", "--exists", "sndfile >= 1.0.20"], env=env)
+    if args.check_only:
+        # Link and execute a harmless libsndfile query with the artifact
+        # compiler/SDK; pkg-config presence alone does not establish ABI.
+        flags = shlex.split(glib.run([*pc, "--cflags", "--libs", "sndfile"], env=env))
+        with tempfile.TemporaryDirectory(prefix="whp-sndfile-input-") as tmp:
+            source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
+            source.write_text("#include <sndfile.h>\nint main(void) { return sf_version_string() == 0; }\n",
+                              encoding="utf-8")
+            glib.run([*cc, *cflags, str(source), "-o", str(binary), *ldflags, *flags], env=env)
+            glib.run([str(binary)], env=env)
+        return None
     inputs = {flag: glib.run([*pc, flag, "sndfile"], env=env)
               for flag in ("--modversion", "--cflags", "--libs", "--variable=pcfiledir")}
     git = glib.command(os.environ.get("GIT", "git"))
@@ -142,7 +161,7 @@ def bootstrap(args):
         "helper": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "glib_helper": hashlib.sha256(Path(glib.__file__).read_bytes()).hexdigest(),
         "glib_prefix": str(glib_prefix), "glib": marker.read_text(),
-        "tools": [glib.tool_identity(x) for x in (cc, ar, pc, meson, ninja, git)],
+        "tools": [glib.tool_identity(x) for x in (cc, ar, pc, meson, ninja, git, m4)],
         "cflags": cflags, "ldflags": ldflags, "profile": profile,
         "sndfile": inputs, "gettext": gettext,
         "environment": {key: env.get(key, "") for key in
@@ -170,6 +189,7 @@ def bootstrap(args):
         native.write_text("[binaries]\nc = " + glib.machine_array(cc) +
                           "\nar = " + glib.machine_array(ar) +
                           "\npkg-config = " + glib.machine_array(pc) +
+                          "\nm4 = " + glib.machine_array(m4) +
                           "\n[built-in options]\nc_args = " + glib.machine_array(cflags) +
                           "\nc_link_args = " + glib.machine_array(cflags + ldflags +
                               [f"-Wl,-rpath,{glib_prefix / 'lib'}"]) + "\n",
@@ -200,10 +220,14 @@ def main():
     for name in ("build-dir", "glib-prefix", "meson", "ninja", "cc", "ar", "pkg-config"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--allow-source-init", action="store_true")
+    parser.add_argument("--check-only", action="store_true",
+                        help="validate prerequisite providers without building")
     parser.add_argument("--cflags", default="")
     parser.add_argument("--ldflags", default="")
     try:
-        print(bootstrap(parser.parse_args()))
+        result = bootstrap(parser.parse_args())
+        if result is not None:
+            print(result)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         print("error: WHP PulseAudio bootstrap failed: " + glib.describe_failure(exc), file=sys.stderr)
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
