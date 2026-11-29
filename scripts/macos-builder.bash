@@ -214,7 +214,7 @@ whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap "${WHP_JACK_PREFIX:
 whp_restore_managed_pkg_config SDL3 sdl3 .whp-sdl-bootstrap "${WHP_SDL_PREFIX:-}"
 whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "${WHP_LIBISOFS_PREFIX:-}"
 
-for required in xcrun xcode-select sw_vers awk grep sed mktemp dirname \
+for required in xcrun xcode-select awk grep sed mktemp dirname \
     basename mv ls; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: required Apple build tool is missing: %s\n' "$required" >&2
@@ -250,7 +250,8 @@ case "$SDKROOT" in
         ;;
 esac
 
-host_product_version="$(sw_vers -productVersion)"
+source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
+host_product_version="$(macos_system_product_version)" || exit 1
 host_deployment_target="$(printf '%s\n' "$host_product_version" |
     awk -F. '{ print $1 "." ($2 == "" ? 0 : $2) }')"
 

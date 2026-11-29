@@ -557,7 +557,8 @@ fi
 # WHP_NATIVE_LLVM_SEED_SELECTION_END
 
 if [[ "$host_os" == macos ]]; then
-    for tool in xcrun sw_vers; do
+    host_product_version="$(macos_system_product_version)" || exit 1
+    for tool in xcrun; do
         command -v "$tool" >/dev/null 2>&1 || {
             printf 'error: native LLVM macOS dependency not found: %s\n' "$tool" >&2
             exit 1
@@ -571,7 +572,12 @@ if [[ "$host_os" == macos ]]; then
     else
         sdkroot="$(whp_apple_find_sdk)" || exit 1
     fi
-    deployment_target="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | sed -E 's/^([0-9]+\.[0-9]+).*/\1/')}"
+    host_deployment_target="${host_product_version%.*}"
+    if [[ "$host_product_version" == "$host_deployment_target".* &&
+          "$host_deployment_target" != *.* ]]; then
+        host_deployment_target="$host_product_version"
+    fi
+    deployment_target="${MACOSX_DEPLOYMENT_TARGET:-$host_deployment_target}"
     [[ -d "$sdkroot" ]] || {
         printf 'error: native LLVM macOS SDK does not exist: %s\n' "$sdkroot" >&2
         exit 1
@@ -1197,17 +1203,13 @@ bootstrap_cxx_abi="$(native_target_abi_key "$bootstrap_cxx_target_canonical")" |
         "$bootstrap_cxx_target_canonical" >&2
     exit 1
 }
-# An unversioned Darwin/macOS seed triple has no deployment version to
-# compare. Accept that valid host identity when the architecture matches;
-# the C and C++ MacOSX SDK, explicit deployment, LP64 and executable probes
-# above verify their effective native ABI. Compare versions strictly when
-# both compilers report one.
+# macOS compiler default versions need not agree: the selected SDK,
+# explicit deployment, LP64 and executable probes above establish the
+# effective ABI for both frontends. Linux still compares its libc ABI.
 bootstrap_seed_abis_match=0
 if [[ "$bootstrap_cc_abi" == "$bootstrap_cxx_abi" ]]; then
     bootstrap_seed_abis_match=1
-elif [[ "$host_os" == macos ]] &&
-     { [[ "$bootstrap_cc_abi" == "$host_tag-apple-macosx" ]] ||
-       [[ "$bootstrap_cxx_abi" == "$host_tag-apple-macosx" ]]; }; then
+elif [[ "$host_os" == macos ]]; then
     bootstrap_seed_abis_match=1
 fi
 if [[ "$bootstrap_seed_abis_match" != 1 ]]; then
@@ -1239,23 +1241,29 @@ if [[ "$host_os" == linux ]]; then
         exit 1
     fi
 fi
-# The bootstrap compiler may report a Darwin *kernel* triple, but the
-# configured native LLVM host and Clang default must both identify macOS at
-# the validated deployment version. Darwin 25/26 are not macOS 25/26.
-# Keep the original compiler triple only for the admission checks above.
-llvm_host_triple="$bootstrap_cc_target_canonical"
+# Preserve the actual process host identity separately from LLVM's
+# configured binary ABI. The native macOS CMake contract requires both
+# LLVM triples to describe the selected deployment, not the running OS.
+# Compiler defaults are evidence for admission, not a source of identity.
+# WHP_NATIVE_LLVM_TRIPLE_SELECTION_BEGIN
 if [[ "$host_os" == macos ]]; then
-    llvm_host_triple="$(macos_upgrade_native_llvm_triple \
-        "$bootstrap_cc_target_canonical" "$darwin_cmake_arch" \
-        "$deployment_target")" || {
-        printf 'error: cannot upgrade Apple native seed triple to macOS deployment: %s (arch=%s, minimum=%s)\n' \
-            "$bootstrap_cc_target_canonical" "$darwin_cmake_arch" "$deployment_target" >&2
+    system_host_triple="$(macos_native_triple "$host_tag" "$host_product_version")" || {
+        printf 'error: cannot form native macOS system triple: %s/%s\n' \
+            "$host_tag" "$host_product_version" >&2
         exit 1
     }
-    printf 'WHP native LLVM target upgrade: seed=%s; macOS=%s\n' \
-        "$bootstrap_cc_target_canonical" "$llvm_host_triple" >&2
+    llvm_host_triple="$(macos_native_triple "$darwin_cmake_arch" "$deployment_target")" || {
+        printf 'error: invalid native LLVM macOS output ABI: %s/%s\n' \
+            "$darwin_cmake_arch" "$deployment_target" >&2
+        exit 1
+    }
+    printf 'WHP native LLVM system triple: %s\n' "$system_host_triple" >&2
+    printf 'WHP native LLVM deployment triple: %s\n' "$llvm_host_triple" >&2
+else
+    llvm_host_triple="$bootstrap_cc_target_canonical"
 fi
 llvm_default_target_triple="$llvm_host_triple"
+# WHP_NATIVE_LLVM_TRIPLE_SELECTION_END
 
 # The WHP LLVM fork is already a QEMU submodule and is the single source for
 # firmware, legacy-target, and native compiler profiles. Keep the native lane

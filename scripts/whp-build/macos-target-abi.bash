@@ -1,5 +1,37 @@
 #!/usr/bin/env bash
 
+# Read the installed OS, not an SDK or compiler's default deployment target.
+# Disable the Big Sur compatibility spelling and bypass developer-tool PATH.
+macos_system_product_version()
+{
+    local version
+    version="$(SYSTEM_VERSION_COMPAT=0 /usr/bin/sw_vers -productVersion)" || return 1
+    if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+        printf 'error: invalid system macOS product version: %s\n' "$version" >&2
+        return 1
+    fi
+    printf '%s\n' "$version"
+}
+
+# Construct a macOS triple from the selected process/output ABI and version.
+# The caller supplies either the real OS version or the deployment minimum;
+# neither value is inferred from a compiler's configured target.
+macos_native_triple()
+{
+    local selected_arch="$1" version="$2" output_arch
+    case "$selected_arch" in
+        arm64|aarch64) output_arch=aarch64 ;;
+        arm64e) output_arch=arm64e ;;
+        x86_64) output_arch=x86_64 ;;
+        *) return 1 ;;
+    esac
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || return 1
+    if [[ "$output_arch" != x86_64 ]] && (( 10#${version%%.*} < 11 )); then
+        return 1
+    fi
+    printf '%s-apple-macosx%s\n' "$output_arch" "$version"
+}
+
 # Identify a Darwin-family target without assuming the vendor must be Apple.
 # Keep the original OS spelling/version: Darwin-compatible clones need not
 # share Apple's SDK, linker, deployment-version mapping, or runtime ABI.

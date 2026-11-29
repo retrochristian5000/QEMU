@@ -22,7 +22,7 @@ assert BUILD.index('WHP_UNAME_LOCKED=1') < BUILD.index('WHP_HOST_KERNEL=$(uname 
 assert 'WHP_UNAME_SEED=$("$SOURCE_DIR/seeds/uname.sh" --print-seed)' in NATIVE
 assert 'host_kernel="$("$WHP_UNAME_SEED" -s)"' in NATIVE
 assert 'host_arch="$("$WHP_UNAME_SEED" -m)"' in NATIVE
-assert 'macos_upgrade_native_llvm_triple' in NATIVE
+assert 'macos_native_triple' in NATIVE
 
 reference = next(
     (p for p in (Path('/usr/bin/uname'), Path('/bin/uname'))

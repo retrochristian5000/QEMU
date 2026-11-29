@@ -372,7 +372,8 @@ assert 'darwin_cmake_arch=arm64' in bootstrap
 assert "arm64|aarch64) printf 'aarch64\\n'" in bootstrap
 assert 'canonical_native_target_triple()' in bootstrap
 assert 'llvm_host_triple="$bootstrap_cc_target_canonical"' in bootstrap
-assert 'macos_upgrade_native_llvm_triple' in bootstrap
+assert 'macos_native_triple' in bootstrap
+assert 'host_product_version="$(macos_system_product_version)"' in bootstrap
 assert 'llvm_default_target_triple="$llvm_host_triple"' in bootstrap
 assert '-DLLVM_MACOS_EXPLICIT_DEFAULT_TRIPLE=ON' in bootstrap
 assert '"-DCMAKE_OSX_ARCHITECTURES=$darwin_cmake_arch"' in bootstrap
@@ -408,17 +409,15 @@ assert 'native_target_abi_key()' in bootstrap
 assert 'source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"' in bootstrap
 assert 'bootstrap_cc_abi="$(native_target_abi_key "$bootstrap_cc_target_canonical")"' in bootstrap
 assert 'bootstrap_cxx_abi="$(native_target_abi_key "$bootstrap_cxx_target_canonical")"' in bootstrap
-# Current Darwin seed policy tolerates a missing deployment-version suffix
-# only after both C and C++ drivers passed native SDK, LP64 and link probes.
-# Do not require the obsolete strict inequality branch.
+# Darwin seed default versions are not system identity; both C and C++
+# must still pass native SDK, LP64 and link probes.
 assert 'if [[ "$bootstrap_cc_abi" == "$bootstrap_cxx_abi" ]]; then' in bootstrap
 assert 'bootstrap_seed_abis_match=1' in bootstrap
 assert 'if [[ "$bootstrap_seed_abis_match" != 1 ]]; then' in bootstrap
-assert '[[ "$bootstrap_cc_abi" == "$host_tag-apple-macosx" ]]' in bootstrap
-assert '[[ "$bootstrap_cxx_abi" == "$host_tag-apple-macosx" ]]' in bootstrap
+assert 'elif [[ "$host_os" == macos ]]; then\n    bootstrap_seed_abis_match=1' in bootstrap
 assert 'native LLVM bootstrap C and C++ compiler target triples differ' in bootstrap
 assert bootstrap.index('native LLVM bootstrap C and C++ compiler target triples differ') < bootstrap.index('llvm_host_triple="$bootstrap_cc_target_canonical"')
-assert bootstrap.index('macos_upgrade_native_llvm_triple') < bootstrap.index('whp_git_submodule_prepare "$SOURCE_DIR" "$LLVM_SUBMODULE_PATH"')
+assert bootstrap.index('macos_native_triple') < bootstrap.index('whp_git_submodule_prepare "$SOURCE_DIR" "$LLVM_SUBMODULE_PATH"')
 
 for loose_match in ('*-apple-darwin*', '*-apple-macos*', '*-apple-macosx*'):
     assert loose_match not in bootstrap

@@ -15,11 +15,12 @@ assert "-DLLVM_MACOS_HOST_SDK_RESOLVE=ON" in s
 assert '"-DCMAKE_OSX_SYSROOT=$sdkroot"' in s
 assert 'MacOSX*.sdk) ;;' in s
 assert 'llvm_host_triple="$bootstrap_cc_target_canonical"' in s
-assert 'macos_upgrade_native_llvm_triple' in s
+assert 'macos_native_triple' in s
+assert 'host_product_version="$(macos_system_product_version)"' in s
 
-block = s.split('llvm_host_triple="$bootstrap_cc_target_canonical"\n', 1)[1].split(
-    '\n# The WHP LLVM fork is already', 1)[0]
-assert 'macos_upgrade_native_llvm_triple' in block
+block = s.split('# WHP_NATIVE_LLVM_TRIPLE_SELECTION_BEGIN\n', 1)[1].split(
+    '# WHP_NATIVE_LLVM_TRIPLE_SELECTION_END', 1)[0]
+assert 'macos_native_triple' in block
 assert 'llvm_default_target_triple="$llvm_host_triple"' in block
 
 abi_helpers = (root / 'scripts/whp-build/macos-target-abi.bash').read_text()
@@ -33,19 +34,21 @@ for host_os, arch, version, seed, wanted in [
     ("linux", "x86_64", "", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
 ]:
     setup = (
-        f'host_os={host_os}\nhost_tag={arch}\ndeployment_target={version!r}\n'
+        f'host_os={host_os}\nhost_tag={("aarch64" if arch.startswith("arm64") else arch)}\n'
+        f'host_product_version=27.4.1\ndeployment_target={version!r}\n'
         f'darwin_cmake_arch={arch!r}\n'
         f'bootstrap_cc_target_canonical={seed!r}\n'
     )
     result = subprocess.run(["bash", "-c", 'set -eu\n' + abi_helpers + setup +
-                             'llvm_host_triple="$bootstrap_cc_target_canonical"\n' +
                              block + '\nprintf "%s|%s\\n" "$llvm_host_triple" '
                                      '"$llvm_default_target_triple"'],
                             capture_output=True, text=True, check=True)
     assert result.stdout.strip() == wanted + "|" + wanted, (
         host_os, arch, version, result.stdout, result.stderr)
     if host_os == "macos":
-        assert "WHP native LLVM target upgrade:" in result.stderr
+        system_arch = "aarch64" if arch.startswith("arm64") else arch
+        assert f"WHP native LLVM system triple: {system_arch}-apple-macosx27.4.1" in result.stderr
+        assert f"WHP native LLVM deployment triple: {wanted}" in result.stderr
 
 # Never rewrite untrusted or non-Apple Darwin triples to Apple macOS.
 for bad_seed, selected, version in [
@@ -152,8 +155,8 @@ for host_os, c_target, cxx_target, accepted in [
     ('macos', 'aarch64-apple-darwin25.2.0', 'aarch64-apple-macosx26.2', True),
     ('macos', 'aarch64-apple-darwin24.6.0', 'aarch64-apple-macosx15.6', True),
     ('macos', 'aarch64-apple-darwin19.6.0', 'aarch64-apple-macosx10.15.6', True),
-    ('macos', 'aarch64-apple-darwin27.2.0', 'aarch64-apple-macosx27.3', False),
-    ('macos', 'aarch64-apple-darwin27.2.1', 'aarch64-apple-macosx27.2', False),
+    ('macos', 'aarch64-apple-darwin27.2.0', 'aarch64-apple-macosx27.3', True),
+    ('macos', 'aarch64-apple-darwin27.2.1', 'aarch64-apple-macosx27.2', True),
     ('macos', 'aarch64-apple-darwin27.2.0', 'x86_64-apple-macosx27.2', False),
     # Unversioned Darwin/macOS seed identities are valid; deployment is
     # supplied explicitly by the native LLVM bootstrap.
