@@ -255,6 +255,18 @@ check environment and wrapper conflicts without a full LLVM rebuild.
   other processes may be using it. Some server settings take effect only
   when the server next starts.
 
+Server CPU scheduling
+---------------------
+
+The pinned WHP sccacher fork now defaults on macOS to half the reported
+logical CPU availability, rounded down and clamped to 1 through 8 async
+workers. Other platforms retain their existing default. Override the count
+with ``SCCACHE_SERVER_WORKER_THREADS`` (1 through 256) in the environment
+before the managed server starts. This does not constrain the separate
+blocking pool or compiler subprocesses and is not an OS CPU quota.
+An already running server retains its previous worker count; do not restart
+it until all active build clients have finished. No cache reset is required.
+
 Compiler and linker memory
 --------------------------
 
