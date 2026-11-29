@@ -7,6 +7,8 @@
 #include <gtk/gtk.h>
 #pragma GCC diagnostic pop
 
+#include "ui/gtk-compat.h"
+
 #include <gdk/gdkkeysyms.h>
 
 #ifdef GDK_WINDOWING_X11

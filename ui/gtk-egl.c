@@ -410,7 +410,7 @@ void gd_egl_flush(DisplayChangeListener *dcl,
         gtk_egl_set_scanout_mode(vc, true);
     }
 
-    gtk_widget_queue_draw_area(area, x, y, w, h);
+    gd_gtk_queue_draw_area(area, x, y, w, h);
 }
 
 void gtk_egl_init(DisplayGLMode mode)

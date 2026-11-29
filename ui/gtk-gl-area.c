@@ -53,11 +53,11 @@ void gd_gl_area_draw(VirtualConsole *vc)
     }
 
     gtk_gl_area_make_current(GTK_GL_AREA(vc->gfx.drawing_area));
-    gs = gdk_window_get_scale_factor(gtk_widget_get_window(vc->gfx.drawing_area));
+    gs = gtk_widget_get_scale_factor(vc->gfx.drawing_area);
     fbw = surface_width(vc->gfx.ds);
     fbh = surface_height(vc->gfx.ds);
-    ww = gtk_widget_get_allocated_width(vc->gfx.drawing_area);
-    wh = gtk_widget_get_allocated_height(vc->gfx.drawing_area);
+    ww = gd_gtk_widget_width(vc->gfx.drawing_area);
+    wh = gd_gtk_widget_height(vc->gfx.drawing_area);
     pw = ww * gs;
     ph = wh * gs;
 

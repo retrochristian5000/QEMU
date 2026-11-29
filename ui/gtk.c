@@ -355,7 +355,7 @@ static void gd_update_full_redraw(VirtualConsole *vc)
         return;
     }
 #endif
-    gtk_widget_queue_draw_area(area, 0, 0, ww, wh);
+    gd_gtk_queue_draw_area(area, 0, 0, ww, wh);
 }
 
 static void gtk_release_modifiers(GtkDisplayState *s)
@@ -436,7 +436,7 @@ static void gd_update(DisplayChangeListener *dcl,
         wy_offset = (wh_widget - wh_surface) / 2;
     }
 
-    gtk_widget_queue_draw_area(vc->gfx.drawing_area,
+    gd_gtk_queue_draw_area(vc->gfx.drawing_area,
                                wx_offset + wx1, wy_offset + wy1,
                                (wx2 - wx1), (wy2 - wy1));
 }
@@ -996,8 +996,8 @@ static gboolean gd_motion_event(GtkWidget *widget, GdkEventMotion *motion,
 
     ww_surface = surface_width(vc->gfx.ds) * vc->gfx.scale_x;
     wh_surface = surface_height(vc->gfx.ds) * vc->gfx.scale_y;
-    ww_widget = gtk_widget_get_allocated_width(widget);
-    wh_widget = gtk_widget_get_allocated_height(widget);
+    ww_widget = gd_gtk_widget_width(widget);
+    wh_widget = gd_gtk_widget_height(widget);
 
     /*
      * `widget` may not have the same size with the frame buffer.
@@ -1542,7 +1542,7 @@ static void gd_menu_untabify(GtkMenuItem *item, void *opaque)
                                        FALSE);
     }
     if (!vc->window) {
-        vc->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+        vc->window = gd_gtk_window_new();
 #if defined(CONFIG_OPENGL)
         if (vc->gfx.esurface) {
             eglDestroySurface(qemu_egl_display, vc->gfx.esurface);
@@ -1585,9 +1585,9 @@ static void gd_menu_show_menubar(GtkMenuItem *item, void *opaque)
 
     if (gtk_check_menu_item_get_active(
                 GTK_CHECK_MENU_ITEM(s->show_menubar_item))) {
-        gtk_widget_show(s->menu_bar);
+        gtk_widget_set_visible(s->menu_bar, TRUE);
     } else {
-        gtk_widget_hide(s->menu_bar);
+        gtk_widget_set_visible(s->menu_bar, FALSE);
     }
     gd_update_windowsize(vc);
 }
@@ -1605,7 +1605,7 @@ static void gd_menu_full_screen(GtkMenuItem *item, void *opaque)
 
     if (!s->full_screen) {
         gtk_notebook_set_show_tabs(GTK_NOTEBOOK(s->notebook), FALSE);
-        gtk_widget_hide(s->menu_bar);
+        gtk_widget_set_visible(s->menu_bar, FALSE);
         if (vc->type == GD_VC_GFX) {
             gtk_widget_set_size_request(vc->gfx.drawing_area, -1, -1);
         }
@@ -1616,7 +1616,7 @@ static void gd_menu_full_screen(GtkMenuItem *item, void *opaque)
         gd_menu_show_tabs(GTK_MENU_ITEM(s->show_tabs_item), s);
         if (gtk_check_menu_item_get_active(
                     GTK_CHECK_MENU_ITEM(s->show_menubar_item))) {
-            gtk_widget_show(s->menu_bar);
+            gtk_widget_set_visible(s->menu_bar, TRUE);
         }
         s->full_screen = FALSE;
         if (vc->type == GD_VC_GFX) {
@@ -1963,7 +1963,7 @@ static void gd_rebuild_vc_menu(GtkDisplayState *s)
                          G_CALLBACK(gd_menu_switch_vc), s);
         gtk_menu_shell_insert(GTK_MENU_SHELL(s->view_menu),
                               vc->menu_item, insert_pos + i);
-        gtk_widget_show(vc->menu_item);
+        gtk_widget_set_visible(vc->menu_item, TRUE);
     }
 
     /* sync active menu item with current notebook page */
@@ -1998,9 +1998,9 @@ static void gd_vc_adjustment_changed(GtkAdjustment *adjustment, void *opaque)
 
     if (gtk_adjustment_get_upper(adjustment) >
         gtk_adjustment_get_page_size(adjustment)) {
-        gtk_widget_show(vc->vte.scrollbar);
+        gtk_widget_set_visible(vc->vte.scrollbar, TRUE);
     } else {
-        gtk_widget_hide(vc->vte.scrollbar);
+        gtk_widget_set_visible(vc->vte.scrollbar, FALSE);
     }
 }
 
@@ -2401,7 +2401,7 @@ add_gfx_console(GtkDisplayState *s, QemuConsole *con)
                           GDK_SCROLL_MASK |
                           GDK_SMOOTH_SCROLL_MASK |
                           GDK_KEY_PRESS_MASK);
-    gtk_widget_set_can_focus(vc->gfx.drawing_area, TRUE);
+    gd_gtk_set_focusable(vc->gfx.drawing_area, TRUE);
 
     vc->type = GD_VC_GFX;
     vc->tab_item = vc->gfx.drawing_area;
@@ -2754,7 +2754,6 @@ static void gtk_display_init(DisplayState *ds, DisplayOptions *opts)
 
     GtkDisplayState *s;
     GdkDisplay *window_display;
-    GtkIconTheme *theme;
     char *dir;
     int idx;
 
@@ -2768,13 +2767,12 @@ static void gtk_display_init(DisplayState *ds, DisplayOptions *opts)
     s->vcs = g_ptr_array_new_with_free_func(gd_vc_free);
     s->opts = opts;
 
-    theme = gtk_icon_theme_get_default();
     dir = get_relocated_path(CONFIG_QEMU_ICONDIR);
-    gtk_icon_theme_prepend_search_path(theme, dir);
+    gd_gtk_prepend_icon_path(dir);
     g_free(dir);
     g_set_prgname("qemu");
 
-    s->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    s->window = gd_gtk_window_new();
     s->vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     s->notebook = gtk_notebook_new();
     s->menu_bar = gtk_menu_bar_new();
@@ -2852,7 +2850,7 @@ static void gtk_display_init(DisplayState *ds, DisplayOptions *opts)
 
     if (opts->u.gtk.has_show_menubar &&
         !opts->u.gtk.show_menubar) {
-        gtk_widget_hide(s->menu_bar);
+        gtk_widget_set_visible(s->menu_bar, FALSE);
     }
 
     vc = gd_vc_find_current(s);
@@ -2904,7 +2902,7 @@ static void early_gtk_display_init(DisplayOptions *opts)
      * messages leaving everything else untouched.
      */
     gtk_disable_setlocale();
-    gtkinit = gtk_init_check(NULL, NULL);
+    gtkinit = gd_gtk_init_check();
     if (!gtkinit) {
         /* don't exit yet, that'll break -help */
         return;
