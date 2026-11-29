@@ -241,6 +241,42 @@ class ManagedSccacheTests(unittest.TestCase):
         self.assertEqual(env['CARGO_HOME'], '/cargo/cache')
         self.assertEqual(source['ZSTD_SYS_USE_PKG_CONFIG'], '0')
 
+    def test_admitted_archive_pair_overrides_target_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            ar, ranlib = root / 'ar', root / 'ranlib'
+            for tool in (ar, ranlib):
+                tool.write_text('#!/bin/sh\\nexit 0\\n', encoding='utf-8')
+                tool.chmod(0o755)
+            source = {
+                'CC_FOR_BUILD': '/native/clang',
+                'CXX_FOR_BUILD': '/native/clang++',
+                'WHP_SCCACHE_BUILD_AR': str(ar),
+                'WHP_SCCACHE_BUILD_RANLIB': str(ranlib),
+                'AR': '/guest/ar',
+                'HOST_AR': '/guest/ar',
+                'RANLIB': '/guest/ranlib',
+                'HOST_RANLIB': '/guest/ranlib',
+                'AR_aarch64_apple_darwin': '/guest/ar',
+            }
+            env = bootstrap.cargo_environment(source, root / 'target')
+            for key in ('AR', 'HOST_AR'):
+                self.assertEqual(env[key], str(ar))
+            for key in ('RANLIB', 'HOST_RANLIB'):
+                self.assertEqual(env[key], str(ranlib))
+            self.assertNotIn('AR_aarch64_apple_darwin', env)
+            self.assertEqual(source['AR'], '/guest/ar')
+            with mock.patch.object(bootstrap, 'call', return_value='clang version'):
+                first = bootstrap.native_producer_identity(source)
+                self.assertEqual(first['archive_tools']['ar']['path'], str(ar))
+                ar.write_text('#!/bin/sh\\nexit 1 # changed\\n', encoding='utf-8')
+                self.assertNotEqual(first, bootstrap.native_producer_identity(source))
+            with self.assertRaisesRegex(RuntimeError, 'both native'):
+                bootstrap.archive_pair({'WHP_SCCACHE_BUILD_AR': str(ar)})
+            ranlib.unlink()
+            with self.assertRaisesRegex(RuntimeError, 'not executable'):
+                bootstrap.cargo_environment(source, root / 'target')
+
     def test_rust_and_cargo_minimum(self):
         for tool in ('rustc', 'cargo'):
             for version in ('1.91.0', '1.92.1', '2.0.0'):
@@ -654,6 +690,12 @@ class ManagedSccacheTests(unittest.TestCase):
         self.assertLess(text.index('seeds/cxx.sh" --print-cxx'),
                         text.index('scripts/ensure-sccache.py'))
         self.assertIn('export CXX_FOR_BUILD', text)
+        ar = text.index('WHP_SCCACHE_BUILD_AR=$(')
+        ranlib = text.index('WHP_SCCACHE_BUILD_RANLIB=$(')
+        cache = text.index('scripts/ensure-sccache.py')
+        self.assertLess(ar, ranlib)
+        self.assertLess(ranlib, cache)
+        self.assertIn('WHP_AR_SEED="$WHP_SCCACHE_BUILD_AR"', text)
 
 
 if __name__ == '__main__':

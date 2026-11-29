@@ -58,6 +58,14 @@ sccacher's own native ``cargo build``. The same environment isolation
 drops iPhoneOS, simulator, tvOS, watchOS, visionOS and DriverKit deployment
 variables and inherited ``PLATFORM_NAME``/``SDK_NAME``; the validated
 ``SDKROOT`` and ``MACOSX_DEPLOYMENT_TARGET`` stay native macOS inputs.
+The QEMU launcher also admits a native ar/ranlib pair before Cargo starts,
+using the existing seed archive-and-link probes. Both are passed to Cargo
+and cc-rs as AR/HOST_AR and RANLIB/HOST_RANLIB; target overrides are removed.
+Their file identities participate in the installed marker and Cargo work
+key, so switching archive producers cannot reuse stale native archives.
+The pair is scoped to sccacher, not QEMU's final artifact archiver or LLVM's
+separate archive-provider policy. Standalone bootstrap CLI invocations select
+the same seed pair when one is not supplied.
 Cargo configuration files outside
 the environment are a separate input and are not covered by this filter.
 When ``CC_FOR_BUILD`` is set, Cargo gets it as both ``CC`` and

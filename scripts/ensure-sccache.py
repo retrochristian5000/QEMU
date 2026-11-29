@@ -97,6 +97,31 @@ def build_profile(environ, rust_target=None):
     return {'name': selected, 'settings': settings}
 
 
+def archive_pair(environ):
+    """Read the admitted native archive pair without rediscovering artifact tools."""
+    ar = environ.get('WHP_SCCACHE_BUILD_AR', '')
+    ranlib = environ.get('WHP_SCCACHE_BUILD_RANLIB', '')
+    if bool(ar) != bool(ranlib):
+        raise RuntimeError('sccacher requires both native ar and ranlib selections')
+    if ar:
+        for tool in (ar, ranlib):
+            if not pathlib.Path(tool).is_absolute() or not os.path.isfile(tool) or not os.access(tool, os.X_OK):
+                raise RuntimeError(f'sccacher native archive tool is not executable: {tool}')
+    return ar, ranlib
+
+
+def select_archive_pair():
+    """Admit the same seed pair for standalone CLI bootstraps."""
+    ar = call(['/bin/sh', str(ROOT / 'seeds/ar.sh'), '--print-seed'],
+              capture=True)
+    ranlib = call(['/bin/sh', str(ROOT / 'seeds/ranlib.sh'), '--print-seed'],
+                  env={**os.environ, 'WHP_AR_SEED': ar}, capture=True)
+    selected = {'WHP_SCCACHE_BUILD_AR': ar, 'WHP_SCCACHE_BUILD_RANLIB': ranlib}
+    if not all(archive_pair(selected)):
+        raise RuntimeError('sccacher native archive seed selection returned no pair')
+    os.environ.update(selected)
+
+
 def cargo_environment(environ, target, *, rustc=None, profile=None):
     # Cargo's BLAKE3 and zstd dependencies compile native C code.
     env = clean_host_environment(environ)
@@ -154,6 +179,9 @@ def cargo_environment(environ, target, *, rustc=None, profile=None):
     if cxx:
         env['CXX'] = cxx
         env['HOST_CXX'] = cxx
+    ar, ranlib = archive_pair(environ)
+    if ar:
+        env.update(AR=ar, HOST_AR=ar, RANLIB=ranlib, HOST_RANLIB=ranlib)
     for key in ('RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER',
                 'CARGO_BUILD_RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER',
                 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
@@ -191,7 +219,16 @@ def native_producer_identity(environ):
             raise RuntimeError(f'native compiler cannot report version: {path}')
         return lines[0]
 
+    ar, ranlib = archive_pair(environ)
+    archives = {}
+    for name, tool in (('ar', ar), ('ranlib', ranlib)):
+        if tool:
+            metadata = pathlib.Path(tool).stat()
+            archives[name] = {'path': tool, 'size': metadata.st_size,
+                              'mtime_ns': metadata.st_mtime_ns,
+                              'inode': metadata.st_ino, 'device': metadata.st_dev}
     return {
+        'archive_tools': archives,
         'cc': cc,
         'cc_version': tool_version(cc),
         'cxx': cxx,
@@ -360,6 +397,8 @@ def main():
             args.build_dir, args.verify_executable
         ) else 1
     try:
+        if not all(archive_pair(os.environ)):
+            select_archive_pair()
         path = ensure(args.build_dir.resolve(), cargo_offline=args.cargo_offline)
     except (OSError, ValueError, RuntimeError) as exc:
         print(f'error: WHP sccacher: {exc}', file=sys.stderr)

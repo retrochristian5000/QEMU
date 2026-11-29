@@ -696,7 +696,7 @@ fi
 # The managed sccacher fork is scheduled after host Git, bootstrap zlib,
 # and submodule reconciliation, but before native LLVM consumes its cache.
 # Never trust an inherited successful-build marker.
-unset WHP_MANAGED_SCCACHE
+unset WHP_MANAGED_SCCACHE WHP_SCCACHE_BUILD_AR WHP_SCCACHE_BUILD_RANLIB
 BOOTSTRAP_SCCACHE=$(whp_require_binary_switch BOOTSTRAP_SCCACHE "${BOOTSTRAP_SCCACHE:-0}") || exit 1
 export BOOTSTRAP_SCCACHE
 
@@ -749,6 +749,12 @@ whp_prepare_git_dependent_cache()
             CXX_FOR_BUILD=$("$SOURCE_DIR/seeds/cxx.sh" --print-cxx) || exit 1
             export CXX_FOR_BUILD
         fi
+        # Native Cargo crates archive their C objects before managed LLVM exists.
+        # Keep the seed pair private to sccacher, not the artifact AR/RANLIB.
+        WHP_SCCACHE_BUILD_AR=$(/bin/sh "$SOURCE_DIR/seeds/ar.sh" --print-seed) || exit 1
+        WHP_SCCACHE_BUILD_RANLIB=$(WHP_AR_SEED="$WHP_SCCACHE_BUILD_AR" \
+            /bin/sh "$SOURCE_DIR/seeds/ranlib.sh" --print-seed) || exit 1
+        export WHP_SCCACHE_BUILD_AR WHP_SCCACHE_BUILD_RANLIB
         WHP_COMPILER_CACHE_CMD=$("$PYTHON" "$SOURCE_DIR/scripts/ensure-sccache.py" \
             --build-dir "$BUILD_DIR") || exit 1
         COMPILER_CACHE=sccache
