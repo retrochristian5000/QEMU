@@ -275,6 +275,23 @@ check environment and wrapper conflicts without a full LLVM rebuild.
   other processes may be using it. Some server settings take effect only
   when the server next starts.
 
+CSV performance snapshots
+-------------------------
+
+The pinned sccacher fork provides an aggregate, deterministic CSV report::
+
+    sccache --show-stats --stats-format csv > before.csv
+    # Run the build using the same server.
+    sccache --show-stats --stats-format csv > after.csv
+
+Use the managed sccacher executable and its actual server environment.
+The rows contain cumulative counters and elapsed nanosecond totals. Compare
+deltas only within one server lifetime without resetting statistics. Divide
+the cache-write duration delta by the cache-writes delta for an interval
+average when the denominator is nonzero. Parallel durations can overlap;
+these are not CPU usage measurements. Exporting CSV adds no compile-path
+logging, changes no cache keys and needs no additional Cargo dependency.
+
 Server CPU scheduling
 ---------------------
 
