@@ -246,7 +246,7 @@ class ManagedSccacheTests(unittest.TestCase):
             root = pathlib.Path(directory)
             ar, ranlib = root / 'ar', root / 'ranlib'
             for tool in (ar, ranlib):
-                tool.write_text('#!/bin/sh\\nexit 0\\n', encoding='utf-8')
+                tool.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
                 tool.chmod(0o755)
             source = {
                 'CC_FOR_BUILD': '/native/clang',
@@ -269,7 +269,7 @@ class ManagedSccacheTests(unittest.TestCase):
             with mock.patch.object(bootstrap, 'call', return_value='clang version'):
                 first = bootstrap.native_producer_identity(source)
                 self.assertEqual(first['archive_tools']['ar']['path'], str(ar))
-                ar.write_text('#!/bin/sh\\nexit 1 # changed\\n', encoding='utf-8')
+                ar.write_text('#!/bin/sh\nexit 1 # changed\n', encoding='utf-8')
                 self.assertNotEqual(first, bootstrap.native_producer_identity(source))
             with self.assertRaisesRegex(RuntimeError, 'both native'):
                 bootstrap.archive_pair({'WHP_SCCACHE_BUILD_AR': str(ar)})
