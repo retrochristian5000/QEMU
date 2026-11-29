@@ -350,6 +350,7 @@ configure = (ROOT / "configure").read_text(encoding="utf-8")
 if not (configure.index('meson="$python $source_path/toolchains/meson/meson.py"') <
         configure.index('ninja=$(command -v "$c")') <
         configure.index("scripts/ensure-glib.py") <
+        configure.index("scripts/ensure-gtk.py") <
         configure.index('cross="config-meson.cross.new"') <
         configure.index("scripts/ensure-dtc-subproject.py") <
         configure.index("eval run_meson $meson_reconfigure $meson_options")):

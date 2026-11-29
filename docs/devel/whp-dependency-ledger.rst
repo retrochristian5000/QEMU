@@ -6051,3 +6051,19 @@ static ``scripts/tests/test-whp-dependency-ledger.py`` check enforces that
 coverage.  Finding the path in the ledger does not mean every transitive
 upstream prerequisite has been audited; unknown or newly discovered
 requirements are added here as evidence is found rather than guessed.
+
+Managed GTK3 source lane (experimental)
+---------------------------------------
+
+QEMU uses GTK3 (gtk+-3.0), not GTK4. The toolchains/gtk gitlink selects
+GTK-port gtk-3-24; main remains independent. Native macOS opt-in::
+
+  BOOTSTRAP_GLIB=1 BOOTSTRAP_GTK=1 MACOS_ENABLE_GTK=1 ./build.sh
+
+GTK Quartz is built after private GLib validation. Installed Cairo, Pango,
+GdkPixbuf, ATK, libepoxy and other prerequisites must be compatible; this
+lane does not fetch fallback libraries. The runtime probe rejects foreign
+GLib family dylibs and QEMU Meson verifies GTK package origin. Installed
+X11 GTK and VTE are excluded from this lane. The Bash frontend re-enters
+configure to validate the private GTK on each invocation; matching library
+artifacts are reused. Normal installed GTK remains optional and unchanged.

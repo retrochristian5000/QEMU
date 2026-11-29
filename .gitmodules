@@ -205,3 +205,9 @@
 	url = https://github.com/retrochristian5000/Apple-Libc.git
 	branch = main
 	shallow = true
+
+[submodule "toolchains/gtk"]
+	path = toolchains/gtk
+	url = https://github.com/retrochristian5000/GTK-port.git
+	branch = gtk-3-24
+	shallow = true

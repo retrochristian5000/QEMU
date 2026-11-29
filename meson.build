@@ -1484,21 +1484,33 @@ if nettle.found() and gmp.found()
 endif
 
 
+whp_gtk_prefix = get_option('whp_gtk_prefix')
 gtk = not_found
 gtkx11 = not_found
 vte = not_found
 
 if get_option('gtk') \
              .disable_auto_if(not have_system) \
-             .require(whp_glib_prefix == '',
-                      error_message: 'Managed GLib requires GTK disabled until a matching GTK build is available') \
+             .require(whp_glib_prefix == '' or whp_gtk_prefix != '',
+                      error_message: 'Managed GLib requires a matching managed GTK build (BOOTSTRAP_GTK=1)') \
              .require(pixman.found(),
                       error_message: 'cannot enable GTK if pixman is not available') \
              .allowed()
   gtk = dependency('gtk+-3.0', version: '>=3.22.0',
                    method: 'pkg-config',
                    required: get_option('gtk'))
-  if gtk.found()
+  if gtk.found() and whp_gtk_prefix != ''
+    if gtk.get_variable(pkgconfig: 'prefix') != whp_gtk_prefix
+      error('Selected GTK3 does not belong to the managed WHP GTK prefix')
+    endif
+    gtk = declare_dependency(dependencies: gtk,
+                             link_args: ['-Wl,-rpath,' + (whp_gtk_prefix / 'lib')],
+                             version: gtk.version())
+    # Installed X11 GTK and VTE may pull in an incompatible second GLib.
+    if get_option('vte').enabled()
+      error('Managed Quartz GTK requires VTE disabled until a matching VTE build is available')
+    endif
+  elif gtk.found()
     gtkx11 = dependency('gtk+-x11-3.0', version: '>=3.22.0',
                         method: 'pkg-config',
                         required: false)

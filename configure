@@ -1957,6 +1957,23 @@ if test "$skip_meson" = no; then
       --consumer-ldflags="$EXTRA_LDFLAGS") || error_exit "Managed GLib preparation failed"
   fi
 
+  # GTK is a consumer, never a prerequisite of GLib.
+  whp_gtk_prefix=
+  case "${BOOTSTRAP_GTK:-0}" in
+    0|n) ;;
+    1|y)
+      test "$host_os" = darwin || error_exit "Managed GTK requires macOS"
+      test -n "$whp_glib_prefix" || error_exit "Managed GTK requires validated private GLib (BOOTSTRAP_GLIB=1)"
+      echo "WHP host-library stage: GTK (after GLib)" >&2
+      whp_gtk_prefix=$($python "$source_path/scripts/ensure-gtk.py" \
+        --build-dir "$PWD" --glib-prefix "$whp_glib_prefix" $whp_glib_init \
+        --meson "$meson" --ninja "$ninja" --cc "$cc" --ar "$ar" \
+        --pkg-config "$pkg_config" --cflags="$CFLAGS $CPU_CFLAGS" \
+        --ldflags="$LDFLAGS") || error_exit "Managed GTK preparation failed"
+      ;;
+    *) error_exit "BOOTSTRAP_GTK must be 0 or 1" ;;
+  esac
+
   cross="config-meson.cross.new"
   meson_quote() {
     test $# = 0 && return
@@ -2133,8 +2150,9 @@ if test "$skip_meson" = no; then
   # Persist the selected search path as a Meson option, not merely an
   # environment variable (which an existing Meson cache can ignore).
   meson_option_add "-Dwhp_glib_prefix=$whp_glib_prefix"
+  meson_option_add "-Dwhp_gtk_prefix=$whp_gtk_prefix"
   if test -n "$whp_glib_prefix" || test -f .whp-glib-provider; then
-    whp_glib_pc_path=$($python -c 'import os,sys; p=sys.argv[1]; print(repr(([p+"/lib/pkgconfig"] if p else [])+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))' "$whp_glib_prefix") ||
+    whp_glib_pc_path=$($python -c 'import os,sys; print(repr([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))' "$whp_glib_prefix" "$whp_gtk_prefix") ||
       error_exit "Could not construct managed GLib pkg-config path"
     meson_option_add "-Dpkg_config_path=$whp_glib_pc_path"
     # Meson otherwise retains dependency objects from a previous provider.
@@ -2220,6 +2238,7 @@ preserve_env OBJCOPY
 preserve_env PATH
 preserve_env WHP_MESON_PROVIDER
 preserve_env BOOTSTRAP_GLIB
+preserve_env BOOTSTRAP_GTK
 preserve_env PKG_CONFIG
 preserve_env PKG_CONFIG_LIBDIR
 preserve_env PKG_CONFIG_PATH
