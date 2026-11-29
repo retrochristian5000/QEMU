@@ -96,6 +96,26 @@ prove that arbitrary cached object files or third-party compiler caches are
 free from tampering. This check prevents a **known configuration-drift path**,
 not every malicious build-system or filesystem modification.
 
+Bundled Ninja producer freshness
+--------------------------------
+
+The installed Ninja marker uses schema 6. Every reuse check now includes
+a producer identity derived from resolved compiler and archiver file
+metadata, Python version, and, on macOS, the selected developer directory,
+deployment target and SDK settings file contents. Recognized compiler
+cache launchers also identify their underlying compiler. Replacing a
+compiler in place with the same version banner can therefore invalidate
+the old helper. The ARM64e fast path still checks the executable slice
+and runtime viability before reuse.
+
+The schema change causes one managed Ninja refresh. Later unchanged
+builds reuse the validated helper; changing the job budget does not
+invalidate it. This is not a full SDK or compiler content integrity
+check, and it does not purge compiler object caches, stop cache servers,
+or change guest disk buffers.
+
+Regression coverage: ``python3 scripts/tests/test-ninja-macos-host-compiler.py``.
+
 LLVM precompiled headers with sccache
 -------------------------------------
 
