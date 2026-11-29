@@ -158,6 +158,7 @@ def main() -> int:
             shared = lib / "libSDL3.so.0"
             shared.write_bytes(b"nonempty test fixture")
             assert helper_module.cache_valid(prefix, marker)
+            assert helper_module.standard_sdl_install(prefix.resolve())
             shared.unlink()
             (lib / "libSDL3.a").write_bytes(b"static fixture")
             assert not helper_module.cache_valid(prefix, marker), (
@@ -171,6 +172,17 @@ def main() -> int:
                 (prefix / "bin").mkdir(exist_ok=True)
                 (prefix / "bin" / "SDL3.dll").write_bytes(b"shared fixture")
                 assert helper_module.cache_valid(prefix, marker)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td).resolve()
+        prefix = root / "install"
+        work = root / "bootstrap/sdl3"
+        with mock.patch.object(helper_module.platform, "system", return_value="Linux"):
+            with helper_module.runtime_prefix_context(root, work, str(prefix), "sdl3", ("sdl3",)) as selected:
+                assert selected == prefix
+                unrelated = prefix / "unrelated"
+                unrelated.write_text("keep", encoding="utf-8")
+            assert unrelated.read_text(encoding="utf-8") == "keep"
 
     print("WHP SDL3 shared bootstrap and runtime wiring: verified")
     return 0

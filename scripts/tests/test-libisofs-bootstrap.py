@@ -328,6 +328,9 @@ def test_private_install_surface_contract() -> None:
         if (prefix / "lib/libisofs.la").exists():
             raise SystemExit("error: private libisofs install retained .la metadata")
         helper.verify_private_install_surface(prefix)
+        (prefix / "lib/libSDL3.dylib").write_bytes(b"shared fixture")
+        helper.verify_private_install_surface(prefix.resolve(), shared_prefix=True)
+        (prefix / "lib/libSDL3.dylib").unlink()
 
         (prefix / "share/doc/libisofs/doc/html").mkdir(parents=True)
         try:
@@ -501,6 +504,13 @@ def test_incremental_workspace() -> None:
             raise SystemExit("error: WHP_INCREMENTAL_BUILD=0 reused libisofs state")
         if (objects / "clean.o").exists() or (prefix / "clean.pc").exists():
             raise SystemExit("error: clean libisofs rebuild preserved old state")
+
+        prefix.mkdir(parents=True, exist_ok=True)
+        unrelated = prefix / "libSDL3.dylib"
+        unrelated.write_bytes(b"keep")
+        helper.prepare_workspace(work, prefix, source, "new identity",
+                                 incremental=False, shared_prefix=True)
+        assert unrelated.read_bytes() == b"keep"
 
 def main() -> int:
     helper_module = load_helper_module()

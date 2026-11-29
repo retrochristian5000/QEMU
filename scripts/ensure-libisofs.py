@@ -18,7 +18,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 LIBISOFS_BOOTSTRAP_SCHEMA = "18"
@@ -899,7 +899,7 @@ def prune_private_install_metadata(prefix: pathlib.Path) -> None:
             candidate.unlink()
 
 
-def verify_private_install_surface(prefix: pathlib.Path) -> None:
+def verify_private_install_surface(prefix: pathlib.Path, shared_prefix: bool = False) -> None:
     archive = find_static_library(prefix)
     if archive is None:
         raise RuntimeError(
@@ -917,6 +917,13 @@ def verify_private_install_surface(prefix: pathlib.Path) -> None:
         raise RuntimeError(
             f"libisofs private install lost libisofs-1.pc: {prefix}"
         )
+
+    if shared_prefix:
+        if archive.resolve().parent != prefix / "lib" or pc_file.resolve().parent != prefix / "lib/pkgconfig":
+            raise RuntimeError("libisofs must install to the standard lib and pkgconfig directories")
+        if any((prefix / "lib").glob("libisofs*.dylib")) or any((prefix / "lib").glob("libisofs.so*")):
+            raise RuntimeError("unexpected shared libisofs in static-only bootstrap")
+        return
 
     forbidden: list[pathlib.Path] = []
     for pattern in (
@@ -1071,6 +1078,7 @@ def prepare_workspace(
     workspace_marker: str,
     *,
     incremental: bool,
+    shared_prefix: bool = False,
 ) -> bool:
     marker_file = work_dir / ".whp-libisofs-workspace"
     reuse = False
@@ -1093,13 +1101,14 @@ def prepare_workspace(
     # safely share objects. WHP_INCREMENTAL_BUILD=0 also deliberately lands
     # here even when the workspace marker is otherwise compatible.
     shutil.rmtree(work_dir, ignore_errors=True)
-    shutil.rmtree(prefix, ignore_errors=True)
+    if not shared_prefix:
+        shutil.rmtree(prefix, ignore_errors=True)
     work_dir.mkdir(parents=True, exist_ok=True)
     prefix.parent.mkdir(parents=True, exist_ok=True)
     return False
 
 
-def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
+def cache_valid(prefix: pathlib.Path, marker: str, shared_prefix: bool = False) -> bool:
     marker_file = prefix / ".whp-libisofs-bootstrap"
     if not marker_file.is_file():
         return False
@@ -1111,13 +1120,23 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
     if version_tuple(installed_version(pc_file)) < LIBISOFS_MIN_VERSION:
         return False
     try:
-        verify_private_install_surface(prefix)
+        if shared_prefix:
+            verify_private_install_surface(prefix, shared_prefix=True)
+        else:
+            verify_private_install_surface(prefix)
     except RuntimeError:
         return False
     return True
 
 
-def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
+def bootstrap(build_root: pathlib.Path, cc: str, install_prefix: str = "") -> pathlib.Path:
+    work_dir = build_root / "bootstrap" / "libisofs"
+    with runtime_prefix_context(build_root, work_dir, install_prefix, "libisofs", (PKG_NAME,)) as prefix:
+        return build_libisofs(build_root, cc, prefix, bool(install_prefix))
+
+
+def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
+                   shared_prefix: bool) -> pathlib.Path:
     revision = ensure_libisofs_source()
     make = select_gnu_make()
     libtoolize = select_gnu_libtool(
@@ -1137,7 +1156,6 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
     work_dir = build_root / "bootstrap" / "libisofs"
     source_copy = work_dir / "source"
     object_dir = work_dir / "build"
-    prefix = build_root / "deps" / "libisofs"
 
     env = os.environ.copy()
     # Autoconf/Automake must own their portable install/mkdir/symlink
@@ -1223,8 +1241,12 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
         env["CPPFLAGS"],
         env["LDFLAGS"],
     )
+    if shared_prefix:
+        if (prefix / ".whp-libisofs-bootstrap").is_symlink():
+            raise RuntimeError("refusing symlinked libisofs bootstrap marker")
+        workspace_marker += f"INSTALL_PREFIX={prefix}\n"
     marker = marker_text(revision, workspace_marker)
-    if incremental and cache_valid(prefix, marker):
+    if incremental and cache_valid(prefix, marker, shared_prefix):
         archive = find_static_library(prefix)
         if archive is None:
             raise RuntimeError(
@@ -1239,6 +1261,7 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
         source_copy,
         workspace_marker,
         incremental=incremental,
+        shared_prefix=shared_prefix,
     )
     work_dir.mkdir(parents=True, exist_ok=True)
     prefix.parent.mkdir(parents=True, exist_ok=True)
@@ -1274,6 +1297,7 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
             config_shell,
             str(configure),
             f"--prefix={prefix}",
+            *([f"--libdir={prefix / 'lib'}"] if shared_prefix else []),
             *LIBISOFS_CONFIGURE_ARGS,
         ],
         stage="configure private libisofs build",
@@ -1291,6 +1315,8 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
         cwd=object_dir,
         env=env,
     )
+    if shared_prefix:
+        (prefix / ".whp-libisofs-bootstrap").unlink(missing_ok=True)
     run_logged(
         [make, *LIBISOFS_INSTALL_TARGETS],
         stage="install private libisofs artifacts",
@@ -1298,8 +1324,12 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
         env=env,
     )
 
-    prune_private_install_metadata(prefix)
-    verify_private_install_surface(prefix)
+    if shared_prefix:
+        (prefix / "lib/libisofs.la").unlink(missing_ok=True)
+        verify_private_install_surface(prefix, shared_prefix=True)
+    else:
+        prune_private_install_metadata(prefix)
+        verify_private_install_surface(prefix)
     archive = find_static_library(prefix)
     assert archive is not None
     verify_macho_archive_architecture(archive, arch)
@@ -1374,6 +1404,7 @@ def bootstrap(build_root: pathlib.Path, cc: str) -> pathlib.Path:
 def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", required=True)
+    parser.add_argument("--install-prefix", default="")
     parser.add_argument("--mode", choices=("auto", "force"), default="auto")
     args = parser.parse_args(argv)
 
@@ -1401,10 +1432,10 @@ def main(argv: List[str]) -> int:
             return 0
 
         prefix = bootstrap(
-            pathlib.Path(args.build_dir).expanduser().resolve(), cc
+            pathlib.Path(args.build_dir).expanduser().resolve(), cc, args.install_prefix
         )
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        if args.mode == "auto":
+        if args.mode == "auto" and not args.install_prefix:
             print(
                 f"warning: optional WHP libisofs bootstrap skipped: {exc}",
                 file=sys.stderr,

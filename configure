@@ -1959,7 +1959,6 @@ if test "$skip_meson" = no; then
   case "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" in
     0) whp_runtime_prefix= ;;
     1)
-      test "$whp_glib_policy" = 1 || error_exit "WHP_BOOTSTRAP_RUNTIME_PREFIX=1 requires BOOTSTRAP_GLIB=1"
       test "$whp_meson_prefix_override" = no || error_exit "Use --prefix, not -Dprefix, with managed runtime prefix"
       case "$whp_install_prefix" in
         /*) whp_runtime_prefix="$whp_install_prefix" ;;

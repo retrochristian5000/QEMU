@@ -556,6 +556,19 @@ WHP_CONFIG_ENV=$("$PYTHON" "$WHP_CONFIG_TOOL" --shell "$WHP_USER_CONFIG") || exi
 eval "$WHP_CONFIG_ENV"
 unset WHP_CONFIG_ENV
 
+WHP_BOOTSTRAP_RUNTIME_PREFIX=$(whp_require_binary_switch WHP_BOOTSTRAP_RUNTIME_PREFIX "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}") || exit 1
+WHP_RUNTIME_INSTALL_PREFIX=
+if [ "$WHP_BOOTSTRAP_RUNTIME_PREFIX" = 1 ]; then
+    case "$WHP_HOST_OS" in
+        macos|linux) ;;
+        *) printf 'error: managed runtime prefix supports native macOS and Linux only\n' >&2; exit 1 ;;
+    esac
+    PREFIX=$("$PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --print-prefix) || exit 1
+    WHP_RUNTIME_INSTALL_PREFIX=$PREFIX
+    export PREFIX
+fi
+export WHP_BOOTSTRAP_RUNTIME_PREFIX WHP_RUNTIME_INSTALL_PREFIX
+
 # Validate native LLVM selection before PGO recursion, managed Git, Cargo,
 # CMake, Ninja, or other optional host dependency work. Saved settings have
 # been merged with explicit environment overrides at this point.
@@ -1124,7 +1137,7 @@ if [ "$WHP_HOST_OS" = macos ] &&
     fi
     WHP_LIBISOFS_PREFIX=$(
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-libisofs.py" \
-            --build-dir "$BUILD_DIR" --mode "$LIBISOFS_BOOTSTRAP_MODE"
+            --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$LIBISOFS_BOOTSTRAP_MODE"
     ) || exit 1
     unset LIBISOFS_BOOTSTRAP_MODE
 

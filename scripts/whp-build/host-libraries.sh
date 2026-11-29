@@ -115,7 +115,7 @@ whp_prepare_qemu_host_libraries()
         fi
         WHP_SDL_PREFIX=$(
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-sdl.py" \
-                --build-dir "$BUILD_DIR" --mode "$SDL_BOOTSTRAP_MODE"
+                --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$SDL_BOOTSTRAP_MODE"
         ) || exit 1
         unset SDL_BOOTSTRAP_MODE
 

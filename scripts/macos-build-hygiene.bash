@@ -42,6 +42,15 @@ whp_restore_managed_pkg_config()
     # boundary. An inherited prefix or unrelated installed .pc is not trusted.
     case "$prefix" in
         "${BUILD_DIR%/}"/deps/*) ;;
+        "${WHP_RUNTIME_INSTALL_PREFIX:-}")
+            if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" != 1 ||
+                  ( "$module" != sdl3 && "$module" != libisofs-1 ) ||
+                  ! -f "$prefix/.whp-runtime-bootstrap.identity.json" ||
+                  -L "$prefix/.whp-runtime-bootstrap.identity.json" ||
+                  -L "$prefix/$marker" ]]; then
+                printf 'error: unvalidated managed runtime prefix: %s\n' "$prefix" >&2
+                return 1
+            fi ;;
         *)
             printf 'error: %s metadata prefix is outside the QEMU build dependencies: %s\n' \
                 "$library" "$prefix" >&2

@@ -690,7 +690,9 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
     # its one-level-deep modules must locate the shared library at runtime.
     # Keep firmware/toolchain builds unaffected by these QEMU-only link args.
     if os.environ.get('WHP_SDL_PREFIX'):
-        if host_is_macos():
+        if os.environ['WHP_SDL_PREFIX'] == os.environ.get('WHP_RUNTIME_INSTALL_PREFIX'):
+            configure_args.append(f'--extra-ldflags=-Wl,-rpath,{prefix}/lib')
+        elif host_is_macos():
             configure_args.extend((
                 '--extra-ldflags=-Wl,-rpath,@loader_path/deps/sdl3/lib',
                 '--extra-ldflags=-Wl,-rpath,@loader_path/../deps/sdl3/lib',
@@ -892,6 +894,22 @@ def main(argv: List[str]) -> int:
         print(resolve_build_dir())
         return 0
 
+    if argv == ['--print-prefix']:
+        try:
+            # build.sh has already merged saved settings and environment.
+            # Do not run portable compiler-cache admission before its bootstrap.
+            value = os.environ.get('PREFIX') or 'auto'
+            prefix = default_prefix(resolve_build_dir()) if value == 'auto' else pathlib.Path(value).expanduser()
+            if not prefix.is_absolute() or prefix == pathlib.Path('/') or prefix.resolve() != prefix:
+                raise ValueError('managed runtime prefix must be absolute and not symlinked')
+            if os.environ.get('DESTDIR'):
+                raise ValueError('managed runtime prefix does not support DESTDIR')
+            print(prefix)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f'error: {exc}', file=sys.stderr)
+            return 2
+        return 0
+
     if argv == ['--claim-build-dir']:
         # Claim before any seed toolchain or optional library stages write to
         # BUILD_DIR; this avoids a later false "non-empty unowned" rejection.
@@ -931,6 +949,7 @@ def main(argv: List[str]) -> int:
         # these validated menu settings for QEMU's existing configure logic,
         # including the optional pre-Meson DTC prefetch path.
         os.environ['WHP_MESON_PROVIDER'] = values['WHP_MESON_PROVIDER']
+        os.environ['WHP_BOOTSTRAP_RUNTIME_PREFIX'] = '1' if values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y' else '0'
         os.environ['BOOTSTRAP_GLIB'] = {'n': '0', 'y': '1', 'auto': 'auto'}[
             values['BOOTSTRAP_GLIB']]
         os.environ['WHP_DTC_FETCH_MISSING'] = (

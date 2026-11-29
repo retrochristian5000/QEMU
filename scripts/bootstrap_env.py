@@ -435,3 +435,32 @@ def select_native_cc(root: pathlib.Path) -> str:
             + (f": {detail}" if detail else "")
         )
     return path
+
+
+def runtime_prefix_context(build_root, work_dir, install_prefix, provider, modules):
+    """Share the GLib normal-prefix ownership/locking contract on POSIX."""
+    from contextlib import nullcontext
+    if not install_prefix:
+        return nullcontext(build_root / "deps" / provider)
+    import importlib.util
+    import pathlib
+    import platform
+    from contextlib import contextmanager
+    if platform.system() not in ("Linux", "Darwin"):
+        raise RuntimeError("managed runtime prefix currently supports native Linux and macOS")
+    spec = importlib.util.spec_from_file_location(
+        "whp_runtime_prefix", pathlib.Path(__file__).with_name("ensure-glib.py"))
+    glib = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(glib)
+    prefix = glib.dependency_root(build_root, install_prefix)
+    if work_dir.resolve() != work_dir or prefix.is_relative_to(work_dir):
+        raise RuntimeError('runtime prefix must not overlap a disposable bootstrap workspace')
+
+    @contextmanager
+    def locked():
+        work_dir.parent.mkdir(parents=True, exist_ok=True)
+        with glib.dependency_install_lock(work_dir, prefix, build_root, install_prefix):
+            glib.claim_runtime_provider(prefix, provider, modules)
+            yield prefix
+
+    return locked()

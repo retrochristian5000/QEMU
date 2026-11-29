@@ -303,13 +303,17 @@ private prefixes under ``BUILD_DIR/deps``. Their build directories remain
 under ``BUILD_DIR/bootstrap``. QEMU links against the selected providers;
 deleting the build directory can therefore break an installed QEMU.
 
-For a native shared-library build with ``BOOTSTRAP_GLIB=1`` and an explicit,
-absolute, writable QEMU install prefix, set
-``WHP_BOOTSTRAP_RUNTIME_PREFIX=1`` in the environment before invoking
+For a native Linux or macOS build with a writable QEMU install prefix, set
+``WHP_BOOTSTRAP_RUNTIME_PREFIX=1`` (Build behavior in menuconfig), or in
+the environment before invoking
 ``build.sh`` (with the desired prefix configured), or before running
-``configure --prefix=/absolute/path``. The three managed providers instead
+``configure --prefix=/absolute/path``. Managed GLib, GTK, PulseAudio, SDL3
+and libisofs selected by their respective bootstrap policies instead
 install directly into the normal ``PREFIX/lib``, ``PREFIX/bin``,\n``PREFIX/include`` and ``PREFIX/share`` directories. The cache identity\nand intermediate build directories remain under ``BUILD_DIR/bootstrap``.
-Only enabled providers are built. GTK and PulseAudio still consume the
+SDL3 installs a shared library; libisofs retains its Darwin static archive
+and does not inspect or delete unrelated shared libraries.
+Auto mode still prefers a usable host provider; selecting the forced fork
+ensures a managed installation. GTK and PulseAudio still consume the
 validated managed GLib, not a system copy. Existing source pins and loader
 probes are preserved. The default layout is unchanged.
 

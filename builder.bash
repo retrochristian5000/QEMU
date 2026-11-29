@@ -142,7 +142,9 @@ configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")
 # BUILD_DIR (including after moving the build tree) must find it without
 # a global install. QEMU modules can be one directory below the executable.
 # Keep these paths QEMU-only; firmware/toolchain links must not inherit them.
-if [[ -n "${WHP_SDL_PREFIX:-}" ]]; then
+if [[ -n "${WHP_SDL_PREFIX:-}" && "${WHP_SDL_PREFIX}" == "${WHP_RUNTIME_INSTALL_PREFIX:-}" ]]; then
+    configure_args+=("--extra-ldflags=-Wl,-rpath,$WHP_SDL_PREFIX/lib")
+elif [[ -n "${WHP_SDL_PREFIX:-}" ]]; then
     case "$HOST_OS" in
         Darwin)
             configure_args+=(

@@ -17,7 +17,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/sdl")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SDL_BOOTSTRAP_SCHEMA = "3"
@@ -341,7 +341,20 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
             and find_shared_sdl(prefix) is not None)
 
 
-def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
+def standard_sdl_install(prefix: pathlib.Path) -> bool:
+    pc = prefix / "lib/pkgconfig/sdl3.pc"
+    lib = find_shared_sdl(prefix)
+    return (pc.is_file() and pc.resolve().parent == prefix / "lib/pkgconfig"
+            and lib is not None and lib.resolve().parent == prefix / "lib")
+
+
+def bootstrap(build_root: pathlib.Path, install_prefix: str = "") -> pathlib.Path:
+    work_dir = build_root / "bootstrap" / "sdl3"
+    with runtime_prefix_context(build_root, work_dir, install_prefix, "sdl3", ("sdl3",)) as prefix:
+        return build_sdl(build_root, prefix, bool(install_prefix))
+
+
+def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: bool) -> pathlib.Path:
     revision = ensure_sdl_source()
     cmake = command_path("cmake", "CMAKE")
     ninja = command_path("ninja", "NINJA_CMD")
@@ -354,7 +367,6 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     cc_id = compiler_version(cc)
 
     work_dir = build_root / "bootstrap" / "sdl3"
-    prefix = build_root / "deps" / "sdl3"
     marker = marker_text(
         revision,
         cmake,
@@ -366,11 +378,16 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         sdkroot,
         arch,
     )
-    if cache_valid(prefix, marker):
+    if shared_prefix:
+        if (prefix / ".whp-sdl-bootstrap").is_symlink():
+            raise RuntimeError("refusing symlinked SDL bootstrap marker")
+        marker += f"INSTALL_PREFIX={prefix}\n"
+    if cache_valid(prefix, marker) and (not shared_prefix or standard_sdl_install(prefix)):
         return prefix
 
     shutil.rmtree(work_dir, ignore_errors=True)
-    shutil.rmtree(prefix, ignore_errors=True)
+    if not shared_prefix:
+        shutil.rmtree(prefix, ignore_errors=True)
     work_dir.parent.mkdir(parents=True, exist_ok=True)
     prefix.parent.mkdir(parents=True, exist_ok=True)
 
@@ -419,6 +436,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     print(f"WHP SDL3 bootstrap: {revision} -> {prefix}", file=sys.stderr)
     run_logged(command)
+    if shared_prefix:
+        (prefix / ".whp-sdl-bootstrap").unlink(missing_ok=True)
     run_logged([ninja, "-C", str(work_dir), "install"])
 
     pc_file = find_pkgconfig_file(prefix)
@@ -434,6 +453,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         raise RuntimeError(
             f"SDL3 bootstrap did not install a shared SDL3 library under {prefix}"
         )
+    if shared_prefix and not standard_sdl_install(prefix):
+        raise RuntimeError(f"SDL3 did not install into {prefix}/lib")
     print(f"WHP SDL3 shared library: {shared_library}", file=sys.stderr)
 
     (prefix / ".whp-sdl-bootstrap").write_text(marker, encoding="utf-8")
@@ -443,6 +464,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", required=True)
+    parser.add_argument("--install-prefix", default="")
     parser.add_argument("--mode", choices=("auto", "force"), default="auto")
     args = parser.parse_args(argv)
 
@@ -451,9 +473,9 @@ def main(argv: List[str]) -> int:
         return 0
 
     try:
-        prefix = bootstrap(pathlib.Path(args.build_dir).expanduser().resolve())
+        prefix = bootstrap(pathlib.Path(args.build_dir).expanduser().resolve(), args.install_prefix)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        if args.mode == "auto":
+        if args.mode == "auto" and not args.install_prefix:
             print(f"warning: optional WHP SDL3 bootstrap skipped: {exc}", file=sys.stderr)
             return 0
         print(f"error: WHP SDL3 bootstrap failed: {exc}", file=sys.stderr)
