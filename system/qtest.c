@@ -26,6 +26,7 @@
 #include "hw/core/irq.h"
 #include "hw/core/cpu.h"
 #include "qemu/accel.h"
+#include "qemu/thread-context.h"
 #include "system/cpu-timers.h"
 #include "qemu/config-file.h"
 #include "qemu/option.h"
@@ -357,14 +358,22 @@ static void qtest_install_gpio_out_intercept(DeviceState *dev, const char *name,
 }
 
 /*
- * Some read-only properties describe runtime state that a newly created
- * object cannot have. Exercise their getters, but classify the documented
- * absence of that state separately from unexpected errors.
+ * Some properties describe runtime state that a newly created object
+ * cannot have. Exercise their getters, but classify the documented absence
+ * of that state separately from unexpected errors.
  */
 static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
                                         Error *err)
 {
     const char *message = error_get_pretty(err);
+
+    /* The affinity setter can stage a mask before the worker exists. */
+    if (!strcmp(prop->name, "cpu-affinity") &&
+        !strcmp(prop->type, "int") &&
+        object_dynamic_cast(obj, TYPE_THREAD_CONTEXT)) {
+        return THREAD_CONTEXT(obj)->thread_id == -1 &&
+               !strcmp(message, "Object not initialized yet");
+    }
 
     if (prop->set) {
         return false;
