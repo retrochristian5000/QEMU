@@ -85,7 +85,7 @@ printf '%s\\n' "$@" > "$WHP_TEST_ARGS"
         )
 
     def test_default_selected_developer_linker(self):
-        result = self.run_seed("--print-ld", LD_FOR_BUILD="/wrong/ld")
+        result = self.run_seed("--print-ld", LD_FOR_BUILD="/wrong/ld", report="yes")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, str(self.apple) + "\n")
         self.assertEqual(self.log.read_text(), str(self.apple) + "\n")
