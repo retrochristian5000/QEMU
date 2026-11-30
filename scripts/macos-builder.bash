@@ -48,6 +48,7 @@ if [[ "${WHP_BUILD_ENTRY_NORMALIZED:-0}" != 1 ]]; then
 fi
 : "${WHP_BUILD_BASH:?WHP_BUILD_BASH is required}"
 
+source "$SCRIPT_DIR/whp-build/shell-functions.sh" || exit 1
 for module in common.bash prepare-mold.bash; do
     if [[ ! -f "$SCRIPT_DIR/whp-build/$module" || ! -r "$SCRIPT_DIR/whp-build/$module" ]]; then
         printf 'error: required macOS build module is missing or unreadable: %s\n' \
@@ -363,6 +364,8 @@ if [[ "$process_arch" == arm64 ]] &&
     exit 1
 fi
 
+# A fresh wrapper must validate its own compiler policy.
+unset WHP_MACOS_COMPILER_POLICY_APPLIED
 source "$SCRIPT_DIR/macos-compiler-policy.bash"
 source "$SCRIPT_DIR/whp-build/macos-cflags.bash"
 
@@ -553,4 +556,4 @@ printf '%s\n' \
     "firmware tools:          $OPENBIOS_TOOLS_DIR" \
     "OpenBIOS build owner:    Meson/Ninja"
 
-exec "$WHP_BUILD_BASH" --noprofile --norc "$SOURCE_DIR/builder.sh" "$@"
+whp_exec_bash "$SOURCE_DIR/builder.sh" "$@"
