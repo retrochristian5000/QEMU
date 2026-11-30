@@ -76,7 +76,7 @@ def main() -> int:
         raise SystemExit("error: compiler selectors cross language roles")
 
     build = (ROOT / "build.sh").read_text(encoding="utf-8")
-    require(build, '"$SOURCE_DIR/seeds/cc.sh" --print-cc', "early C seed")
+    require(build, '"$SEEDS_DIR/cc.sh" --print-cc', "early C seed")
     require(build, "CC_FOR_BUILD=", "build-machine C handoff")
 
     linker = (ROOT / "seeds" / "ld.sh").read_text(encoding="utf-8")
@@ -86,7 +86,7 @@ def main() -> int:
     require(linker, "whp_apple_find_tool ld system", "active Apple linker seed")
     require(linker, "whp_ld_root", "linker symlink root guard")
     require(linker, "Never auto-select ld64.lld", "ARM64e and ASan guard")
-    require(build, '"$SOURCE_DIR/seeds/ld.sh" --print-ld', "early linker seed")
+    require(build, '"$SEEDS_DIR/ld.sh" --print-ld', "early linker seed")
     require(build, "LD_FOR_BUILD=", "build-machine linker handoff")
     # The Apple linker chosen after LLVM promotion must come from the same
     # validated developer/SDK root as the native compiler seeds, not a fresh
@@ -120,12 +120,12 @@ def main() -> int:
             assert result.stdout.strip() == "/selected/developer/bin/ld"
         else:
             assert "/stale/ambient/ld" not in result.stdout
-    if 'LD="$SOURCE_DIR/seeds/ld.sh"' in build:
+    if 'LD="$SEEDS_DIR/ld.sh"' in build:
         raise SystemExit("error: bootstrap linker must not replace QEMU artifact LD")
 
     python = (ROOT / "scripts/bootstrap-python.sh").read_text(encoding="utf-8")
     require(python, "CC_FOR_BUILD", "Python build compiler handoff")
-    require(python, '"$SOURCE_DIR/seeds/cc.sh" --print-cc', "Python adapter fallback")
+    require(python, '"$SEEDS_DIR/cc.sh" --print-cc', "Python adapter fallback")
 
     # Standalone Darwin bootstraps must use the same validated Xcode/CLT
     # SDK identity; a fully selected environment is not silently rewritten.
@@ -186,8 +186,8 @@ def main() -> int:
     require(jack, '"cc.sh" if env_name == "CC" else "cxx.sh"', "JACK split")
 
     llvm = (ROOT / "scripts/bootstrap-native-clang.bash").read_text(encoding="utf-8")
-    require(llvm, '"$SOURCE_DIR/seeds/cc.sh" --print-cc', "LLVM C seed")
-    require(llvm, '"$SOURCE_DIR/seeds/cxx.sh" --print-cxx', "LLVM C++ seed")
+    require(llvm, '"$SEEDS_DIR/cc.sh" --print-cc', "LLVM C seed")
+    require(llvm, '"$SEEDS_DIR/cxx.sh" --print-cxx', "LLVM C++ seed")
 
     ledger = (ROOT / "docs/devel/whp-dependency-ledger.rst").read_text(encoding="utf-8")
     require(ledger, "Bootstrap compiler boundary", "compiler ledger section")

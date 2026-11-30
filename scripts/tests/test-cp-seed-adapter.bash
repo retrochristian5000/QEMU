@@ -76,9 +76,9 @@ python3 - "$root/build.sh" <<'PY'
 from pathlib import Path
 import sys
 content = Path(sys.argv[1]).read_text()
-assert 'WHP_CP_SEED=$("$SOURCE_DIR/seeds/cp.sh" --print-seed)' in content
+assert 'WHP_CP_SEED=$("$SEEDS_DIR/cp.sh" --print-seed)' in content
 assert 'WHP_CP_LOCKED=1' in content
 assert 'export WHP_CP_SEED WHP_CP_LOCKED' in content
-assert content.index('WHP_CP_SEED=$("$SOURCE_DIR/seeds/cp.sh"') < content.index('whp_select_seed_git()')
+assert content.index('WHP_CP_SEED=$("$SEEDS_DIR/cp.sh"') < content.index('whp_select_seed_git()')
 PY
 echo 'QEMU cp seed regression: passed'

@@ -81,7 +81,7 @@ import stat
 import sys
 assert stat.S_IMODE(Path(sys.argv[1]).stat().st_mode) == 0o600
 build = Path(sys.argv[2]).read_text()
-assert 'WHP_CHMOD_SEED=$("$SOURCE_DIR/seeds/chmod.sh" --print-seed)' in build
+assert 'WHP_CHMOD_SEED=$("$SEEDS_DIR/chmod.sh" --print-seed)' in build
 assert 'export WHP_CHMOD_SEED WHP_CHMOD_LOCKED' in build
 assert build.index('WHP_CHMOD_SEED=$(') < build.index('whp_select_seed_git()')
 PY

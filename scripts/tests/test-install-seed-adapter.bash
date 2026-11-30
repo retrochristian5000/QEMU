@@ -144,10 +144,10 @@ python3 - "$root/build.sh" <<'PY'
 from pathlib import Path
 import sys
 source = Path(sys.argv[1]).read_text(encoding='utf-8')
-assert 'WHP_INSTALL_SEED=$("$SOURCE_DIR/seeds/install.sh" --print-seed)' in source
+assert 'WHP_INSTALL_SEED=$("$SEEDS_DIR/install.sh" --print-seed)' in source
 assert 'WHP_INSTALL_LOCKED=1' in source
 assert 'export WHP_INSTALL_SEED WHP_INSTALL_LOCKED' in source
-assert source.index('WHP_INSTALL_SEED=$("$SOURCE_DIR/seeds/install.sh"') < source.index('whp_select_seed_git()')
+assert source.index('WHP_INSTALL_SEED=$("$SEEDS_DIR/install.sh"') < source.index('whp_select_seed_git()')
 assert 'INSTALL=$WHP_INSTALL_SEED' not in source  # Autotools owns its INSTALL variable.
 PY
 printf '%s\n' 'QEMU install seed regression: passed'

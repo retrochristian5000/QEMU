@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix="whp-llvm-seed-handoff-") as td:
     cc_seed.chmod(0o700)
     cxx_seed.chmod(0o700)
     selection_shell = (
-        'set -euo pipefail\nSOURCE_DIR="$1"\n'
+        'set -euo pipefail\nSOURCE_DIR="$1"\nSEEDS_DIR="$SOURCE_DIR/seeds"\n'
         + seed_selection
         + '\nprintf "%s|%s\\n" "$bootstrap_cc" "$bootstrap_cxx"\n'
     )

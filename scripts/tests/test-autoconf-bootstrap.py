@@ -168,7 +168,7 @@ def main() -> int:
     require(ledger, "seeds/ln.sh", "native ln dependency documented")
     require(host_tools, "M4_PATH=", "Autoconf marker M4 promotion")
     require(host_tools, "export M4", "downstream GNU M4 export")
-    require(host_tools, 'M4=$(/bin/sh "$SOURCE_DIR/seeds/gnum4.sh" --print-seed)',
+    require(host_tools, 'M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed)',
             "installed Autoconf GNU M4 admission")
     require(host_tools, '[ "$AUTOCONF" != "$WHP_AUTOCONF_PREFIX/bin/autoconf" ]',
             "managed Autoconf M4 preservation")

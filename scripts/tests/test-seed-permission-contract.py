@@ -61,17 +61,17 @@ SHELL_CALL_CONTRACTS = {
         "/bin/sh \"$root/seeds/ranlib.sh\"",
     ),
     "scripts/whp-build/host-tools.sh": (
-        "/bin/sh \"$SOURCE_DIR/seeds/automake.sh\"",
-        "/bin/sh \"$SOURCE_DIR/seeds/autoconf.sh\"",
-        "/bin/sh \"$SOURCE_DIR/seeds/autom4te.sh\"",
-        "/bin/sh \"$SOURCE_DIR/seeds/perl.sh\"",
+        "/bin/sh \"$SEEDS_DIR/automake.sh\"",
+        "/bin/sh \"$SEEDS_DIR/autoconf.sh\"",
+        "/bin/sh \"$SEEDS_DIR/autom4te.sh\"",
+        "/bin/sh \"$SEEDS_DIR/perl.sh\"",
     ),
     "build.sh": (
-        "/bin/sh \"$SOURCE_DIR/seeds/make.sh\"",
-        "/bin/sh \"$SOURCE_DIR/seeds/xcrun.sh\"",
+        "/bin/sh \"$SEEDS_DIR/make.sh\"",
+        "/bin/sh \"$SEEDS_DIR/xcrun.sh\"",
     ),
     "scripts/bootstrap-powerpc-toolchain-git.bash": (
-        "/bin/sh \"$SOURCE_DIR/seeds/yacc.sh\"",
+        "/bin/sh \"$SEEDS_DIR/yacc.sh\"",
     ),
     "seeds/yacc.sh": (
         "/bin/sh \"$seed_dir/brew.sh\"",

@@ -98,11 +98,11 @@ python3 - "$root/build.sh" <<'PY'
 from pathlib import Path
 import sys
 build = Path(sys.argv[1]).read_text(encoding="utf-8")
-assert 'WHP_LN_SEED=$("$SOURCE_DIR/seeds/ln.sh" --print-seed)' in build
+assert 'WHP_LN_SEED=$("$SEEDS_DIR/ln.sh" --print-seed)' in build
 assert 'WHP_LN_LOCKED=1' in build
 assert 'export WHP_LN_SEED WHP_LN_LOCKED' in build
 assert 'WHP_LN_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/ln"' in build
-assert build.index('WHP_LN_SEED=$("$SOURCE_DIR/seeds/ln.sh"') < build.index('whp_select_seed_git()')
+assert build.index('WHP_LN_SEED=$("$SEEDS_DIR/ln.sh"') < build.index('whp_select_seed_git()')
 assert 'LN_S=' not in build
 PY
 printf '%s\n' 'QEMU ln seed regression: passed'

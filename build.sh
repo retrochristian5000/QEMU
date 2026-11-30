@@ -50,13 +50,15 @@ unset whp_entry whp_entry_dir whp_entry_depth whp_link
 
 # Seeds belong to this source checkout, not the caller's current directory
 # or the build/output prefix. Reject an incomplete checkout before probing.
-WHP_SEED_DIR="$SOURCE_DIR/seeds"
-if [ ! -d "$WHP_SEED_DIR" ]; then
-    printf 'error: QEMU seed directory is missing: %s\n' "$WHP_SEED_DIR" >&2
+SEEDS_DIR="$SOURCE_DIR/seeds"
+if [ ! -d "$SEEDS_DIR" ]; then
+    printf 'error: QEMU seed directory is missing: %s\n' "$SEEDS_DIR" >&2
     exit 1
 fi
-export WHP_SEED_DIR
-printf 'QEMU seed directory: %s\n' "$WHP_SEED_DIR" >&2
+# Preserve the former spelling for consumers of the public launcher.
+WHP_SEED_DIR=$SEEDS_DIR
+export SEEDS_DIR WHP_SEED_DIR
+printf 'QEMU seed directory: %s\n' "$SEEDS_DIR" >&2
 
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 . "$SOURCE_DIR/scripts/whp-build/compiler-seed-session.sh"
@@ -71,7 +73,7 @@ export WHP_ACTIVE_TOOL_DIRS
 if [ -z "${WHP_AWK_SEED:-}" ] && [ -n "${AWK:-}" ]; then
     WHP_AWK_SEED=$AWK
 fi
-WHP_AWK_SEED=$("$SOURCE_DIR/seeds/awk.sh" --print-seed) || exit 1
+WHP_AWK_SEED=$("$SEEDS_DIR/awk.sh" --print-seed) || exit 1
 # Preserve the root dependency even after a managed Gawk is promoted.
 WHP_AWK_BOOTSTRAP_SEED=$WHP_AWK_SEED
 AWK=$WHP_AWK_SEED
@@ -88,7 +90,7 @@ unset WHP_AWK_BIN_DIR
 
 # Pin one POSIX copy implementation before source refresh, tool generation,
 # and LLVM bootstraps. Literal cp calls inherit the same selected executable.
-WHP_CP_SEED=$("$SOURCE_DIR/seeds/cp.sh" --print-seed) || exit 1
+WHP_CP_SEED=$("$SEEDS_DIR/cp.sh" --print-seed) || exit 1
 WHP_CP_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/cp"
 if [ ! -x "$WHP_CP_BRIDGE" ]; then
     printf 'error: QEMU literal cp bridge is unavailable: %s\n' "$WHP_CP_BRIDGE" >&2
@@ -103,7 +105,7 @@ unset WHP_CP_BRIDGE
 # bootstraps. Literal install calls use the existing seed-bin PATH bridge.
 # This does not overwrite Autotools' per-project INSTALL variables or run
 # a make install target during bootstrap.
-WHP_INSTALL_SEED=$("$SOURCE_DIR/seeds/install.sh" --print-seed) || exit 1
+WHP_INSTALL_SEED=$("$SEEDS_DIR/install.sh" --print-seed) || exit 1
 WHP_INSTALL_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/install"
 if [ ! -x "$WHP_INSTALL_BRIDGE" ]; then
     printf 'error: QEMU literal install bridge is unavailable: %s\n' "$WHP_INSTALL_BRIDGE" >&2
@@ -117,7 +119,7 @@ unset WHP_INSTALL_BRIDGE
 # Lock one native ln before toolchain steps create symbolic and hard links.
 # Literal ln commands use the existing seed-bin PATH; do not set LN_S,
 # which Autoconf/Libtool may define as a full command or a copy fallback.
-WHP_LN_SEED=$("$SOURCE_DIR/seeds/ln.sh" --print-seed) || exit 1
+WHP_LN_SEED=$("$SEEDS_DIR/ln.sh" --print-seed) || exit 1
 WHP_LN_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/ln"
 if [ ! -x "$WHP_LN_BRIDGE" ]; then
     printf 'error: QEMU literal ln bridge is unavailable: %s\n' "$WHP_LN_BRIDGE" >&2
@@ -129,7 +131,7 @@ printf 'QEMU seed ln: %s\n' "$WHP_LN_SEED" >&2
 unset WHP_LN_BRIDGE
 
 # Admit one chmod before tool generation and permission-sensitive installs.
-WHP_CHMOD_SEED=$("$SOURCE_DIR/seeds/chmod.sh" --print-seed) || exit 1
+WHP_CHMOD_SEED=$("$SEEDS_DIR/chmod.sh" --print-seed) || exit 1
 WHP_CHMOD_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/chmod"
 if [ ! -x "$WHP_CHMOD_BRIDGE" ]; then
     printf 'error: QEMU literal chmod bridge is unavailable: %s\n' "$WHP_CHMOD_BRIDGE" >&2
@@ -143,7 +145,7 @@ unset WHP_CHMOD_BRIDGE
 # Pin native uname independently of PATH before capturing the public host
 # snapshot. Literal uname calls below and in later seed/LLVM stages resolve
 # through the same locked seed-bin bridge, not a cross-target tool wrapper.
-WHP_UNAME_SEED=$("$SOURCE_DIR/seeds/uname.sh" --print-seed) || exit 1
+WHP_UNAME_SEED=$("$SEEDS_DIR/uname.sh" --print-seed) || exit 1
 WHP_UNAME_BRIDGE="$SOURCE_DIR/scripts/whp-build/seed-bin/uname"
 if [ ! -x "$WHP_UNAME_BRIDGE" ]; then
     printf 'error: QEMU literal uname bridge is unavailable: %s\n' "$WHP_UNAME_BRIDGE" >&2
@@ -215,7 +217,7 @@ WHP_SOURCE_UPDATE=$(whp_require_auto_switch WHP_SOURCE_UPDATE "${WHP_SOURCE_UPDA
 WHP_GIT_SEED_SELECTED=0
 whp_select_seed_git()
 {
-    WHP_GIT_SEED=$("$SOURCE_DIR/seeds/git.sh" --print-seed) || return 1
+    WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed) || return 1
     [ -n "$WHP_GIT_SEED" ] || {
         printf '%s\n' 'error: QEMU git.sh returned an empty Git seed' >&2
         return 1
@@ -327,13 +329,13 @@ PYTHON_EXPLICIT=0
 HOST_PYTHON=
 if [ -n "${PYTHON:-}" ]; then
     PYTHON_EXPLICIT=1
-    HOST_PYTHON=$(/bin/sh "$SOURCE_DIR/seeds/python.sh" --print-seed) || exit 1
+    HOST_PYTHON=$(/bin/sh "$SEEDS_DIR/python.sh" --print-seed) || exit 1
 elif [ -n "${WHP_PYTHON_SEED:-}" ]; then
-    HOST_PYTHON=$(/bin/sh "$SOURCE_DIR/seeds/python.sh" --print-seed) || exit 1
+    HOST_PYTHON=$(/bin/sh "$SEEDS_DIR/python.sh" --print-seed) || exit 1
 else
     # An absent host interpreter is normal: the pinned CPython fallback
     # remains available after the POSIX menuconfig and seed tool selection.
-    HOST_PYTHON=$(/bin/sh "$SOURCE_DIR/seeds/python.sh" --print-seed 2>/dev/null || true)
+    HOST_PYTHON=$(/bin/sh "$SEEDS_DIR/python.sh" --print-seed 2>/dev/null || true)
 fi
 if [ -n "$HOST_PYTHON" ]; then
     # Keep this independent root when BOOTSTRAP_PYTHON=1 later promotes
@@ -359,7 +361,7 @@ fi
 if [ -z "${WHP_GREP_SEED:-}" ] && [ -n "${GREP:-}" ]; then
     WHP_GREP_SEED=$GREP
 fi
-WHP_GREP_SEED=$("$SOURCE_DIR/seeds/grep.sh" --print-seed) || exit 1
+WHP_GREP_SEED=$("$SEEDS_DIR/grep.sh" --print-seed) || exit 1
 GREP=$WHP_GREP_SEED
 WHP_GREP_BIN_DIR="$SOURCE_DIR/scripts/whp-build/seed-bin"
 if [ ! -x "$WHP_GREP_BIN_DIR/grep" ]; then
@@ -381,7 +383,7 @@ unset WHP_GREP_BIN_DIR
 if [ -z "${WHP_SED_SEED:-}" ] && [ -n "${SED:-}" ]; then
     WHP_SED_SEED=$SED
 fi
-WHP_SED_SEED=$("$SOURCE_DIR/seeds/sed.sh" --print-seed) || exit 1
+WHP_SED_SEED=$("$SEEDS_DIR/sed.sh" --print-seed) || exit 1
 export WHP_SED_SEED
 printf 'QEMU seed sed: %s\n' "$WHP_SED_SEED" >&2
 
@@ -395,10 +397,10 @@ WHP_MAKE_REQUESTED=${MAKE_CMD:-${MAKE:-}}
 if [ -n "${WHP_MAKE_SEED:-}" ] || [ -n "$WHP_MAKE_REQUESTED" ]; then
     # Explicit choices must fail closed. The seed adapter shares this
     # resolver and keeps Make promotion after the bootstrap source stages.
-    MAKE_CMD=$(/bin/sh "$SOURCE_DIR/seeds/make.sh" --print-seed) || exit 1
+    MAKE_CMD=$(/bin/sh "$SEEDS_DIR/make.sh" --print-seed) || exit 1
 else
     # Preserve the existing no-Make bootstrap lane where it is supported.
-    MAKE_CMD=$(/bin/sh "$SOURCE_DIR/seeds/make.sh" --print-seed 2>/dev/null || true)
+    MAKE_CMD=$(/bin/sh "$SEEDS_DIR/make.sh" --print-seed 2>/dev/null || true)
 fi
 if [ -n "$MAKE_CMD" ]; then
     WHP_MAKE_SEED=$MAKE_CMD
@@ -411,7 +413,7 @@ unset WHP_MAKE_REQUESTED
 # Use the same SDK for seed checks and the native tools they bootstrap.
 if [ "$WHP_HOST_OS" = macos ]; then
     # Capture the running OS before selecting Xcode or an SDK.
-    WHP_SW_VERS_SEED=$(/bin/sh "$SOURCE_DIR/seeds/sw_vers.sh" --print-seed) || exit 1
+    WHP_SW_VERS_SEED=$(/bin/sh "$SEEDS_DIR/sw_vers.sh" --print-seed) || exit 1
     export WHP_SW_VERS_SEED
     WHP_MACOS_HOST_PRODUCT_VERSION=$(SYSTEM_VERSION_COMPAT=0 "$WHP_SW_VERS_SEED" -productVersion) || exit 1
     WHP_MACOS_HOST_BUILD_VERSION=$(SYSTEM_VERSION_COMPAT=0 "$WHP_SW_VERS_SEED" -buildVersion) || exit 1
@@ -419,7 +421,7 @@ if [ "$WHP_HOST_OS" = macos ]; then
     printf 'QEMU seed sw_vers: %s (%s, build %s)\n' "$WHP_SW_VERS_SEED" "$WHP_MACOS_HOST_PRODUCT_VERSION" "$WHP_MACOS_HOST_BUILD_VERSION" >&2
     # Validate the Apple tool dispatcher before compiler or SDK discovery.
     # This is a macOS root dependency, never a non-Darwin prerequisite.
-    WHP_XCRUN_SEED=$(/bin/sh "$SOURCE_DIR/seeds/xcrun.sh" --print-seed) || exit 1
+    WHP_XCRUN_SEED=$(/bin/sh "$SEEDS_DIR/xcrun.sh" --print-seed) || exit 1
     export WHP_XCRUN_SEED
     printf 'QEMU seed xcrun: %s\n' "$WHP_XCRUN_SEED" >&2
     . "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
@@ -438,7 +440,7 @@ case "$WHP_HOST_OS" in
             WHP_CC_SEED=$CC_FOR_BUILD
             export WHP_CC_SEED
         fi
-        CC_FOR_BUILD=$("$SOURCE_DIR/seeds/cc.sh" --print-cc) || exit 1
+        CC_FOR_BUILD=$("$SEEDS_DIR/cc.sh" --print-cc) || exit 1
         export CC_FOR_BUILD
         whp_cc_session_begin
         printf 'QEMU seed cc: %s\n' "$CC_FOR_BUILD" >&2
@@ -462,7 +464,7 @@ case "$WHP_HOST_OS" in
         # string. If a caller selects a driver, validate the native executable
         # through cpp.sh, then publish the bridge that supplies -E. A bare
         # "clang" in CPP_FOR_BUILD must never compile instead of preprocess.
-        WHP_CPP_ADAPTER="$SOURCE_DIR/seeds/cpp.sh"
+        WHP_CPP_ADAPTER="$SEEDS_DIR/cpp.sh"
         if [ -n "${CPP_FOR_BUILD:-}" ] &&
            [ "$CPP_FOR_BUILD" != "$WHP_CPP_ADAPTER" ]; then
             if [ -n "${WHP_CPP_SEED:-}" ]; then
@@ -498,7 +500,7 @@ esac
 case "$WHP_HOST_OS" in
     windows) ;;
     *)
-        LD_FOR_BUILD=$("$SOURCE_DIR/seeds/ld.sh" --print-ld) || exit 1
+        LD_FOR_BUILD=$("$SEEDS_DIR/ld.sh" --print-ld) || exit 1
         export LD_FOR_BUILD
         printf 'QEMU seed ld: %s\n' "$LD_FOR_BUILD" >&2
         ;;
@@ -773,14 +775,14 @@ whp_prepare_git_dependent_cache()
         # Cargo's native C++ build scripts need the same validated host tool
         # identity as C. This happens after host Git but before managed Ninja/LLVM.
         if [ -z "${CXX_FOR_BUILD:-}" ]; then
-            CXX_FOR_BUILD=$("$SOURCE_DIR/seeds/cxx.sh" --print-cxx) || exit 1
+            CXX_FOR_BUILD=$("$SEEDS_DIR/cxx.sh" --print-cxx) || exit 1
             export CXX_FOR_BUILD
         fi
         # Native Cargo crates archive their C objects before managed LLVM exists.
         # Keep the seed pair private to sccacher, not the artifact AR/RANLIB.
-        WHP_SCCACHE_BUILD_AR=$(/bin/sh "$SOURCE_DIR/seeds/ar.sh" --print-seed) || exit 1
+        WHP_SCCACHE_BUILD_AR=$(/bin/sh "$SEEDS_DIR/ar.sh" --print-seed) || exit 1
         WHP_SCCACHE_BUILD_RANLIB=$(WHP_AR_SEED="$WHP_SCCACHE_BUILD_AR" \
-            /bin/sh "$SOURCE_DIR/seeds/ranlib.sh" --print-seed) || exit 1
+            /bin/sh "$SEEDS_DIR/ranlib.sh" --print-seed) || exit 1
         export WHP_SCCACHE_BUILD_AR WHP_SCCACHE_BUILD_RANLIB
         WHP_COMPILER_CACHE_CMD=$("$PYTHON" "$SOURCE_DIR/scripts/ensure-sccache.py" \
             --build-dir "$BUILD_DIR") || exit 1

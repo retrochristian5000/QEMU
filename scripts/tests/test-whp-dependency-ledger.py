@@ -144,7 +144,7 @@ def main() -> int:
         'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 && -f "$marker"'
     )
     cmake_seed = llvm_bootstrap.index(
-        'cmake_cmd=$(/bin/sh "$SOURCE_DIR/seeds/cmake.sh" --print-cmake)'
+        'cmake_cmd=$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake)'
     )
     ninja_check = llvm_bootstrap.index('if [[ "$ninja_cmd" == */* ]]; then')
     if not cache_hit < cmake_seed < ninja_check:

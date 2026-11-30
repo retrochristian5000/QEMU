@@ -275,7 +275,7 @@ def main() -> int:
         encoding="utf-8"
     )
     adapter = (ROOT / "seeds" / "git.sh").read_text(encoding="utf-8")
-    require(build, 'WHP_GIT_SEED=$("$SOURCE_DIR/seeds/git.sh" --print-seed)',
+    require(build, 'WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed)',
             "early Git seed boundary")
     require(build, 'whp_select_seed_git || exit 1',
             "Git selection before updater")
@@ -284,7 +284,7 @@ def main() -> int:
         encoding="utf-8")
     require(python_bootstrap, 'bootstrap_git=$WHP_GIT_SEED',
             "reuse selected Git seed for bundled Python")
-    require(python_bootstrap, '"$SOURCE_DIR/seeds/git.sh" --print-seed',
+    require(python_bootstrap, '"$SEEDS_DIR/git.sh" --print-seed',
             "standalone Python Git seed selection")
     require(python_bootstrap, 'whp_git_submodule_prepare "$SOURCE_DIR" "$PYTHON_SUBMODULE_PATH" "$bootstrap_git"',
             "Python gitlink reconciliation with seed Git")
@@ -296,7 +296,7 @@ def main() -> int:
             "parent updater selects the same Git seed")
     require(host_tools, 'WHP_GIT_SEED_SELECTED:-0',
             "managed stages reuse selected Git seed")
-    if '"$SOURCE_DIR/seeds/git.sh" --print-seed' in host_tools:
+    if '"$SEEDS_DIR/git.sh" --print-seed' in host_tools:
         raise SystemExit("error: Git seed must not be reselected after source update")
     if "| grep -q '^git version '" in adapter:
         raise SystemExit("error: early Git seed still depends on late grep")

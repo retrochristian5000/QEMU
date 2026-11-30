@@ -17,6 +17,7 @@ def launcher_prefix(name: str) -> str:
         anchor = '. "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"'
         prefix = body.split(anchor, 1)[0]
         output = 'printf "root=%s\\n" "$SOURCE_DIR"\n'
+        output += 'test "$SEEDS_DIR" = "$SOURCE_DIR/seeds" && test "$WHP_SEED_DIR" = "$SEEDS_DIR"\n'
     elif name == "builder.sh":
         anchor = "# Direct calls must enter through the public policy boundary first."
         prefix = body.split(anchor, 1)[0]
@@ -108,7 +109,8 @@ class BuildEntryPathTests(unittest.TestCase):
     def test_root_launch_uses_checkout_seeds(self):
         result = subprocess.run(
             ["/bin/sh", "./build.sh"], cwd=self.checkout,
-            env={**os.environ, "WHP_SEED_DIR": str(self.cwd / "seeds")},
+            env={**os.environ, "SEEDS_DIR": str(self.cwd / "seeds"),
+                 "WHP_SEED_DIR": str(self.cwd / "seeds")},
             text=True, capture_output=True, check=False, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)

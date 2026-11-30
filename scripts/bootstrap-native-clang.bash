@@ -9,6 +9,8 @@ exec 1>&2
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SEEDS_DIR="$SOURCE_DIR/seeds"
+export SEEDS_DIR
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
 LLVM_SUBMODULE_PATH="${NATIVE_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
@@ -223,7 +225,7 @@ esac
 host_os="${WHP_HOST_OS:-}"
 # Revalidate the selected native uname when invoked without build.sh.
 # Direct calls must not trust a cross-prefixed uname earlier in PATH.
-WHP_UNAME_SEED=$("$SOURCE_DIR/seeds/uname.sh" --print-seed) || exit 1
+WHP_UNAME_SEED=$("$SEEDS_DIR/uname.sh" --print-seed) || exit 1
 host_kernel="$("$WHP_UNAME_SEED" -s)" || exit 1
 host_arch="$("$WHP_UNAME_SEED" -m)" || exit 1
 case "$host_kernel" in
@@ -558,26 +560,26 @@ deployment_target=""
 # bootstrap has not necessarily validated its native C++17/SDK ABI.
 if [[ -n "${NATIVE_LLVM_BOOTSTRAP_CC:-}" ]]; then
     bootstrap_cc="$(WHP_CC_SEED="$NATIVE_LLVM_BOOTSTRAP_CC" \
-        "$SOURCE_DIR/seeds/cc.sh" --print-cc)" || exit 1
+        "$SEEDS_DIR/cc.sh" --print-cc)" || exit 1
 elif [[ -n "${CC_FOR_BUILD:-}" ]]; then
     # Standalone bootstrap may inherit CC_FOR_BUILD without build.sh having
     # admitted it. Reuse the same native compile/link/run and SDK probe as
     # the C++ handoff; a stale target wrapper must not bypass the seed policy.
     bootstrap_cc="$(WHP_CC_SEED="$CC_FOR_BUILD" \
-        "$SOURCE_DIR/seeds/cc.sh" --print-cc)" || exit 1
+        "$SEEDS_DIR/cc.sh" --print-cc)" || exit 1
 else
-    bootstrap_cc="$("$SOURCE_DIR/seeds/cc.sh" --print-cc)" || exit 1
+    bootstrap_cc="$("$SEEDS_DIR/cc.sh" --print-cc)" || exit 1
 fi
 if [[ -n "${NATIVE_LLVM_BOOTSTRAP_CXX:-}" ]]; then
     bootstrap_cxx="$(WHP_CXX_SEED="$NATIVE_LLVM_BOOTSTRAP_CXX" \
-        "$SOURCE_DIR/seeds/cxx.sh" --print-cxx)" || exit 1
+        "$SEEDS_DIR/cxx.sh" --print-cxx)" || exit 1
 elif [[ -n "${CXX_FOR_BUILD:-}" ]]; then
     # Standalone LLVM invocation may inherit CXX_FOR_BUILD without build.sh
     # having admitted it. Reuse the same native C++17 link/run and SDK probe.
     bootstrap_cxx="$(WHP_CXX_SEED="$CXX_FOR_BUILD" \
-        "$SOURCE_DIR/seeds/cxx.sh" --print-cxx)" || exit 1
+        "$SEEDS_DIR/cxx.sh" --print-cxx)" || exit 1
 else
-    bootstrap_cxx="$("$SOURCE_DIR/seeds/cxx.sh" --print-cxx)" || exit 1
+    bootstrap_cxx="$("$SEEDS_DIR/cxx.sh" --print-cxx)" || exit 1
 fi
 # WHP_NATIVE_LLVM_SEED_SELECTION_END
 
@@ -1972,7 +1974,7 @@ fi
 # WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_END
 
 # Obtain one validated independent CMake executable after the installed-toolchain cache miss.
-cmake_cmd=$(/bin/sh "$SOURCE_DIR/seeds/cmake.sh" --print-cmake) || exit 1
+cmake_cmd=$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
 if [[ "$ninja_cmd" == */* ]]; then
     [[ -x "$ninja_cmd" ]] || {

@@ -5,6 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CORE_BOOTSTRAP="$SCRIPT_DIR/bootstrap-powerpc-toolchain.sh"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SEEDS_DIR="$SOURCE_DIR/seeds"
+export SEEDS_DIR
 TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$SOURCE_DIR/build/toolchain-downloads}"
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
 TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$SOURCE_DIR/build/toolchains/$TOOLCHAIN_TARGET}"
@@ -45,7 +47,7 @@ done
 # GCC/binutils generated parsers require Bison, not macOS's legacy yacc.
 # Resolve once through the QEMU seed so version checks and source builds use
 # the same binary even when Homebrew installs a keg-only Bison.
-YACC="$(/bin/sh "$SOURCE_DIR/seeds/yacc.sh" --print-seed)" || exit 1
+YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
 BISON="$YACC"
 export YACC BISON
 

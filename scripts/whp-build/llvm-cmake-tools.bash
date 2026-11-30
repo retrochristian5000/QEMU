@@ -6,10 +6,11 @@
 whp_llvm_select_cmake_ninja()
 {
     local requested candidate dir
+    local SEEDS_DIR="$SOURCE_DIR/seeds"
 
     # LLVM cannot use itself to bootstrap CMake. Reuse the independent seed
     # contract (including explicit overrides and the minimum CMake version).
-    whp_llvm_cmake_cmd="$(/bin/sh "$SOURCE_DIR/seeds/cmake.sh" --print-cmake)" || return 1
+    whp_llvm_cmake_cmd="$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake)" || return 1
 
     # The public QEMU build selects one Ninja. Standalone firmware calls use
     # the same choice if exported, or the native PATH fallback.

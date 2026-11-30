@@ -13,6 +13,8 @@ esac
 SCRIPT_DIR=$(CDPATH= cd -- "$whp_entry_dir" && pwd)
 unset whp_entry_dir
 SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+SEEDS_DIR="$SOURCE_DIR/seeds"
+export SEEDS_DIR
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
@@ -22,7 +24,7 @@ if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
     export WHP_SED_SEED
 fi
-SED="$SOURCE_DIR/seeds/sed.sh"
+SED="$SEEDS_DIR/sed.sh"
 export SED
 cleanup_path=
 lock_dir=
@@ -123,7 +125,7 @@ pip_usable()
 {
     candidate=$1
     [ -n "$candidate" ] || return 1
-    /bin/sh "$SOURCE_DIR/seeds/pip.sh" --python "$candidate" --check >/dev/null 2>&1
+    /bin/sh "$SEEDS_DIR/pip.sh" --python "$candidate" --check >/dev/null 2>&1
 }
 
 ensure_pip()
@@ -167,7 +169,7 @@ if [ -n "${WHP_GIT_SEED:-}" ]; then
         *) fail "selected Git seed is not Git: $bootstrap_git" ;;
     esac
 else
-    bootstrap_git=$("$SOURCE_DIR/seeds/git.sh" --print-seed) ||
+    bootstrap_git=$("$SEEDS_DIR/git.sh" --print-seed) ||
         fail 'no usable host Git seed is available for the Python bootstrap'
 fi
 unset bootstrap_git_version
@@ -244,8 +246,8 @@ case "$build_mode" in
             bootstrap_cc=$WHP_PYTHON_BOOTSTRAP_CC
         elif [ -n "${CC_FOR_BUILD:-}" ]; then
             bootstrap_cc=$CC_FOR_BUILD
-        elif [ -x "$SOURCE_DIR/seeds/cc.sh" ]; then
-            bootstrap_cc=$("$SOURCE_DIR/seeds/cc.sh" --print-cc 2>/dev/null || true)
+        elif [ -x "$SEEDS_DIR/cc.sh" ]; then
+            bootstrap_cc=$("$SEEDS_DIR/cc.sh" --print-cc 2>/dev/null || true)
         else
             bootstrap_cc=
         fi
@@ -333,10 +335,10 @@ fi
 if [ "$build_mode" = posix ]; then
     # SDK selection was already admitted before the cache lookup.
     bootstrap_ar=$(WHP_CC_SEED="$bootstrap_cc" \
-        /bin/sh "$SOURCE_DIR/seeds/ar.sh" --print-seed) ||
+        /bin/sh "$SEEDS_DIR/ar.sh" --print-seed) ||
         fail "native ar seed unavailable for bundled Python"
     bootstrap_ranlib=$(WHP_CC_SEED="$bootstrap_cc" WHP_AR_SEED="$bootstrap_ar" \
-        /bin/sh "$SOURCE_DIR/seeds/ranlib.sh" --print-seed) ||
+        /bin/sh "$SEEDS_DIR/ranlib.sh" --print-seed) ||
         fail "native ranlib seed unavailable for bundled Python"
     printf 'WHP Python native archive pair: ar=%s; ranlib=%s\n' \
         "$bootstrap_ar" "$bootstrap_ranlib" >&2

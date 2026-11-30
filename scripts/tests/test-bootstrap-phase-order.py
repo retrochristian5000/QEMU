@@ -125,7 +125,7 @@ for llvm, lld, accepted in (
 # Bash trees, but never move a consumer before the tools needed to build it.
 # Seed Git is selected by build.sh ahead of the parent source updater;
 # host-tools only consumes the already validated choice.
-seed_git_hook = build.index('WHP_GIT_SEED=$("$SOURCE_DIR/seeds/git.sh" --print-seed)')
+seed_git_hook = build.index('WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed)')
 source_update_hook = build.index(
     '/bin/sh "$SOURCE_DIR/scripts/whp-build/update-source.sh"'
 )
@@ -133,7 +133,7 @@ late_git_hook = build.index(
     '. "$SOURCE_DIR/scripts/whp-build/host-tools.sh"'
 )
 require(
-    build, 'WHP_GIT_SEED=$("$SOURCE_DIR/seeds/git.sh" --print-seed) || return 1',
+    build, 'WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed) || return 1',
     "Git seed fail-closed selection",
 )
 require(
@@ -159,7 +159,7 @@ require(
     "independent root Perl interpreter for the managed Perl build",
 )
 for label, seed in (
-    ("Git", 'WHP_GIT_SEED=$("$SOURCE_DIR/seeds/git.sh" --print-seed)'),
+    ("Git", 'WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed)'),
     ("GNU Make", 'export WHP_MAKE_SEED MAKE_CMD MAKE'),
     ("native C", 'export CC_FOR_BUILD'),
 ):
@@ -444,7 +444,8 @@ with tempfile.TemporaryDirectory() as directory:
             'if [ "$REFRESH" = 1 ]; then whp_select_seed_git; fi\n'
             + python_branch + '\n' + late_branch + '\n'
         )
-        env = dict(os.environ, SOURCE_DIR=str(fixture), TRACE=str(trace),
+        env = dict(os.environ, SOURCE_DIR=str(fixture),
+                   SEEDS_DIR=str(fixture / "seeds"), TRACE=str(trace),
                    REFRESH=str(refresh), PYTHON=python, BOOTSTRAP_PYTHON="auto")
         subprocess.run(["/bin/sh", "-c", command], env=env,
                        text=True, capture_output=True, check=True)
