@@ -746,6 +746,52 @@ static void test_att_kbd302_io(void)
     qtest_quit(qts);
 }
 
+static void test_att_keyboard_isa_irq(void)
+{
+    static const char *const machines[] = { "pc", "q35" };
+    static const char *const models[] = { "att-kbd301", "att-kbd302" };
+    bool found = false;
+
+    for (size_t i = 0; i < ARRAY_SIZE(machines); i++) {
+        if (!qtest_has_machine(machines[i])) {
+            continue;
+        }
+        for (size_t j = 0; j < ARRAY_SIZE(models); j++) {
+            QTestState *qts;
+
+            if (!qtest_has_device(models[j])) {
+                continue;
+            }
+            found = true;
+            qts = qtest_initf("-machine %s,i8042=off,vmport=off "
+                              "-nodefaults -device %s,id=kbd,io=on",
+                              machines[i], models[j]);
+            qtest_irq_intercept_in(qts, "ioapic");
+            g_assert_false(qtest_get_irq(qts, 1));
+            qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+            qtest_qmp_assert_success(qts,
+                "{'execute':'input-send-event','arguments':{'events':["
+                "{'type':'key','data':{'down':true,"
+                "'key':{'type':'qcode','data':'a'}}}]}}");
+            g_assert_true(qtest_get_irq(qts, 1));
+            g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x1e);
+            g_assert_false(qtest_get_irq(qts, 1));
+
+            qtest_qmp_assert_success(qts,
+                "{'execute':'input-send-event','arguments':{'events':["
+                "{'type':'key','data':{'down':false,"
+                "'key':{'type':'qcode','data':'a'}}}]}}");
+            g_assert_true(qtest_get_irq(qts, 1));
+            g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x9e);
+            g_assert_false(qtest_get_irq(qts, 1));
+            qtest_quit(qts);
+        }
+    }
+    if (!found) {
+        g_test_skip("AT&T keyboard with PC ISA IRQ routing is unavailable");
+    }
+}
+
 static void test_att_keyboard_io_collision(void)
 {
     static const char *const models[] = { "att-kbd301", "att-kbd302" };
@@ -1054,6 +1100,8 @@ int main(int argc, char **argv)
                    test_att_kbd302_controller);
     qtest_add_func("device/introspect/att-kbd302-io",
                    test_att_kbd302_io);
+    qtest_add_func("device/introspect/att-keyboard-isa-irq",
+                   test_att_keyboard_isa_irq);
     qtest_add_func("device/introspect/att-keyboard-io-collision",
                    test_att_keyboard_io_collision);
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
