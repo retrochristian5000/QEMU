@@ -195,6 +195,7 @@ static void test_machine(gconstpointer data)
     QTestState *qts;
     g_autoptr(QList) paths = qlist_new();
 
+    g_test_message("QOM machine: %s", machine);
     qts = qtest_initf("-machine %s -object memory-backend-ram,id=%s,size=%d",
                       machine, RAM_NAME, RAM_SIZE);
 
