@@ -327,6 +327,14 @@ fi
 
 if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
     deployment_target_source=user
+    if [[ -n "${WHP_PINNED_MACOS_DEPLOYMENT_TARGET:-}" ]]; then
+        if [[ "$MACOSX_DEPLOYMENT_TARGET" != "$WHP_PINNED_MACOS_DEPLOYMENT_TARGET" ]]; then
+            printf 'error: macOS deployment target changed during bootstrap: %s -> %s\n' \
+                "$WHP_PINNED_MACOS_DEPLOYMENT_TARGET" "$MACOSX_DEPLOYMENT_TARGET" >&2
+            exit 1
+        fi
+        deployment_target_source="${WHP_MACOS_DEPLOYMENT_SOURCE:-user}"
+    fi
 else
     deployment_target_source=host
     MACOSX_DEPLOYMENT_TARGET="$host_deployment_target"
