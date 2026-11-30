@@ -22,6 +22,7 @@
 #include "hw/core/qdev.h"
 #include "hw/pci/pci_device.h"
 #include "hw/pci/pci_host.h"
+#include "hw/ipmi/ipmi.h"
 #include "hw/core/irq.h"
 #include "hw/core/cpu.h"
 #include "qemu/accel.h"
@@ -35,6 +36,7 @@
 #include "qom/object_interfaces.h"
 #include "qom/qom-qobject.h"
 #include "qobject/qobject.h"
+#include "qobject/qstring.h"
 
 #define MAX_IRQ 256
 
@@ -394,6 +396,21 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
     }
 
     return false;
+}
+
+/* Mandatory links may reject their initial, unset value. */
+static bool qtest_qom_expected_set_error(Object *obj, ObjectProperty *prop,
+                                        QObject *value, Error *err)
+{
+    QString *str = qobject_to(QString, value);
+
+    return !strcmp(prop->name, "bmc") &&
+           !strcmp(prop->type, "link<" TYPE_IPMI_BMC ">") &&
+           object_dynamic_cast(obj, TYPE_DEVICE) &&
+           object_dynamic_cast(obj, TYPE_IPMI_INTERFACE) &&
+           !qdev_is_realized(DEVICE(obj)) &&
+           str && !*qstring_get_str(str) &&
+           !strcmp(error_get_pretty(err), "bmc cannot be set to NULL");
 }
 
 static void qtest_process_command(CharFrontend *chr, gchar **words)
@@ -799,7 +816,7 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                     new_ns == ns ? "OK" : "FAIL", new_ns);
     } else if (strcmp(words[0], "qom-tests") == 0) {
         GSList *list, *l;
-        unsigned int expected_errors = 0;
+        unsigned int expected_errors = 0, expected_set_errors = 0;
         unsigned int get_errors = 0, set_errors = 0;
 
         list = object_class_get_list(NULL, false);
@@ -834,10 +851,15 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                 if (prop->set) {
                     if (!object_property_set_qobject(obj, prop->name, value,
                                                      &local_err)) {
-                        set_errors++;
-                        error_report("qom-tests: %s.%s: set failed: %s",
-                                     type_name, prop->name,
-                                     error_get_pretty(local_err));
+                        if (qtest_qom_expected_set_error(obj, prop, value,
+                                                         local_err)) {
+                            expected_set_errors++;
+                        } else {
+                            set_errors++;
+                            error_report("qom-tests: %s.%s: set failed: %s",
+                                         type_name, prop->name,
+                                         error_get_pretty(local_err));
+                        }
                         error_free(local_err);
                     }
                 }
@@ -849,8 +871,10 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
         }
         g_slist_free(list);
         qtest_log_send("qom-tests: %u expected unavailable, "
+                       "%u expected set rejections, "
                        "%u get errors, %u set errors\n",
-                       expected_errors, get_errors, set_errors);
+                       expected_errors, expected_set_errors,
+                       get_errors, set_errors);
         if (get_errors || set_errors) {
             error_report("qom-tests: %u unexpected get errors, "
                          "%u unexpected set errors", get_errors, set_errors);
