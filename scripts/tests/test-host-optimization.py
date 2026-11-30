@@ -68,7 +68,7 @@ class HostOptimizationTests(unittest.TestCase):
         mod = load_config_module()
         option = mod.OPTION_BY_KEY['QEMU_HOST_OPTIMIZATION']
         self.assertEqual(option.default, '2')
-        self.assertEqual(option.choices, ('0', '1', '2', '3', 'g', 's'))
+        self.assertEqual(option.choices, ('auto', '0', '1', '2', '3', 'g', 's'))
         self.assertNotIn('fast', option.choices)
         assignments = mod.shell_assignments(mod.ConfigState(mod.default_values()), {})
         self.assertIn("QEMU_HOST_OPTIMIZATION='2'", assignments)
@@ -78,6 +78,16 @@ class HostOptimizationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('CONFIGURE_ARG=--extra-cflags=-O2', result.stdout)
         self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O3', result.stdout)
+
+    def test_auto_defers_optimization_to_meson(self):
+        mod = load_config_module()
+        values = mod.default_values()
+        values['QEMU_HOST_OPTIMIZATION'] = 'auto'
+        assignments = mod.shell_assignments(mod.ConfigState(values), {})
+        self.assertIn("QEMU_HOST_OPTIMIZATION='auto'", assignments)
+        result = portable_probe('auto')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O', result.stdout)
 
     def test_portable_core_preserves_explicit_higher_level(self):
         result = portable_probe('3')
