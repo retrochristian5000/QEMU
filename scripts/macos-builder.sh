@@ -2,8 +2,32 @@
 
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+# Resolve the entry script before deriving checkout-relative paths.
+macos_entry=$0
+case "$macos_entry" in
+    */*) ;;
+    *) if [ -f "$macos_entry" ]; then
+           macos_entry=./$macos_entry
+       else
+           macos_entry=$(command -v "$macos_entry") || exit 1
+       fi ;;
+esac
+macos_entry_depth=0
+while [ -L "$macos_entry" ]; do
+    macos_entry_depth=$((macos_entry_depth + 1))
+    if [ "$macos_entry_depth" -gt 16 ]; then
+        printf 'error: macOS builder entry symlink loop: %s\n' "$macos_entry" >&2
+        exit 1
+    fi
+    macos_link=$(readlink "$macos_entry") || exit 1
+    case "$macos_link" in
+        /*) macos_entry=$macos_link ;;
+        *) macos_entry=${macos_entry%/*}/$macos_link ;;
+    esac
+done
+SCRIPT_DIR=$(CDPATH= cd -P -- "$(dirname -- "$macos_entry")" && pwd -P) || exit 1
+SOURCE_DIR=$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P) || exit 1
+unset macos_entry macos_entry_depth macos_link
 
 # build.sh owns shell selection, validation, incremental defaults, and startup
 # environment normalization.  Keep this compatibility entry point thin so the
