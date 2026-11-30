@@ -746,6 +746,14 @@ PAuth and SME2 instructions without an overriding assembler directive.
 These flags are local to the SME2 runtime, not a global A18 Pro policy.
 See https://clang.llvm.org/docs/PointerAuthentication.html.
 
+Darwin native CPU feature discovery reads modern ``hw.optional.arm.FEAT_*``
+keys first. Only a missing key permits a documented legacy alias; an explicit
+zero or malformed report cannot be overridden by an alias. FPAC requires
+separate positive FPAC and PAuth reports. The portable mapping tests do not
+require Apple hardware. See XNU's ``bsd/kern/kern_mib.c`` and
+``osfmk/arm/arm_features.inc``:
+https://github.com/apple-oss-distributions/xnu.
+
 LLVM's ``apple-a18-pro`` now selects a separate
 ``AppleA18ProModel`` rather than the Apple A7-era ``CycloneModel``.
 The new scheduling model is deliberately incomplete: it does not inherit
