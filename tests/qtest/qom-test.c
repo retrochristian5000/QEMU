@@ -429,14 +429,18 @@ static void test_colo_compare_defaults(void)
                         properties[i].value);
         qobject_unref(reply);
 
-        qtest_qmp_assert_failure(qts, "{'execute':'qom-set','arguments':"
-                                 "{'path':%s,'property':%s,'value':0}}",
-                                 path, properties[i].name);
+        reply = qtest_qmp_assert_failure_ref(qts,
+            "{'execute':'qom-set','arguments':"
+            "{'path':%s,'property':%s,'value':0}}",
+            path, properties[i].name);
+        qobject_unref(reply);
     }
 
-    qtest_qmp_assert_failure(qts, "{'execute':'qom-set','arguments':"
-                             "{'path':%s,'property':'max_queue_size',"
-                             "'value':4294967296}}", path);
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'max_queue_size',"
+        "'value':4294967296}}", path);
+    qobject_unref(reply);
     reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
                       "{'path':%s,'property':'max_queue_size'}}", path);
     g_assert_cmpint(qdict_get_int(reply, "return"), ==, 1024);
