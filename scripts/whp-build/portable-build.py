@@ -207,6 +207,28 @@ def optional_switch(args: List[str], value: str, feature: str) -> None:
         args.append(f'--disable-{feature}')
 
 
+def qemu_feature_configure_args(values: Dict[str, str]) -> List[str]:
+    # Use the same Meson feature values as the Bash build adapter.
+    # Explicit auto resets an earlier forced option in incremental builds.
+    return [
+        f"-D{key.removeprefix('QEMU_ENABLE_').lower()}="
+        + {'auto': 'auto', 'y': 'enabled', 'n': 'disabled'}[values[key]]
+        for key in (
+            'QEMU_ENABLE_SDL',
+            'QEMU_ENABLE_CURSES',
+            'QEMU_ENABLE_OPENGL',
+            'QEMU_ENABLE_SDL_AUDIO',
+            'QEMU_ENABLE_JACK',
+            'QEMU_ENABLE_SLIRP',
+            'QEMU_ENABLE_LIBUSB',
+            'QEMU_ENABLE_CURL',
+            'QEMU_ENABLE_VMDK',
+            'QEMU_ENABLE_VHDX',
+            'QEMU_ENABLE_DMG',
+        )
+    ]
+
+
 def qemu_c_standard_configure_args(values: Dict[str, str]) -> List[str]:
     return [f"-Dc_std={values['QEMU_C_STANDARD']}"]
 
@@ -733,6 +755,7 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
         optional_switch(configure_args, values['QEMU_HOST_MODULES'], 'modules')
     optional_switch(configure_args, values['MACOS_ENABLE_GTK'], 'gtk')
     optional_switch(configure_args, values['MACOS_ENABLE_PA'], 'pa')
+    configure_args.extend(qemu_feature_configure_args(values))
 
     if host_is_macos():
         configure_args.append(f"-Db_lto_threads={resolved_jobs(values['MACOS_BUILD_POWER'])}")

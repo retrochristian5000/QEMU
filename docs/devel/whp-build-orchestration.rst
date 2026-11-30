@@ -371,6 +371,17 @@ existing managed Ninja timing hint (on by default) and experimental shared
 LLVM/Clang library profile (off by default). These do not change the LLVM
 or QEMU executable ABI selections.
 
+The QEMU features section exposes independent Meson feature switches for
+SDL display, curses, OpenGL, SDL3 audio, JACK, user-mode networking
+(libslirp), USB passthrough (libusb), curl block images, VMDK, VHDX and DMG.
+All default to auto (normal QEMU detection), with explicit yes/no mapped
+to enabled/disabled. Both adapters pass auto explicitly when reconfiguring
+so a previous forced setting can be reset. These controls select QEMU
+capabilities, not dependency providers: the existing managed library
+bootstrap policies remain independent. Required features may fail configure
+when their dependencies are absent; selecting a feature does not install
+missing host libraries or configure a running guest.
+
 The optional native LLVM Windows PE manifest merger (``llvm-mt``) requires
 native libxml2. Three additional switches expose the existing compiler-rt
 TSan Objective-C, Objective-C++ and libffi interceptors on macOS. All four

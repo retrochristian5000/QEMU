@@ -198,6 +198,79 @@ class WhpConfigTests(unittest.TestCase):
             self.assertNotIn(f"{key}=", mod.shell_assignments(
                 mod.ConfigState(values), {key: '0'}))
 
+    def test_qemu_feature_menu_and_build_adapter_parity(self):
+        mod = load_module()
+        portable = load_portable_build_module()
+        keys = (
+            'QEMU_ENABLE_SDL',
+            'QEMU_ENABLE_CURSES',
+            'QEMU_ENABLE_OPENGL',
+            'QEMU_ENABLE_SDL_AUDIO',
+            'QEMU_ENABLE_JACK',
+            'QEMU_ENABLE_SLIRP',
+            'QEMU_ENABLE_LIBUSB',
+            'QEMU_ENABLE_CURL',
+            'QEMU_ENABLE_VMDK',
+            'QEMU_ENABLE_VHDX',
+            'QEMU_ENABLE_DMG',
+        )
+        schema = {
+            row.split('|')[0]: row.split('|')
+            for row in (CONFIG_DIR / 'menu-options.def').read_text().splitlines()
+            if row.startswith('QEMU_ENABLE_')
+        }
+        prepare = ROOT / 'scripts/whp-build/prepare-build.bash'
+        common = ROOT / 'scripts/whp-build/common.bash'
+        # Exercise the actual helper without invoking dependency bootstraps.
+        body = prepare.read_text().split(
+            'whp_add_qemu_feature_args()\n', 1
+        )[1].split('\nwhp_prepare_configure_args()', 1)[0]
+        script = (
+            'set -eu\nsource "$1"\nconfigure_args=()\n'
+            'whp_add_qemu_feature_args()\n' + body +
+            '\nwhp_add_qemu_feature_args\nprintf "%s\\n" "${configure_args[@]}"\n'
+        )
+        for key in keys:
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual(option.default, 'auto')
+            self.assertEqual(option.choices, ('auto', 'y', 'n'))
+            self.assertEqual(schema[key][1:],
+                             [option.section, option.label, option.kind,
+                              option.default, ','.join(option.choices), option.group])
+        for state, meson_state, shell_state in (
+            ('auto', 'auto', 'auto'), ('y', 'enabled', '1'),
+            ('n', 'disabled', '0'),
+        ):
+            values = mod.default_values()
+            values.update(dict.fromkeys(keys, state))
+            assignments = mod.shell_assignments(mod.ConfigState(values), {})
+            for key in keys:
+                if state == 'auto':
+                    self.assertNotIn(f"{key}=", assignments)
+                else:
+                    self.assertIn(f"{key}='{shell_state}'", assignments)
+                self.assertNotIn(f"{key}=", mod.shell_assignments(
+                    mod.ConfigState(values), {key: '0'}))
+            expected = [
+                f"-D{key.removeprefix('QEMU_ENABLE_').lower()}={meson_state}"
+                for key in keys
+            ]
+            self.assertEqual(portable.qemu_feature_configure_args(values), expected)
+            env = dict(os.environ, **dict.fromkeys(keys, shell_state))
+            result = subprocess.run(
+                ['bash', '-c', script, 'feature-test', str(common)],
+                env=env, text=True, capture_output=True, check=True,
+            )
+            self.assertEqual(result.stdout.splitlines(), expected)
+        env = dict(os.environ, **dict.fromkeys(keys, 'auto'))
+        env[keys[0]] = 'invalid'
+        result = subprocess.run(
+            ['bash', '-c', script, 'feature-test', str(common)],
+            env=env, text=True, capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(keys[0], result.stderr)
+
     def test_dependency_download_policy(self):
         mod = load_module()
         values = mod.default_values()

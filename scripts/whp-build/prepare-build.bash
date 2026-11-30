@@ -571,6 +571,38 @@ whp_add_optional_configure_switch()
     esac
 }
 
+# Keep native QEMU capability choices separate from dependency bootstraps.
+# Pass auto explicitly so reconfigure can reset a prior forced selection.
+whp_add_qemu_feature_args()
+{
+    local pair variable feature state
+    for pair in \
+        QEMU_ENABLE_SDL:sdl \
+        QEMU_ENABLE_CURSES:curses \
+        QEMU_ENABLE_OPENGL:opengl \
+        QEMU_ENABLE_SDL_AUDIO:sdl_audio \
+        QEMU_ENABLE_JACK:jack \
+        QEMU_ENABLE_SLIRP:slirp \
+        QEMU_ENABLE_LIBUSB:libusb \
+        QEMU_ENABLE_CURL:curl \
+        QEMU_ENABLE_VMDK:vmdk \
+        QEMU_ENABLE_VHDX:vhdx \
+        QEMU_ENABLE_DMG:dmg; do
+        variable="${pair%%:*}"
+        feature="${pair#*:}"
+        state="${!variable:-auto}"
+        whp_normalize_tristate_variable state || {
+            printf 'error: invalid %s: %s\n' "$variable" "${!variable:-}" >&2
+            return 1
+        }
+        case "$state" in
+            1) state=enabled ;;
+            0) state=disabled ;;
+        esac
+        configure_args+=("-D$feature=$state")
+    done
+}
+
 whp_prepare_configure_args()
 {
     configure_args=(
@@ -643,6 +675,7 @@ whp_prepare_configure_args()
     fi
     whp_add_optional_configure_switch "$MACOS_ENABLE_GTK" gtk
     whp_add_optional_configure_switch "$MACOS_ENABLE_PA" pa
+    whp_add_qemu_feature_args || return 1
 
     if [[ "$HOST_OS" == Darwin ]]; then
         # Keep ThinLTO inside the same macOS power budget as normal

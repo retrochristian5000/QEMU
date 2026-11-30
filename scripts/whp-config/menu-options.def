@@ -60,6 +60,17 @@ MACOS_ENABLE_COCOA|Host features|Cocoa|choice|auto|auto,y,n|
 MACOS_ENABLE_COREAUDIO|Host features|CoreAudio|choice|auto|auto,y,n|
 MACOS_ENABLE_GTK|Host features|GTK|choice|auto|auto,y,n|
 MACOS_ENABLE_PA|Host features|PulseAudio|choice|auto|auto,y,n|
+QEMU_ENABLE_SDL|QEMU features|SDL graphical display|choice|auto|auto,y,n|Display
+QEMU_ENABLE_CURSES|QEMU features|Terminal (curses) display|choice|auto|auto,y,n|Display
+QEMU_ENABLE_OPENGL|QEMU features|OpenGL rendering|choice|auto|auto,y,n|Display
+QEMU_ENABLE_SDL_AUDIO|QEMU features|SDL3 host audio backend|choice|auto|auto,y,n|Host audio
+QEMU_ENABLE_JACK|QEMU features|JACK host audio backend|choice|auto|auto,y,n|Host audio
+QEMU_ENABLE_SLIRP|QEMU features|User-mode networking (libslirp)|choice|auto|auto,y,n|Connectivity
+QEMU_ENABLE_LIBUSB|QEMU features|USB host passthrough (libusb)|choice|auto|auto,y,n|Connectivity
+QEMU_ENABLE_CURL|QEMU features|Remote block images (libcurl)|choice|auto|auto,y,n|Disk images
+QEMU_ENABLE_VMDK|QEMU features|VMware VMDK image format|choice|auto|auto,y,n|Disk images
+QEMU_ENABLE_VHDX|QEMU features|Microsoft VHDX image format|choice|auto|auto,y,n|Disk images
+QEMU_ENABLE_DMG|QEMU features|Apple DMG image format|choice|auto|auto,y,n|Disk images
 QEMU_WERROR|Diagnostics|Treat compiler warnings as errors|choice|y|auto,y,n|
 WHP_CLANG_VERBOSE|Diagnostics|Verbose Clang driver output (-v)|bool|n||
 QEMU_ASAN|Diagnostics|AddressSanitizer|bool|n||
