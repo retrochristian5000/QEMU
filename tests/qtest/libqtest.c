@@ -87,6 +87,10 @@ struct QTestState
 #endif
     int expected_status;
     bool termination_requested;
+    char *launch_command;
+    char *test_path;
+    const char *phase;
+    char last_request[192];
     bool big_endian;
     bool irq_level[MAX_IRQ];
     GString *rx;
@@ -117,7 +121,7 @@ static int init_socket(const char *socket_path)
     return sock;
 }
 
-static int socket_accept(int sock)
+static int socket_accept(int sock, QTestState *s)
 {
     struct sockaddr_un addr;
     socklen_t addrlen;
@@ -141,6 +145,35 @@ static int socket_accept(int sock)
         return -1;
     }
 
+#ifndef _WIN32
+    if (s) {
+        GPollFD pfd = { .fd = sock, .events = G_IO_IN };
+        int64_t deadline = g_get_monotonic_time() +
+                           SOCKET_TIMEOUT * G_TIME_SPAN_SECOND;
+
+        /* A failed emulator must not cost the full connection timeout. */
+        do {
+            ret = g_poll(&pfd, 1, 100);
+            if (ret > 0) {
+                break;
+            }
+            if (ret < 0 && errno != EINTR) {
+                close(sock);
+                return -1;
+            }
+            if (!qtest_probe_child(s)) {
+                close(sock);
+                return -1;
+            }
+        } while (g_get_monotonic_time() < deadline);
+        if (ret <= 0) {
+            fprintf(stderr, "QEMU connection timed out during %s\n",
+                    s->phase);
+            close(sock);
+            return -1;
+        }
+    }
+#endif
     do {
         addrlen = sizeof(addr);
         ret = accept(sock, (struct sockaddr *)&addr, &addrlen);
@@ -193,6 +226,30 @@ void qtest_set_expected_status(QTestState *s, int status)
     s->expected_status = status;
 }
 
+static void qtest_report_context(QTestState *s)
+{
+    fprintf(stderr, "QTest case: %s\n"
+            "QEMU phase: %s\n"
+            "QEMU launch command: %s\n",
+            s->test_path ?: "(see test runner output)",
+            s->phase ?: "unknown",
+            s->launch_command ?: "(unavailable)");
+    if (s->last_request[0]) {
+        fprintf(stderr, "Last protocol request: %s\n", s->last_request);
+    }
+    fprintf(stderr, "See preceding QEMU stderr for the original error.\n");
+}
+
+static void qtest_record_request(QTestState *s, const char *protocol,
+                                 const char *request)
+{
+    size_t len = sizeof(s->last_request) - strlen(protocol) - 3;
+
+    snprintf(s->last_request, sizeof(s->last_request), "%s: %.*s",
+             protocol, (int)len, request ?: "(none)");
+    s->last_request[strcspn(s->last_request, "\r\n")] = '\0';
+}
+
 static void qtest_check_status(QTestState *s)
 {
     const char *phase = s->termination_requested ?
@@ -211,6 +268,7 @@ static void qtest_check_status(QTestState *s)
         fprintf(stderr, "%s:%d: QEMU exited %s with status %d "
                 "(expected %d)\n", __FILE__, __LINE__, phase,
                 WEXITSTATUS(wstatus), s->expected_status);
+        qtest_report_context(s);
         abort();
     } else if (WIFSIGNALED(wstatus)) {
         int sig = WTERMSIG(wstatus);
@@ -219,6 +277,7 @@ static void qtest_check_status(QTestState *s)
 
         fprintf(stderr, "%s:%d: QEMU died %s from signal %d (%s)%s\n",
                 __FILE__, __LINE__, phase, sig, signame, dump);
+        qtest_report_context(s);
         abort();
     }
 #else
@@ -226,6 +285,7 @@ static void qtest_check_status(QTestState *s)
         fprintf(stderr, "%s:%d: QEMU exited %s with status %lu "
                 "(expected %d)\n", __FILE__, __LINE__, phase,
                 (unsigned long)s->exit_code, s->expected_status);
+        qtest_report_context(s);
         abort();
     }
 #endif
@@ -439,6 +499,8 @@ static QTestState *qtest_create_test_state(int pid)
     QTestState *s = g_new0(QTestState, 1);
 
     s->qemu_pid = pid;
+    s->phase = "emulator launched";
+    s->test_path = g_strdup(g_test_get_path_qemu());
     qtest_add_abrt_handler(kill_qemu_hook_func, s);
     return s;
 }
@@ -447,6 +509,7 @@ static QTestState *qtest_spawn_qemu(const char *qemu_bin, const char *args,
                                     void *opaque)
 {
     int pid;
+    QTestState *s;
     g_autoptr(GString) command = g_string_new("");
 
     g_string_printf(command, CMD_EXEC "%s %s", qemu_bin, args);
@@ -469,7 +532,9 @@ static QTestState *qtest_spawn_qemu(const char *qemu_bin, const char *args,
     pid = qtest_create_process(command->str);
 #endif /* _WIN32 */
 
-    return qtest_create_test_state(pid);
+    s = qtest_create_test_state(pid);
+    s->launch_command = g_strdup(command->str);
+    return s;
 }
 
 static char *qtest_socket_path(const char *suffix)
@@ -576,16 +641,29 @@ void qtest_connect(QTestState *s)
     g_autofree gchar *qmp_socket_path = qtest_socket_path("qmp");
 
     g_assert(s->sock >= 0 && s->qmpsock >= 0);
-    s->fd = socket_accept(s->sock);
+    s->phase = "waiting for qtest socket";
+    s->fd = socket_accept(s->sock, s);
+    s->sock = -1;
     if (s->fd >= 0) {
-        s->qmp_fd = socket_accept(s->qmpsock);
+        s->phase = "waiting for QMP socket";
+        s->qmp_fd = socket_accept(s->qmpsock, s);
+    } else {
+        close(s->qmpsock);
     }
+    s->qmpsock = -1;
     unlink(socket_path);
     unlink(qmp_socket_path);
-    g_assert(s->fd >= 0 && s->qmp_fd >= 0);
-    s->sock = s->qmpsock = -1;
+    if (s->fd < 0 || s->qmp_fd < 0) {
+        if (!qtest_probe_child(s)) {
+            qtest_check_status(s);
+        }
+        qtest_report_context(s);
+        g_error("QEMU failed to establish test connections");
+    }
     /* ask endianness of the target */
+    s->phase = "querying target endianness";
     s->big_endian = qtest_query_target_endianness(s);
+    s->phase = "connected; QMP handshake pending";
 }
 
 QTestState *qtest_init_without_qmp_handshake(const char *extra_args)
@@ -596,10 +674,14 @@ QTestState *qtest_init_without_qmp_handshake(const char *extra_args)
 
 void qtest_qmp_handshake(QTestState *s, QList *capabilities)
 {
+    QDict *greeting;
+
     /* Read the QMP greeting and then do the handshake */
-    QDict *greeting = qtest_qmp_receive(s);
+    s->phase = "waiting for QMP greeting";
+    greeting = qtest_qmp_receive(s);
     qobject_unref(greeting);
 
+    s->phase = "negotiating QMP capabilities";
     if (capabilities) {
         qtest_qmp_assert_success(s,
                                  "{ 'execute': 'qmp_capabilities', "
@@ -608,6 +690,7 @@ void qtest_qmp_handshake(QTestState *s, QList *capabilities)
     } else {
         qtest_qmp_assert_success(s, "{ 'execute': 'qmp_capabilities' }");
     }
+    s->phase = "test running";
 }
 
 QTestState *qtest_init_ext(const char *var, const char *extra_args,
@@ -632,17 +715,21 @@ static QTestState *qtest_attach_qemu(const char *qemu_bin,
                                      const char *extra_args,
                                      void *opaque)
 {
-    int pid = *(int *)opaque;
-    return qtest_create_test_state(pid);
+    QTestState *old = opaque;
+    QTestState *s = qtest_create_test_state(old->qemu_pid);
+
+    s->launch_command = g_strdup(old->launch_command);
+    /* Only the new state owns the child after re-exec. */
+    old->qemu_pid = -1;
+    qtest_remove_abrt_handler(old);
+    return s;
 }
 
 QTestState *qtest_init_after_exec(QTestState *qts)
 {
-    void *opaque = (void *)&qts->qemu_pid;
     QTestState *s;
 
-    s = qtest_init_internal(NULL, NULL, true, qtest_attach_qemu, opaque);
-    qts->qemu_pid = -1;
+    s = qtest_init_internal(NULL, NULL, true, qtest_attach_qemu, qts);
     qtest_qmp_handshake(s, NULL);
     return s;
 }
@@ -690,7 +777,7 @@ QTestState *qtest_init_with_serial(const char *extra_args, int *sock_fd)
     qts = qtest_initf("-chardev socket,id=s0,path=%s -serial chardev:s0 %s",
                       sock_path, extra_args);
 
-    *sock_fd = socket_accept(sock_fd_init);
+    *sock_fd = socket_accept(sock_fd_init, NULL);
 
     unlink(sock_path);
     g_free(sock_path);
@@ -715,6 +802,8 @@ void qtest_quit(QTestState *s)
     }
 
     g_list_free(s->pending_events);
+    g_free(s->launch_command);
+    g_free(s->test_path);
 
     g_free(s);
 }
@@ -739,6 +828,7 @@ static void G_GNUC_PRINTF(2, 3) qtest_sendf(QTestState *s, const char *fmt, ...)
     gchar *str = g_strdup_vprintf(fmt, ap);
     va_end(ap);
 
+    qtest_record_request(s, "qtest", str);
     s->ops.send(s, str);
     g_free(str);
 }
@@ -759,7 +849,9 @@ static GString *qtest_client_socket_recv_line(QTestState *s)
         }
 
         if (len == -1 || len == 0) {
-            fprintf(stderr, "Broken pipe\n");
+            fprintf(stderr, "Broken qtest pipe: %s\n",
+                    len == 0 ? "end of stream" : strerror(errno));
+            qtest_report_context(s);
             abort();
         }
 
@@ -888,6 +980,7 @@ void qtest_qmp_vsend_fds(QTestState *s, int *fds, size_t fds_num,
                          const char *fmt, va_list ap)
 {
     g_assert(s->qmp_fd >= 0);
+    qtest_record_request(s, "QMP template", fmt);
     qmp_fd_vsend_fds(s->qmp_fd, fds, fds_num, fmt, ap);
 }
 #endif
@@ -895,6 +988,7 @@ void qtest_qmp_vsend_fds(QTestState *s, int *fds, size_t fds_num,
 void qtest_qmp_vsend(QTestState *s, const char *fmt, va_list ap)
 {
     g_assert(s->qmp_fd >= 0);
+    qtest_record_request(s, "QMP template", fmt);
     qmp_fd_vsend(s->qmp_fd, fmt, ap);
 }
 
@@ -957,6 +1051,7 @@ void qtest_qmp_send_raw(QTestState *s, const char *fmt, ...)
 
     g_assert(s->qmp_fd >= 0);
     va_start(ap, fmt);
+    qtest_record_request(s, "raw QMP template", fmt);
     qmp_fd_vsend_raw(s->qmp_fd, fmt, ap);
     va_end(ap);
 }

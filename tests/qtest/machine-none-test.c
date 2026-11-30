@@ -119,6 +119,23 @@ static void test_machine_qtest_shutdown(void)
 #endif
 }
 
+#ifndef _WIN32
+static void test_qtest_startup_failure(void)
+{
+    if (g_test_subprocess()) {
+        qtest_init("-machine whp-qtest-invalid-machine");
+        g_assert_not_reached();
+    }
+
+    g_test_trap_subprocess(NULL, 10 * G_TIME_SPAN_SECOND, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*status 1 (expected 0)*"
+                              "QEMU phase: *"
+                              "QEMU launch command: *"
+                              "-machine whp-qtest-invalid-machine*");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -126,6 +143,10 @@ int main(int argc, char **argv)
     qtest_add_func("machine/none/cpu_option", test_machine_cpu_cli);
     qtest_add_func("machine/none/qtest_clock", test_machine_qtest_clock);
     qtest_add_func("machine/none/qtest_shutdown", test_machine_qtest_shutdown);
+#ifndef _WIN32
+    qtest_add_func("machine/none/qtest_startup_failure",
+                   test_qtest_startup_failure);
+#endif
 
     return g_test_run();
 }

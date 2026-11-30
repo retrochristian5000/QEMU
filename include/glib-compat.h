@@ -129,6 +129,16 @@ g_spawn_check_wait_status_qemu(gint wait_status, GError **error)
 #define g_spawn_check_wait_status(status, err) \
     g_spawn_check_wait_status_qemu(status, err)
 
+/* The current test path is available starting with GLib 2.68. */
+static inline const char *g_test_get_path_qemu(void)
+{
+#if GLIB_CHECK_VERSION(2, 68, 0)
+    return g_test_get_path();
+#else
+    return NULL;
+#endif
+}
+
 static inline bool
 qemu_g_test_slow(void)
 {
