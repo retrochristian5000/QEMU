@@ -62,4 +62,65 @@ if WHP_GREP_SEED= GREP="$tmp/fake-grep" "$bridge" --print-seed >"$tmp/out" 2>"$t
 fi
 test ! -s "$tmp/out"
 
+# A provider may handle matches correctly but collapse failure statuses.
+cat > "$tmp/status-grep" <<'SH'
+#!/bin/sh
+status=0
+"$WHP_TEST_REAL_GREP" "$@" || status=$?
+case "${WHP_TEST_GREP_STATUS:-}:$status" in
+    no-match:1) exit 0 ;;
+    error:1) exit 1 ;;
+    error:0) exit 0 ;;
+    error:*) exit 1 ;;
+esac
+exit "$status"
+SH
+chmod +x "$tmp/status-grep"
+for failure in no-match error; do
+    if WHP_TEST_REAL_GREP="$seed" WHP_TEST_GREP_STATUS="$failure" \
+        WHP_GREP_SEED="$tmp/status-grep" "$bridge" --print-seed \
+        >"$tmp/out" 2>"$tmp/err"; then
+        echo "error: grep admitted a provider with broken $failure status" >&2
+        exit 1
+    fi
+    test ! -s "$tmp/out"
+    grep -Fq 'not a usable grep' "$tmp/err"
+done
+
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$tmp/not-executable"
+chmod 600 "$tmp/not-executable"
+for runner in "$bridge" "$shim"; do
+    test "$(WHP_GREP_LOCKED=1 WHP_GREP_SEED= "$runner" --whp-grep-adapter-probe)" = whp-qemu-grep-seed-adapter
+    test "$(WHP_GREP_LOCKED=1 WHP_GREP_SEED="$seed" "$runner" --print-seed)" = "$seed"
+    for bad in '' "$tmp/not-executable" "$bridge" "$shim"; do
+        case "$bad" in
+            '') expected='locked GREP has no selected seed' ;;
+            "$tmp/not-executable") expected='locked GREP is not executable' ;;
+            *) expected='locked GREP points to the grep bridge' ;;
+        esac
+        if printf 'alpha\n' | WHP_GREP_LOCKED=1 WHP_GREP_SEED="$bad" \
+            "$runner" -q alpha >"$tmp/out" 2>"$tmp/err"; then
+            echo "error: locked grep accepted invalid provider: $bad" >&2
+            exit 1
+        fi
+        test ! -s "$tmp/out"
+        grep -Fq "$expected" "$tmp/err"
+    done
+    if WHP_GREP_LOCKED=1 WHP_GREP_SEED="$tmp/fake-grep" "$runner" --check \
+        >"$tmp/out" 2>"$tmp/err"; then
+        echo 'error: locked grep skipped explicit revalidation' >&2
+        exit 1
+    fi
+    test ! -s "$tmp/out"
+    grep -Fq 'not a usable grep' "$tmp/err"
+    if printf 'alpha\n' | WHP_GREP_LOCKED=1 WHP_GREP_SEED="$seed" \
+        "$runner" -E '[' >"$tmp/out" 2>"$tmp/err"; then
+        echo 'error: grep hid invalid regex failure' >&2
+        exit 1
+    else
+        code=$?
+        test "$code" -gt 1
+    fi
+done
+
 printf '%s\n' 'WHP grep seed bridge: verified'
