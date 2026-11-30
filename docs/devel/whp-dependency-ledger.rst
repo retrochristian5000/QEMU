@@ -6304,3 +6304,16 @@ Research informing the checks:
   make-based build systems*, https://doi.org/10.1007/s10664-017-9510-8.
 * Zheng, Adams and Hassan (2024), *On Build Hermeticity in Bazel-based Build
   Systems*, https://mcis.cs.queensu.ca/publications/2024/ieeesw-shenyu.pdf.
+
+Source-root seed paths
+---------------------
+
+The public launcher uses the physical checkout containing ``build.sh`` and
+reports its ``WHP_SEED_DIR`` (the checkout's ``seeds/`` directory). A launch
+from the source root therefore uses ``./seeds``, represented internally by
+its absolute path so changing into a build directory does not change lookup.
+The literal-command bridges resolve their own symlink targets before
+locating that same checkout's seed adapters. The build directory, install
+prefix, caller's working directory and inherited seed-directory hint do not
+select the repository's seed scripts. Existing explicit host executable
+selections and POSIX interpreter boundaries are unchanged.

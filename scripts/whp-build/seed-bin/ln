@@ -6,10 +6,37 @@ if [ "${1:-}" = --whp-ln-adapter-probe ]; then
     printf '%s\n' whp-qemu-ln-seed-adapter
     exit 0
 fi
+
+# Resolve the bridge itself before deriving the checkout's seeds directory.
+seed_adapter()
+(
+    entry=$0
+    case "$entry" in
+        */*) ;;
+        *) entry=$(command -v "$entry") || exit 1 ;;
+    esac
+    depth=0
+    while [ -L "$entry" ]; do
+        depth=$((depth + 1))
+        [ "$depth" -le 16 ] || exit 1
+        link=$(readlink "$entry") || exit 1
+        case "$link" in
+            /*) entry=$link ;;
+            *) entry=${entry%/*}/$link ;;
+        esac
+    done
+    root=$(CDPATH= cd -P -- "${entry%/*}/../../.." && pwd -P) || exit 1
+    adapter="$root/seeds/ln.sh"
+    [ -f "$adapter" ] && [ -x "$adapter" ] || {
+        printf 'error: QEMU seed adapter is missing or not executable: %s\n' "$adapter" >&2
+        exit 1
+    }
+    printf '%s\n' "$adapter"
+)
 # Retain seed-management commands as explicit fresh validation requests.
 case "${1:-}" in
     --print-seed|--check)
-        exec "${0%/*}/../../../seeds/ln.sh" "$@" ;;
+        adapter=$(seed_adapter) || exit 1; exec "$adapter" "$@" ;;
 esac
 # The parent has already exercised symbolic and hardlink semantics.
 # Avoid launching the full seed adapter for every locked link operation.
@@ -28,7 +55,5 @@ if [ "${WHP_LN_LOCKED:-0}" = 1 ]; then
     }
     exec "$WHP_LN_SEED" "$@"
 fi
-case "$0" in
-    */*) exec "${0%/*}/../../../seeds/ln.sh" "$@" ;;
-    *) printf 'error: ln bridge must be invoked by path\n' >&2; exit 1 ;;
-esac
+adapter=$(seed_adapter) || exit 1
+exec "$adapter" "$@"

@@ -8,6 +8,33 @@ if [ "${1:-}" = --whp-awk-adapter-probe ]; then
     exit 0
 fi
 
+# Resolve the bridge itself before deriving the checkout's seeds directory.
+seed_adapter()
+(
+    entry=$0
+    case "$entry" in
+        */*) ;;
+        *) entry=$(command -v "$entry") || exit 1 ;;
+    esac
+    depth=0
+    while [ -L "$entry" ]; do
+        depth=$((depth + 1))
+        [ "$depth" -le 16 ] || exit 1
+        link=$(readlink "$entry") || exit 1
+        case "$link" in
+            /*) entry=$link ;;
+            *) entry=${entry%/*}/$link ;;
+        esac
+    done
+    root=$(CDPATH= cd -P -- "${entry%/*}/../../.." && pwd -P) || exit 1
+    adapter="$root/seeds/awk.sh"
+    [ -f "$adapter" ] && [ -x "$adapter" ] || {
+        printf 'error: QEMU seed adapter is missing or not executable: %s\n' "$adapter" >&2
+        exit 1
+    }
+    printf '%s\n' "$adapter"
+)
+
 if [ "${WHP_AWK_LOCKED:-0}" = 1 ]; then
     [ -n "${WHP_AWK_SEED:-}" ] || {
         printf '%s\n' 'error: locked AWK has no selected seed' >&2
@@ -25,7 +52,5 @@ if [ "${WHP_AWK_LOCKED:-0}" = 1 ]; then
     exec "$WHP_AWK_SEED" "$@"
 fi
 
-case "$0" in
-    */*) exec "${0%/*}/../../../seeds/awk.sh" "$@" ;;
-    *) printf '%s\n' 'error: awk bootstrap launcher must be invoked by path' >&2; exit 1 ;;
-esac
+adapter=$(seed_adapter) || exit 1
+exec "$adapter" "$@"

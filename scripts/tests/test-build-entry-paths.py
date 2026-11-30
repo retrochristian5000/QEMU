@@ -46,6 +46,8 @@ class BuildEntryPathTests(unittest.TestCase):
         (self.checkout / "scripts/whp-build/shell-functions.sh").write_text(
             "# smoke-test fixture\n", encoding="utf-8"
         )
+        (self.checkout / "seeds").mkdir()
+        (self.cwd / "seeds").mkdir()
         self.links = {}
         for name in ("build.sh", "builder.sh", "builder.bash"):
             target = self.checkout / name
@@ -102,6 +104,53 @@ class BuildEntryPathTests(unittest.TestCase):
                 self.assertEqual(
                     result.stdout, f"root={self.physical_checkout}\n"
                 )
+
+    def test_root_launch_uses_checkout_seeds(self):
+        result = subprocess.run(
+            ["/bin/sh", "./build.sh"], cwd=self.checkout,
+            env={**os.environ, "WHP_SEED_DIR": str(self.cwd / "seeds")},
+            text=True, capture_output=True, check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"QEMU seed directory: {self.physical_checkout}/seeds", result.stderr)
+
+    def test_missing_seeds_fails_before_bootstrap(self):
+        (self.checkout / "seeds").rmdir()
+        script, _ = self.links["build.sh"]
+        result = self.run_script(["/bin/sh", str(script)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("QEMU seed directory is missing:", result.stderr)
+
+    def test_literal_bridges_resolve_checkout_through_symlinks(self):
+        bridge_dir = self.checkout / "scripts/whp-build/seed-bin"
+        bridge_dir.mkdir()
+        for name in ("awk", "chmod", "cp", "grep", "install", "ln", "uname"):
+            with self.subTest(name=name):
+                bridge = bridge_dir / name
+                bridge.write_text(
+                    (ROOT / "scripts/whp-build/seed-bin" / name).read_text(),
+                    encoding="utf-8",
+                )
+                bridge.chmod(0o755)
+                adapter = self.checkout / "seeds" / f"{name}.sh"
+                adapter.write_text(
+                    '#!/bin/sh\nprintf "%s|%s\\n" "$0" "$1"\n',
+                    encoding="utf-8",
+                )
+                adapter.chmod(0o755)
+                alias = self.launcher_dir / name
+                alias.symlink_to(os.path.relpath(bridge, alias.parent))
+                env = os.environ.copy()
+                env.pop(f"WHP_{name.upper()}_LOCKED", None)
+                env["PATH"] = str(self.launcher_dir) + ":/usr/bin:/bin"
+                for command in ([str(alias), "--check"], [name, "--check"]):
+                    result = subprocess.run(
+                        command, cwd=self.cwd, env=env, text=True,
+                        capture_output=True, check=False, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(),
+                                     f"{adapter.resolve()}|--check")
 
     def test_wrong_checkout_is_not_silently_accepted(self):
         fake = self.cwd / "unrelated-build"

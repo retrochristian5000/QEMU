@@ -48,6 +48,16 @@ SOURCE_DIR=$(CDPATH= cd -P -- "$whp_entry_dir" && pwd -P) || exit 1
 }
 unset whp_entry whp_entry_dir whp_entry_depth whp_link
 
+# Seeds belong to this source checkout, not the caller's current directory
+# or the build/output prefix. Reject an incomplete checkout before probing.
+WHP_SEED_DIR="$SOURCE_DIR/seeds"
+if [ ! -d "$WHP_SEED_DIR" ]; then
+    printf 'error: QEMU seed directory is missing: %s\n' "$WHP_SEED_DIR" >&2
+    exit 1
+fi
+export WHP_SEED_DIR
+printf 'QEMU seed directory: %s\n' "$WHP_SEED_DIR" >&2
+
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 . "$SOURCE_DIR/scripts/whp-build/compiler-seed-session.sh"
 # A new launcher (including source-refresh re-exec) always admits anew.
