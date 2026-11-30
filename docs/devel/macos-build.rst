@@ -767,6 +767,18 @@ the LLVM tree. See
 https://cmake.org/cmake/help/v3.20/command/separate_arguments.html
 and https://cmake.org/cmake/help/v3.20/command/cmake_parse_arguments.html.
 
+Compiler-rt builtin capability checks also store a per-result input
+fingerprint beside each internal CMake cache entry. The fingerprint covers
+the probe text, helper revision, compiler path/version and file metadata,
+flags, target, sysroot, Darwin architecture and deployment target, SDK
+metadata, and relevant environment settings. Unchanged results (including
+negative results) are reused. Old internal entries without fingerprints
+are refreshed; explicit non-INTERNAL cache overrides are preserved. This
+does not delete the global CMake cache or compiled objects. In-place changes
+that preserve compiler file metadata, or changes to individual SDK headers,
+may still require a clean reconfigure. See
+https://cmake.org/cmake/help/book/mastering-cmake/chapter/CMake%20Cache.html.
+
 Darwin native CPU feature discovery reads modern ``hw.optional.arm.FEAT_*``
 keys first. Only a missing key permits a documented legacy alias; an explicit
 zero or malformed report cannot be overridden by an alias. FPAC requires

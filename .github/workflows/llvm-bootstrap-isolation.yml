@@ -29,6 +29,7 @@ on:
       - 'scripts/tests/test-sccache-bootstrap.py'
       - 'scripts/tests/test-native-llvm-arm64e-bootstrap.py'
       - 'scripts/tests/test-llvm-builtin-cmake-probes.py'
+      - 'scripts/tests/test-llvm-builtin-cache.py'
       - 'scripts/tests/test-native-llvm-lean-profile.py'
       - 'scripts/tests/test-llvm-incremental-bootstrap.bash'
       - 'scripts/tests/test-llvm-bootstrap-isolation.bash'
@@ -88,6 +89,7 @@ jobs:
             "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/compiler-rt/cmake/Modules/BuiltinTests.cmake" \
             -o "$helper"
           WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cmake-probes.py
+          WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cache.py
 
       - name: Verify LLVM TableGen duplicate-edge policy
         run: python3 scripts/tests/test-llvm-tablegen-dedup.py
