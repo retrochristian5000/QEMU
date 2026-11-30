@@ -16,7 +16,7 @@ typedef struct {
     bool oldworld;
 } FirmwareTest;
 
-static void check_reset_entry(QTestState *qts, uint64_t expected)
+static void check_reset_state(QTestState *qts, const FirmwareTest *test)
 {
     g_autofree char *registers = qtest_hmp(qts, "info registers");
     const char *nip = strstr(registers, "NIP ");
@@ -26,21 +26,18 @@ static void check_reset_entry(QTestState *qts, uint64_t expected)
     g_assert_nonnull(nip);
     entry = g_ascii_strtoull(nip + 4, &end, 16);
     g_assert_true(end != nip + 4);
-    g_assert_cmphex(entry, ==, expected);
-}
+    g_assert_cmphex(entry, ==, test->reset_entry);
 
-static void check_oldworld_reset_msr(QTestState *qts)
-{
-    g_autofree char *registers = qtest_hmp(qts, "info registers");
-    const char *msr = strstr(registers, "MSR ");
-    char *end;
-    uint64_t value;
+    if (test->oldworld) {
+        const char *msr = strstr(registers, "MSR ");
+        uint64_t value;
 
-    /* MPC750 User's Manual, table 2-19: only MSR[IP] is set. */
-    g_assert_nonnull(msr);
-    value = g_ascii_strtoull(msr + 4, &end, 16);
-    g_assert_true(end != msr + 4);
-    g_assert_cmphex(value, ==, 0x40);
+        /* MPC750 User's Manual, table 2-19: only MSR[IP] is set. */
+        g_assert_nonnull(msr);
+        value = g_ascii_strtoull(msr + 4, &end, 16);
+        g_assert_true(end != msr + 4);
+        g_assert_cmphex(value, ==, 0x40);
+    }
 }
 
 static void test_firmware_reset(const void *opaque)
@@ -117,17 +114,12 @@ static void test_firmware_reset(const void *opaque)
         g_assert_cmphex(qtest_readl(qts, 0xfff01000), ==, 0);
         g_assert_cmphex(qtest_readl(qts, 0xfff023fc), ==, 0);
     }
-    check_reset_entry(qts, test->reset_entry);
-    if (test->oldworld) {
-        check_oldworld_reset_msr(qts);
-    }
-    for (int i = 0; i < 3; i++) {
+    check_reset_state(qts, test);
+    /* One reset covers the transition; thorough mode checks repetition. */
+    for (int i = 0; i < (g_test_slow() ? 3 : 1); i++) {
         qtest_system_reset(qts);
         g_assert_cmphex(qtest_readl(qts, base), ==, 0x12345678);
-        check_reset_entry(qts, test->reset_entry);
-        if (test->oldworld) {
-            check_oldworld_reset_msr(qts);
-        }
+        check_reset_state(qts, test);
     }
     qtest_quit(qts);
     g_assert_true(g_file_get_contents(log_path, &log, NULL, NULL));

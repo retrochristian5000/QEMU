@@ -79,8 +79,8 @@ static void test_pc_thread_lifecycle(void)
     g_assert_cmpuint(qlist_size(qdict_get_qlist(response, "return")), ==, 4);
     qobject_unref(response);
 
-    /* Exercise the qtest accelerator's actual dummy vCPU threads. */
-    for (i = 0; i < 8; i++) {
+    /* Keep repeated transitions; reserve stress cycles for thorough mode. */
+    for (i = 0; i < (g_test_slow() ? 8 : 2); i++) {
         qtest_qmp_assert_success(qts, "{'execute':'cont'}");
         qtest_qmp_eventwait(qts, "RESUME");
         qtest_qmp_assert_success(qts, "{'execute':'stop'}");

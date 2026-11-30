@@ -120,7 +120,9 @@ static void test_one_device(QTestState *qts, const char *type)
     char *help, *escaped;
     GRegex *comma;
 
-    g_test_message("Testing device '%s'", type);
+    if (g_test_verbose() || qtest_verbose("introspect")) {
+        g_test_message("Testing device '%s'", type);
+    }
 
     resp = qtest_qmp(qts, "{'execute': 'device-list-properties',"
                           " 'arguments': {'typename': %s}}",
@@ -212,7 +214,10 @@ static void assert_device_help_desc(const char *help,
     const char *line_end;
     size_t name_len = strlen(name_needle);
 
-    g_test_message("Checking device '%s', expected description '%s'", name, desc);
+    if (g_test_verbose() || qtest_verbose("introspect")) {
+        g_test_message("Checking device '%s', expected description '%s'",
+                       name, desc);
+    }
     while (*line && !(g_str_has_prefix(line, name_needle) &&
                       (line[name_len] == ',' || line[name_len] == '\n' ||
                        line[name_len] == '\0'))) {

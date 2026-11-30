@@ -102,7 +102,6 @@ struct QTestState
 
 static GHookList abrt_hooks;
 static void (*sighandler_old)(int);
-static bool silence_spawn_log;
 
 static int qtest_query_target_endianness(QTestState *s);
 
@@ -514,14 +513,15 @@ static QTestState *qtest_spawn_qemu(const char *qemu_bin, const char *args,
 
     g_string_printf(command, CMD_EXEC "%s %s", qemu_bin, args);
 
-    if (!silence_spawn_log) {
+    if (g_test_verbose() || qtest_verbose("spawn")) {
         g_test_message("starting QEMU: %s", command->str);
     }
 
 #ifndef _WIN32
     pid = fork();
     if (pid < 0) {
-        g_error("Cannot fork QEMU child: %s", strerror(errno));
+        g_error("Cannot fork QEMU child: %s\nQEMU launch command: %s",
+                strerror(errno), command->str);
     }
     if (pid == 0) {
         execlp("/bin/sh", "sh", "-c", command->str, NULL);
@@ -1830,8 +1830,6 @@ static struct MachInfo *qtest_get_machines(const char *var)
         return machines;
     }
 
-    silence_spawn_log = !g_test_verbose();
-
     qts = qtest_init_ext(var, "-machine none", NULL, true);
     response = qtest_qmp(qts, "{ 'execute': 'query-machines' }");
     g_assert(response);
@@ -1863,8 +1861,6 @@ static struct MachInfo *qtest_get_machines(const char *var)
     qtest_quit(qts);
     qobject_unref(response);
 
-    silence_spawn_log = false;
-
     memset(&machines[idx], 0, sizeof(struct MachInfo)); /* Terminating entry */
     return machines;
 }
@@ -1884,8 +1880,6 @@ static struct CpuModel *qtest_get_cpu_models(void)
     if (cpus) {
         return cpus;
     }
-
-    silence_spawn_log = !g_test_verbose();
 
     qts = qtest_init_ext(NULL, "-machine none", NULL, true);
     response = qtest_qmp(qts, "{ 'execute': 'query-cpu-definitions' }");
@@ -1922,8 +1916,6 @@ static struct CpuModel *qtest_get_cpu_models(void)
 
     qtest_quit(qts);
     qobject_unref(response);
-
-    silence_spawn_log = false;
 
     return cpus;
 }
