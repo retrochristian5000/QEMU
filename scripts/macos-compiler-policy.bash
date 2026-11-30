@@ -237,8 +237,16 @@ export OBJC="${OBJC:-$APPLE_CLANG}"
 # than pairing an explicit GCC C compiler with Apple Clang++.
 export CC_FOR_BUILD="${CC_FOR_BUILD:-$APPLE_CLANG}"
 if [[ -z "${CXX_FOR_BUILD:-}" ]]; then
-    CXX_FOR_BUILD="$("$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/seeds/cxx.sh" --print-cxx)" || \
+    CXX_FOR_BUILD="$(
+        seed_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
+        source "$seed_root/scripts/whp-build/shell-functions.sh" || exit 1
+        whp_select_seed_directory "$seed_root" || exit 1
+        "$SEEDS_DIR/cxx.sh" --print-cxx
+    )" || return 1 2>/dev/null || exit 1
+    if [[ -z "$CXX_FOR_BUILD" ]]; then
+        printf '%s\n' 'error: selected C++ seed returned an empty compiler' >&2
         return 1 2>/dev/null || exit 1
+    fi
 fi
 export CXX_FOR_BUILD
 export OBJC_FOR_BUILD="${OBJC_FOR_BUILD:-$APPLE_CLANG}"
