@@ -86,92 +86,11 @@ whp_strip_inherited_host_cpu_tuning
 # expand an existing incremental build even when the saved PPC toggle is off.
 whp_prepare_build "$@"
 
-# Host optimization is a QEMU-only policy. Saved configuration is validated by
-# config.py, but environment overrides bypass that parser and must be checked
-# here before any expensive firmware/tool preparation starts. Keep the normal
-# default aligned with QEMU/Meson's -O2 policy; -O3 remains an explicit opt-in.
-QEMU_HOST_OPTIMIZATION="${QEMU_HOST_OPTIMIZATION:-2}"
-case "$QEMU_HOST_OPTIMIZATION" in
-    auto|0|1|2|3|g|s) ;;
-    *)
-        printf '%s\n' \
-            'error: QEMU_HOST_OPTIMIZATION must be one of: auto, 0, 1, 2, 3, g, s' >&2
-        exit 1
-        ;;
-esac
-export QEMU_HOST_OPTIMIZATION
-
-BUILD_QEMU_SYSTEM_SPARC="${BUILD_QEMU_SYSTEM_SPARC:-0}"
-whp_require_boolean_values BUILD_QEMU_SYSTEM_SPARC
-if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_SPARC" == 1 ]]; then
-    whp_qemu_target_list_add sparc-softmmu
-    whp_prepare_configure_args
-fi
-whp_apply_qemu_diagnostics
-if [[ "$HOST_OS" == Darwin ]]; then
-    whp_refresh_macos_dependency_identity
-fi
-# Explicit system GTK cannot consume the private GLib provider. Fail before
-# GTK's transitive GLib probes rather than discovering the conflict in Meson.
-if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then
-    case "${BOOTSTRAP_GLIB:-0}:${BOOTSTRAP_GTK:-0}" in
-        1:0|1:n|y:0|y:n)
-            printf '%s\n' 'error: MACOS_ENABLE_GTK=1 conflicts with BOOTSTRAP_GLIB=1; select installed GLib or disable GTK' >&2
-            exit 1
-            ;;
-    esac
-fi
-if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 &&
-      "${BOOTSTRAP_GTK:-0}" != 1 && "${BOOTSTRAP_GTK:-0}" != y ]]; then
-    source "$SOURCE_DIR/scripts/macos-gtk-environment.bash"
-    "$WHP_BUILD_BASH" --noprofile --norc \
-        "$SOURCE_DIR/scripts/verify-macos-gtk.sh"
-fi
+source "$BUILD_SYSTEM_DIR/target-policy.bash"
+source "$BUILD_SYSTEM_DIR/macos-dependency-policy.bash"
 whp_prepare_seabios_grub_sources
 whp_prepare_mold
-# QEMU's Meson build owns the host optimization baseline. Strip inherited shell
-# optimization, sanitizer, coverage, and anti-optimization flags here, after
-# firmware/tool bootstraps, so they cannot silently slow the QEMU host binary.
-whp_strip_inherited_host_performance_overrides
-# Override Meson's upstream -O2 baseline through QEMU's supported host-only
-# EXTRA_CFLAGS path. This is intentionally applied after firmware/tool setup so
-# an explicit optimization level cannot alter OpenBIOS, SeaBIOS, LLVM, or mold.
-if [[ "$QEMU_HOST_OPTIMIZATION" != auto ]]; then
-    configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")
-fi
-# The pinned SDL3 fallback is a shared library. A QEMU binary launched from
-# BUILD_DIR (including after moving the build tree) must find it without
-# a global install. QEMU modules can be one directory below the executable.
-# Keep these paths QEMU-only; firmware/toolchain links must not inherit them.
-if [[ -n "${WHP_SDL_PREFIX:-}" && "${WHP_SDL_PREFIX}" == "${WHP_RUNTIME_INSTALL_PREFIX:-}" ]]; then
-    configure_args+=("--extra-ldflags=-Wl,-rpath,$WHP_SDL_PREFIX/lib")
-elif [[ -n "${WHP_SDL_PREFIX:-}" ]]; then
-    case "$HOST_OS" in
-        Darwin)
-            configure_args+=(
-                '--extra-ldflags=-Wl,-rpath,@loader_path/deps/sdl3/lib'
-                '--extra-ldflags=-Wl,-rpath,@loader_path/../deps/sdl3/lib'
-            )
-            ;;
-        Linux|FreeBSD|NetBSD|OpenBSD|DragonFly|SunOS)
-            configure_args+=(
-                '--extra-ldflags=-Wl,-rpath,$ORIGIN/deps/sdl3/lib'
-                '--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib'
-            )
-            ;;
-    esac
-fi
-# CPU code-generation flags belong to QEMU host objects only. Resolve and
-# apply them after firmware/tool bootstraps so -march/-mcpu/-mtune cannot leak
-# into SeaBIOS, OpenBIOS, LLVM bootstrap tools, or mold itself.
-whp_prepare_host_cpu_tuning
-whp_apply_host_cpu_tuning
-if [[ "$HOST_OS" == Darwin ]]; then
-    # Keep Homebrew's versioned Cellar kegs out of QEMU/Meson dependency state.
-    # Apply this after firmware preparation so host pkg-config policy cannot
-    # leak into SeaBIOS or OpenBIOS toolchains.
-    whp_prepare_homebrew_pkg_config
-fi
+source "$BUILD_SYSTEM_DIR/artifact-policy.bash"
 printf '%s\n' 'WHP phase: configure (Meson)'
 whp_configure_build
 # Configuration arguments are not needed by the compilation or test stages.

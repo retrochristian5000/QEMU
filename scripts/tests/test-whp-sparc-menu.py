@@ -77,15 +77,17 @@ class SparcMenuTargetTests(unittest.TestCase):
     def test_bash_runner_registers_sparc_before_diagnostics(self):
         text = BUILDER.read_text(encoding='utf-8')
         prepare = text.index('whp_prepare_build "$@"')
-        add_sparc = text.index('whp_qemu_target_list_add sparc-softmmu')
-        refresh_args = text.index('whp_prepare_configure_args', add_sparc)
-        diagnostics = text.index('whp_apply_qemu_diagnostics')
-        self.assertLess(prepare, add_sparc)
+        stage = text.index('source "$BUILD_SYSTEM_DIR/target-policy.bash"')
+        policy = (ROOT / 'scripts/whp-build/target-policy.bash').read_text(encoding='utf-8')
+        add_sparc = policy.index('whp_qemu_target_list_add sparc-softmmu')
+        refresh_args = policy.index('whp_prepare_configure_args', add_sparc)
+        diagnostics = policy.index('whp_apply_qemu_diagnostics')
+        self.assertLess(prepare, stage)
         self.assertLess(add_sparc, refresh_args)
         self.assertLess(refresh_args, diagnostics)
         self.assertIn(
             'whp_require_boolean_values BUILD_QEMU_SYSTEM_SPARC',
-            text,
+            policy,
         )
 
 

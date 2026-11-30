@@ -308,9 +308,10 @@ def main() -> int:
                 )
 
     builder_source = (ROOT / "builder.bash").read_text(encoding="utf-8")
-    gtk_position = builder_source.index(
-        'if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then'
-    )
+    gtk_policy = (ROOT / 'scripts/whp-build/macos-dependency-policy.bash').read_text(encoding='utf-8')
+    if 'if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then' not in gtk_policy:
+        raise SystemExit('error: missing macOS GTK preflight')
+    gtk_position = builder_source.index('source "$BUILD_SYSTEM_DIR/macos-dependency-policy.bash"')
     qemu_position = builder_source.index("whp_configure_build", gtk_position)
     if gtk_position >= qemu_position:
         raise SystemExit("error: macOS GTK preflight moved after QEMU configure")
@@ -381,7 +382,7 @@ def main() -> int:
     stage_calls = (
         'whp_prepare_build "$@"',
         "whp_prepare_seabios_grub_sources",
-        "whp_prepare_homebrew_pkg_config",
+        'source "$BUILD_SYSTEM_DIR/artifact-policy.bash"',
         "whp_configure_build",
         'whp_build_targets "$@"',
     )

@@ -23,7 +23,7 @@ def main() -> int:
     build += (ROOT / "scripts/whp-build/host-libraries.sh").read_text(encoding="utf-8")
     helper = (ROOT / "scripts/ensure-sdl.py").read_text(encoding="utf-8")
     meson = (ROOT / "meson.build").read_text(encoding="utf-8")
-    builder = (ROOT / "builder.bash").read_text(encoding="utf-8")
+    builder = (ROOT / "scripts/whp-build/artifact-policy.bash").read_text(encoding="utf-8")
     macos_builder = (ROOT / "scripts/macos-builder.bash").read_text(
         encoding="utf-8"
     )

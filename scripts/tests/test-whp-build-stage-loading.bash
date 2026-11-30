@@ -11,6 +11,9 @@ for module in \
     shell-functions.sh \
     common.bash \
     prepare-build.bash \
+    target-policy.bash \
+    macos-dependency-policy.bash \
+    artifact-policy.bash \
     prepare-sources.bash \
     prepare-seabios-grub.bash \
     prepare-mold.bash \
@@ -30,6 +33,9 @@ for module in \
     "$BUILD_SYSTEM_DIR/shell-functions.sh" \
     "$BUILD_SYSTEM_DIR/common.bash" \
     "$BUILD_SYSTEM_DIR/prepare-build.bash" \
+    "$BUILD_SYSTEM_DIR/target-policy.bash" \
+    "$BUILD_SYSTEM_DIR/macos-dependency-policy.bash" \
+    "$BUILD_SYSTEM_DIR/artifact-policy.bash" \
     "$BUILD_SYSTEM_DIR/prepare-sources.bash" \
     "$BUILD_SYSTEM_DIR/prepare-seabios-grub.bash" \
     "$BUILD_SYSTEM_DIR/prepare-mold.bash" \
@@ -41,6 +47,12 @@ for module in \
             "$module" >&2
         exit 1
     fi
+done
+
+# Keep each sourced stage nonexecutable and parseable on the selected Bash.
+for stage in target-policy.bash macos-dependency-policy.bash artifact-policy.bash; do
+    test -f "$BUILD_SYSTEM_DIR/$stage"
+    "${BASH:-bash}" -n "$BUILD_SYSTEM_DIR/$stage"
 done
 
 printf 'WHP single build orchestration: verified\n'

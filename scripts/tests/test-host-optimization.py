@@ -182,18 +182,21 @@ class HostOptimizationTests(unittest.TestCase):
     def test_bash_path_applies_optimization_after_firmware_preparation(self):
         builder = BUILDER.read_text(encoding='utf-8')
         firmware_index = builder.index('whp_prepare_mold')
-        strip_index = builder.index('whp_strip_inherited_host_performance_overrides')
-        optimization_index = builder.index(
+        artifact = (ROOT / 'scripts/whp-build/artifact-policy.bash').read_text(encoding='utf-8')
+        target = (ROOT / 'scripts/whp-build/target-policy.bash').read_text(encoding='utf-8')
+        artifact_index = builder.index('source "$BUILD_SYSTEM_DIR/artifact-policy.bash"')
+        strip_index = artifact.index('whp_strip_inherited_host_performance_overrides')
+        optimization_index = artifact.index(
             'configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")'
         )
         configure_index = builder.index('whp_configure_build')
 
-        self.assertLess(firmware_index, strip_index)
+        self.assertLess(firmware_index, artifact_index)
+        self.assertLess(artifact_index, configure_index)
         self.assertLess(strip_index, optimization_index)
-        self.assertLess(optimization_index, configure_index)
-        self.assertIn('QEMU_HOST_OPTIMIZATION="${QEMU_HOST_OPTIMIZATION:-2}"', builder)
-        self.assertIn('0|1|2|3|g|s)', builder)
-        self.assertNotIn('-Ofast', builder)
+        self.assertIn('QEMU_HOST_OPTIMIZATION="${QEMU_HOST_OPTIMIZATION:-2}"', target)
+        self.assertIn('0|1|2|3|g|s)', target)
+        self.assertNotIn('-Ofast', artifact)
 
 
     def test_asan_instruments_objc_without_changing_normal_builds(self):
