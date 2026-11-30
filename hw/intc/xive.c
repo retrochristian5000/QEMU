@@ -1022,8 +1022,10 @@ static void xive_tctx_realize(DeviceState *dev, Error **errp)
     PowerPCCPU *cpu;
     CPUPPCState *env;
 
-    assert(tctx->cs);
-    assert(tctx->xptr);
+    if (!tctx->cs || !tctx->xptr) {
+        error_setg(errp, "XIVE thread context requires a CPU and presenter");
+        return;
+    }
 
     cpu = POWERPC_CPU(tctx->cs);
     env = &cpu->env;
@@ -1533,7 +1535,10 @@ static void xive_source_realize(DeviceState *dev, Error **errp)
     XiveSource *xsrc = XIVE_SOURCE(dev);
     uint64_t esb_len = xive_source_esb_len(xsrc);
 
-    assert(xsrc->xive);
+    if (!xsrc->xive) {
+        error_setg(errp, "XIVE source requires a notifier");
+        return;
+    }
 
     if (!xsrc->nr_irqs) {
         error_setg(errp, "Number of interrupt needs to be greater than 0");
@@ -1807,7 +1812,9 @@ static void xive_router_realize(DeviceState *dev, Error **errp)
 {
     XiveRouter *xrtr = XIVE_ROUTER(dev);
 
-    assert(xrtr->xfb);
+    if (!xrtr->xfb) {
+        error_setg(errp, "XIVE router requires an interrupt fabric");
+    }
 }
 
 static void xive_router_end_notify_handler(XiveRouter *xrtr, XiveEAS *eas)
