@@ -29,6 +29,20 @@ static void check_reset_entry(QTestState *qts, uint64_t expected)
     g_assert_cmphex(entry, ==, expected);
 }
 
+static void check_oldworld_reset_msr(QTestState *qts)
+{
+    g_autofree char *registers = qtest_hmp(qts, "info registers");
+    const char *msr = strstr(registers, "MSR ");
+    char *end;
+    uint64_t value;
+
+    /* MPC750 User's Manual, table 2-19: only MSR[IP] is set. */
+    g_assert_nonnull(msr);
+    value = g_ascii_strtoull(msr + 4, &end, 16);
+    g_assert_true(end != msr + 4);
+    g_assert_cmphex(value, ==, 0x40);
+}
+
 static void test_firmware_reset(const void *opaque)
 {
     const FirmwareTest *test = opaque;
@@ -103,13 +117,17 @@ static void test_firmware_reset(const void *opaque)
         g_assert_cmphex(qtest_readl(qts, 0xfff01000), ==, 0);
         g_assert_cmphex(qtest_readl(qts, 0xfff023fc), ==, 0);
     }
-    if (!test->oldworld) {
-        check_reset_entry(qts, test->reset_entry);
+    check_reset_entry(qts, test->reset_entry);
+    if (test->oldworld) {
+        check_oldworld_reset_msr(qts);
     }
-    qtest_system_reset(qts);
-    g_assert_cmphex(qtest_readl(qts, base), ==, 0x12345678);
-    if (!test->oldworld) {
+    for (int i = 0; i < 3; i++) {
+        qtest_system_reset(qts);
+        g_assert_cmphex(qtest_readl(qts, base), ==, 0x12345678);
         check_reset_entry(qts, test->reset_entry);
+        if (test->oldworld) {
+            check_oldworld_reset_msr(qts);
+        }
     }
     qtest_quit(qts);
     g_assert_true(g_file_get_contents(log_path, &log, NULL, NULL));
@@ -240,9 +258,11 @@ int main(int argc, char **argv)
 
     static const FirmwareTest oldworld_elf = {
         .elf = true, .machine_options = "", .oldworld = true,
+        .reset_entry = 0xfff00100,
     };
     static const FirmwareTest oldworld_raw = {
         .machine_options = "", .oldworld = true,
+        .reset_entry = 0xfff00100,
     };
 
     g_test_init(&argc, &argv, NULL);

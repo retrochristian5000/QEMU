@@ -7336,7 +7336,6 @@ static void ppc_cpu_reset_hold(Object *obj, ResetType type)
         if (env->mmu_model != POWERPC_MMU_REAL) {
             ppc_tlb_invalidate_all(env);
         }
-        pmu_mmcr01a_updated(env);
     }
 
     /* clean any pending stop state */
@@ -7396,6 +7395,17 @@ static void ppc_cpu_reset_hold(Object *obj, ResetType type)
 #if defined(TARGET_PPC64)
     bhrb_reset_state(env);
 #endif
+
+    /*
+     * Derived translation and PMU state must reflect reset SPR values,
+     * not the LPCR, debug or monitor registers from before reset.
+     */
+#if !defined(CONFIG_USER_ONLY)
+    if (tcg_enabled()) {
+        pmu_mmcr01a_updated(env);
+    }
+#endif
+    hreg_compute_hflags(env);
 }
 
 #ifndef CONFIG_USER_ONLY
