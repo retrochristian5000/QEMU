@@ -359,3 +359,60 @@ whp_apple_pin_sdk()
     export MACOS_SDK_VERSION MACOS_SDK_VERSION_RAW MACOS_SDK_BUILD_VERSION
     export WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_SDK_VERSION_RAW WHP_PINNED_MACOS_SDK_BUILD_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
 }
+
+# Resolve the runtime target before building any native dependency.
+whp_apple_deployment_setting()
+(
+    name=$1
+    for key in "SupportedTargets.macosx.$name" "$name"; do
+        for file in "$SDKROOT/SDKSettings.json" "$SDKROOT/SDKSettings.plist"; do
+            [ -f "$file" ] || continue
+            value=$(plutil -extract "$key" raw -o - "$file" 2>/dev/null) || continue
+            if printf '%s\n' "$value" | awk 'NR == 1 && /^[0-9]+([.][0-9]+)?([.][0-9]+)?$/ { ok=1 } END { exit !(NR==1 && ok) }'; then
+                printf '%s\n' "$value"
+                exit 0
+            fi
+        done
+    done
+    exit 1
+)
+
+whp_apple_resolve_deployment()
+(
+    host=$1
+    case "$host" in
+        *.*.*) host=${host%.*} ;;
+    esac
+    default=$(whp_apple_deployment_setting DefaultDeploymentTarget) || default=$MACOS_SDK_VERSION
+    minimum=$(whp_apple_deployment_setting MinimumDeploymentTarget) || minimum=
+    maximum=$(whp_apple_deployment_setting MaximumDeploymentTarget) || {
+        major=${MACOS_SDK_VERSION%%.*}
+        rest=${MACOS_SDK_VERSION#*.}
+        [ "$rest" != "$MACOS_SDK_VERSION" ] || rest=0
+        maximum="$major.${rest%%.*}.99"
+    }
+    target=${MACOSX_DEPLOYMENT_TARGET:-}
+    if [ -n "$target" ]; then
+        origin=user
+    else
+        target=$host
+        origin=host
+        if whp_apple_sdk_version_is_older "$maximum" "$target"; then
+            target=$default
+            origin=sdk-default
+        fi
+    fi
+    if ! printf '%s\n' "$target" | awk 'NR == 1 && /^[0-9]+([.][0-9]+)?([.][0-9]+)?$/ { ok=1 } END { exit !(NR==1 && ok) }'; then
+        printf 'error: invalid MACOSX_DEPLOYMENT_TARGET: %s\n' "$target" >&2
+        exit 1
+    fi
+    if [ -n "$minimum" ] && whp_apple_sdk_version_is_older "$target" "$minimum"; then
+        printf 'error: deployment target %s is older than the selected SDK minimum %s\n' "$target" "$minimum" >&2
+        exit 1
+    fi
+    if whp_apple_sdk_version_is_older "$maximum" "$target"; then
+        printf 'error: deployment target %s is newer than the selected SDK maximum %s\n' "$target" "$maximum" >&2
+        exit 1
+    fi
+    printf '%s|%s\n' "$target" "$origin"
+)
