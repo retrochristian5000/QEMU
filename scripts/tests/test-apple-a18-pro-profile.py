@@ -48,14 +48,10 @@ def sysctl(name):
 def source_profile():
     text = PROFILE.read_text(encoding="utf-8")
     host = HOST.read_text(encoding="utf-8")
-    m = re.search(r"list<SubtargetFeature> AppleM4\s*=\s*\[(.*?)\];",
+    m = re.search(r"list<SubtargetFeature> AppleA18Pro\s*=\s*\[(.*?)\];",
                   text, re.S)
     if not m:
-        raise ValueError("AppleM4 feature list not found")
-    if not re.search(r"AppleA18\s*=\s*AppleM4\s*;", text):
-        raise ValueError("A18 CPU feature baseline changed: review required")
-    if not re.search(r"AppleA18Pro\s*=\s*AppleA18\s*;", text):
-        raise ValueError("A18 Pro feature baseline changed: review required")
+        raise ValueError("Independent AppleA18Pro feature list not found")
     features = set(re.findall(r"\b(?:Feature\w+|HasV\w+)\b", m.group(1)))
     required = {"HasV9_2aOps", "FeatureSME", "FeatureSME2", "FeaturePAuth"}
     if not required <= features:
@@ -104,7 +100,7 @@ def main():
         "host_isa_features": {},
         "contradictions": [],
     }
-    if sys.platform == "darwin" and platform.machine() == "arm64":
+    if sys.platform == "darwin" and platform.machine() in ("arm64", "arm64e", "aarch64"):
         family = sysctl("hw.cpufamily")
         report["host_family"] = f"0x{family:08x}" if family is not None else None
         if family == A18_PRO_FAMILY:
