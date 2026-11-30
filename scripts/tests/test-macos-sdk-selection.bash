@@ -265,6 +265,23 @@ export WHP_BUILD_ENTRY_NORMALIZED=1
 # the default active-SDK policy override this per invocation.
 export WHP_MACOS_ALLOW_OLDER_SDK=1
 
+# Check the early POSIX launcher policy using the same SDK fixtures as the wrapper.
+(
+    source "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
+    SDKROOT="$SELECTED_SDK"
+    MACOS_SDK_VERSION=13.3
+    unset MACOSX_DEPLOYMENT_TARGET
+    [[ "$(whp_apple_resolve_deployment 15.0.1)" == '13.3|sdk-default' ]]
+    [[ "$(MACOSX_DEPLOYMENT_TARGET=13.2 whp_apple_resolve_deployment 15.0)" == '13.2|user' ]]
+    if MACOSX_DEPLOYMENT_TARGET=14.0 whp_apple_resolve_deployment 15.0; then
+        printf 'error: early launcher accepted deployment above SDK maximum\n' >&2
+        exit 1
+    fi
+    SDKROOT="$BETA_SDK"
+    MACOS_SDK_VERSION=16.0
+    [[ "$(whp_apple_resolve_deployment 15.0.1)" == '15.0|host' ]]
+)
+
 non_darwin_output="$TEST_DIR/non-darwin-output"
 if TEST_TARGET_TRIPLE=arm64-unknown-linux-gnu \
    CC="$CLANG" CXX="$CLANGXX" OBJC="$CLANG" \
