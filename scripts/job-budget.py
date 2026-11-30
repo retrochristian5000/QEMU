@@ -7,7 +7,7 @@ import platform
 import subprocess
 from typing import Mapping
 
-MACOS_POWER_PROFILES = ("eco", "balanced", "performance")
+MACOS_POWER_PROFILES = ("auto", "eco", "balanced", "performance")
 GIB = 1024 ** 3
 # Scheduling estimate, not a hard limit on a compiler's resident memory.
 MACOS_JOB_MEMORY = 3 * GIB // 2
@@ -57,6 +57,7 @@ def recommended_macos_jobs(profile: str, cpu_count: int) -> int:
         return total
     if profile == "eco":
         return min(2, total)
+    # Auto uses the conservative CPU budget; resolve_jobs also caps by RAM.
     if total <= 2:
         return total
     return min(6, max(2, (total + 1) // 2))
