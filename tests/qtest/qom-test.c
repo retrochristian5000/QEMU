@@ -514,6 +514,71 @@ static void test_thread_context_lifecycle(void)
     qtest_quit(qts);
 }
 
+static void test_cxl_bus_uids(void)
+{
+    QTestState *qts;
+    QDict *hosts, *reply;
+    QListEntry *entry;
+    unsigned int seen = 0;
+
+    if (!qtest_has_machine("q35") || !qtest_has_device("pxb-cxl")) {
+        g_test_skip("Q35 CXL expander bridges are unavailable");
+        return;
+    }
+
+    qts = qtest_init("-machine q35,cxl=on -nodefaults "
+                     "-device pxb-cxl,id=cxl.0,bus=pcie.0,bus_nr=52 "
+                     "-device pxb-cxl,id=cxl.1,bus=pcie.0,bus_nr=53 "
+                     "-M cxl-fmw.0.targets.0=cxl.0,"
+                     "cxl-fmw.0.targets.1=cxl.1,cxl-fmw.0.size=4G");
+
+    /* The internal host bridges have dynamically assigned QOM paths. */
+    hosts = qtest_qmp(qts, "{'execute':'qom-list','arguments':"
+                      "{'path':'/machine/unattached'}}");
+    g_assert_true(qdict_haskey(hosts, "return"));
+    QLIST_FOREACH_ENTRY(qdict_get_qlist(hosts, "return"), entry) {
+        QDict *prop = qobject_to(QDict, qlist_entry_obj(entry));
+        g_autofree char *host_path = NULL;
+        QListEntry *child;
+
+        if (!strstart(qdict_get_str(prop, "type"), "child<", NULL)) {
+            continue;
+        }
+        host_path = g_strdup_printf("/machine/unattached/%s",
+                                    qdict_get_str(prop, "name"));
+        reply = qtest_qmp(qts, "{'execute':'qom-list','arguments':"
+                          "{'path':%s}}", host_path);
+        g_assert_true(qdict_haskey(reply, "return"));
+
+        QLIST_FOREACH_ENTRY(qdict_get_qlist(reply, "return"), child) {
+            QDict *bus = qobject_to(QDict, qlist_entry_obj(child));
+            const char *name = qdict_get_str(bus, "name");
+            g_autofree char *bus_path = NULL;
+            QDict *uid;
+            unsigned int index;
+
+            if (strcmp(qdict_get_str(bus, "type"), "child<pxb-cxl-bus>")) {
+                continue;
+            }
+            g_assert_true(!strcmp(name, "cxl.0") || !strcmp(name, "cxl.1"));
+            index = !strcmp(name, "cxl.1");
+            bus_path = g_strdup_printf("%s/%s", host_path, name);
+            g_assert_true(qtest_qom_get_bool(qts, bus_path, "realized"));
+            uid = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                            "{'path':%s,'property':'acpi_uid'}}", bus_path);
+            g_assert_true(qdict_haskey(uid, "return"));
+            g_assert_cmpint(qdict_get_int(uid, "return"), ==, 52 + index);
+            g_assert_false(seen & (1U << index));
+            seen |= 1U << index;
+            qobject_unref(uid);
+        }
+        qobject_unref(reply);
+    }
+    g_assert_cmphex(seen, ==, 3);
+    qobject_unref(hosts);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -561,6 +626,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/cxl-bus-uids", test_cxl_bus_uids);
     qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
