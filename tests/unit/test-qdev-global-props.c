@@ -26,6 +26,7 @@
 
 #include "hw/core/qdev-properties.h"
 #include "qom/object.h"
+#include "qom/qom-qobject.h"
 #include "qobject/qobject.h"
 #include "qapi/error.h"
 #include "qapi/visitor.h"
