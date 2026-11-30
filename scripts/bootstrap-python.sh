@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=5
+PYTHON_BOOTSTRAP_SCHEMA=6
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -276,12 +276,28 @@ if [ "$host_kernel" = Darwin ] && [ "$build_mode" = posix ]; then
         fail "bundled Python SDK does not match the selected developer tools"
 fi
 
+# The host-tool runtime does not need CPython's regression suite on Darwin.
+python_test_modules=${WHP_PYTHON_TEST_MODULES:-auto}
+case "$python_test_modules" in
+    auto) if [ "$host_kernel" = Darwin ] && [ "$build_mode" = posix ]; then
+              python_test_modules=0
+          else
+              python_test_modules=1
+          fi ;;
+    0|1) ;;
+    *) fail 'WHP_PYTHON_TEST_MODULES must be auto, 0, or 1' ;;
+esac
+if [ "$build_mode" != posix ] && [ "$python_test_modules" = 0 ]; then
+    fail 'WHP_PYTHON_TEST_MODULES=0 is supported only by the POSIX bootstrap'
+fi
+
 expected_marker=$(cat <<EOF
 PYTHON_BOOTSTRAP_SCHEMA=$PYTHON_BOOTSTRAP_SCHEMA
 PYTHON_GIT_COMMIT=$python_revision
 HOST_KERNEL=$host_kernel
 HOST_ARCH=$host_arch
 BUILD_MODE=$build_mode
+PYTHON_TEST_MODULES=$python_test_modules
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
 SDKROOT=${SDKROOT:-}
@@ -388,15 +404,24 @@ case "$build_mode" in
             AR=$bootstrap_ar
             RANLIB=$bootstrap_ranlib
             export AR RANLIB
-            CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" \
-                --prefix="$TOOLCHAIN_DIR" \
-                --with-ensurepip=no
+            set -- --prefix="$TOOLCHAIN_DIR" --with-ensurepip=no
+            if [ "$python_test_modules" = 0 ]; then
+                set -- "$@" --disable-test-modules
+            fi
+            CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
             if [ -n "$make_jobs" ]; then
                 "$bootstrap_make" "$make_jobs"
             else
                 "$bootstrap_make"
             fi
-            "$bootstrap_make" DESTDIR="$install_root" install
+            if [ "$host_kernel" = Darwin ]; then
+                # CPython defaults COMPILEALL_OPTS to -j0 (all CPUs), even
+                # when the native bootstrap is explicitly limited to JOBS.
+                "$bootstrap_make" DESTDIR="$install_root" \
+                    "COMPILEALL_OPTS=-j${JOBS:-1}" install
+            else
+                "$bootstrap_make" DESTDIR="$install_root" install
+            fi
         )
         ;;
 
