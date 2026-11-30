@@ -1,4 +1,2 @@
-qtest_module_ss = ss.source_set()
-qtest_module_ss.add(files('qtest.c'))
-
-modules += {'accel': {'qtest': qtest_module_ss}}
+# Keep the test accelerator available independently of module loading.
+system_ss.add(files('qtest.c'))

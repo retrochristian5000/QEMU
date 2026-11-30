@@ -87,11 +87,21 @@ static void test_machine_cpu_cli(void)
     qtest_quit(qts);
 }
 
+static void test_machine_qtest_clock(void)
+{
+    QTestState *qts = qtest_init("-machine none -nodefaults");
+    int64_t start = qtest_clock_step(qts, 0);
+
+    g_assert_cmpint(qtest_clock_step(qts, 1000), ==, start + 1000);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("machine/none/cpu_option", test_machine_cpu_cli);
+    qtest_add_func("machine/none/qtest_clock", test_machine_qtest_clock);
 
     return g_test_run();
 }
