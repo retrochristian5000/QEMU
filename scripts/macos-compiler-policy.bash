@@ -220,7 +220,6 @@ require_supported_compiler_pair()
 
 # Apple defaults must follow the active Xcode or standalone CLT root.
 source "$whp_macos_policy_dir/whp-build/macos-developer-tools.sh"
-unset whp_macos_policy_dir
 APPLE_CLANG="$(whp_apple_find_tool clang)" || return 1 2>/dev/null || exit 1
 APPLE_CLANGXX="$(whp_apple_find_tool clang++)" || return 1 2>/dev/null || exit 1
 
@@ -257,6 +256,7 @@ if [[ -z "${CXX_FOR_BUILD:-}" ]]; then
         return 1 2>/dev/null || exit 1
     fi
 fi
+unset whp_macos_policy_dir
 export CXX_FOR_BUILD
 export OBJC_FOR_BUILD="${OBJC_FOR_BUILD:-$APPLE_CLANG}"
 
