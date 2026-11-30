@@ -5614,7 +5614,15 @@ the audited LLVM pin. The CMake fallback in
 ``scripts/ensure-cmake.py`` runs its own bootstrap using native
 C/C++, GNU Make and the SDK, with Qt GUI/debugger disabled,
 CMAKE_USE_OPENSSL=OFF and BUILD_TESTING=OFF. It does not require
-an unfinished LLVM or an existing CMake executable.
+an unfinished LLVM or an existing CMake executable. Fortran remains an
+optional downstream language, not a dependency of CMake's own bootstrap.
+The managed CMake fork preserves quoted FC wrapper arguments during
+Fortran compiler identification and GNU fallback/LLVMFlang driver probes,
+and recognizes numeric suffixes on prefixed GNU Fortran compiler names
+(e.g. x86_64-linux-gnu-gfortran-14). The bootstrap-order CI fetches only
+the two pinned modules to test these policies without rebuilding CMake.
+See https://cmake.org/cmake/help/latest/envvar/FC.html and
+https://cmake.org/cmake/help/latest/command/separate_arguments.html.
 
 The pinned CMake `CMakeLists.txt <https://github.com/retrochristian5000/CMake/blob/299ef8d788df47698c9445fd32b6a3ae0ae8fa4e/CMakeLists.txt>`__
 exposes libarchive, libuv, Expat, JsonCpp, librhash, KWIML, curl,

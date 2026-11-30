@@ -27,6 +27,8 @@ on:
       - 'scripts/bootstrap-native-clang.bash'
       - 'scripts/tests/test-bootstrap-phase-order.py'
       - 'scripts/tests/test-cmake-bootstrap.py'
+      - 'scripts/tests/test-cmake-fortran-policy.py'
+      - 'toolchains/cmake'
       - 'scripts/tests/test-git-dependency-policy.py'
       - 'scripts/tests/test-zlib-bootstrap.py'
       - 'docs/devel/whp-dependency-ledger.rst'
@@ -63,6 +65,8 @@ on:
       - 'scripts/bootstrap-native-clang.bash'
       - 'scripts/tests/test-bootstrap-phase-order.py'
       - 'scripts/tests/test-cmake-bootstrap.py'
+      - 'scripts/tests/test-cmake-fortran-policy.py'
+      - 'toolchains/cmake'
       - 'scripts/tests/test-git-dependency-policy.py'
       - 'scripts/tests/test-zlib-bootstrap.py'
       - 'docs/devel/whp-dependency-ledger.rst'
@@ -96,6 +100,21 @@ jobs:
         run: |
           sh -n seeds/cmake.sh
           python3 scripts/tests/test-cmake-bootstrap.py
+      - name: Verify pinned CMake Fortran compiler detection
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git ls-tree HEAD toolchains/cmake | awk '{print $3}')"
+          test -n "$revision"
+          modules="$RUNNER_TEMP/whp-cmake-fortran"
+          mkdir -p "$modules"
+          for name in CMakeDetermineFortranCompiler.cmake CMakeDetermineCompilerId.cmake; do
+            curl --fail --location --silent --show-error \
+              "https://raw.githubusercontent.com/retrochristian5000/CMake/$revision/Modules/$name" \
+              -o "$modules/$name"
+          done
+          WHP_CMAKE_FORTRAN_MODULES="$modules" python3 scripts/tests/test-cmake-fortran-policy.py
+
       - name: Check public and host-tool shell syntax
         run: |
           sh -n build.sh seeds/git.sh scripts/whp-build/update-source.sh
