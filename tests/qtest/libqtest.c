@@ -247,7 +247,7 @@ void qtest_wait_qemu(QTestState *s)
         end = g_get_monotonic_time() + WAITPID_TIMEOUT * G_TIME_SPAN_SECOND;
 
         do {
-            pid = waitpid(s->qemu_pid, &s->wstatus, WNOHANG);
+            pid = RETRY_ON_EINTR(waitpid(s->qemu_pid, &s->wstatus, WNOHANG));
             if (pid != 0) {
                 break;
             }
@@ -255,6 +255,8 @@ void qtest_wait_qemu(QTestState *s)
         } while (g_get_monotonic_time() < end);
 
         if (pid == 0) {
+            fprintf(stderr, "QEMU child %ld did not exit within %d seconds; forcing shutdown\n",
+                    (long)s->qemu_pid, WAITPID_TIMEOUT);
             kill(s->qemu_pid, SIGKILL);
             pid = RETRY_ON_EINTR(waitpid(s->qemu_pid, &s->wstatus, 0));
         }
