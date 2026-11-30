@@ -27,6 +27,28 @@ abi_helpers = (root / 'scripts/whp-build/macos-target-abi.bash').read_text()
 assert '$SEEDS_DIR/sw_vers.sh" -productVersion' in abi_helpers
 assert s.index('host_product_version="$(macos_system_product_version)"') < s.index(
     '# WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN')
+# The version seed must stay in the QEMU checkout even with a broken dirname.
+with tempfile.TemporaryDirectory(prefix='whp-macos-source-root-') as td:
+    fixture = Path(td) / 'src' / 'QEMU with spaces'
+    module_dir = fixture / 'scripts' / 'whp-build'
+    module_dir.mkdir(parents=True)
+    module = module_dir / 'macos-target-abi.bash'
+    module.write_text(abi_helpers)
+    (module_dir / 'shell-functions.sh').write_text(
+        'whp_select_seed_directory() { SEEDS_DIR="$1/seeds"; }\n')
+    seeds = fixture / 'seeds'
+    seeds.mkdir()
+    (seeds / 'sw_vers.sh').write_text('#!/bin/sh\nprintf "27.3\\n"\n')
+    for explicit_root in (True, False):
+        result = subprocess.run(
+            ['bash', '-c',
+             'set -eu; dirname() { printf "/wrong\\n"; }; '
+             + ('SOURCE_DIR="$1"; ' if explicit_root else 'unset SOURCE_DIR; ')
+             + 'source "$1/scripts/whp-build/macos-target-abi.bash"; '
+             + 'macos_system_product_version',
+             '--', str(fixture)], cwd=td, capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == '27.3', result.stderr
+
 for version, expected in (('15.6', '15.6'), ('26.2.1', '26.2'),
                           ('27.0', '27.0')):
     result = subprocess.run(
