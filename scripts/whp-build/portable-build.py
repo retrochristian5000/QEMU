@@ -726,9 +726,10 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
     configure_args.append('--enable-tools' if tools_enabled else '--disable-tools')
     # Keep optimization inside QEMU host compilation and in the configure
     # identity; firmware and cross-toolchain policy never sees this flag.
-    configure_args.append(
-        f"--extra-cflags=-O{values['QEMU_HOST_OPTIMIZATION']}"
-    )
+    if values['QEMU_HOST_OPTIMIZATION'] != 'auto':
+        configure_args.append(
+            f"--extra-cflags=-O{values['QEMU_HOST_OPTIMIZATION']}"
+        )
     configure_args.append(f"-Db_pgo={values['QEMU_HOST_PGO']}")
     if values['QEMU_FDT_MODE'] != 'auto':
         configure_args.append(f"-Dfdt={values['QEMU_FDT_MODE']}")
