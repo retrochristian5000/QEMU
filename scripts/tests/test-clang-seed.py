@@ -101,6 +101,57 @@ class ClangSeedTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("not a usable Clang frontend", result.stderr)
 
+    def test_clang_macro_requires_exact_definition(self):
+        if not self.native:
+            self.skipTest("Clang not installed on test host")
+        wrapper = self.directory / "malformed-clang"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            'case " $* " in *" -dM "*) printf "%s\\n" "#define __clang__ 10" "#define __GNUC__ 4"; exit 0 ;; esac\n'
+            'exec "$WHP_TEST_REAL_CLANG" "$@"\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        result = self.invoke(SEED, "--print-clang", env=dict(
+            self.env, WHP_CLANG_SEED=str(wrapper),
+            WHP_TEST_REAL_CLANG=self.native))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("not a usable Clang frontend", result.stderr)
+
+    def test_separate_object_probe_rejects_failure_and_missing_output(self):
+        if not self.native:
+            self.skipTest("Clang not installed on test host")
+        wrapper = self.directory / "broken-object-clang"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            'for arg do\n'
+            '    if [ "$arg" = -c ]; then\n'
+            '        if [ "$WHP_TEST_OBJECT_MODE" = fail ]; then\n'
+            '            echo "fixture object-generation failure" >&2; exit 43\n'
+            '        fi\n'
+            '        exit 0\n'
+            '    fi\n'
+            'done\n'
+            'exec "$WHP_TEST_REAL_CLANG" "$@"\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+        for mode, diagnostic in (
+            ("fail", "native Clang C object probe failed (exit 43)"),
+            ("missing", "native Clang C object probe produced no object"),
+        ):
+            with self.subTest(mode=mode):
+                env = dict(self.env, WHP_CLANG_SEED=str(wrapper),
+                           WHP_TEST_REAL_CLANG=self.native,
+                           WHP_TEST_OBJECT_MODE=mode)
+                for adapter, flag in ((SEED, "--print-clang"),
+                                      (CC, "--print-cc")):
+                    result = self.invoke(adapter, flag, env=env)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(diagnostic, result.stderr)
+
     def test_native_clang_and_compiler_execution(self):
         if not self.native:
             self.skipTest("Clang not installed on test host")
