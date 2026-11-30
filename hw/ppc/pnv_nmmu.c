@@ -11,6 +11,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/log.h"
+#include "qapi/error.h"
 #include "hw/core/qdev-properties.h"
 
 #include "hw/ppc/pnv.h"
@@ -64,7 +65,10 @@ static void pnv_nmmu_realize(DeviceState *dev, Error **errp)
 {
     PnvNMMU *nmmu = PNV_NMMU(dev);
 
-    assert(nmmu->chip);
+    if (!nmmu->chip) {
+        error_setg(errp, "PowerNV nest MMU requires a chip link");
+        return;
+    }
 
     /* NMMU xscom region */
     pnv_xscom_region_init(&nmmu->xscom_regs, OBJECT(nmmu),
