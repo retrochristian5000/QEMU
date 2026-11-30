@@ -25,6 +25,15 @@ class MacOSPowerBudgetTests(unittest.TestCase):
         self.assertEqual(mod.recommended_macos_jobs("balanced", 12), 6)
         self.assertEqual(mod.recommended_macos_jobs("balanced", 20), 6)
 
+    def test_auto_respects_cpu_memory_and_explicit_jobs(self):
+        mod = load_module()
+        for memory, expected in ((4, 1), (8, 2), (32, 6)):
+            self.assertEqual(mod.resolve_jobs({"MACOS_BUILD_POWER": "auto"},
+                                              system="Darwin", cpu_count=12,
+                                              memory_bytes=memory * mod.GIB), expected)
+        self.assertEqual(mod.resolve_jobs({"MACOS_BUILD_POWER": "auto", "JOBS": "3"},
+                                          system="Darwin", cpu_count=12), 3)
+
     def test_eco_and_performance_are_explicit_extremes(self):
         mod = load_module()
         self.assertEqual(mod.recommended_macos_jobs("eco", 12), 2)
@@ -107,7 +116,11 @@ class MacOSPowerBudgetTests(unittest.TestCase):
         spec.loader.exec_module(config)
         option = config.OPTION_BY_KEY["MACOS_BUILD_POWER"]
         self.assertEqual(option.default, "balanced")
-        self.assertEqual(option.choices, ("eco","balanced","performance"))
+        self.assertEqual(option.choices, ("auto","eco","balanced","performance"))
+        values = config.default_values()
+        values["MACOS_BUILD_POWER"] = "auto"
+        self.assertIn("MACOS_BUILD_POWER='auto'",
+                      config.shell_assignments(config.ConfigState(values), {}))
 
 if __name__ == "__main__":
     unittest.main()
