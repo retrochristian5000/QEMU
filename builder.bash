@@ -93,10 +93,10 @@ whp_prepare_build "$@"
 # default aligned with QEMU/Meson's -O2 policy; -O3 remains an explicit opt-in.
 QEMU_HOST_OPTIMIZATION="${QEMU_HOST_OPTIMIZATION:-2}"
 case "$QEMU_HOST_OPTIMIZATION" in
-    0|1|2|3|g|s) ;;
+    auto|0|1|2|3|g|s) ;;
     *)
         printf '%s\n' \
-            'error: QEMU_HOST_OPTIMIZATION must be one of: 0, 1, 2, 3, g, s' >&2
+            'error: QEMU_HOST_OPTIMIZATION must be one of: auto, 0, 1, 2, 3, g, s' >&2
         exit 1
         ;;
 esac
@@ -137,7 +137,9 @@ whp_strip_inherited_host_performance_overrides
 # Override Meson's upstream -O2 baseline through QEMU's supported host-only
 # EXTRA_CFLAGS path. This is intentionally applied after firmware/tool setup so
 # an explicit optimization level cannot alter OpenBIOS, SeaBIOS, LLVM, or mold.
-configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")
+if [[ "$QEMU_HOST_OPTIMIZATION" != auto ]]; then
+    configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")
+fi
 # The pinned SDL3 fallback is a shared library. A QEMU binary launched from
 # BUILD_DIR (including after moving the build tree) must find it without
 # a global install. QEMU modules can be one directory below the executable.
