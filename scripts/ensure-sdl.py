@@ -17,7 +17,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule, runtime_prefix_context
+from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/sdl")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SDL_BOOTSTRAP_SCHEMA = "3"
@@ -185,12 +185,7 @@ def ninja_version(ninja: str) -> str:
 def macos_sdkroot() -> str:
     if platform.system() != "Darwin":
         return ""
-    requested = os.environ.get("SDKROOT")
-    if requested:
-        return requested
-    if not shutil.which("xcrun"):
-        raise RuntimeError("xcrun is required to locate the macOS SDK for SDL3")
-    return run_text(["xcrun", "--sdk", "macosx", "--show-sdk-path"])
+    return select_native_sdk(ROOT)
 
 
 def macos_arch() -> str:
@@ -320,6 +315,7 @@ def marker_text(
         f"CC={cc}\n"
         f"CC_VERSION={cc_id}\n"
         f"SDKROOT={sdkroot}\n"
+        f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
         f"SDL_MACOS_ARCH={arch}\n"
         f"SDL_LINKER={os.environ.get('LD', '')}\n"
         f"SDL_OBJC_CLASS_STUB_FALLBACK={int(needs_objc_class_stub_fallback())}\n"

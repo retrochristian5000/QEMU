@@ -269,14 +269,8 @@ esac
 # The SDK is a cache input, not just a cache-miss build prerequisite.
 if [ "$host_kernel" = Darwin ] && [ "$build_mode" = posix ]; then
     . "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
-    DEVELOPER_DIR=$(whp_apple_developer_root) ||
-        fail "cannot select the Apple developer root for Python bootstrap"
-    export DEVELOPER_DIR
-    if [ -z "${SDKROOT:-}" ]; then
-        SDKROOT=$(whp_apple_select_sdk) ||
-            fail "cannot select a native macOS SDK for Python bootstrap"
-        export SDKROOT
-    fi
+    whp_apple_pin_sdk ||
+        fail "cannot select a consistent native macOS SDK for Python bootstrap"
     whp_apple_require_current_sdk "$SDKROOT" ||
         fail "bundled Python SDK does not match the selected developer tools"
 fi
@@ -290,6 +284,7 @@ BUILD_MODE=$build_mode
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
 SDKROOT=${SDKROOT:-}
+MACOS_SDK_VERSION=${MACOS_SDK_VERSION:-}
 DEVELOPER_DIR=${DEVELOPER_DIR:-}
 MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}

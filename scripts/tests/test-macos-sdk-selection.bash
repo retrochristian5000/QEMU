@@ -731,3 +731,21 @@ for i in "${!thread_options[@]}"; do
 done
 
 printf 'macOS SDK selection tests: passed\n'
+
+# The first stage pins the SDK version, not merely its directory.
+(
+    source "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
+    unset WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
+    export SDKROOT="$SELECTED_SDK" DEVELOPER_DIR="$DEVELOPER_DIR_FIXTURE"
+    whp_apple_pin_sdk
+    test "$MACOS_SDK_VERSION" = 13.3
+    whp_apple_pin_sdk
+    if SDKROOT="$ACTIVE_SDK" whp_apple_pin_sdk; then
+        echo "error: pinned SDK path changed" >&2
+        exit 1
+    fi
+    if WHP_PINNED_MACOS_SDK_VERSION=13.2 whp_apple_pin_sdk; then
+        echo "error: pinned SDK version changed at the same path" >&2
+        exit 1
+    fi
+)

@@ -19,7 +19,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/libtool")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NESTED_SUBMODULES = (
@@ -710,11 +710,7 @@ def macos_settings() -> tuple[str, str, str]:
     if platform.system() != "Darwin":
         return "", "", ""
 
-    sdkroot = os.environ.get("SDKROOT") or run_text(
-        ["xcrun", "--sdk", "macosx", "--show-sdk-path"]
-    )
-    if not pathlib.Path(sdkroot).is_dir():
-        raise RuntimeError(f"macOS SDK does not exist: {sdkroot}")
+    sdkroot = select_native_sdk(ROOT)
 
     arch = os.environ.get("WHP_MACOS_ARCH", "auto")
     if arch == "auto":
@@ -775,6 +771,7 @@ def marker_text(
         f"CC={cc}",
         f"CC_VERSION={compiler_version(cc)}",
         f"SDKROOT={sdkroot}",
+        f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}",
         f"WHP_MACOS_ARCH={arch}",
         f"MACOSX_DEPLOYMENT_TARGET={deployment}",
         f"CONFIG_SHELL={shell_identity(config_shell)}",

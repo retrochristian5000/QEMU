@@ -230,20 +230,9 @@ done
 # Check them again at the standalone implementation boundary, but avoid
 # rewriting either exported selection when it is already canonical.
 source "$SCRIPT_DIR/whp-build/macos-developer-tools.sh"
-selected_developer_dir="$(whp_apple_developer_root)" || exit 1
-if [[ "${DEVELOPER_DIR:-}" != "$selected_developer_dir" ]]; then
-    DEVELOPER_DIR="$selected_developer_dir"
-    export DEVELOPER_DIR
-fi
-selected_sdkroot="$(whp_apple_select_sdk)" || exit 1
-if [[ "${SDKROOT:-}" != "$selected_sdkroot" ]]; then
-    SDKROOT="$selected_sdkroot"
-    export SDKROOT
-fi
+whp_apple_pin_sdk || exit 1
 whp_apple_require_current_sdk "$SDKROOT" || exit 1
-unset selected_developer_dir selected_sdkroot
 apple_developer_kind="$(whp_apple_developer_kind "$DEVELOPER_DIR")"
-export MACOS_SDK_VERSION="$(xcrun --sdk "$SDKROOT" --show-sdk-version)"
 case "$SDKROOT" in
     *' '*)
         printf '%s\n' \

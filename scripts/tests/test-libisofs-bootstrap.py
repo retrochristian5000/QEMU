@@ -404,7 +404,8 @@ def test_macos_deployment_contract() -> None:
         "WHP_MACOS_ARCH": "arm64e",
         "MACOSX_DEPLOYMENT_TARGET": "10.15",
     }
-    with mock.patch.object(helper.platform, "system", return_value="Darwin"):
+    with mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+         mock.patch.object(helper, "select_native_sdk", return_value="/tmp/whp-fake-macos-sdk"):
         with mock.patch.dict(os.environ, base_env, clear=False):
             try:
                 helper.macos_settings()

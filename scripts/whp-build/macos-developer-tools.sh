@@ -260,3 +260,48 @@ whp_apple_require_current_sdk()
         fi
     fi
 )
+
+# Capture the SDK version before any native bootstrap, and reject changes
+# within a build invocation. The deployment target is independent.
+whp_apple_sdk_version()
+(
+    sdk=$1
+    developer=$(whp_apple_developer_root) || exit 1
+    tool=${WHP_XCRUN_SEED:-xcrun}
+    version=$(DEVELOPER_DIR="$developer" "$tool" --sdk "$sdk" --show-sdk-version) || exit 1
+    if ! printf '%s\n' "$version" | awk 'BEGIN { ok=0 } /^[0-9]+([.][0-9]+)?([.][0-9]+)?$/ { ok=1 } END { exit !(NR==1 && ok) }'; then
+        printf 'error: invalid macOS SDK version: %s\n' "$version" >&2
+        exit 1
+    fi
+    printf '%s\n' "$version"
+)
+
+whp_apple_verify_sdk_identity()
+(
+    sdk=$1
+    version=$(whp_apple_sdk_version "$sdk") || exit 1
+    developer=$(whp_apple_developer_root) || exit 1
+    if [ -n "${WHP_PINNED_MACOS_SDKROOT:-}" ] &&
+       { [ "$sdk" != "$WHP_PINNED_MACOS_SDKROOT" ] ||
+         [ "$version" != "${WHP_PINNED_MACOS_SDK_VERSION:-}" ] ||
+         [ "$developer" != "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" ]; }; then
+        printf 'error: macOS SDK identity changed during build\n  pinned: %s (%s), %s\n  actual: %s (%s), %s\n' \
+            "$WHP_PINNED_MACOS_SDKROOT" "${WHP_PINNED_MACOS_SDK_VERSION:-}" "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" \
+            "$sdk" "$version" "$developer" >&2
+        exit 1
+    fi
+    printf '%s\n' "$version"
+)
+
+whp_apple_pin_sdk()
+{
+    DEVELOPER_DIR=$(whp_apple_developer_root) || return 1
+    export DEVELOPER_DIR
+    SDKROOT=$(whp_apple_select_sdk) || return 1
+    export SDKROOT
+    MACOS_SDK_VERSION=$(whp_apple_verify_sdk_identity "$SDKROOT") || return 1
+    WHP_PINNED_MACOS_SDKROOT=$SDKROOT
+    WHP_PINNED_MACOS_SDK_VERSION=$MACOS_SDK_VERSION
+    WHP_PINNED_MACOS_DEVELOPER_DIR=$DEVELOPER_DIR
+    export MACOS_SDK_VERSION WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
+}

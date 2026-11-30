@@ -6240,3 +6240,17 @@ a managed libisofs provider is present or removed. This regenerates Ninja's
 link graph without deleting the build tree. See
 https://mesonbuild.com/Commands.html and
 https://mesonbuild.com/Reference-manual_functions_dependency.html.
+
+Darwin SDK identity across native bootstrap stages
+-------------------------------------------------
+
+The public build launcher captures the physical developer directory, physical
+SDK directory and SDK version before native compiler or Python bootstrap.
+The macOS wrapper and bundled Python verify this same identity rather than
+silently selecting a newer SDK partway through a build. The Libtool, libisofs,
+zlib and SDL3 native SDK lookups use the shared selector; their cache keys,
+and those of managed GLib, GTK and PulseAudio, include the SDK version.
+The SDK version is not a deployment target or an architecture selector.
+Explicit older-SDK compatibility policy remains independent. See
+https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_SYSROOT.html and
+https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_DEPLOYMENT_TARGET.html.

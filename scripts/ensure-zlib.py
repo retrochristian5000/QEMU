@@ -18,7 +18,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 ZLIB_BOOTSTRAP_SCHEMA = "2"
@@ -192,12 +192,7 @@ def macos_settings() -> tuple[str, str, str]:
     if platform.system() != "Darwin":
         return "", "", ""
 
-    sdkroot = os.environ.get("SDKROOT", "")
-    if not sdkroot:
-        xcrun = shutil.which("xcrun")
-        if not xcrun:
-            raise RuntimeError("xcrun is required to locate the macOS SDK for zlib")
-        sdkroot = run_text([xcrun, "--sdk", "macosx", "--show-sdk-path"])
+    sdkroot = select_native_sdk(ROOT)
 
     arch = os.environ.get("WHP_MACOS_ARCH", "auto").strip()
     if arch == "auto":
@@ -303,6 +298,7 @@ def workspace_marker_text(cc: str, cc_id: str, make: str, make_id: str,
         f"MAKE_VERSION={make_id}\n"
         f"CONFIG_SHELL={shell}\n"
         f"SDKROOT={sdkroot}\n"
+        f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
         f"WHP_MACOS_ARCH={arch}\n"
         f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
         f"CFLAGS={cflags}\n"

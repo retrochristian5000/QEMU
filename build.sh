@@ -406,10 +406,7 @@ if [ "$WHP_HOST_OS" = macos ]; then
     export WHP_XCRUN_SEED
     printf 'QEMU seed xcrun: %s\n' "$WHP_XCRUN_SEED" >&2
     . "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
-    DEVELOPER_DIR=$(whp_apple_developer_root) || exit 1
-    export DEVELOPER_DIR
-    SDKROOT=$(whp_apple_select_sdk) || exit 1
-    export SDKROOT
+    whp_apple_pin_sdk || exit 1
     whp_apple_require_current_sdk "$SDKROOT" || exit 1
 fi
 

@@ -399,7 +399,10 @@ def select_native_sdk(root: pathlib.Path) -> str:
         return ""
     result = subprocess.run(
         [
-            "/bin/sh", "-c", '. "$1" && whp_apple_select_sdk',
+            "/bin/sh", "-c", '. "$1" && sdk=$(whp_apple_select_sdk) && '
+            'if [ -n "${WHP_PINNED_MACOS_SDKROOT:-}" ]; then '
+            'whp_apple_verify_sdk_identity "$sdk" >/dev/null || exit 1; fi && '
+            'printf "%s\\n" "$sdk"',
             "whp-native-bootstrap-sdk",
             str(root / "scripts/whp-build/macos-developer-tools.sh"),
         ],
