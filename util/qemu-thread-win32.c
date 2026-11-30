@@ -377,13 +377,13 @@ void qemu_thread_create(QemuThread *thread, const char *name,
 int qemu_thread_set_affinity(QemuThread *thread, unsigned long *host_cpus,
                              unsigned long nbits)
 {
-    return -ENOSYS;
+    return ENOSYS;
 }
 
 int qemu_thread_get_affinity(QemuThread *thread, unsigned long **host_cpus,
                              unsigned long *nbits)
 {
-    return -ENOSYS;
+    return ENOSYS;
 }
 
 void qemu_thread_get_self(QemuThread *thread)
