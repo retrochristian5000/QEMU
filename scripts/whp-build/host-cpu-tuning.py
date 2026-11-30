@@ -124,8 +124,8 @@ def compiler_native_cpu(command: str, language: str = 'c',
 
 def native_candidates(host_arch: str) -> Tuple[Tuple[str, ...], ...]:
     arch = host_arch.lower()
-    if arch in ('arm64', 'aarch64'):
-        # Keep native ARM64 builds on the portable ISA baseline.  -mcpu=native
+    if arch in ('arm64', 'arm64e', 'aarch64'):
+        # Keep native ARM64 and ARM64e builds on their selected ISA baseline.  -mcpu=native
         # enables host ISA extensions, while -mtune only changes scheduling and
         # cost modelling.  A concrete tune CPU is substituted earlier when the
         # active Clang exposes one through -mcpu=native -###.
@@ -157,7 +157,7 @@ def resolve_cpu_tuning(
         return []
     if requested == 'native':
         arch = host_arch.lower()
-        if arch in ('arm64', 'aarch64'):
+        if arch in ('arm64', 'arm64e', 'aarch64'):
             native_cpu = compiler_native_cpu(cc, target_flags=target_flags)
             if native_cpu:
                 concrete_tune = (f'-mtune={native_cpu}',)
