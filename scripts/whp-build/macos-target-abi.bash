@@ -5,8 +5,22 @@
 macos_system_product_version()
 {
     local version
-    local seed_root
-    seed_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)" || return 1
+    local seed_root module_path module_dir
+    # Prefer the checkout already resolved by the calling build entry.
+    if [[ -n "${SOURCE_DIR:-}" ]]; then
+        seed_root="$SOURCE_DIR"
+    else
+        module_path="${BASH_SOURCE[0]}"
+        case "$module_path" in
+            */*) module_dir="${module_path%/*}" ;;
+            *) module_dir=. ;;
+        esac
+        seed_root="$(CDPATH= cd -P -- "$module_dir/../.." && pwd -P)" || return 1
+    fi
+    if [[ "$seed_root" != /* || ! -f "$seed_root/scripts/whp-build/shell-functions.sh" ]]; then
+        printf 'error: invalid QEMU SOURCE_DIR for macOS version probe: %s\n' "$seed_root" >&2
+        return 1
+    fi
     version="$(
         source "$seed_root/scripts/whp-build/shell-functions.sh" || exit 1
         whp_select_seed_directory "$seed_root" || exit 1
