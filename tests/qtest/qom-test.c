@@ -385,6 +385,73 @@ static void test_host_numa_defaults(void)
     qtest_quit(qts);
 }
 
+static void test_colo_compare_defaults(void)
+{
+    static const struct {
+        const char *name;
+        int64_t value;
+    } properties[] = {
+        { "compare_timeout", 3000 },
+        { "expired_scan_cycle", 1000 },
+        { "max_queue_size", 1024 },
+    };
+    const char *path = "/objects/compare";
+    QTestState *qts = qtest_init("-machine none");
+    QDict *reply;
+
+    reply = qtest_qmp(qts, "{'execute':'qom-list-properties',"
+                      "'arguments':{'typename':'colo-compare'}}");
+    if (!qdict_haskey(reply, "return")) {
+        qobject_unref(reply);
+        qtest_quit(qts);
+        g_test_skip("COLO comparison is unavailable");
+        return;
+    }
+    qobject_unref(reply);
+    qtest_quit(qts);
+
+    qts = qtest_init("-machine none "
+                     "-chardev socket,id=pri,host=127.0.0.1,port=0,"
+                     "server=on,wait=off "
+                     "-chardev socket,id=sec,host=127.0.0.1,port=0,"
+                     "server=on,wait=off "
+                     "-chardev socket,id=out,host=127.0.0.1,port=0,"
+                     "server=on,wait=off "
+                     "-object iothread,id=worker "
+                     "-object colo-compare,id=compare,primary_in=pri,"
+                     "secondary_in=sec,outdev=out,iothread=worker");
+
+    for (size_t i = 0; i < ARRAY_SIZE(properties); i++) {
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                          "{'path':%s,'property':%s}}",
+                          path, properties[i].name);
+        g_assert_cmpint(qdict_get_int(reply, "return"), ==,
+                        properties[i].value);
+        qobject_unref(reply);
+
+        qtest_qmp_assert_failure(qts, "{'execute':'qom-set','arguments':"
+                                 "{'path':%s,'property':%s,'value':0}}",
+                                 path, properties[i].name);
+    }
+
+    qtest_qmp_assert_failure(qts, "{'execute':'qom-set','arguments':"
+                             "{'path':%s,'property':'max_queue_size',"
+                             "'value':4294967296}}", path);
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'max_queue_size'}}", path);
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 1024);
+    qobject_unref(reply);
+
+    qtest_qmp_assert_success(qts, "{'execute':'qom-set','arguments':"
+                             "{'path':%s,'property':'compare_timeout',"
+                             "'value':4294967296}}", path);
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'compare_timeout'}}", path);
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, INT64_C(4294967296));
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -432,6 +499,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
     qtest_add_data_func("qom/pci-host-aperture/q35", "q35",
