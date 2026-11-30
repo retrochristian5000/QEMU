@@ -9,6 +9,7 @@
 #include "hw/input/intel-8741-device.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
+#include "system/reset.h"
 
 void intel_8741_connect_keyboard(Intel8741State *s,
                                  Intel8741KeyboardRead read_byte,
@@ -146,6 +147,13 @@ static void intel_8741_realize(DeviceState *dev, Error **errp)
 {
     /* An explicitly declared controller may acquire its keyboard later. */
     intel_8741_reset(dev);
+    /* Busless controllers are not reached through the system bus. */
+    qemu_register_resettable(OBJECT(dev));
+}
+
+static void intel_8741_unrealize(DeviceState *dev)
+{
+    qemu_unregister_resettable(OBJECT(dev));
 }
 
 static void intel_upi41_class_init(ObjectClass *klass, const void *data)
@@ -155,6 +163,7 @@ static void intel_upi41_class_init(ObjectClass *klass, const void *data)
     object_class_property_add_bool(klass, "keyboard-attached",
                                    intel_8741_keyboard_attached, NULL);
     dc->realize = intel_8741_realize;
+    dc->unrealize = intel_8741_unrealize;
     device_class_set_legacy_reset(dc, intel_8741_reset);
     dc->hotpluggable = false;
     set_bit(DEVICE_CATEGORY_BRIDGE, dc->categories);
