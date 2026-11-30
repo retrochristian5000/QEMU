@@ -23,6 +23,8 @@ default_test_jobs = min(os.cpu_count() or 1, 4)
 
 print(fr'''
 SPEED = quick
+# The WHP Meson fork streams labeled output and periodic test heartbeats.
+QEMU_TEST_LIVE_OUTPUT ?= 1
 TEST_JOBS ?= $(if $(filter -j%, $(MAKEFLAGS)),$(patsubst -j%,%,$(lastword -j1 $(filter-out -j,$(filter -j%, $(MAKEFLAGS))))),{default_test_jobs})
 
 .speed.quick = $(sort $(filter-out %-slow %-thorough %-optional, $1))
@@ -86,6 +88,8 @@ def emit_prolog(suites, prefix):
     print(f'ninja-cmd-goals += $(foreach s, $(.{prefix}.mtest-suites), $(.{prefix}-$s.deps))')
     print(f'{prefix}-build: run-ninja')
     print(f'{prefix} $(all-{prefix}-targets): do-meson-{prefix}')
+    if prefix == 'check':
+        print('do-meson-check: export MESON_TEST_LIVE_OUTPUT = $(QEMU_TEST_LIVE_OUTPUT)')
     print(f'do-meson-{prefix}: run-ninja; $(if $(MAKE.n),,+)$(MESON) test $(.{prefix}.mtestargs)')
     print(f'{prefix}-report.junit.xml $(all-{prefix}-xml): {prefix}-report%.junit.xml: run-ninja')
     print(f'\t$(MAKE) {prefix}$* MTESTARGS="$(MTESTARGS) --logbase {prefix}-report$*" && ln -f meson-logs/$@ .')
