@@ -143,6 +143,16 @@ unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
 # Do not let a host-tool LLVM build consume an outer cross-target CMake
 # toolchain, generator, project injection or pkg-config cross sysroot.
 # Host dependency search prefixes remain available.
+# Default clang.cfg files can inject -march, --target, or another SDK.
+# Set this only for the managed native build and its child compiler probes.
+export CLANG_NO_DEFAULT_CONFIG=1
+unset CLANG_CONFIG_PATH
+unset IPHONEOS_DEPLOYMENT_TARGET TVOS_DEPLOYMENT_TARGET WATCHOS_DEPLOYMENT_TARGET
+unset DRIVERKIT_DEPLOYMENT_TARGET XROS_DEPLOYMENT_TARGET
+unset CMAKE_APPLE_SILICON_PROCESSOR CMAKE_OSX_SYSROOT CMAKE_OSX_DEPLOYMENT_TARGET
+unset ASM ASMFLAGS CMAKE_ASM_COMPILER_LAUNCHER
+unset CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER
+unset CMAKE_C_LINKER_LAUNCHER CMAKE_CXX_LINKER_LAUNCHER
 unset CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR CMAKE_GENERATOR_PLATFORM
 unset CMAKE_GENERATOR_TOOLSET CMAKE_GENERATOR_INSTANCE
 unset CMAKE_PROJECT_TOP_LEVEL_INCLUDES CMAKE_PROJECT_INCLUDE
@@ -610,6 +620,9 @@ if [[ "$host_os" == macos ]]; then
             exit 1
         fi
     fi
+    # Direct driver calls and runtime ExternalProjects must inherit the same
+    # normalized SDK and deployment target as the explicit CMake arguments.
+    export SDKROOT="$sdkroot" MACOSX_DEPLOYMENT_TARGET="$deployment_target"
 fi
 unset seed_cc seed_cxx
 
@@ -2041,6 +2054,10 @@ cmake_args=(
     -UCMAKE_ASM_COMPILER_ARG1
     -UCMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN
     -UCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
+    -UCMAKE_APPLE_SILICON_PROCESSOR
+    -UCMAKE_ASM_COMPILER_LAUNCHER
+    -UCMAKE_C_LINKER_LAUNCHER
+    -UCMAKE_CXX_LINKER_LAUNCHER
     # Explicitly clear persistent CMakeCache global flags from older builds.
     # Assembly flags can retain host-only ISA options (e.g. -msse4.2)
     # across an x86 -> AArch64 build-tree change, independently of C/C++.
@@ -2131,7 +2148,7 @@ cmake_args=(
 # marker for this decision: configuration and installation are distinct states.
 cmake_config_marker="$LLVM_BUILD_DIR/.whp-native-llvm-cmake-config"
 cmake_config_identity="$(
-    printf 'WHP_CMAKE_CONFIG_SCHEMA=2\n'
+    printf 'WHP_CMAKE_CONFIG_SCHEMA=3\n'
     # A gitlink revision switch may leave timestamps older than build.ninja.
     # Include the exact source producer, not only compiler options.
     printf 'LLVM_GIT_COMMIT=%q\n' "$llvm_revision"
@@ -2144,7 +2161,7 @@ cmake_config_identity="$(
                     CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH \
                     CMAKE_TOOLCHAIN_FILE CMAKE_FIND_ROOT_PATH \
                     PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \
-                    SDKROOT MACOSX_DEPLOYMENT_TARGET; do
+                    SDKROOT MACOSX_DEPLOYMENT_TARGET CLANG_NO_DEFAULT_CONFIG; do
         printf '%s=%q\n' "$env_name" "${!env_name-}"
     done
     printf 'ARG=%q\n' "${cmake_args[@]}"
@@ -2196,7 +2213,7 @@ native_llvm_cmake_cache_clean()
     fi
     # An unchanged marker does not guarantee that another producer did not
     # inject foreign target options into the persistent CMake cache.
-    if grep -Eq '^(CMAKE_TOOLCHAIN_FILE|CMAKE_SYSROOT|CMAKE_FIND_ROOT_PATH|CMAKE_PROJECT_TOP_LEVEL_INCLUDES|CMAKE_PROJECT_INCLUDE|CMAKE_PROJECT_INCLUDE_BEFORE|CMAKE_C_COMPILER_TARGET|CMAKE_CXX_COMPILER_TARGET|CMAKE_ASM_COMPILER_TARGET|CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN|CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN):[^=]*=.+$' "$cache"; then
+    if grep -Eq '^(CMAKE_TOOLCHAIN_FILE|CMAKE_SYSROOT|CMAKE_FIND_ROOT_PATH|CMAKE_PROJECT_TOP_LEVEL_INCLUDES|CMAKE_PROJECT_INCLUDE|CMAKE_PROJECT_INCLUDE_BEFORE|CMAKE_C_COMPILER_TARGET|CMAKE_CXX_COMPILER_TARGET|CMAKE_ASM_COMPILER_TARGET|CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN|CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN|CMAKE_APPLE_SILICON_PROCESSOR|CMAKE_ASM_COMPILER_LAUNCHER|CMAKE_C_LINKER_LAUNCHER|CMAKE_CXX_LINKER_LAUNCHER):[^=]*=.+$' "$cache"; then
         printf 'WHP native LLVM: stale CMake cross-target variables; reconfiguring in place\n' >&2
         return 1
     fi
