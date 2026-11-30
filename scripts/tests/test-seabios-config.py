@@ -83,7 +83,8 @@ class SeaBiosConfigTests(unittest.TestCase):
         self.assertIn("output: 'seabios-ct1741.bin'", meson)
         self.assertIn("alias_target('whp-seabios-ct1741'", meson)
         self.assertIn("output: ['bios.bin', 'bios-256k.bin', "
-                      "'bios-microvm.bin', 'ide-isa.rom']", meson)
+                      "'bios-microvm.bin', 'ide-isa.rom',", meson)
+        self.assertIn("'bios-440bx.bin']", meson)
         driver = (ROOT / 'hw/audio/ct1741-firmware.c').read_text(
             encoding='utf-8')
         self.assertIn('qemu_find_file(QEMU_FILE_TYPE_BIOS,', driver)
@@ -197,6 +198,56 @@ class SeaBiosConfigTests(unittest.TestCase):
                                 1_000_000_000)
             self.assertEqual((output / 'bios.bin').stat().st_mtime_ns,
                              1_000_000_000)
+
+    def test_440bx_reuses_generated_256k_bios(self):
+        import os
+        import shlex
+
+        with tempfile.TemporaryDirectory(prefix='whp-440bx-') as tmp:
+            root = pathlib.Path(tmp)
+            firmware = root / 'firmware'
+            firmware.mkdir()
+            (firmware / 'Makefile').touch()
+            output = root / 'output'
+            maker = root / 'make'
+            maker.write_text(
+                '#!/bin/sh\n'
+                'for arg; do case "$arg" in SEABIOS_OUTPUT_DIR=*) '
+                'out=${arg#*=};; esac; done\n'
+                'for name in bios.bin bios-microvm.bin ide-isa.rom; do '
+                'touch "$out/$name"; done\n'
+                'cp "$WHP_TEST_ROM" "$out/bios-256k.bin"\n')
+            maker.chmod(0o755)
+            source = root / 'rom'
+            source.write_bytes(b'A' * 262144)
+            config = root / 'firmware.env'
+            settings = {
+                'SEABIOS_DIR': str(firmware),
+                'SEABIOS_BUILD_ROOT': str(root / 'cache'),
+                'SEABIOS_CROSS_COMPILE': 'test-',
+                'MAKE_CMD': str(maker),
+            }
+            config.write_text(''.join(f'{k}={shlex.quote(v)}\n'
+                                      for k, v in settings.items()))
+            names = ('bios.bin', 'bios-256k.bin', 'bios-microvm.bin',
+                     'ide-isa.rom', 'bios-440bx.bin')
+            cmd = ['bash', str(ROOT / 'scripts/meson-build-seabios.bash'),
+                   str(config), *(str(output / name) for name in names)]
+            env = dict(os.environ, WHP_TEST_ROM=str(source))
+            subprocess.run(cmd, env=env, check=True, capture_output=True)
+            bx = output / 'bios-440bx.bin'
+            self.assertEqual(bx.read_bytes(), source.read_bytes())
+            os.utime(bx, ns=(1_000_000_000, 1_000_000_000))
+            subprocess.run(cmd, env=env, check=True, capture_output=True)
+            self.assertEqual(bx.stat().st_mtime_ns, 1_000_000_000)
+            source.write_bytes(b'B' * 262144)
+            subprocess.run(cmd, env=env, check=True, capture_output=True)
+            self.assertEqual(bx.read_bytes(), source.read_bytes())
+            source.write_bytes(b'invalid')
+            result = subprocess.run(cmd, env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'440BX requires a generated 256 KiB', result.stderr)
+            self.assertEqual(bx.read_bytes(), b'B' * 262144)
 
     def test_firmware_bundle_links_follow_provider_switch(self):
         import json

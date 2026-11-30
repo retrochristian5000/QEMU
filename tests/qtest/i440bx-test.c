@@ -78,9 +78,26 @@ static void test_i440bx_config(void)
     qtest_quit(s);
 }
 
+static void test_i440bx_default_bios(void)
+{
+    QTestState *s;
+
+    if (!g_getenv("QTEST_WHP_SEABIOS")) {
+        g_test_skip("440BX-compatible generated firmware is not enabled");
+        return;
+    }
+    /* Exercise the actual machine default, without an explicit -bios. */
+    s = qtest_init("-machine pc-i440bx -m 128M -nodefaults -nic none");
+    qtest_outl(s, 0xcf8, 0x80000000);
+    g_assert_cmphex(qtest_inl(s, 0xcfc), ==, 0x71928086);
+    qtest_system_reset(s);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("i440bx/config", test_i440bx_config);
+    qtest_add_func("i440bx/default-bios", test_i440bx_default_bios);
     return g_test_run();
 }

@@ -1017,14 +1017,27 @@ void x86_isa_bios_init(MemoryRegion *isa_bios, MemoryRegion *isa_memory,
 static int get_bios_size(X86MachineState *x86ms,
                          const char *bios_name, char *filename)
 {
-    int64_t bios_size = filename ? get_image_size(filename, NULL) : -1;
+    int64_t bios_size;
     Object *obj = OBJECT(x86ms);
+    Error *local_err = NULL;
 
-    if (bios_size <= 0 || bios_size > INT_MAX ||
-        !QEMU_IS_ALIGNED(bios_size, 64 * KiB)) {
-        error_report("Could not load PC BIOS '%s': expected a non-zero "
-                     "multiple of 64 KiB within the supported image size",
+    if (!filename) {
+        error_report("Could not find PC BIOS '%s' (check -L or -bios)",
                      bios_name);
+        exit(EXIT_FAILURE);
+    }
+    bios_size = get_image_size(filename, &local_err);
+    if (bios_size < 0) {
+        error_reportf_err(local_err, "Could not read PC BIOS '%s': ",
+                          filename);
+        exit(EXIT_FAILURE);
+    }
+    if (bios_size == 0 || bios_size > INT_MAX ||
+        !QEMU_IS_ALIGNED(bios_size, 64 * KiB)) {
+        error_report("Could not load PC BIOS '%s': image '%s' has %" PRId64
+                     " bytes; expected a non-zero multiple of 64 KiB "
+                     "within the supported image size",
+                     bios_name, filename, bios_size);
         exit(EXIT_FAILURE);
     }
 

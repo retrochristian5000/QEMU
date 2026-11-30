@@ -477,6 +477,9 @@ foreach dir : target_dirs
 
   test_deps = roms
   qtest_env = environment()
+  if whp_seabios_enabled
+    qtest_env.set('QTEST_WHP_SEABIOS', '1')
+  endif
   if have_tools
     qtest_env.set('QTEST_QEMU_IMG', './qemu-img')
     test_deps += [qemu_img]

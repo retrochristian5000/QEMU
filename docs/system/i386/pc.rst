@@ -392,9 +392,12 @@ and specify that BIOS explicitly, for example::
     qemu-system-i386 -machine pc-i440bx -m 128M \
         -bios /path/to/seabios/out/bios.bin
 
-The default firmware name is ``bios-440bx.bin``, intentionally distinct
-from the stock i440FX/Q35 BIOS; no such prebuilt binary is included
-by this change. Existing PC machine defaults remain unchanged.
+The default firmware name is ``bios-440bx.bin``. The managed SeaBIOS
+build (BUILD_SEABIOS=1) publishes this name from the same generated
+256 KiB ROM as ``bios-256k.bin``, without a second firmware compilation.
+The pinned source supports the BX host ID. In prebuilt-only builds,
+no BX-compatible ROM is supplied; specify a compatible image explicitly
+with ``-bios``. Existing PC machine defaults remain unchanged.
 
 Hardware reference: Intel 82443BX Host Bridge/Controller datasheet,
 order 290633-001, April 1998, chapter 3.

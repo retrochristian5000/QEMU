@@ -61,6 +61,10 @@ elif [[ "$mode" == ct1741 ]]; then
     expected=(seabios-ct1741.bin)
 else
     expected=(bios.bin bios-256k.bin bios-microvm.bin ide-isa.rom)
+    # Older direct callers may still request only the original four outputs.
+    if (($# == 5)); then
+        expected+=(bios-440bx.bin)
+    fi
 fi
 if (($# != ${#expected[@]})); then
     printf 'error: incorrect number of SeaBIOS %s output paths\n' "$mode" >&2
@@ -149,6 +153,20 @@ elif [[ "$mode" == vgabios ]]; then
     "$MAKE_CMD" "${make_args[@]}" vgabios
 else
     "$MAKE_CMD" "${make_args[@]}" bios
+    if ((${#expected[@]} == 5)); then
+        # The pinned SeaBIOS supports 440BX as well as i440FX/Q35.
+        # Publish the same 256 KiB build, not a second compilation or
+        # a copy of the unrelated prebuilt-only firmware.
+        source_rom="$output_dir/bios-256k.bin"
+        bx_rom="$output_dir/bios-440bx.bin"
+        if [[ ! -f "$source_rom" || "$(wc -c < "$source_rom")" -ne 262144 ]]; then
+            printf 'error: 440BX requires a generated 256 KiB SeaBIOS ROM\n' >&2
+            exit 1
+        fi
+        if ! cmp -s "$source_rom" "$bx_rom"; then
+            cp "$source_rom" "$bx_rom"
+        fi
+    fi
 fi
 
 for name in "${expected[@]}"; do
