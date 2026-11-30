@@ -41,6 +41,19 @@ static const TypeInfo my_dev_type_info = {
     .class_init = my_dev_class_init,
 };
 
+#define TYPE_MY_FIXED_DEV "my-fixed-dev"
+
+static void my_fixed_dev_class_init(ObjectClass *oc, const void *data)
+{
+    DEVICE_CLASS(oc)->hotpluggable = false;
+}
+
+static const TypeInfo my_fixed_dev_type_info = {
+    .name = TYPE_MY_FIXED_DEV,
+    .parent = TYPE_MY_DEV,
+    .class_init = my_fixed_dev_class_init,
+};
+
 /*
  * Initialize a fake machine, being prepared for future tests.
  *
@@ -79,16 +92,50 @@ static void test_qdev_free_properties(void)
 }
 
 
+static void test_qdev_realized_noop(void)
+{
+    DeviceState *dev = qdev_new(TYPE_MY_FIXED_DEV);
+    Object *obj = OBJECT(dev);
+    Error *err = NULL;
+
+    /* Model an object instantiated after machine initialization. */
+    dev->hotplugged = true;
+    g_assert_false(object_property_get_bool(obj, "realized", &error_abort));
+    g_assert_true(object_property_set_bool(obj, "realized", false,
+                                          &error_abort));
+
+    /* A real realization request must still enforce the hotplug policy. */
+    g_assert_false(object_property_set_bool(obj, "realized", true, &err));
+    g_assert_nonnull(err);
+    g_assert_nonnull(strstr(error_get_pretty(err),
+                            "does not support hotplugging"));
+    error_free(err);
+    g_assert_false(qdev_is_realized(dev));
+
+    object_unref(dev);
+
+    /* The same class can be realized normally during cold construction. */
+    dev = qdev_new(TYPE_MY_FIXED_DEV);
+    g_assert_true(qdev_realize(dev, NULL, &error_abort));
+    g_assert_true(object_property_set_bool(OBJECT(dev), "realized", true,
+                                          &error_abort));
+    g_assert_true(qdev_is_realized(dev));
+    object_unparent(OBJECT(dev));
+    object_unref(dev);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
 
     module_call_init(MODULE_INIT_QOM);
     type_register_static(&my_dev_type_info);
+    type_register_static(&my_fixed_dev_type_info);
     test_init_machine();
 
     g_test_add_func("/qdev/free-properties",
                     test_qdev_free_properties);
+    g_test_add_func("/qdev/realized/noop", test_qdev_realized_noop);
 
     g_test_run();
 

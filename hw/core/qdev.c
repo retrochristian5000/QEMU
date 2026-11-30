@@ -482,6 +482,11 @@ static void device_set_realized(Object *obj, bool value, Error **errp)
     bool unattached_parent = false;
     static int unattached_count;
 
+    /* Writing back the current state is not a hotplug or unplug. */
+    if (value == dev->realized) {
+        return;
+    }
+
     if (dev->hotplugged && !dc->hotpluggable) {
         error_setg(errp, "Device '%s' does not support hotplugging",
                    object_get_typename(obj));
