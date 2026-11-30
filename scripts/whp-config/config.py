@@ -66,6 +66,8 @@ NATIVE_LLVM_DETAIL_KEYS = (
 
 VISIBILITY_PARENT_KEYS = frozenset({
     'BUILD_QEMU_SYSTEM_ALL', 'BOOTSTRAP_NATIVE_LLVM',
+    'QEMU_HOST_PGO', 'RUN_TESTS', 'INSTALL_AFTER_BUILD',
+    'QEMU_DOWNLOAD_DEPENDENCIES', 'QEMU_FDT_MODE',
 })
 
 LLVM_JOB_KEYS = frozenset({
@@ -198,41 +200,19 @@ OPTION_BY_KEY = {option.key: option for option in OPTIONS}
 PORTABLE_BOOL_KEYS = {option.key for option in OPTIONS if option.kind == 'bool'}
 RAW_CONFIG_KEYS = {'CONFIG_MAC_NEWWORLD', 'CONFIG_MAC_OLDWORLD'}
 SHELL_BOOL_KEYS = PORTABLE_BOOL_KEYS - RAW_CONFIG_KEYS
+# Hardware presets deliberately export y/n, not shell booleans. All other
+# auto/y/n choices share one conversion policy derived from their definitions.
 SHELL_TRI_STATE_KEYS = {
-    'QEMU_WERROR',
-    'WHP_DTC_FETCH_MISSING',
-    'NATIVE_LLVM_PCH',
-    'NATIVE_LLVM_ENABLE_LLDB',
-    'NATIVE_LLVM_VALIDATE_ASAN',
-    'QEMU_HOST_LTO',
-    'QEMU_HOST_MODULES',
-    'BOOTSTRAP_PYTHON',
-    'BOOTSTRAP_BASH',
-    'BOOTSTRAP_AUTOMAKE',
-    'BOOTSTRAP_AUTOCONF',
-    'BOOTSTRAP_PERL',
-    'BOOTSTRAP_GAWK',
-    'BOOTSTRAP_MAKE',
-    'BOOTSTRAP_SED',
-    'BOOTSTRAP_GIT',
-    'BOOTSTRAP_NINJA',
-    'BOOTSTRAP_CMAKE',
-    'BOOTSTRAP_GLIB',
-    'BOOTSTRAP_SDL',
-    'BOOTSTRAP_JACK',
-    'BOOTSTRAP_ZLIB',
-    'BOOTSTRAP_LIBTOOL',
-    'BOOTSTRAP_LIBISOFS',
-    'BOOTSTRAP_MOLD',
-    'MACOS_ENABLE_COCOA',
-    'MACOS_ENABLE_COREAUDIO',
-    'MACOS_ENABLE_GTK',
-    'MACOS_ENABLE_PA',
-    'BUILD_OPENBIOS',
-    'BOOTSTRAP_POWERPC_TOOLCHAIN',
-    'BUILD_SEABIOS',
-    'BOOTSTRAP_I386_TOOLCHAIN',
+    option.key for option in OPTIONS
+    if option.kind == 'choice' and option.choices == ('auto', 'y', 'n')
+    and option.section != 'QEMU hardware'
 }
+# An explicit auto must reach adapters with non-auto defaults.
+EXPLICIT_AUTO_KEYS = {
+    option.key for option in OPTIONS
+    if option.key in SHELL_TRI_STATE_KEYS and option.default != 'auto'
+}
+
 _TARGET_LIST_RE = re.compile(r'^[A-Za-z0-9_.,+:/-]+$')
 _KEY_RE = re.compile(r'[A-Z][A-Z0-9_]*\Z')
 _DEVICE_CONFIG_LINE_RE = re.compile(
@@ -251,15 +231,21 @@ def default_values() -> Dict[str, str]:
 
 
 def visible_options(values: Dict[str, str]) -> Tuple[Option, ...]:
-    """Hide individual emulator toggles under the all-targets switch.
-
-    Their saved values are retained and take effect again when it is disabled.
-    """
+    """Hide inactive subordinate controls without discarding saved values."""
     hidden = set()
     if values.get('BUILD_QEMU_SYSTEM_ALL', 'n') == 'y':
         hidden.update(SYSTEM_EMULATOR_KEYS)
     if values.get('BOOTSTRAP_NATIVE_LLVM', 'n') != 'y':
         hidden.update(NATIVE_LLVM_DETAIL_KEYS)
+    if values.get('QEMU_HOST_PGO', 'off') == 'off':
+        hidden.add('QEMU_PGO_TRAIN_SCRIPT')
+    if values.get('RUN_TESTS', 'y') == 'n':
+        hidden.add('QEMU_TEST_SCOPE')
+    if values.get('INSTALL_AFTER_BUILD', 'n') == 'n':
+        hidden.add('INSTALL_RUNTIME_BASH')
+    if (values.get('QEMU_DOWNLOAD_DEPENDENCIES', 'y') == 'n' or
+            values.get('QEMU_FDT_MODE', 'auto') in ('system', 'disabled')):
+        hidden.add('WHP_DTC_FETCH_MISSING')
     return tuple(option for option in OPTIONS if option.key not in hidden)
 
 
@@ -487,7 +473,7 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
         value = state.values[key]
         # These settings have non-auto defaults in the build adapters.
         # Preserve an explicit auto rather than silently restoring the default.
-        if value == 'auto' and key not in ('QEMU_WERROR', 'WHP_DTC_FETCH_MISSING'):
+        if value == 'auto' and key not in EXPLICIT_AUTO_KEYS:
             continue
         if value != 'auto' and (key in SHELL_BOOL_KEYS or key in SHELL_TRI_STATE_KEYS):
             value = '1' if value == 'y' else '0'

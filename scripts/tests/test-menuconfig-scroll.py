@@ -213,6 +213,63 @@ class MenuconfigScrollTests(unittest.TestCase):
         ))
 
 
+    def test_inactive_subordinate_options_match_shell_and_preserve_values(self):
+        import subprocess
+
+        config = load_config_module()
+        values = config.default_values()
+        children = {
+            'QEMU_PGO_TRAIN_SCRIPT': 'manual',
+            'QEMU_TEST_SCOPE': 'full',
+            'INSTALL_RUNTIME_BASH': 'y',
+            'WHP_DTC_FETCH_MISSING': 'y',
+        }
+        values.update(children)
+        values.update({
+            'QEMU_HOST_PGO': 'off', 'RUN_TESTS': 'n',
+            'INSTALL_AFTER_BUILD': 'n', 'QEMU_FDT_MODE': 'system',
+        })
+        shell = CONFIG_DIR / 'menuconfig.sh'
+        with tempfile.TemporaryDirectory() as td:
+            path = pathlib.Path(td) / '.whpconfig'
+            for enabled in (False, True):
+                if enabled:
+                    values.update({
+                        'QEMU_HOST_PGO': 'on', 'RUN_TESTS': 'y',
+                        'INSTALL_AFTER_BUILD': 'y', 'QEMU_FDT_MODE': 'internal',
+                    })
+                config.save_config(path, config.ConfigState(values))
+                output = subprocess.run(
+                    ['/bin/sh', str(shell), str(path), '--dump'],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+                visible = {o.key for o in config.visible_options(values)}
+                for child, original in children.items():
+                    self.assertEqual(child in visible, enabled, child)
+                    self.assertEqual(child in output, enabled, child)
+                    self.assertEqual(config.load_config(path).values[child], original)
+            values['QEMU_DOWNLOAD_DEPENDENCIES'] = 'n'
+            config.save_config(path, config.ConfigState(values))
+            output = subprocess.run(
+                ['/bin/sh', str(shell), str(path), '--dump'],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            self.assertNotIn('WHP_DTC_FETCH_MISSING', output)
+            self.assertNotIn('WHP_DTC_FETCH_MISSING',
+                             {o.key for o in config.visible_options(values)})
+
+    def test_tristate_exports_derive_from_option_definitions(self):
+        config = load_config_module()
+        values = config.default_values()
+        values.update({'BOOTSTRAP_GLIB': 'auto', 'QEMU_WERROR': 'auto',
+                       'WHP_DTC_FETCH_MISSING': 'auto',
+                       'I386_AUDIO_SB16': 'y'})
+        assignments = config.shell_assignments(config.ConfigState(values), {})
+        for key in ('BOOTSTRAP_GLIB', 'QEMU_WERROR', 'WHP_DTC_FETCH_MISSING'):
+            self.assertIn(f"{key}='auto'", assignments)
+        self.assertIn("I386_AUDIO_SB16='y'", assignments)
+        self.assertNotIn('I386_AUDIO_SB16', config.SHELL_TRI_STATE_KEYS)
+
     def test_all_emulators_collapses_individual_rows_without_changing_values(self):
         config = load_config_module()
         menu = load_menu_module()

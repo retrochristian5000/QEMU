@@ -355,6 +355,14 @@ profile. The menu is the single portable interface for host features,
 firmware, machines, build behavior, hardware filters, and build outputs.
 Explicit environment variables remain one-run overrides of the saved values.
 
+Inactive subordinate menu controls are hidden rather than deleted: PGO
+training (PGO off), test scope (tests disabled), runtime Bash installation
+(installation disabled), and DTC prefetch (downloads disabled or system/no
+libfdt). Saved values and explicit environment overrides are retained.
+Shell export derives auto/y/n conversion from the option definitions;
+hardware presets retain literal y/n and explicit auto is exported for
+tri-state settings whose default is not auto.
+
 The ``Native LLVM bootstrap`` group is conditional. ``BOOTSTRAP_NATIVE_LLVM=n``
 leaves the C++ language edition, PCH, macOS host ABI, LLDB/ASan diagnostics,
 and LLVM-only job pools collapsed. Enabling the parent reveals them without

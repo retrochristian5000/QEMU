@@ -150,6 +150,17 @@ render_menu()
                 key ~ /^NATIVE_LLVM_/) {
                 next
             }
+            # Subordinate settings are retained in WORK, but only offered
+            # when their parent policy can use them.
+            if (key == "QEMU_PGO_TRAIN_SCRIPT" &&
+                values["QEMU_HOST_PGO"] != "on") next
+            if (key == "QEMU_TEST_SCOPE" && values["RUN_TESTS"] == "n") next
+            if (key == "INSTALL_RUNTIME_BASH" &&
+                values["INSTALL_AFTER_BUILD"] != "y") next
+            if (key == "WHP_DTC_FETCH_MISSING" &&
+                (values["QEMU_DOWNLOAD_DEPENDENCIES"] == "n" ||
+                 values["QEMU_FDT_MODE"] == "system" ||
+                 values["QEMU_FDT_MODE"] == "disabled")) next
             if (search != "" &&
                 index(tolower(key " " section " " label " " group), search) == 0) {
                 next
@@ -402,6 +413,31 @@ EOF
                 continue
             fi
             ;;
+    esac
+
+    # Hidden numbered entries cannot bypass the same parent policy.
+    case "$key" in
+        QEMU_PGO_TRAIN_SCRIPT)
+            [ "$(menu_value_or_default QEMU_HOST_PGO off)" = on ] || {
+                printf '%s\n' 'Enable PGO before editing its training script.' >&2
+                continue
+            } ;;
+        QEMU_TEST_SCOPE)
+            [ "$(menu_value_or_default RUN_TESTS y)" = y ] || {
+                printf '%s\n' 'Enable tests before editing test scope.' >&2
+                continue
+            } ;;
+        INSTALL_RUNTIME_BASH)
+            [ "$(menu_value_or_default INSTALL_AFTER_BUILD n)" = y ] || {
+                printf '%s\n' 'Enable installation before editing runtime Bash installation.' >&2
+                continue
+            } ;;
+        WHP_DTC_FETCH_MISSING)
+            case "$(menu_value_or_default QEMU_DOWNLOAD_DEPENDENCIES y):$(menu_value_or_default QEMU_FDT_MODE auto)" in
+                n:*|*:system|*:disabled)
+                    printf '%s\n' 'DTC prefetch is inactive with this provider or download policy.' >&2
+                    continue ;;
+            esac ;;
     esac
 
     current=$(get_value "$key")
