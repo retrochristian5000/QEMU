@@ -25,6 +25,7 @@
 #include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "system/memory.h"
+#include "system/reset.h"
 #include "ui/input.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/input/att-kbd301.h"
@@ -176,9 +177,6 @@ static void att_kbd301_reset(DeviceState *dev)
 
     att_kbd301_core_reset(&s->core);
     qemu_irq_lower(s->irq);
-    if (s->controller) {
-        device_cold_reset(DEVICE(s->controller));
-    }
 }
 
 static void att_kbd301_realize(DeviceState *dev, Error **errp)
@@ -199,7 +197,9 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
     }
 
     att_kbd301_reset(dev);
+    device_cold_reset(DEVICE(s->controller));
     if (!s->io_enabled) {
+        qemu_register_resettable(OBJECT(dev));
         /* Attachment-only mode does not own guest ports or host input. */
         return;
     }
@@ -222,6 +222,7 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
     qdev_connect_gpio_out_named(dev, "irq1", 0,
                                 isa_io_get_irq(get_system_io(), ATT_KBD302_IRQ));
     s->input = qemu_input_handler_register(dev, &att_kbd301_input_handler);
+    qemu_register_resettable(OBJECT(dev));
     warn_report("AT&T 301 experimental I/O enabled: controller command "
                 "execution is incomplete%s",
                 s->irq ? "" : "; motherboard IRQ1 is not connected");
@@ -231,6 +232,7 @@ static void att_kbd301_unrealize(DeviceState *dev)
 {
     AttKbd301State *s = ATT_KBD301(dev);
 
+    qemu_unregister_resettable(OBJECT(dev));
     if (s->io_enabled) {
         g_clear_pointer(&s->input, qemu_input_handler_unregister);
         qemu_irq_lower(s->irq);
