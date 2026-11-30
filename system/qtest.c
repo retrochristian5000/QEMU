@@ -379,6 +379,13 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
         return false;
     }
 
+    if (!strcmp(prop->name, "addr") &&
+        !strcmp(prop->type, "SocketAddress") &&
+        object_dynamic_cast(obj, TYPE_CHARDEV_SOCKET)) {
+        return !CHARDEV(obj)->label &&
+               !strcmp(message, "socket address not configured");
+    }
+
     if (!strcmp(prop->name, "busnr") &&
         object_dynamic_cast(obj, TYPE_PCI_DEVICE)) {
         DeviceState *dev = DEVICE(obj);
@@ -841,6 +848,11 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
             while ((prop = object_property_iter_next(&iter))) {
                 QObject *value;
                 Error *local_err = NULL;
+
+                /* Write-only properties have no value to round-trip. */
+                if (!prop->get) {
+                    continue;
+                }
 
                 value = object_property_get_qobject(obj, prop->name,
                                                     &local_err);
