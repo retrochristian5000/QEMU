@@ -180,6 +180,87 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
                     if not accepted:
                         self.assertIn(role, result.stderr)
 
+    def test_macos_builder_uses_selected_xcrun(self):
+        builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
+        begin = builder.index("# Match the SDK resolver")
+        end = builder.index("# build.sh normally supplies", begin)
+        preflight = builder[begin:end]
+        commands = self.directory / "bin"
+        commands.mkdir()
+        for name in ("xcode-select", "awk", "grep", "sed", "mktemp",
+                     "dirname", "basename", "mv", "ls", "selected-xcrun"):
+            executable = commands / name
+            executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            executable.chmod(0o755)
+        bash = shutil.which("bash")
+        for name, expected in (("selected-xcrun", 0), ("missing-xcrun", 1)):
+            with self.subTest(name=name):
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-c", preflight],
+                    env={"PATH": str(commands),
+                         "WHP_XCRUN_SEED": str(commands / name)},
+                    capture_output=True, text=True, timeout=20, check=False,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected:
+                    self.assertIn("required Apple build tool is missing", result.stderr)
+
+    def test_macos_policy_respects_selected_cxx_seed(self):
+        begin = SOURCE.index('if [[ -z "${CXX_FOR_BUILD:-}" ]]; then')
+        end = SOURCE.index("export CXX_FOR_BUILD", begin)
+        fallback = SOURCE[begin:end]
+        scripts = self.directory / "scripts"
+        helper = scripts / "whp-build"
+        helper.mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts/whp-build/shell-functions.sh",
+                        helper / "shell-functions.sh")
+        policy = scripts / "policy.bash"
+        policy.write_text(fallback, encoding="utf-8")
+        default = self.directory / "seeds"
+        selected = self.directory / "alternate seeds"
+        for directory, label in ((default, "default"), (selected, "selected")):
+            directory.mkdir()
+            seed = directory / "cxx.sh"
+            seed.write_text(
+                '#!/bin/sh\n[ "$1" = --print-cxx ] || exit 2\n'
+                f'printf "%s\\n" /mock/{label}/clang++\n',
+                encoding="utf-8",
+            )
+            seed.chmod(0o755)
+
+        env = dict(os.environ)
+        for key in ("BUILD_SEEDS_DIR", "SEEDS_DIR", "WHP_SEED_DIR",
+                    "CXX_FOR_BUILD", "BASH_ENV", "ENV"):
+            env.pop(key, None)
+
+        def run(**overrides):
+            return subprocess.run(
+                ["bash", "--noprofile", "--norc", "-c",
+                 'source "$1" || exit 1; printf "%s\\n" "$CXX_FOR_BUILD"',
+                 "whp-cxx-test", str(policy)],
+                env={**env, **overrides}, capture_output=True, text=True,
+                timeout=20, check=False,
+            )
+
+        for overrides, expected in (
+            ({}, "/mock/default/clang++"),
+            ({"BUILD_SEEDS_DIR": str(selected)}, "/mock/selected/clang++"),
+            ({"BUILD_SEEDS_DIR": str(selected), "CXX_FOR_BUILD": "/explicit/c++"},
+             "/explicit/c++"),
+        ):
+            with self.subTest(overrides=overrides):
+                result = run(**overrides)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
+        (selected / "cxx.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        empty = run(BUILD_SEEDS_DIR=str(selected))
+        self.assertNotEqual(empty.returncode, 0)
+        self.assertIn("empty compiler", empty.stderr)
+        (selected / "cxx.sh").unlink()
+        missing = run(BUILD_SEEDS_DIR=str(selected))
+        self.assertNotEqual(missing.returncode, 0)
+
     def test_native_compilers_when_installed(self):
         for name in ("clang", "gcc", "g++"):
             executable = shutil.which(name)
