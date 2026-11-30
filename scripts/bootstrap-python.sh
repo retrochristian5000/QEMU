@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=7
+PYTHON_BOOTSTRAP_SCHEMA=8
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -118,6 +118,31 @@ if sys.version_info < (3, 11):
 if Path(sys.prefix).resolve() != Path(sys.argv[1]).resolve():
     raise SystemExit(1)
 ' "$expected_prefix" >/dev/null 2>&1 || return 1
+    if [ "$python_darwin_arch" != native ]; then
+        # Check the executable and installed extension images before reuse.
+        # A successful compiler invocation alone does not prove the ABI.
+        "$candidate" -I -c '
+import ctypes
+import pathlib
+import struct
+import sys
+import sysconfig
+
+expected = 2 if sys.argv[1] == "arm64e" else 0
+paths = [pathlib.Path(sys.executable)]
+paths.extend(pathlib.Path(sysconfig.get_config_var("DESTSHARED")).glob("*.so"))
+for path in paths:
+    with path.open("rb") as image:
+        magic, cpu, subtype = struct.unpack("<III", image.read(12))
+    if magic != 0xfeedfacf or cpu != 0x0100000c or (subtype & 0xffffff) != expected:
+        raise SystemExit(f"unexpected Mach-O ABI: {path}")
+
+# Exercise an indirect call through the installed libffi closure path.
+callback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)(lambda value: value + 1)
+if callback(41) != 42:
+    raise SystemExit("ctypes callback ABI check failed")
+' "$python_darwin_arch" || return 1
+    fi
     if [ "$python_allocator" = mimalloc ]; then
         # Isolated mode verifies the compiled default, not PYTHONMALLOC.
         allocator_stats=$("$candidate" -I -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
@@ -202,9 +227,26 @@ case "$host_kernel" in
     *) build_mode=posix ;;
 esac
 
+# Do not infer the pointer-authentication ABI from the CPU family.
+python_darwin_arch=${WHP_PYTHON_DARWIN_ARCH:-native}
+case "$python_darwin_arch" in
+    native) ;;
+    arm64|arm64e)
+        [ "$host_kernel" = Darwin ] ||
+            fail 'WHP_PYTHON_DARWIN_ARCH requires macOS'
+        case "$host_arch" in
+            arm64|arm64e) ;;
+            *) fail 'WHP_PYTHON_DARWIN_ARCH requires an Apple Silicon host' ;;
+        esac ;;
+    *) fail 'WHP_PYTHON_DARWIN_ARCH must be native, arm64, or arm64e' ;;
+esac
+
 host_kernel_tag=$(printf '%s' "$host_kernel" | "$SED" 's/[^A-Za-z0-9_.-]/-/g')
 host_arch_tag=$(printf '%s' "$host_arch" | "$SED" 's/[^A-Za-z0-9_.-]/-/g')
 host_tag="$host_kernel_tag-$host_arch_tag"
+if [ "$python_darwin_arch" != native ]; then
+    host_tag="$host_tag-$python_darwin_arch"
+fi
 
 if [ -n "${WHP_PYTHON_BOOTSTRAP_DIR:-}" ]; then
     TOOLCHAIN_DIR=$WHP_PYTHON_BOOTSTRAP_DIR
@@ -284,6 +326,22 @@ if [ "$host_kernel" = Darwin ] && [ "$build_mode" = posix ]; then
         fail "bundled Python SDK does not match the selected developer tools"
 fi
 
+if [ "$python_darwin_arch" != native ]; then
+    # Check the actual host compiler target, not its executable name.
+    abi_macros=$("$bootstrap_cc" -arch "$python_darwin_arch" \
+        -isysroot "$SDKROOT" -dM -E -x c - </dev/null) ||
+        fail "host compiler cannot target $python_darwin_arch"
+    case "$abi_macros" in
+        *'#define __arm64e__ 1'*)
+            [ "$python_darwin_arch" = arm64e ] ||
+                fail 'compiler selected arm64e instead of arm64' ;;
+        *'#define __aarch64__ 1'*)
+            [ "$python_darwin_arch" = arm64 ] ||
+                fail 'compiler did not select arm64e' ;;
+        *) fail "compiler did not select $python_darwin_arch" ;;
+    esac
+fi
+
 # Keep allocator selection local to the bundled interpreter.
 python_allocator=${WHP_PYTHON_ALLOCATOR:-default}
 case "$python_allocator" in
@@ -316,6 +374,7 @@ HOST_ARCH=$host_arch
 BUILD_MODE=$build_mode
 PYTHON_TEST_MODULES=$python_test_modules
 PYTHON_ALLOCATOR=$python_allocator
+PYTHON_DARWIN_ARCH=$python_darwin_arch
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
 SDKROOT=${SDKROOT:-}
@@ -430,6 +489,12 @@ case "$build_mode" in
                 set -- "$@" --with-mimalloc --with-pymalloc
                 CPPFLAGS=-DWHP_DEFAULT_MIMALLOC
                 export CPPFLAGS
+            fi
+            if [ "$python_darwin_arch" != native ]; then
+                CFLAGS="-arch $python_darwin_arch"
+                LDFLAGS="-arch $python_darwin_arch"
+                unset ARCHFLAGS
+                export CFLAGS LDFLAGS
             fi
             CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
             if [ -n "$make_jobs" ]; then

@@ -110,6 +110,25 @@ See the `CPython allocator documentation
 <https://docs.python.org/3/c-api/memory.html>`_ and `Mimalloc: Free List
 Sharding in Action <https://www.microsoft.com/en-us/research/publication/mimalloc-free-list-sharding-in-action/>`_.
 
+WHP Python Darwin ABI profile
+-----------------------------
+
+On Apple Silicon, the bundled interpreter can be built explicitly for
+one Darwin ABI::
+
+  BOOTSTRAP_PYTHON=1 WHP_PYTHON_DARWIN_ARCH=arm64e ./build.sh
+
+Use ``arm64`` for the ordinary AArch64 macOS ABI or ``native`` (the
+default) for the host compiler's ordinary policy. Explicit profiles use
+separate default cache directories and verify the installed Mach-O
+architecture and a ctypes/libffi callback before reuse. The arm64e
+profile is experimental: it requires a compatible macOS, compiler,
+SDK and extension libraries, and must not be treated as an arm64 wheel
+compatibility guarantee. No pointer authentication settings are weakened.
+
+See the `Clang pointer authentication ABI reference
+<https://clang.llvm.org/docs/PointerAuthentication.html>`_.
+
 Submitting patches
 ==================
 

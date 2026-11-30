@@ -90,12 +90,26 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=7' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=8' "$marker"
+grep -Fxq "PYTHON_DARWIN_ARCH=${WHP_PYTHON_DARWIN_ARCH:-native}" "$marker"
 grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
 if [[ "${WHP_PYTHON_ALLOCATOR:-default}" == mimalloc ]]; then
     PYTHONMALLOC=malloc "$python_path" -I -c 'import sys; sys._debugmallocstats()' \
         2>"$cache_root.allocator-stats"
     grep -Fq 'Bytes Committed:' "$cache_root.allocator-stats"
+fi
+if [[ "${WHP_PYTHON_DARWIN_ARCH:-native}" != native ]]; then
+    "$python_path" -I -c '
+import ctypes
+import struct
+import sys
+with open(sys.executable, "rb") as image:
+    magic, cpu, subtype = struct.unpack("<III", image.read(12))
+assert magic == 0xfeedfacf and cpu == 0x0100000c
+assert subtype & 0xffffff == (2 if sys.argv[1] == "arm64e" else 0)
+callback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)(lambda n: n + 1)
+assert callback(41) == 42
+' "$WHP_PYTHON_DARWIN_ARCH"
 fi
 if [[ "$(uname -s)" == Darwin ]]; then
     grep -Fxq 'PYTHON_TEST_MODULES=0' "$marker"
