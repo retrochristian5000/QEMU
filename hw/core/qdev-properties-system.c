@@ -431,6 +431,12 @@ static void set_netdev(Object *obj, Visitor *v, const char *name,
         return;
     }
 
+    /* An empty ID is valid when no backend is assigned. */
+    if (!*str && !ncs[0] && !peers_ptr->queues) {
+        g_free(str);
+        return;
+    }
+
     queues = qemu_find_net_clients_except(str, peers,
                                           NET_CLIENT_DRIVER_NIC,
                                           MAX_QUEUE_NUM);
