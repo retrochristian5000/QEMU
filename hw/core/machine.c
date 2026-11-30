@@ -497,10 +497,17 @@ static char *machine_get_memory_encryption(Object *obj, Error **errp)
 static void machine_set_memory_encryption(Object *obj, const char *value,
                                         Error **errp)
 {
-    Object *cgs =
-        object_resolve_path_component(object_get_objects_root(), value);
+    MachineState *ms = MACHINE(obj);
+    Object *cgs;
+
+    /* The getter serializes an unset link as an empty string. */
+    if (!ms->cgs && !*value) {
+        return;
+    }
 
     warn_report("memory-encryption is deprecated, use confidential-guest-support instead");
+
+    cgs = object_resolve_path_component(object_get_objects_root(), value);
 
     if (!cgs) {
         error_setg(errp, "No such memory encryption object '%s'", value);

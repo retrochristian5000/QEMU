@@ -231,8 +231,32 @@ static void add_machine_test_case(const char *mname)
 static void test_qom_qtests(void)
 {
     QTestState *qts;
+    QDict *response;
+    const char *properties[] = {
+        "confidential-guest-support",
+        "memory-encryption",
+    };
 
     qts = qtest_initf("-machine none");
+
+    /* Both names must round-trip an unset link without enabling CGS. */
+    for (size_t i = 0; i < ARRAY_SIZE(properties); i++) {
+        response = qtest_qmp(qts, "{'execute':'qom-get',"
+                             "'arguments':{'path':'/machine',"
+                             "'property':%s}}", properties[i]);
+        g_assert_cmpstr(qdict_get_str(response, "return"), ==, "");
+        qtest_qmp_assert_success(qts, "{'execute':'qom-set',"
+                                 "'arguments':{'path':'/machine',"
+                                 "'property':%s,'value':%s}}",
+                                 properties[i],
+                                 qdict_get_str(response, "return"));
+        qobject_unref(response);
+    }
+    response = qtest_qmp(qts, "{'execute':'qom-get',"
+                         "'arguments':{'path':'/machine',"
+                         "'property':'confidential-guest-support'}}");
+    g_assert_cmpstr(qdict_get_str(response, "return"), ==, "");
+    qobject_unref(response);
 
     qtest_qom_tests(qts);
 
