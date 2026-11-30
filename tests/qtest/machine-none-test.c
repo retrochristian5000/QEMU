@@ -84,6 +84,9 @@ static void test_machine_cpu_cli(void)
     g_assert(qdict_haskey(response, "return"));
     qobject_unref(response);
 
+    /* Observe the QMP-requested exit, not a competing SIGTERM. */
+    qtest_wait_qemu(qts);
+    g_assert_false(qtest_probe_child(qts));
     qtest_quit(qts);
 }
 
@@ -96,12 +99,33 @@ static void test_machine_qtest_clock(void)
     qtest_quit(qts);
 }
 
+static void test_machine_qtest_shutdown(void)
+{
+    QTestState *qts = qtest_init("-machine none -nodefaults");
+
+    g_assert_true(qtest_probe_child(qts));
+    qtest_qmp_assert_success(qts, "{'execute':'quit'}");
+    qtest_wait_qemu(qts);
+    g_assert_false(qtest_probe_child(qts));
+    qtest_quit(qts);
+
+#ifndef _WIN32
+    qts = qtest_init("-machine none -nodefaults");
+    g_assert_true(qtest_probe_child(qts));
+    qtest_kill_qemu(qts);
+    g_assert_false(qtest_probe_child(qts));
+    qtest_wait_qemu(qts);
+    qtest_quit(qts);
+#endif
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("machine/none/cpu_option", test_machine_cpu_cli);
     qtest_add_func("machine/none/qtest_clock", test_machine_qtest_clock);
+    qtest_add_func("machine/none/qtest_shutdown", test_machine_qtest_shutdown);
 
     return g_test_run();
 }

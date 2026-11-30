@@ -86,6 +86,7 @@ struct QTestState
     DWORD exit_code;
 #endif
     int expected_status;
+    bool termination_requested;
     bool big_endian;
     bool irq_level[MAX_IRQ];
     GString *rx;
@@ -163,12 +164,19 @@ bool qtest_probe_child(QTestState *s)
 
     if (pid != -1) {
 #ifndef _WIN32
-        pid = waitpid(pid, &s->wstatus, WNOHANG);
+        pid = RETRY_ON_EINTR(waitpid(pid, &s->wstatus, WNOHANG));
         if (pid == 0) {
             return true;
         }
+        if (pid != s->qemu_pid) {
+            g_error("waitpid for QEMU child %ld failed: %s",
+                    (long)s->qemu_pid, strerror(errno));
+        }
 #else
-        GetExitCodeProcess((HANDLE)pid, &s->exit_code);
+        if (!GetExitCodeProcess((HANDLE)pid, &s->exit_code)) {
+            g_error("GetExitCodeProcess failed: %lu",
+                    (unsigned long)GetLastError());
+        }
         if (s->exit_code == STILL_ACTIVE) {
             return true;
         }
@@ -187,6 +195,10 @@ void qtest_set_expected_status(QTestState *s, int status)
 
 static void qtest_check_status(QTestState *s)
 {
+    const char *phase = s->termination_requested ?
+                        "after a termination request" :
+                        "without a termination request from qtest";
+
     assert(s->qemu_pid == -1);
 
     /*
@@ -196,25 +208,24 @@ static void qtest_check_status(QTestState *s)
 #ifndef _WIN32
     int wstatus = s->wstatus;
     if (WIFEXITED(wstatus) && WEXITSTATUS(wstatus) != s->expected_status) {
-        fprintf(stderr, "%s:%d: kill_qemu() tried to terminate QEMU "
-                "process but encountered exit status %d (expected %d)\n",
-                __FILE__, __LINE__, WEXITSTATUS(wstatus), s->expected_status);
+        fprintf(stderr, "%s:%d: QEMU exited %s with status %d "
+                "(expected %d)\n", __FILE__, __LINE__, phase,
+                WEXITSTATUS(wstatus), s->expected_status);
         abort();
     } else if (WIFSIGNALED(wstatus)) {
         int sig = WTERMSIG(wstatus);
         const char *signame = strsignal(sig) ?: "unknown ???";
         const char *dump = WCOREDUMP(wstatus) ? " (core dumped)" : "";
 
-        fprintf(stderr, "%s:%d: kill_qemu() detected QEMU death "
-                "from signal %d (%s)%s\n",
-                __FILE__, __LINE__, sig, signame, dump);
+        fprintf(stderr, "%s:%d: QEMU died %s from signal %d (%s)%s\n",
+                __FILE__, __LINE__, phase, sig, signame, dump);
         abort();
     }
 #else
     if (s->exit_code != s->expected_status) {
-        fprintf(stderr, "%s:%d: kill_qemu() tried to terminate QEMU "
-                "process but encountered exit status %ld (expected %d)\n",
-                __FILE__, __LINE__, s->exit_code, s->expected_status);
+        fprintf(stderr, "%s:%d: QEMU exited %s with status %lu "
+                "(expected %d)\n", __FILE__, __LINE__, phase,
+                (unsigned long)s->exit_code, s->expected_status);
         abort();
     }
 #endif
@@ -279,12 +290,22 @@ void qtest_wait_qemu(QTestState *s)
 
 void qtest_kill_qemu(QTestState *s)
 {
-    /* Skip wait if qtest_probe_child() already reaped */
-    if (s->qemu_pid != -1) {
+    /* Do not attribute an already exited child to our termination request. */
+    if (qtest_probe_child(s)) {
 #ifndef _WIN32
-        kill(s->qemu_pid, SIGTERM);
+        if (kill(s->qemu_pid, SIGTERM) == 0) {
+            s->termination_requested = true;
+        } else if (errno != ESRCH) {
+            g_error("SIGTERM for QEMU child %ld failed: %s",
+                    (long)s->qemu_pid, strerror(errno));
+        }
 #else
-        TerminateProcess((HANDLE)s->qemu_pid, s->expected_status);
+        if (TerminateProcess((HANDLE)s->qemu_pid, s->expected_status)) {
+            s->termination_requested = true;
+        } else if (GetLastError() != ERROR_ACCESS_DENIED) {
+            g_error("TerminateProcess failed: %lu",
+                    (unsigned long)GetLastError());
+        }
 #endif
         qtest_wait_qemu(s);
         return;
@@ -436,9 +457,13 @@ static QTestState *qtest_spawn_qemu(const char *qemu_bin, const char *args,
 
 #ifndef _WIN32
     pid = fork();
+    if (pid < 0) {
+        g_error("Cannot fork QEMU child: %s", strerror(errno));
+    }
     if (pid == 0) {
         execlp("/bin/sh", "sh", "-c", command->str, NULL);
-        exit(1);
+        perror("Cannot exec /bin/sh for QEMU");
+        _exit(127);
     }
 #else
     pid = qtest_create_process(command->str);
