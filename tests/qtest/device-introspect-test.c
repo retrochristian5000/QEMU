@@ -908,6 +908,8 @@ static void test_att_keyboard_explicit_controller(void)
         "-device att-kbd301,id=kbd -device intel-8041,id=upi",
         "-device att-kbd302,id=kbd,controller-id=upi "
         "-device intel-8741,id=other -device intel-8041,id=upi",
+        "-device intel-8041,id=upi -device att-kbd301,id=kbd,io=off",
+        "-device intel-8041,id=upi -device att-kbd302,id=kbd,io=off",
     };
     QTestState *qts = qtest_init(common_args);
     QList *types = device_type_list(qts, false);
@@ -927,6 +929,12 @@ static void test_att_keyboard_explicit_controller(void)
         qts = qtest_init(cmd);
         g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                         "realized"));
+        g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                         "io"));
+        g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0xff);
+        qtest_outb(qts, 0x64, 0x37);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0xff);
         g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/upi",
                                         "keyboard-attached"));
         reply = qtest_qmp(qts,
