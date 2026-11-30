@@ -11,6 +11,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/sockets.h"
 #include "libqtest.h"
 #include "qapi/error.h"
 #include "qapi/qapi-visit-control.h"
@@ -505,12 +506,43 @@ static void test_qmp_monitor_remove_hmp(void)
     qtest_quit(qts);
 }
 
+#ifndef _WIN32
+static void test_qmp_stream_eof(void)
+{
+    int sv[2];
+    Error *err = NULL;
+    QDict *response;
+    const char messages[] = "{\"return\":1}\n{\"return\":2}\n{\"return\":";
+
+    /* Two complete replies followed by a truncated response and EOF. */
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), ==, 0);
+    g_assert_cmpint(qemu_send_full(sv[0], messages, sizeof(messages) - 1),
+                    ==, sizeof(messages) - 1);
+    g_assert_cmpint(shutdown(sv[0], SHUT_WR), ==, 0);
+
+    for (int i = 1; i <= 2; i++) {
+        response = qmp_fd_receive_err(sv[1], &error_abort);
+        g_assert_cmpint(qdict_get_int(response, "return"), ==, i);
+        qobject_unref(response);
+    }
+
+    response = qmp_fd_receive_err(sv[1], &err);
+    g_assert_null(response);
+    g_assert_nonnull(err);
+    g_assert_nonnull(strstr(error_get_pretty(err), "connection closed"));
+    error_free(err);
+    close(sv[0]);
+    close(sv[1]);
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("qmp/protocol", test_qmp_protocol);
 #ifndef _WIN32
+    qtest_add_func("qmp/stream-eof", test_qmp_stream_eof);
     /* This case calls mkfifo() which does not exist on win32 */
     qtest_add_func("qmp/oob", test_qmp_oob);
 #endif

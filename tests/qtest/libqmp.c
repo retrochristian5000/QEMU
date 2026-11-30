@@ -60,7 +60,7 @@ static void qmp_response(void *opaque, QObject *obj, Error *err)
     g_assert(qmp->response);
 }
 
-QDict *qmp_fd_receive(int fd)
+QDict *qmp_fd_receive_err(int fd, Error **errp)
 {
     QMPResponseParser qmp;
     bool log = qtest_verbose("qmp");
@@ -76,22 +76,31 @@ QDict *qmp_fd_receive(int fd)
             continue;
         }
 
-        if (len == -1 || len == 0) {
-            fprintf(stderr, "Broken pipe\n");
-            abort();
+        if (len < 0) {
+            error_setg_errno(errp, errno, "QMP receive failed");
+            break;
+        }
+        if (len == 0) {
+            error_setg(errp, "QMP connection closed before a complete response");
+            break;
         }
 
         if (log) {
-            g_assert(write(2, &c, 1) == 1);
+            fputc(c, stderr);
         }
         json_message_parser_feed(&qmp.parser, &c, 1);
     }
     if (log) {
-        g_assert(write(2, "\n", 1) == 1);
+        fputc('\n', stderr);
     }
     json_message_parser_destroy(&qmp.parser);
 
     return qmp.response;
+}
+
+QDict *qmp_fd_receive(int fd)
+{
+    return qmp_fd_receive_err(fd, &error_abort);
 }
 
 #ifndef _WIN32
@@ -126,7 +135,19 @@ static void socket_send_fds(int socket_fd, int *fds, size_t fds_num,
     do {
         ret = sendmsg(socket_fd, &msg, 0);
     } while (ret < 0 && errno == EINTR);
-    g_assert_cmpint(ret, >, 0);
+    if (ret <= 0) {
+        g_error("QMP descriptor send failed: %s",
+                ret == 0 ? "no progress" : strerror(errno));
+    }
+
+    /*
+     * A stream sendmsg may write only part of the JSON. SCM_RIGHTS has
+     * already been transferred with those bytes; send only the remaining
+     * payload, without duplicating the descriptors.
+     */
+    if ((size_t)ret < buf_size) {
+        socket_send(socket_fd, buf + ret, buf_size - ret);
+    }
 }
 #endif
 

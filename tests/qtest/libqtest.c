@@ -851,6 +851,9 @@ static GString *qtest_client_socket_recv_line(QTestState *s)
         if (len == -1 || len == 0) {
             fprintf(stderr, "Broken qtest pipe: %s\n",
                     len == 0 ? "end of stream" : strerror(errno));
+            if (!qtest_probe_child(s)) {
+                qtest_check_status(s);
+            }
             qtest_report_context(s);
             abort();
         }
@@ -865,23 +868,33 @@ static GString *qtest_client_socket_recv_line(QTestState *s)
     return line;
 }
 
-static gchar **qtest_rsp_args(QTestState *s, int expected_args)
+/* expected_args includes the leading OK field. */
+static gchar **qtest_rsp_args(QTestState *s, size_t expected_args)
 {
     GString *line;
     gchar **words;
-    int i;
+    size_t nwords;
 
 redo:
     line = s->ops.recv_line(s);
     words = g_strsplit(line->str, " ", 0);
+    nwords = g_strv_length(words);
     g_string_free(line, TRUE);
+
+    if (!nwords) {
+        qtest_report_context(s);
+        g_error("Empty qtest response");
+    }
 
     if (strcmp(words[0], "IRQ") == 0) {
         long irq;
         int ret;
 
-        g_assert(words[1] != NULL);
-        g_assert(words[2] != NULL);
+        if (nwords != 3 ||
+            (strcmp(words[1], "raise") && strcmp(words[1], "lower"))) {
+            qtest_report_context(s);
+            g_error("Malformed qtest IRQ response");
+        }
 
         ret = qemu_strtol(words[2], NULL, 0, &irq);
         g_assert(!ret);
@@ -898,11 +911,11 @@ redo:
         goto redo;
     }
 
-    g_assert(words[0] != NULL);
-    g_assert_cmpstr(words[0], ==, "OK");
-
-    for (i = 0; i < expected_args; i++) {
-        g_assert(words[i] != NULL);
+    if (strcmp(words[0], "OK") || nwords < expected_args) {
+        qtest_report_context(s);
+        g_error("Invalid qtest response: status '%s', %zu fields "
+                "(expected at least %zu including OK)",
+                words[0], nwords, expected_args);
     }
 
     return words;
@@ -910,7 +923,7 @@ redo:
 
 static void qtest_rsp(QTestState *s)
 {
-    gchar **words = qtest_rsp_args(s, 0);
+    gchar **words = qtest_rsp_args(s, 1);
 
     g_strfreev(words);
 }
@@ -921,7 +934,7 @@ static int qtest_query_target_endianness(QTestState *s)
     int big_endian;
 
     qtest_sendf(s, "endianness\n");
-    args = qtest_rsp_args(s, 1);
+    args = qtest_rsp_args(s, 2);
     g_assert(strcmp(args[1], "big") == 0 || strcmp(args[1], "little") == 0);
     big_endian = strcmp(args[1], "big") == 0;
     g_strfreev(args);
@@ -951,8 +964,20 @@ QDict *qtest_qmp_receive(QTestState *s)
 
 QDict *qtest_qmp_receive_dict(QTestState *s)
 {
+    Error *err = NULL;
+    QDict *response;
+
     g_assert(s->qmp_fd >= 0);
-    return qmp_fd_receive(s->qmp_fd);
+    response = qmp_fd_receive_err(s->qmp_fd, &err);
+    if (!response) {
+        error_report_err(err);
+        if (!qtest_probe_child(s)) {
+            qtest_check_status(s);
+        }
+        qtest_report_context(s);
+        abort();
+    }
+    return response;
 }
 
 int qtest_socket_server(const char *socket_path)

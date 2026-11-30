@@ -19,7 +19,10 @@
 #define LIBQMP_H
 
 #include "qobject/qdict.h"
+#include "qapi/error.h"
 
+/* Like qmp_fd_receive, but return NULL with an error on transport failure. */
+QDict *qmp_fd_receive_err(int fd, Error **errp);
 QDict *qmp_fd_receive(int fd);
 #ifndef _WIN32
 void qmp_fd_vsend_fds(int fd, int *fds, size_t fds_num,
