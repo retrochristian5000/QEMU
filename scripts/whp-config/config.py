@@ -102,7 +102,7 @@ OPTIONS = (
     Option('QEMU_PGO_TRAIN_SCRIPT', 'Host features',
            'PGO training script (manual or executable path)', 'string', 'manual'),
     Option('QEMU_HOST_MODULES', 'Host features', 'Dynamic QEMU modules', 'choice', 'auto', ('auto', 'y', 'n')),
-    Option('QEMU_HOST_OPTIMIZATION', 'Host features', 'QEMU host optimization level', 'choice', '2', ('0', '1', '2', '3', 'g', 's')),
+    Option('QEMU_HOST_OPTIMIZATION', 'Host features', 'QEMU host optimization level', 'choice', '2', ('auto', '0', '1', '2', '3', 'g', 's')),
     Option('QEMU_HOST_CPU_TUNING', 'Host features', 'QEMU host CPU tuning flags', 'string', 'native'),
     Option('QEMU_C_STANDARD', 'Host features', 'QEMU C language standard', 'choice', 'gnu11', ('gnu11', 'gnu17', 'gnu23')),
     Option('QEMU_CXX_STANDARD', 'Host features', 'QEMU C++ language standard', 'choice', 'gnu++23', ('gnu++17', 'gnu++20', 'gnu++23', 'c++26')),
@@ -241,7 +241,7 @@ OPTIONS = (
     Option('INSTALL_AFTER_BUILD', 'Build behavior', 'Install after build', 'bool', 'n'),
     Option('INSTALL_RUNTIME_BASH', 'Build behavior', 'Install managed Bash for host-side scripts', 'bool', 'n'),
     Option('WHP_BOOTSTRAP_RUNTIME_PREFIX', 'Build behavior', 'Install managed runtime dependencies into PREFIX', 'bool', 'n'),
-    Option('MACOS_BUILD_POWER', 'Build behavior', 'macOS compile power profile', 'choice', 'balanced', ('eco', 'balanced', 'performance')),
+    Option('MACOS_BUILD_POWER', 'Build behavior', 'macOS compile power profile', 'choice', 'balanced', ('auto', 'eco', 'balanced', 'performance')),
     Option('CONFIG_MAC_NEWWORLD', 'QEMU machines', 'New World Macintosh', 'bool', 'y'),
     Option('CONFIG_MAC_OLDWORLD', 'QEMU machines', 'Old World Macintosh', 'bool', 'y'),
     *tuple(
@@ -275,7 +275,7 @@ SHELL_TRI_STATE_KEYS = {
 EXPLICIT_AUTO_KEYS = {
     option.key for option in OPTIONS
     if option.key in SHELL_TRI_STATE_KEYS and option.default != 'auto'
-}
+} | {'QEMU_HOST_OPTIMIZATION', 'MACOS_BUILD_POWER'}
 
 _TARGET_LIST_RE = re.compile(r'^[A-Za-z0-9_.,+:/-]+$')
 _KEY_RE = re.compile(r'[A-Z][A-Z0-9_]*\Z')
