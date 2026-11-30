@@ -117,12 +117,17 @@ static void
 host_memory_backend_set_host_nodes(Object *obj, Visitor *v, const char *name,
                                    void *opaque, Error **errp)
 {
+    uint16List *host_nodes = NULL;
 #ifdef CONFIG_NUMA
     HostMemoryBackend *backend = MEMORY_BACKEND(obj);
-    uint16List *l, *host_nodes = NULL;
+    uint16List *l;
+#endif
 
-    visit_type_uint16List(v, name, &host_nodes, errp);
+    if (!visit_type_uint16List(v, name, &host_nodes, errp)) {
+        return;
+    }
 
+#ifdef CONFIG_NUMA
     for (l = host_nodes; l; l = l->next) {
         if (l->value >= MAX_NODES) {
             error_setg(errp, "Invalid host-nodes value: %d", l->value);
@@ -135,10 +140,12 @@ host_memory_backend_set_host_nodes(Object *obj, Visitor *v, const char *name,
     }
 
 out:
-    qapi_free_uint16List(host_nodes);
 #else
-    error_setg(errp, "NUMA node binding are not supported by this QEMU");
+    if (host_nodes) {
+        error_setg(errp, "Host NUMA node binding is not supported by this QEMU");
+    }
 #endif
+    qapi_free_uint16List(host_nodes);
 }
 
 static int
@@ -152,13 +159,14 @@ static void
 host_memory_backend_set_policy(Object *obj, int policy, Error **errp)
 {
     HostMemoryBackend *backend = MEMORY_BACKEND(obj);
-    backend->policy = policy;
 
 #ifndef CONFIG_NUMA
     if (policy != HOST_MEM_POLICY_DEFAULT) {
-        error_setg(errp, "NUMA policies are not supported by this QEMU");
+        error_setg(errp, "Host NUMA policies are not supported by this QEMU");
+        return;
     }
 #endif
+    backend->policy = policy;
 }
 
 static bool host_memory_backend_get_merge(Object *obj, Error **errp)
