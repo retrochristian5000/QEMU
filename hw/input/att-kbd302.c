@@ -17,6 +17,7 @@
 #include "qemu/osdep.h"
 #include "hw/core/qdev.h"
 #include "hw/core/irq.h"
+#include "hw/isa/isa.h"
 #include "hw/input/att-kbd302-io.h"
 #include "migration/blocker.h"
 #include "qapi/error.h"
@@ -217,9 +218,12 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
                                 &s->data_io);
     memory_region_add_subregion(get_system_io(), ATT_KBD302_COMMAND_PORT,
                                 &s->command_io);
+    qdev_connect_gpio_out_named(dev, "irq1", 0,
+                                isa_io_get_irq(get_system_io(), ATT_KBD302_IRQ));
     s->input = qemu_input_handler_register(dev, &att_kbd302_input_handler);
     warn_report("AT&T 302 experimental I/O enabled: controller command "
-                "execution and motherboard IRQ1 wiring are incomplete");
+                "execution is incomplete%s",
+                s->irq ? "" : "; motherboard IRQ1 is not connected");
 }
 
 static void att_kbd302_unrealize(DeviceState *dev)
@@ -229,6 +233,7 @@ static void att_kbd302_unrealize(DeviceState *dev)
     if (s->io_enabled) {
         g_clear_pointer(&s->input, qemu_input_handler_unregister);
         qemu_irq_lower(s->irq);
+        qdev_connect_gpio_out_named(dev, "irq1", 0, NULL);
         memory_region_del_subregion(get_system_io(), &s->command_io);
         memory_region_del_subregion(get_system_io(), &s->data_io);
         migrate_del_blocker(&s->migration_blocker);
