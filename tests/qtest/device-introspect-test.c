@@ -792,6 +792,40 @@ static void test_att_keyboard_isa_irq(void)
     }
 }
 
+static void test_pnv_missing_chip(void)
+{
+    g_autofree char *binary = g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
+    g_autofree char *stderr_text = NULL;
+    g_autoptr(GError) err = NULL;
+    char machine[] = "-machine";
+    char none[] = "none";
+    char nodefaults[] = "-nodefaults";
+    char display[] = "-display";
+    char accel[] = "-accel";
+    char qtest[] = "qtest";
+    char device[] = "-device";
+    char model[] = "pnv-nmmu";
+    char invalid[] = "nonexistent-pnv-test-device";
+    char *args[] = {
+        binary, machine, none, nodefaults, display, none, accel, qtest,
+        device, model, device, invalid, NULL,
+    };
+    int status;
+
+    if (!qtest_has_device(model)) {
+        g_test_skip("PowerNV nest MMU is unavailable");
+        return;
+    }
+
+    g_assert_true(g_spawn_sync(NULL, args, NULL, G_SPAWN_SEARCH_PATH,
+                               NULL, NULL, NULL, &stderr_text, &status, &err));
+    g_assert_no_error(err);
+    g_assert_false(g_spawn_check_wait_status(status, &err));
+    g_assert_error(err, G_SPAWN_EXIT_ERROR, 1);
+    g_assert_nonnull(strstr(stderr_text,
+                            "PowerNV nest MMU requires a chip link"));
+}
+
 static void test_att_keyboard_io_collision(void)
 {
     static const char *const models[] = { "att-kbd301", "att-kbd302" };
@@ -1102,6 +1136,8 @@ int main(int argc, char **argv)
                    test_att_kbd302_io);
     qtest_add_func("device/introspect/att-keyboard-isa-irq",
                    test_att_keyboard_isa_irq);
+    qtest_add_func("device/introspect/pnv-missing-chip",
+                   test_pnv_missing_chip);
     qtest_add_func("device/introspect/att-keyboard-io-collision",
                    test_att_keyboard_io_collision);
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
