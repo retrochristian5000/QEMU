@@ -21,6 +21,8 @@
 #include "exec/tswap.h"
 #include "hw/core/qdev.h"
 #include "hw/pci/pci_device.h"
+#include "hw/pci/pci_bus.h"
+#include "hw/pci/pci_bridge.h"
 #include "hw/pci/pci_host.h"
 #include "hw/ipmi/ipmi.h"
 #include "hw/core/irq.h"
@@ -384,6 +386,19 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
         object_dynamic_cast(obj, TYPE_CHARDEV_SOCKET)) {
         return !CHARDEV(obj)->label &&
                !strcmp(message, "socket address not configured");
+    }
+
+    /* A freshly constructed PXB bus has no bridge-derived ACPI UID. */
+    if (!strcmp(prop->name, "acpi_uid") &&
+        !strcmp(prop->type, "uint32") &&
+        (object_dynamic_cast(obj, "pxb-bus") ||
+         object_dynamic_cast(obj, TYPE_PXB_PCIE_BUS) ||
+         object_dynamic_cast(obj, TYPE_PXB_CXL_BUS))) {
+        PCIBus *bus = PCI_BUS(obj);
+
+        return !bus->qbus.realized && !bus->qbus.parent &&
+               !bus->parent_dev &&
+               !strcmp(message, "bus not attached to a device");
     }
 
     if (!strcmp(prop->name, "busnr") &&
