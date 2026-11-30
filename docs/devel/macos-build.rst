@@ -724,9 +724,17 @@ Apple A18 Pro CPU-profile evidence
 ----------------------------------
 
 The pinned LLVM fork names ``apple-a18-pro`` separately from ``apple-a18``.
-Both currently share the Apple M4-derived ISA feature baseline. This is
-provisional and is **not** evidence of matching pipeline latencies, cache
-sizes, or availability of every optional Armv9.2-A extension.
+The A18 Pro has an independent ISA feature list, rather than inheriting
+future A18 or M4 changes. This is provisional and is **not** evidence of
+matching pipeline latencies, cache sizes, or availability of every optional
+Armv9.2-A extension.
+
+Native QEMU tuning recognizes both arm64 and arm64e host architecture
+spellings. When the selected compiler reports ``apple-a18-pro``, it tests
+``-mtune=apple-a18-pro`` under the selected ABI, SDK and deployment target.
+If unsupported, it tries ``-mtune=native`` or retains portable tuning.
+It never falls back to ``-mcpu=native`` on either ARM64 host spelling.
+The target triple continues to describe the ABI and OS, not the CPU model.
 
 LLVM's ``apple-a18-pro`` now selects a separate
 ``AppleA18ProModel`` rather than the Apple A7-era ``CycloneModel``.
