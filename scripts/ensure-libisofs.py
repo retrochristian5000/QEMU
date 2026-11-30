@@ -790,10 +790,6 @@ int main(int argc, char **argv)
         return True
 
 
-def strict_header_probe(cc: str, pkgconf: str) -> bool:
-    return libisofs_link_probe(cc, pkgconf, static=False)
-
-
 def system_libisofs_usable(cc: str) -> bool:
     pkgconf = pkg_config()
     if not pkgconf:

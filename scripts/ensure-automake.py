@@ -106,17 +106,6 @@ def explicit_tool(env_name: str) -> str | None:
     return path
 
 
-def tool(name: str, env_name: str | None = None, aliases: tuple[str, ...] = ()) -> str:
-    requested = explicit_tool(env_name) if env_name else None
-    if requested:
-        return requested
-    for candidate in (name, *aliases):
-        path = executable(candidate)
-        if path:
-            return path
-    raise RuntimeError(f"{name} is required to bootstrap GNU Automake")
-
-
 def select_seed_perl() -> str:
     # A native Perl is required by source generation. Validate it once
     # through the same seed adapter instead of trusting a path-only probe.

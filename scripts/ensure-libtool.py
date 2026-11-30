@@ -431,23 +431,6 @@ def explicit_tool(env_name: str) -> str | None:
     return path
 
 
-def gnu_m4_version(path: str) -> str:
-    completed = subprocess.run(
-        [path, "--gnu", "--version"],
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        check=False,
-    )
-    output = completed.stdout.strip()
-    if completed.returncode != 0 or "GNU M4" not in output:
-        detail = output.splitlines()[0] if output else "<no version output>"
-        raise RuntimeError(
-            f"not GNU M4 with --gnu support: {path}: {detail}"
-        )
-    return output.splitlines()[0]
-
-
 def select_gnu_m4() -> str:
     # One validated GNU M4 selection for all maintainer-source consumers.
     # The seed checks the Autoconf 1.4.16 floor and GNU macro execution,

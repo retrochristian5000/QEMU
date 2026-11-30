@@ -17,7 +17,6 @@ import hashlib
 import io
 import os
 import pathlib
-import platform
 import re
 import shlex
 import shutil
