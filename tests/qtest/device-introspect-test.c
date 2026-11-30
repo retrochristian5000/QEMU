@@ -701,6 +701,51 @@ static void test_att_kbd302_io(void)
     qtest_quit(qts);
 }
 
+static void test_att_keyboard_io_collision(void)
+{
+    static const char *const models[] = { "att-kbd301", "att-kbd302" };
+
+    if (!qtest_has_device(models[0]) || !qtest_has_device(models[1])) {
+        g_test_skip("Both AT&T keyboard models are required");
+        return;
+    }
+
+    for (size_t i = 0; i < ARRAY_SIZE(models); i++) {
+        g_autofree char *binary =
+            g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
+        g_autofree char *first =
+            g_strdup_printf("%s,id=first,io=on", models[i]);
+        g_autofree char *second =
+            g_strdup_printf("%s,id=second,io=on", models[1 - i]);
+        g_autofree char *expected =
+            g_strdup_printf("I/O port 0x60 is already in use by %s-data",
+                            models[i]);
+        g_autofree char *stderr_text = NULL;
+        g_autoptr(GError) err = NULL;
+        char machine[] = "-machine";
+        char none[] = "none";
+        char nodefaults[] = "-nodefaults";
+        char display[] = "-display";
+        char accel[] = "-accel";
+        char qtest[] = "qtest";
+        char device[] = "-device";
+        char invalid[] = "nonexistent-att-keyboard-test";
+        char *args[] = {
+            binary, machine, none, nodefaults, display, none, accel, qtest,
+            device, first, device, second, device, invalid, NULL,
+        };
+        int status;
+
+        /* The final invalid device prevents a hang if overlap is accepted. */
+        g_assert_true(g_spawn_sync(NULL, args, NULL, G_SPAWN_SEARCH_PATH,
+                                   NULL, NULL, NULL, &stderr_text,
+                                   &status, &err));
+        g_assert_no_error(err);
+        g_assert_false(g_spawn_check_wait_status(status, &err));
+        g_assert_nonnull(strstr(stderr_text, expected));
+    }
+}
+
 static void test_att_keyboard_explicit_controller(void)
 {
     static const char *const args[] = {
@@ -964,6 +1009,8 @@ int main(int argc, char **argv)
                    test_att_kbd302_controller);
     qtest_add_func("device/introspect/att-kbd302-io",
                    test_att_kbd302_io);
+    qtest_add_func("device/introspect/att-keyboard-io-collision",
+                   test_att_keyboard_io_collision);
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
                    test_att_keyboard_explicit_controller);
     qtest_add_func("device/introspect/list-fields", test_qom_list_fields);
