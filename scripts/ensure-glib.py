@@ -620,7 +620,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
         # Consumer-only flags are validated on every reuse, but are not
         # passed to Meson when building GLib. Do not key artifacts on them.
         "environment": {key: os.environ.get(key, "") for key in (
-            "SDKROOT", "DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOSX_DEPLOYMENT_TARGET",
+            "SDKROOT", "DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION", "MACOSX_DEPLOYMENT_TARGET",
             "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
             "CC_LD", "CXX", "CXXFLAGS", "CXX_LD", "OBJC", "OBJCFLAGS", "OBJC_LD",
             "OBJCXX", "OBJCXXFLAGS", "PATH", *SEARCH_ENV)},

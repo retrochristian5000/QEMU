@@ -6254,3 +6254,20 @@ The SDK version is not a deployment target or an architecture selector.
 Explicit older-SDK compatibility policy remains independent. See
 https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_SYSROOT.html and
 https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_DEPLOYMENT_TARGET.html.
+
+Prerelease macOS SDKs
+---------------------
+
+Native macOS SDK discovery accepts prerelease qualifiers (alpha, beta, seed,
+developer preview, release candidate and other well-formed release labels).
+``MACOS_SDK_VERSION`` remains numeric for compiler/deployment arithmetic;
+``MACOS_SDK_VERSION_RAW`` preserves xcrun's complete version label and
+``MACOS_SDK_BUILD_VERSION`` records its SDK build identifier when available.
+The pinned identity and dependency/configuration caches distinguish these
+values even when successive seeds share the same SDK path and numeric version.
+SDK precedence compares numeric releases only: a prerelease is not rejected
+merely because of its label. The existing explicit older-SDK policy applies
+when the selected numeric release is older than the active SDK. Actual compiler,
+SDK header, library and ABI probes remain required. See
+https://manp.gs/mac/1/xcrun and
+https://developer.apple.com/documentation/xcode/testing-a-beta-os.

@@ -356,6 +356,8 @@ prepare_macos_build_tree()
         printf 'HOST_TAG=%s-apple-darwin\n' "$host_arch"
         printf 'SDKROOT=%s\n' "${SDKROOT:-}"
         printf 'MACOS_SDK_VERSION=%s\n' "${MACOS_SDK_VERSION:-}"
+        printf 'MACOS_SDK_VERSION_RAW=%s\n' "${MACOS_SDK_VERSION_RAW:-}"
+        printf 'MACOS_SDK_BUILD_VERSION=%s\n' "${MACOS_SDK_BUILD_VERSION:-}"
         printf 'MACOSX_DEPLOYMENT_TARGET=%s\n' "${MACOSX_DEPLOYMENT_TARGET:-}"
         printf 'DEVELOPER_DIR=%s\n' "${DEVELOPER_DIR:-}"
         printf 'CC=%s\n' "$(whp_compiler_signature "${CC:-cc}")"

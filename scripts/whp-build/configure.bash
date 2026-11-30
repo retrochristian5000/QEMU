@@ -758,6 +758,8 @@ fi
     printf 'DEVELOPER_DIR=%s\n' "${DEVELOPER_DIR:-}"
     printf 'SDKROOT=%s\n' "${SDKROOT:-}"
     printf 'MACOS_SDK_VERSION=%s\n' "${MACOS_SDK_VERSION:-}"
+    printf 'MACOS_SDK_VERSION_RAW=%s\n' "${MACOS_SDK_VERSION_RAW:-}"
+    printf 'MACOS_SDK_BUILD_VERSION=%s\n' "${MACOS_SDK_BUILD_VERSION:-}"
     printf 'MACOSX_DEPLOYMENT_TARGET=%s\n' "${MACOSX_DEPLOYMENT_TARGET:-}"
     printf 'PKG_CONFIG=%s\n' "${PKG_CONFIG:-pkg-config}"
     printf 'PKG_CONFIG_PATH=%s\n' "${PKG_CONFIG_PATH:-}"

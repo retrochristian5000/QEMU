@@ -86,10 +86,13 @@ case "${1:-}" in
     --show-sdk-version)
         case "$sdk" in
             "$TEST_SELECTED_SDK") printf '13.3\n' ;;
-            "$TEST_BETA_SDK") printf '16.0\n' ;;
+            "$TEST_BETA_SDK") printf '%s\n' "${TEST_BETA_VERSION:-16.0 beta 2}" ;;
             macosx|"$TEST_ACTIVE_SDK") printf '15.0\n' ;;
             *) exit 1 ;;
         esac
+        ;;
+    --show-sdk-build-version)
+        printf '%s\n' "${TEST_SDK_BUILD_VERSION:-24A123b}"
         ;;
     --find)
         case "${2:-}" in
@@ -480,6 +483,8 @@ if ! WHP_MACOS_ALLOW_OLDER_SDK=0 SDKROOT="$BETA_SDK" \
     cat "$beta_sdk_output" >&2
     exit 1
 fi
+grep -Fq 'macOS SDK version:       16.0 beta 2' "$beta_sdk_output"
+grep -Fq 'macOS SDK numeric base:  16.0' "$beta_sdk_output"
 grep -Fq 'macOS deployment target: 15.0 (host)' "$beta_sdk_output"
 grep -Fq 'builder reached' "$beta_sdk_output"
 
@@ -730,12 +735,11 @@ for i in "${!thread_options[@]}"; do
     grep -Eq 'selected Mach-O linker does not accept|uses Mach-O LLD worker option with Apple ld' "$apple_log"
 done
 
-printf 'macOS SDK selection tests: passed\n'
-
 # The first stage pins the SDK version, not merely its directory.
 (
     source "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
     unset WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
+    unset WHP_PINNED_MACOS_SDK_VERSION_RAW WHP_PINNED_MACOS_SDK_BUILD_VERSION
     export SDKROOT="$SELECTED_SDK" DEVELOPER_DIR="$DEVELOPER_DIR_FIXTURE"
     whp_apple_pin_sdk
     test "$MACOS_SDK_VERSION" = 13.3
@@ -749,3 +753,43 @@ printf 'macOS SDK selection tests: passed\n'
         exit 1
     fi
 )
+
+# Prerelease syntax must not enter numeric compiler deployment flags.
+(
+    source "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
+    for version in '16.0alpha1' '16.0 beta 2' '16.0b3' '16.0-rc.1' \
+        '16.0 (Developer Preview)' '16.0 Seed 4' '16.0-preview.2' \
+        '16.0-nightly+build.7' '16.0'; do
+        test "$(whp_apple_sdk_numeric_version "$version")" = 16.0
+        if whp_apple_sdk_version_is_older "$version" 15.0; then
+            echo "error: prerelease incorrectly considered older: $version" >&2
+            exit 1
+        else
+            test "$?" = 1
+        fi
+    done
+    for version in '16..0' '16.0.0.1' '16.0;bad' 'not-a-version'; do
+        if whp_apple_sdk_numeric_version "$version"; then
+            echo "error: accepted malformed version: $version" >&2
+            exit 1
+        fi
+    done
+    whp_apple_sdk_version_is_older '15.0 beta 1' '16.0 rc 1'
+    unset WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
+    unset WHP_PINNED_MACOS_SDK_VERSION_RAW WHP_PINNED_MACOS_SDK_BUILD_VERSION
+    export SDKROOT="$BETA_SDK" DEVELOPER_DIR="$DEVELOPER_DIR_FIXTURE"
+    export TEST_BETA_VERSION='16.0 beta 2' TEST_SDK_BUILD_VERSION=24A123b
+    whp_apple_pin_sdk
+    test "$MACOS_SDK_VERSION" = 16.0
+    test "$MACOS_SDK_VERSION_RAW" = '16.0 beta 2'
+    test "$MACOS_SDK_BUILD_VERSION" = 24A123b
+    if TEST_BETA_VERSION='16.0 rc 1' whp_apple_pin_sdk; then
+        echo 'error: prerelease label changed within one build' >&2
+        exit 1
+    fi
+    if TEST_SDK_BUILD_VERSION=24A124c whp_apple_pin_sdk; then
+        echo 'error: SDK build version changed within one build' >&2
+        exit 1
+    fi
+)
+printf 'macOS SDK selection tests: passed\n'

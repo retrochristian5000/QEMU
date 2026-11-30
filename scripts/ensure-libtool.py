@@ -772,6 +772,8 @@ def marker_text(
         f"CC_VERSION={compiler_version(cc)}",
         f"SDKROOT={sdkroot}",
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}",
+        f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}",
+        f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}",
         f"WHP_MACOS_ARCH={arch}",
         f"MACOSX_DEPLOYMENT_TARGET={deployment}",
         f"CONFIG_SHELL={shell_identity(config_shell)}",

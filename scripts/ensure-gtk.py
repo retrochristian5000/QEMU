@@ -208,7 +208,7 @@ def bootstrap(args):
         "cflags": cflags, "objcflags": objcflags, "ldflags": ldflags,
         "inputs": inputs, "profile": profile,
         "environment": {key: env.get(key, "") for key in
-                        ("SDKROOT", "DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOSX_DEPLOYMENT_TARGET",
+                        ("SDKROOT", "DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION", "MACOSX_DEPLOYMENT_TARGET",
                          "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
                          "CC_LD", "OBJC_LD", "PATH", *glib.SEARCH_ENV)}
     }, sort_keys=True, indent=2) + "\n"

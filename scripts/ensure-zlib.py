@@ -299,6 +299,8 @@ def workspace_marker_text(cc: str, cc_id: str, make: str, make_id: str,
         f"CONFIG_SHELL={shell}\n"
         f"SDKROOT={sdkroot}\n"
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
+        f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}\n"
+        f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}\n"
         f"WHP_MACOS_ARCH={arch}\n"
         f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
         f"CFLAGS={cflags}\n"

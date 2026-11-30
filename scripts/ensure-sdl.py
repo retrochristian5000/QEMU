@@ -316,6 +316,8 @@ def marker_text(
         f"CC_VERSION={cc_id}\n"
         f"SDKROOT={sdkroot}\n"
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
+        f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}\n"
+        f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}\n"
         f"SDL_MACOS_ARCH={arch}\n"
         f"SDL_LINKER={os.environ.get('LD', '')}\n"
         f"SDL_OBJC_CLASS_STUB_FALLBACK={int(needs_objc_class_stub_fallback())}\n"

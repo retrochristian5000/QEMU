@@ -190,9 +190,33 @@ whp_apple_select_sdk()
 
 # Enforce active SDK precedence at build entry points, not on every
 # compiler-seed lookup. Deliberately older SDKs require an explicit opt-in.
-whp_apple_sdk_version_is_older()
+# Accept numeric SDK releases with an optional printable prerelease/build
+# qualifier. Only the numeric release participates in deployment arithmetic.
+# Examples: 27.3beta2, 27.3 beta 2, 27.3-rc.1, 27.3 (Developer Preview).
+whp_apple_sdk_numeric_version()
 {
-    awk -v selected="$1" -v active="$2" '
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        NR == 1 {
+            if (!match($0, /^[0-9]+([.][0-9]+)?([.][0-9]+)?/)) exit 1
+            base = substr($0, 1, RLENGTH)
+            suffix = substr($0, RLENGTH + 1)
+            sub(/^[ ]+/, "", suffix)
+            if (suffix != "" &&
+                suffix !~ /^([A-Za-z]|[-+][A-Za-z0-9]|[(][A-Za-z])[A-Za-z0-9 ._+()-]*$/)
+                exit 1
+        }
+        END { if (NR != 1 || base == "" || (suffix != "" &&
+            suffix !~ /^([A-Za-z]|[-+][A-Za-z0-9]|[(][A-Za-z])[A-Za-z0-9 ._+()-]*$/)) exit 1
+            print base
+        }
+    '
+}
+
+whp_apple_sdk_version_is_older()
+(
+    selected=$(whp_apple_sdk_numeric_version "$1") || exit 2
+    active=$(whp_apple_sdk_numeric_version "$2") || exit 2
+    awk -v selected="$selected" -v active="$active" '
         BEGIN {
             n = split(selected, s, /[.]/)
             m = split(active, a, /[.]/)
@@ -208,7 +232,7 @@ whp_apple_sdk_version_is_older()
             exit 1
         }
     '
-}
+)
 
 whp_apple_require_current_sdk()
 (
@@ -269,28 +293,51 @@ whp_apple_sdk_version()
     developer=$(whp_apple_developer_root) || exit 1
     tool=${WHP_XCRUN_SEED:-xcrun}
     version=$(DEVELOPER_DIR="$developer" "$tool" --sdk "$sdk" --show-sdk-version) || exit 1
-    if ! printf '%s\n' "$version" | awk 'BEGIN { ok=0 } /^[0-9]+([.][0-9]+)?([.][0-9]+)?$/ { ok=1 } END { exit !(NR==1 && ok) }'; then
+    if ! whp_apple_sdk_numeric_version "$version" >/dev/null; then
         printf 'error: invalid macOS SDK version: %s\n' "$version" >&2
         exit 1
     fi
     printf '%s\n' "$version"
 )
 
+# xcrun may report the same numeric version for multiple SDK seeds.
+# Older tool installations can lack this query; do not reject them solely
+# for that reason, but preserve the identifier whenever it is available.
+whp_apple_sdk_build_version()
+(
+    sdk=$1
+    developer=$(whp_apple_developer_root) || exit 1
+    tool=${WHP_XCRUN_SEED:-xcrun}
+    build=$(DEVELOPER_DIR="$developer" "$tool" --sdk "$sdk" --show-sdk-build-version 2>/dev/null) || exit 0
+    if [ -n "$build" ]; then
+        case "$build" in
+            *[!a-zA-Z0-9._-]*)
+                printf 'error: invalid macOS SDK build version: %s\n' "$build" >&2
+                exit 1 ;;
+        esac
+    fi
+    printf '%s\n' "$build"
+)
+
 whp_apple_verify_sdk_identity()
 (
     sdk=$1
-    version=$(whp_apple_sdk_version "$sdk") || exit 1
+    raw=$(whp_apple_sdk_version "$sdk") || exit 1
+    version=$(whp_apple_sdk_numeric_version "$raw") || exit 1
+    build=$(whp_apple_sdk_build_version "$sdk") || exit 1
     developer=$(whp_apple_developer_root) || exit 1
     if [ -n "${WHP_PINNED_MACOS_SDKROOT:-}" ] &&
        { [ "$sdk" != "$WHP_PINNED_MACOS_SDKROOT" ] ||
          [ "$version" != "${WHP_PINNED_MACOS_SDK_VERSION:-}" ] ||
+         [ "$raw" != "${WHP_PINNED_MACOS_SDK_VERSION_RAW:-${WHP_PINNED_MACOS_SDK_VERSION:-}}" ] ||
+         [ "$build" != "${WHP_PINNED_MACOS_SDK_BUILD_VERSION:-}" ] ||
          [ "$developer" != "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" ]; }; then
-        printf 'error: macOS SDK identity changed during build\n  pinned: %s (%s), %s\n  actual: %s (%s), %s\n' \
-            "$WHP_PINNED_MACOS_SDKROOT" "${WHP_PINNED_MACOS_SDK_VERSION:-}" "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" \
-            "$sdk" "$version" "$developer" >&2
+        printf 'error: macOS SDK identity changed during build\n  pinned: %s (%s; build %s), %s\n  actual: %s (%s; build %s), %s\n' \
+            "$WHP_PINNED_MACOS_SDKROOT" "${WHP_PINNED_MACOS_SDK_VERSION_RAW:-${WHP_PINNED_MACOS_SDK_VERSION:-}}" "${WHP_PINNED_MACOS_SDK_BUILD_VERSION:-}" "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" \
+            "$sdk" "$raw" "$build" "$developer" >&2
         exit 1
     fi
-    printf '%s\n' "$version"
+    printf '%s|%s\n' "$raw" "$build"
 )
 
 whp_apple_pin_sdk()
@@ -299,9 +346,16 @@ whp_apple_pin_sdk()
     export DEVELOPER_DIR
     SDKROOT=$(whp_apple_select_sdk) || return 1
     export SDKROOT
-    MACOS_SDK_VERSION=$(whp_apple_verify_sdk_identity "$SDKROOT") || return 1
+    whp_sdk_identity=$(whp_apple_verify_sdk_identity "$SDKROOT") || return 1
+    MACOS_SDK_VERSION_RAW=${whp_sdk_identity%|*}
+    MACOS_SDK_BUILD_VERSION=${whp_sdk_identity##*|}
+    MACOS_SDK_VERSION=$(whp_apple_sdk_numeric_version "$MACOS_SDK_VERSION_RAW") || return 1
+    unset whp_sdk_identity
     WHP_PINNED_MACOS_SDKROOT=$SDKROOT
     WHP_PINNED_MACOS_SDK_VERSION=$MACOS_SDK_VERSION
+    WHP_PINNED_MACOS_SDK_VERSION_RAW=$MACOS_SDK_VERSION_RAW
+    WHP_PINNED_MACOS_SDK_BUILD_VERSION=$MACOS_SDK_BUILD_VERSION
     WHP_PINNED_MACOS_DEVELOPER_DIR=$DEVELOPER_DIR
-    export MACOS_SDK_VERSION WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
+    export MACOS_SDK_VERSION MACOS_SDK_VERSION_RAW MACOS_SDK_BUILD_VERSION
+    export WHP_PINNED_MACOS_SDKROOT WHP_PINNED_MACOS_SDK_VERSION WHP_PINNED_MACOS_SDK_VERSION_RAW WHP_PINNED_MACOS_SDK_BUILD_VERSION WHP_PINNED_MACOS_DEVELOPER_DIR
 }

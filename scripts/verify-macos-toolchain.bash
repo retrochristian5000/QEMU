@@ -254,6 +254,8 @@ write_toolchain_cache_identity()
     write_cached_value SDKROOT "$SDKROOT"
     write_cached_value SDKROOT_STAT "$(file_metadata_signature "$SDKROOT")"
     write_cached_value SDK_VERSION "$sdk_version"
+    write_cached_value SDK_VERSION_RAW "${MACOS_SDK_VERSION_RAW:-$sdk_version}"
+    write_cached_value SDK_BUILD_VERSION "${MACOS_SDK_BUILD_VERSION:-}"
     write_cached_value SDK_SETTINGS "$sdk_settings"
     write_cached_value SDK_SETTINGS_STAT \
         "$(file_metadata_signature "$sdk_settings")"

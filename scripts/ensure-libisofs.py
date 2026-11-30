@@ -1015,6 +1015,8 @@ def workspace_marker_text(
         f"HOST_MACHINE={platform.machine()}\n"
         f"SDKROOT={sdkroot}\n"
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
+        f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}\n"
+        f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}\n"
         f"WHP_MACOS_ARCH={arch}\n"
         f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
         f"CONFIG_SHELL={shell_identity(config_shell)}\n"

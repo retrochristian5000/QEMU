@@ -493,7 +493,9 @@ prepare_macos_build_tree
 printf '%s\n' \
     "macOS developer source:  $apple_developer_kind ($DEVELOPER_DIR)" \
     "macOS SDK:               $SDKROOT" \
-    "macOS SDK version:       $MACOS_SDK_VERSION" \
+    "macOS SDK version:       $MACOS_SDK_VERSION_RAW" \
+    "macOS SDK numeric base:  $MACOS_SDK_VERSION" \
+    "macOS SDK build:         ${MACOS_SDK_BUILD_VERSION:-unknown}" \
     "macOS SDK target range:  ${sdk_minimum_deployment_target:-unknown}..$sdk_maximum_deployment_target" \
     "macOS SDK default target: $sdk_default_deployment_target" \
     "macOS deployment target: $MACOSX_DEPLOYMENT_TARGET ($deployment_target_source)" \
