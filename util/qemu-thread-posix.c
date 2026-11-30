@@ -537,7 +537,7 @@ int qemu_thread_set_affinity(QemuThread *thread, unsigned long *host_cpus,
     CPU_FREE(cpuset);
     return err;
 #else
-    return -ENOSYS;
+    return ENOSYS;
 #endif
 }
 
@@ -559,8 +559,11 @@ int qemu_thread_get_affinity(QemuThread *thread, unsigned long **host_cpus,
         err = pthread_getaffinity_np(thread->thread, setsize, cpuset);
         if (err) {
             CPU_FREE(cpuset);
-            if (err != -EINVAL) {
+            if (err != EINVAL) {
                 return err;
+            }
+            if (tmpbits > INT_MAX / 2) {
+                return EOVERFLOW;
             }
             tmpbits *= 2;
         } else {
@@ -572,14 +575,14 @@ int qemu_thread_get_affinity(QemuThread *thread, unsigned long **host_cpus,
     *nbits = tmpbits;
     *host_cpus = bitmap_new(tmpbits);
     for (i = 0; i < tmpbits; i++) {
-        if (CPU_ISSET(i, cpuset)) {
+        if (CPU_ISSET_S(i, setsize, cpuset)) {
             set_bit(i, *host_cpus);
         }
     }
     CPU_FREE(cpuset);
     return 0;
 #else
-    return -ENOSYS;
+    return ENOSYS;
 #endif
 }
 
