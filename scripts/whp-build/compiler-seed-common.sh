@@ -71,9 +71,14 @@ whp_native_compiler_identity()
         printf '%s\n' unknown
         exit 0
     }
-    case "$macros" in
-        *'#define __clang__ 1'*) printf '%s\n' clang ;;
-        *'#define __GNUC__ '*) printf '%s\n' gnu-compatible ;;
+    case "
+$macros
+" in
+        *'
+#define __clang__ 1
+'*) printf '%s\n' clang ;;
+        *'
+#define __GNUC__ '*) printf '%s\n' gnu-compatible ;;
         *) printf '%s\n' unknown ;;
     esac
 )
@@ -148,6 +153,7 @@ compiler_runs_native()
     language=$1
     compiler=$2
     report=${3:-quiet}
+    probe_mode=${4:-default}
     # Apply the same environment policy to version/recursion checks and
     # native compilation. The caller's real compilation stays untouched.
     whp_native_probe_environment
@@ -198,6 +204,26 @@ compiler_runs_native()
                 printf 'error: unsupported native compiler language: %s\n' "$language" >&2
             exit 1 ;;
     esac
+    if [ "$probe_mode" = clang-object ]; then
+        # Bootstrap C consumers compile and link in separate driver calls.
+        obj=$tmp_dir/probe.o
+        if "$compiler" "$@" -x c -std=gnu11 -Werror=implicit-function-declaration \
+            -c "$src" -o "$obj" > "$log" 2>&1; then
+            if [ ! -f "$obj" ] || [ ! -s "$obj" ]; then
+                [ "$report" != report ] ||
+                    printf 'error: native Clang C object probe produced no object: %s\n' "$compiler" >&2
+                exit 1
+            fi
+        else
+            code=$?
+            if [ "$report" = report ]; then
+                printf 'error: native Clang C object probe failed (exit %s): %s\n' "$code" "$compiler" >&2
+                cat "$log" >&2
+            fi
+            exit 1
+        fi
+        src=$obj
+    fi
     if [ "$language" = c++ ]; then
         if "$compiler" "$@" -std=c++17 "$src" -o "$output" > "$log" 2>&1; then
             :
@@ -217,7 +243,7 @@ compiler_runs_native()
             code=$?
             if [ "$report" = report ]; then
                 printf 'error: native C compile/link probe failed (exit %s): %s\n' "$code" "$compiler" >&2
-                printf '  arguments: probe.c -o probe\n' >&2
+                printf '  arguments: %s -o probe\n' "${src##*/}" >&2
                 cat "$log" >&2
             fi
             exit 1
@@ -242,6 +268,6 @@ try_compiler()
     value=$2
     report=${3:-quiet}
     candidate=$(resolve_executable "$value" "$report") || exit 1
-    compiler_runs_native "$language" "$candidate" "$report" || exit 1
+    compiler_runs_native "$language" "$candidate" "$report" "${4:-default}" || exit 1
     printf '%s\n' "$candidate"
 )
