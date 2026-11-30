@@ -180,6 +180,45 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
                     if not accepted:
                         self.assertIn(role, result.stderr)
 
+    def test_macos_builder_modules_ignore_cdpath(self):
+        builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
+        startup = builder[:builder.index('source "$SCRIPT_DIR/macos-build-hygiene.bash"')]
+        checkout = self.directory / "checkout"
+        shadow = self.directory / "shadow"
+        for root, label in ((checkout, "correct"), (shadow, "shadow")):
+            modules = root / "scripts/whp-build"
+            modules.mkdir(parents=True)
+            for name in ("common", "prepare-mold"):
+                (modules / f"{name}.bash").write_text(
+                    f'printf "%s\\n" "{label} {name}"\n', encoding="utf-8",
+                )
+        fixture = checkout / "scripts/macos-builder.bash"
+        fixture.write_text(startup, encoding="utf-8")
+        env = dict(os.environ, CDPATH=str(shadow),
+                   WHP_BUILD_ENTRY_NORMALIZED="1", WHP_BUILD_BASH="bash")
+        for key in ("BASH_ENV", "ENV"):
+            env.pop(key, None)
+
+        def run(path):
+            return subprocess.run(
+                ["bash", "--noprofile", "--norc", str(path)], cwd=checkout,
+                env=env, capture_output=True, text=True, timeout=20, check=False,
+            )
+
+        for path in (Path("scripts/macos-builder.bash"), fixture):
+            with self.subTest(path=path):
+                result = run(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(),
+                                 ["correct common", "correct prepare-mold"])
+        missing = checkout / "scripts/whp-build/prepare-mold.bash"
+        missing.unlink()
+        result = run(fixture)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("required macOS build module is missing or unreadable",
+                      result.stderr)
+        self.assertIn(str(missing), result.stderr)
+
     def test_macos_builder_uses_selected_xcrun(self):
         builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
         begin = builder.index("# Match the SDK resolver")
