@@ -218,7 +218,8 @@ whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap "${WHP_JACK_PREFIX:
 whp_restore_managed_pkg_config SDL3 sdl3 .whp-sdl-bootstrap "${WHP_SDL_PREFIX:-}"
 whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "${WHP_LIBISOFS_PREFIX:-}"
 
-for required in xcrun xcode-select awk grep sed mktemp dirname \
+# Match the SDK resolver's already selected xcrun, not ambient PATH.
+for required in "${WHP_XCRUN_SEED:-xcrun}" xcode-select awk grep sed mktemp dirname \
     basename mv ls; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: required Apple build tool is missing: %s\n' "$required" >&2
