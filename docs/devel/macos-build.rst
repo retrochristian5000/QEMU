@@ -170,9 +170,17 @@ Independent native Apple linker seed
 The optional ``seeds/Appleld.sh`` selects the native Apple Mach-O linker
 from the active Xcode or Command Line Tools developer root. Its
 ``-v`` identity must describe Apple ld or ld64; GNU ld, LLD, recursive
-seed adapters and unrecognized linkers are rejected. Discovery reuses the
-native relocatable-object probe in ``seeds/ld.sh``, rather than duplicating
-compiler or linker validation. An explicit ``WHP_APPLE_LD_SEED`` selects
+seed adapters and unrecognized linkers are rejected. The identity parser
+accepts the whitespace and optional build metadata of Apple ld and
+ld-classic, and requires a numeric dotted project version. Discovery
+reuses the native relocatable-object probe in ``seeds/ld.sh`` and verifies
+that it returns the selected path, rather than duplicating compiler or
+linker validation.
+
+References:
+
+* https://github.com/llvm/llvm-project/issues/109549
+* https://developer.apple.com/forums/thread/805609 An explicit ``WHP_APPLE_LD_SEED`` selects
 an installed Apple linker for this optional adapter only. Invalid
 overrides and failed developer-tool selection do not fall back to PATH.
 
