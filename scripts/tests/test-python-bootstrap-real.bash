@@ -90,7 +90,17 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=5' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=6' "$marker"
+if [[ "$(uname -s)" == Darwin ]]; then
+    grep -Fxq 'PYTHON_TEST_MODULES=0' "$marker"
+    "$python_path" -c '
+import importlib.util
+assert importlib.util.find_spec("test") is None
+assert importlib.util.find_spec("_testcapi") is None
+'
+else
+    grep -Fxq 'PYTHON_TEST_MODULES=1' "$marker"
+fi
 for input in SDKROOT DEVELOPER_DIR MACOSX_DEPLOYMENT_TARGET PKG_CONFIG_PATH \
     PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR LIBFFI_CFLAGS LIBFFI_LIBS ZLIB_CFLAGS ZLIB_LIBS; do
     grep -q "^$input=" "$marker"
