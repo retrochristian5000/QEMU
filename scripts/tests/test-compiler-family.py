@@ -219,6 +219,53 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
                       result.stderr)
         self.assertIn(str(missing), result.stderr)
 
+    def test_macos_entry_resolves_checkout_from_outside(self):
+        checkout = self.directory / "checkout space"
+        scripts = checkout / "scripts"
+        scripts.mkdir(parents=True)
+        outside = self.directory / "outside"
+        outside.mkdir()
+        shadow = self.directory / "shadow"
+        (shadow / "scripts").mkdir(parents=True)
+        env = dict(os.environ, CDPATH=str(shadow))
+        for key in ("BASH_ENV", "ENV"):
+            env.pop(key, None)
+
+        for suffix, shell in (("sh", "sh"), ("bash", "bash")):
+            name = f"macos-builder.{suffix}"
+            source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+            end = source.index("unset macos_entry macos_entry_depth macos_link")
+            end = source.index("\n", end)
+            fixture = scripts / name
+            fixture.write_text(
+                source[:end] + '\nprintf "%s\\n" "$SCRIPT_DIR" "$SOURCE_DIR"\n',
+                encoding="utf-8",
+            )
+            relative = outside / f"relative.{suffix}"
+            relative.symlink_to(os.path.relpath(fixture, outside))
+            absolute = outside / f"absolute.{suffix}"
+            absolute.symlink_to(fixture)
+            chain = outside / f"chain.{suffix}"
+            chain.symlink_to(relative.name)
+            alias = self.directory / f"alias-{suffix}"
+            alias.symlink_to(checkout, target_is_directory=True)
+            for path, cwd in (
+                (fixture, outside),
+                (Path("scripts") / name, checkout),
+                (relative, outside),
+                (absolute, outside),
+                (chain, outside),
+                (alias / "scripts" / name, outside),
+            ):
+                with self.subTest(shell=shell, path=path):
+                    result = subprocess.run(
+                        [shell, str(path)], cwd=cwd, env=env,
+                        capture_output=True, text=True, timeout=20, check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(),
+                                     [str(scripts.resolve()), str(checkout.resolve())])
+
     def test_macos_builder_uses_selected_xcrun(self):
         builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
         begin = builder.index("# Match the SDK resolver")
