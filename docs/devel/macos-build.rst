@@ -746,6 +746,17 @@ PAuth and SME2 instructions without an overriding assembler directive.
 These flags are local to the SME2 runtime, not a global A18 Pro policy.
 See https://clang.llvm.org/docs/PointerAuthentication.html.
 
+The managed native LLVM build suppresses implicit Clang configuration files
+via ``CLANG_NO_DEFAULT_CONFIG=1`` (where supported by the compiler), foreign
+Apple deployment variables, inherited assembler and compiler/linker
+launchers, and CMake's Apple Silicon host processor override. The selected
+native SDK and deployment target are exported after validation, including
+for runtime sub-builds. Explicit native seed selections, developer root,
+and native dependency search prefixes remain available. This does not change
+ordinary Clang use outside the bootstrap. See
+https://clang.llvm.org/docs/UsersManual.html and
+https://cmake.org/cmake/help/latest/envvar/CMAKE_APPLE_SILICON_PROCESSOR.html.
+
 Darwin native CPU feature discovery reads modern ``hw.optional.arm.FEAT_*``
 keys first. Only a missing key permits a documented legacy alias; an explicit
 zero or malformed report cannot be overridden by an alias. FPAC requires
