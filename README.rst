@@ -90,6 +90,26 @@ special terms on a user's behalf.
 See `the WHP dependency ledger <docs/devel/whp-dependency-ledger.rst>`_
 for dependency roles, automatic source acquisition and release checks.
 
+WHP Python allocator profile
+----------------------------
+
+The bundled CPython already contains mimalloc. To opt into its allocator
+as the default for a POSIX host-tool runtime, run::
+
+  BOOTSTRAP_PYTHON=1 WHP_PYTHON_ALLOCATOR=mimalloc ./build.sh
+
+The profile is part of the Python bootstrap cache identity and does not
+change the system Python, the guest ABI, or QEMU's own allocator. Set
+``WHP_PYTHON_ALLOCATOR=default`` to restore CPython's ordinary build
+policy. The mimalloc profile requires C11 atomics and is not enabled for
+PCbuild. Explicit ``PYTHONMALLOC`` overrides remain available outside
+isolated mode. Measure memory and elapsed time before adopting this
+profile as a general default.
+
+See the `CPython allocator documentation
+<https://docs.python.org/3/c-api/memory.html>`_ and `Mimalloc: Free List
+Sharding in Action <https://www.microsoft.com/en-us/research/publication/mimalloc-free-list-sharding-in-action/>`_.
+
 Submitting patches
 ==================
 

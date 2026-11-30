@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=6
+PYTHON_BOOTSTRAP_SCHEMA=7
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -117,7 +117,15 @@ if sys.version_info < (3, 11):
     raise SystemExit(1)
 if Path(sys.prefix).resolve() != Path(sys.argv[1]).resolve():
     raise SystemExit(1)
-' "$expected_prefix" >/dev/null 2>&1
+' "$expected_prefix" >/dev/null 2>&1 || return 1
+    if [ "$python_allocator" = mimalloc ]; then
+        # Isolated mode verifies the compiled default, not PYTHONMALLOC.
+        allocator_stats=$("$candidate" -I -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
+        case "$allocator_stats" in
+            *'Bytes Committed:'*) ;;
+            *) return 1 ;;
+        esac
+    fi
 }
 
 pip_usable()
@@ -276,6 +284,15 @@ if [ "$host_kernel" = Darwin ] && [ "$build_mode" = posix ]; then
         fail "bundled Python SDK does not match the selected developer tools"
 fi
 
+# Keep allocator selection local to the bundled interpreter.
+python_allocator=${WHP_PYTHON_ALLOCATOR:-default}
+case "$python_allocator" in
+    default) ;;
+    mimalloc) [ "$build_mode" = posix ] ||
+        fail 'WHP_PYTHON_ALLOCATOR=mimalloc requires the POSIX bootstrap' ;;
+    *) fail 'WHP_PYTHON_ALLOCATOR must be default or mimalloc' ;;
+esac
+
 # The host-tool runtime does not need CPython's regression suite on Darwin.
 python_test_modules=${WHP_PYTHON_TEST_MODULES:-auto}
 case "$python_test_modules" in
@@ -298,6 +315,7 @@ HOST_KERNEL=$host_kernel
 HOST_ARCH=$host_arch
 BUILD_MODE=$build_mode
 PYTHON_TEST_MODULES=$python_test_modules
+PYTHON_ALLOCATOR=$python_allocator
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
 SDKROOT=${SDKROOT:-}
@@ -407,6 +425,11 @@ case "$build_mode" in
             set -- --prefix="$TOOLCHAIN_DIR" --with-ensurepip=no
             if [ "$python_test_modules" = 0 ]; then
                 set -- "$@" --disable-test-modules
+            fi
+            if [ "$python_allocator" = mimalloc ]; then
+                set -- "$@" --with-mimalloc --with-pymalloc
+                CPPFLAGS=-DWHP_DEFAULT_MIMALLOC
+                export CPPFLAGS
             fi
             CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
             if [ -n "$make_jobs" ]; then

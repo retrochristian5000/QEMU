@@ -90,7 +90,13 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=6' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=7' "$marker"
+grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
+if [[ "${WHP_PYTHON_ALLOCATOR:-default}" == mimalloc ]]; then
+    PYTHONMALLOC=malloc "$python_path" -I -c 'import sys; sys._debugmallocstats()' \
+        2>"$cache_root.allocator-stats"
+    grep -Fq 'Bytes Committed:' "$cache_root.allocator-stats"
+fi
 if [[ "$(uname -s)" == Darwin ]]; then
     grep -Fxq 'PYTHON_TEST_MODULES=0' "$marker"
     "$python_path" -c '
