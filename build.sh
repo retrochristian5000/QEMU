@@ -424,6 +424,13 @@ if [ "$WHP_HOST_OS" = macos ]; then
     . "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
     whp_apple_pin_sdk || exit 1
     whp_apple_require_current_sdk "$SDKROOT" || exit 1
+    whp_deployment=$(whp_apple_resolve_deployment "$WHP_MACOS_HOST_PRODUCT_VERSION") || exit 1
+    MACOSX_DEPLOYMENT_TARGET=${whp_deployment%|*}
+    WHP_PINNED_MACOS_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET
+    WHP_MACOS_DEPLOYMENT_SOURCE=${whp_deployment##*|}
+    export MACOSX_DEPLOYMENT_TARGET WHP_PINNED_MACOS_DEPLOYMENT_TARGET WHP_MACOS_DEPLOYMENT_SOURCE
+    printf 'QEMU macOS deployment target: %s (%s)\n' "$MACOSX_DEPLOYMENT_TARGET" "$WHP_MACOS_DEPLOYMENT_SOURCE" >&2
+    unset whp_deployment
 fi
 
 # Select a native build-machine C compiler before any compiled fallback can
