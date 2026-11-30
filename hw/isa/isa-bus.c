@@ -105,6 +105,15 @@ qemu_irq isa_bus_get_irq(ISABus *bus, unsigned irqnum)
     return bus->irqs_in[irqnum];
 }
 
+qemu_irq isa_io_get_irq(MemoryRegion *io, unsigned irqnum)
+{
+    if (!isabus || isabus->address_space_io != io || !isabus->irqs_in ||
+        irqnum >= ISA_NUM_IRQS) {
+        return NULL;
+    }
+    return isa_bus_get_irq(isabus, irqnum);
+}
+
 /*
  * isa_get_irq() returns the corresponding input qemu_irq entry for the i8259.
  *
