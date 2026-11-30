@@ -147,15 +147,18 @@ static const MemoryRegionOps att_kbd301_command_ops = {
 
 static bool att_kbd301_port_available(unsigned int port, Error **errp)
 {
-    MemoryRegionSection section = memory_region_find(get_system_io(), port, 1);
+    MemoryRegion *io = get_system_io();
+    MemoryRegionSection section = memory_region_find(io, port, 1);
+    bool available = !section.mr || section.mr == io;
 
-    if (!section.mr) {
-        return true;
+    if (!available) {
+        error_setg(errp, "AT&T 301 I/O port 0x%02x is already in use by %s",
+                   port, memory_region_name(section.mr));
     }
-    error_setg(errp, "AT&T 301 I/O port 0x%02x is already in use by %s",
-               port, memory_region_name(section.mr));
-    memory_region_unref(section.mr);
-    return false;
+    if (section.mr) {
+        memory_region_unref(section.mr);
+    }
+    return available;
 }
 
 static char *att_kbd301_active_controller(Object *obj, Error **errp)
