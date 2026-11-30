@@ -84,8 +84,15 @@ check_pkg_config()
     if "$selected" --exists 'whp-pc-probe >= 2.0'; then
         exit 1
     fi
-    [ "$("$selected" --cflags whp-pc-probe)" = '-DWHP_PKGCONF_PROBE=1' ] || exit 1
-    [ "$("$selected" --libs whp-pc-probe)" = '-lwhp_pc_probe' ] || exit 1
+    # Implementations may append whitespace to flag output. Split only
+    # this controlled single-token fixture, with pathname expansion off.
+    set -f
+    flags=$("$selected" --cflags whp-pc-probe) || exit 1
+    set -- $flags
+    [ "$#" = 1 ] && [ "$1" = '-DWHP_PKGCONF_PROBE=1' ] || exit 1
+    flags=$("$selected" --libs whp-pc-probe) || exit 1
+    set -- $flags
+    [ "$#" = 1 ] && [ "$1" = '-lwhp_pc_probe' ] || exit 1
 )
 
 case "${1:-}" in
