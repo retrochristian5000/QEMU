@@ -50,6 +50,11 @@ fi
 
 : "${WHP_BUILD_BASH:?WHP_BUILD_BASH is required}"
 : "${CONFIG_SHELL:?CONFIG_SHELL is required}"
+if [ "$CONFIG_SHELL" != "$WHP_BUILD_BASH" ]; then
+    printf 'error: CONFIG_SHELL disagrees with selected WHP_BUILD_BASH: %s != %s\n' \
+        "$CONFIG_SHELL" "$WHP_BUILD_BASH" >&2
+    exit 1
+fi
 
 CLEAN_ENV=$(command -v env 2>/dev/null || true)
 if [ -z "$CLEAN_ENV" ]; then
