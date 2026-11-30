@@ -16,7 +16,6 @@
 #include "qapi/qapi-builtin-visit.h"
 #include "qapi/visitor.h"
 #include "qemu/config-file.h"
-#include "qapi/qapi-builtin-visit.h"
 #include "qom/object_interfaces.h"
 #include "qemu/module.h"
 #include "qemu/bitmap.h"
@@ -47,6 +46,7 @@ static void *thread_context_run(void *opaque)
     qemu_sem_post(&tc->sem);
 
     while (true) {
+        qemu_sem_wait(&tc->sem_thread);
         /*
          * Threads inherit the CPU affinity of the creating thread. For this
          * reason, we create new (especially short-lived) threads from our
@@ -58,11 +58,8 @@ static void *thread_context_run(void *opaque)
          * the context inherit the CPU affinity automatically.
          */
         switch (tc->thread_cmd) {
-        case TC_CMD_NONE:
-            break;
         case TC_CMD_STOP:
             tc->thread_cmd = TC_CMD_NONE;
-            qemu_sem_post(&tc->sem);
             return NULL;
         case TC_CMD_NEW: {
             ThreadContextCmdNew *cmd_new = tc->thread_cmd_data;
@@ -78,7 +75,6 @@ static void *thread_context_run(void *opaque)
         default:
             g_assert_not_reached();
         }
-        qemu_sem_wait(&tc->sem_thread);
     }
 }
 
@@ -155,6 +151,12 @@ static void thread_context_get_cpu_affinity(Object *obj, Visitor *v,
 
     value = find_first_bit(bitmap, nbits);
     while (value < nbits) {
+        if (value > UINT16_MAX) {
+            error_setg(errp, "Host CPU index exceeds uint16 affinity range");
+            g_free(bitmap);
+            qapi_free_uint16List(host_cpus);
+            return;
+        }
         QAPI_LIST_APPEND(tail, value);
 
         value = find_next_bit(bitmap, nbits, value + 1);
@@ -257,10 +259,9 @@ static void thread_context_instance_complete(UserCreatable *uc, Error **errp)
                        QEMU_THREAD_JOINABLE);
     g_free(thread_name);
 
-    /* Wait until initialization of the thread is done. */
-    while (tc->thread_id == -1) {
-        qemu_sem_wait(&tc->sem);
-    }
+    /* Consume the startup acknowledgement before sending any commands. */
+    qemu_sem_wait(&tc->sem);
+    assert(tc->thread_id != -1);
 
     if (tc->init_cpu_bitmap) {
         ret = qemu_thread_set_affinity(&tc->thread, tc->init_cpu_bitmap,
@@ -268,8 +269,8 @@ static void thread_context_instance_complete(UserCreatable *uc, Error **errp)
         if (ret) {
             error_setg(errp, "Setting CPU affinity failed: %s", strerror(ret));
         }
-        g_free(tc->init_cpu_bitmap);
-        tc->init_cpu_bitmap = NULL;
+        g_clear_pointer(&tc->init_cpu_bitmap, g_free);
+        tc->init_cpu_nbits = 0;
     }
 }
 
@@ -307,6 +308,7 @@ static void thread_context_instance_finalize(Object *obj)
         qemu_sem_post(&tc->sem_thread);
         qemu_thread_join(&tc->thread);
     }
+    g_free(tc->init_cpu_bitmap);
     qemu_sem_destroy(&tc->sem);
     qemu_sem_destroy(&tc->sem_thread);
     qemu_mutex_destroy(&tc->mutex);
@@ -345,12 +347,14 @@ void thread_context_create_thread(ThreadContext *tc, QemuThread *thread,
     };
 
     qemu_mutex_lock(&tc->mutex);
+    assert(tc->thread_id != -1);
+    assert(tc->thread_cmd == TC_CMD_NONE);
     tc->thread_cmd = TC_CMD_NEW;
     tc->thread_cmd_data = &data;
     qemu_sem_post(&tc->sem_thread);
 
-    while (tc->thread_cmd != TC_CMD_NONE) {
-        qemu_sem_wait(&tc->sem);
-    }
+    qemu_sem_wait(&tc->sem);
+    assert(tc->thread_cmd == TC_CMD_NONE);
+    assert(!tc->thread_cmd_data);
     qemu_mutex_unlock(&tc->mutex);
 }
