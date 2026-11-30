@@ -723,6 +723,11 @@ static void machine_set_audiodev(Object *obj, const char *value,
 {
     MachineState *ms = MACHINE(obj);
 
+    /* Round-trip the unset default without resolving an empty ID. */
+    if (!ms->audiodev && !*value) {
+        return;
+    }
+
     if (!audio_be_by_name(value, errp)) {
         return;
     }

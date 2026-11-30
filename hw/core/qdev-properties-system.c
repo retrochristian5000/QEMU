@@ -507,6 +507,11 @@ static void set_audiodev(Object *obj, Visitor *v, const char* name,
         return;
     }
 
+    /* An unset backend is selected later, when the device is realized. */
+    if (!*be && !*str) {
+        return;
+    }
+
     state = audio_be_by_name(str, errp);
     if (state) {
         *be = state;

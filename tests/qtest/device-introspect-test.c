@@ -473,6 +473,23 @@ static void test_generic_device_types(void)
                           models[i].args, models[i].type, audio);
         g_assert_true(qtest_qom_get_bool(qts,
                       "/machine/peripheral/model", "realized"));
+        if (*audio) {
+            QDict *reply;
+            const char *const invalid_ids[] = { "", "missing-test-backend" };
+
+            for (size_t j = 0; j < ARRAY_SIZE(invalid_ids); j++) {
+                reply = qtest_qmp_assert_failure_ref(qts,
+                    "{'execute':'qom-set','arguments':"
+                    "{'path':'/machine/peripheral/model',"
+                    "'property':'audiodev','value':%s}}", invalid_ids[j]);
+                qobject_unref(reply);
+            }
+            reply = qtest_qmp(qts,
+                "{'execute':'qom-get','arguments':"
+                "{'path':'/machine/peripheral/model','property':'audiodev'}}");
+            g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "snd");
+            qobject_unref(reply);
+        }
         tree = qtest_hmp(qts, "info qtree");
         expected = g_strdup_printf("dev: %s,", models[i].type);
         g_assert_nonnull(strstr(tree, expected));
