@@ -109,6 +109,7 @@ select_apple_ld()
     fi
 )
 
+report=no
 case "${1:-}" in
     --print-seed|--print-ld)
         probe=yes
