@@ -28,6 +28,7 @@ on:
       - 'scripts/ensure-sccache.py'
       - 'scripts/tests/test-sccache-bootstrap.py'
       - 'scripts/tests/test-native-llvm-arm64e-bootstrap.py'
+      - 'scripts/tests/test-llvm-builtin-cmake-probes.py'
       - 'scripts/tests/test-native-llvm-lean-profile.py'
       - 'scripts/tests/test-llvm-incremental-bootstrap.bash'
       - 'scripts/tests/test-llvm-bootstrap-isolation.bash'
@@ -75,6 +76,18 @@ jobs:
             "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/llvm/cmake/modules/TableGen.cmake" \
             -o "$tablegen_cmake"
           printf 'WHP_LLVM_TABLEGEN_CMAKE=%s\n' "$tablegen_cmake" >> "$GITHUB_ENV"
+
+      - name: Fetch and verify pinned compiler-rt CMake probe helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_revision="$(git ls-tree HEAD toolchains/llvm-project | awk '{print $3}')"
+          test -n "$llvm_revision"
+          helper="$RUNNER_TEMP/BuiltinTests.cmake"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/compiler-rt/cmake/Modules/BuiltinTests.cmake" \
+            -o "$helper"
+          WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cmake-probes.py
 
       - name: Verify LLVM TableGen duplicate-edge policy
         run: python3 scripts/tests/test-llvm-tablegen-dedup.py

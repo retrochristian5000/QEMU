@@ -757,6 +757,16 @@ ordinary Clang use outside the bootstrap. See
 https://clang.llvm.org/docs/UsersManual.html and
 https://cmake.org/cmake/help/latest/envvar/CMAKE_APPLE_SILICON_PROCESSOR.html.
 
+Compiler-rt compile-only CMake probes now preserve quoted compiler and SDK
+paths, original source semicolons and multi-argument flags. They parse the
+native command template before inserting individual arguments, and reject
+a zero exit status without a fresh object. This remains compatible with
+CMake 3.20 and does not raise LLVM's minimum requirement. The isolation CI
+exercises the helper fetched at the recorded LLVM gitlink, without compiling
+the LLVM tree. See
+https://cmake.org/cmake/help/v3.20/command/separate_arguments.html
+and https://cmake.org/cmake/help/v3.20/command/cmake_parse_arguments.html.
+
 Darwin native CPU feature discovery reads modern ``hw.optional.arm.FEAT_*``
 keys first. Only a missing key permits a documented legacy alias; an explicit
 zero or malformed report cannot be overridden by an alias. FPAC requires
