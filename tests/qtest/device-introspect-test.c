@@ -187,6 +187,51 @@ static void test_device_intro_settable_only(void)
     qtest_quit(qts);
 }
 
+static void test_balloon_property_aliases(void)
+{
+    static const char *const models[] = {
+        "virtio-balloon-pci",
+        "virtio-balloon-pci-transitional",
+        "virtio-balloon-pci-non-transitional",
+        "virtio-balloon-ccw",
+    };
+    QTestState *qts = qtest_init(common_args);
+    QList *types = device_type_list(qts, false);
+    bool found = false;
+
+    for (size_t i = 0; i < ARRAY_SIZE(models); i++) {
+        QDict *reply;
+        QList *props;
+
+        if (!type_list_find(types, models[i])) {
+            continue;
+        }
+        found = true;
+        reply = qtest_qmp(qts, "{'execute':'device-list-properties',"
+                          "'arguments':{'typename':%s}}", models[i]);
+        g_assert_true(qdict_haskey(reply, "return"));
+        props = qdict_get_qlist(reply, "return");
+        g_assert_false(property_list_has_name(props, "guest-stats"));
+        g_assert_true(property_list_has_name(props,
+                                            "guest-stats-polling-interval"));
+        qobject_unref(reply);
+
+        reply = qtest_qmp(qts, "{'execute':'qom-list-properties',"
+                          "'arguments':{'typename':%s}}", models[i]);
+        g_assert_true(qdict_haskey(reply, "return"));
+        props = qdict_get_qlist(reply, "return");
+        g_assert_true(property_list_has_name(props, "guest-stats"));
+        g_assert_true(property_list_has_name(props,
+                                            "guest-stats-polling-interval"));
+        qobject_unref(reply);
+    }
+    qobject_unref(types);
+    qtest_quit(qts);
+    if (!found) {
+        g_test_skip("VirtIO balloon transport is unavailable");
+    }
+}
+
 static void test_device_intro_list(void)
 {
     QList *types;
@@ -1014,6 +1059,8 @@ int main(int argc, char **argv)
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
                    test_att_keyboard_explicit_controller);
     qtest_add_func("device/introspect/list-fields", test_qom_list_fields);
+    qtest_add_func("device/introspect/balloon-property-aliases",
+                   test_balloon_property_aliases);
     qtest_add_func("device/introspect/settable-only",
                    test_device_intro_settable_only);
     qtest_add_func("device/introspect/none", test_device_intro_none);
