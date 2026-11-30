@@ -413,10 +413,12 @@ def append_module_build_target(
     build_ninja = build_dir / 'build.ninja'
     if not build_ninja.is_file():
         return
-    for line in build_ninja.read_text(encoding='utf-8', errors='replace').splitlines():
-        if line.startswith('build modules:') or line.startswith('build modules '):
-            append_unique(requested_targets, 'modules')
-            return
+    # Do not materialize the full manifest and a second list of its lines.
+    with build_ninja.open(encoding='utf-8', errors='replace') as manifest:
+        for line in manifest:
+            if line.startswith('build modules:') or line.startswith('build modules '):
+                append_unique(requested_targets, 'modules')
+                return
 
 
 def requested_system_targets(argv: List[str]) -> List[str]:
