@@ -6,11 +6,13 @@ set -eu
 macos_entry=$0
 case "$macos_entry" in
     */*) ;;
-    *) if [ -f "$macos_entry" ]; then
-           macos_entry=./$macos_entry
-       else
-           macos_entry=$(command -v "$macos_entry") || exit 1
-       fi ;;
+    *)
+        if [ -f "$macos_entry" ]; then
+            macos_entry=./$macos_entry
+        else
+            macos_entry=$(command -v "$macos_entry") || exit 1
+        fi
+        ;;
 esac
 macos_entry_depth=0
 while [ -L "$macos_entry" ]; do
@@ -25,9 +27,19 @@ while [ -L "$macos_entry" ]; do
         *) macos_entry=${macos_entry%/*}/$macos_link ;;
     esac
 done
-SCRIPT_DIR=$(CDPATH= cd -P -- "$(dirname -- "$macos_entry")" && pwd -P) || exit 1
+case "$macos_entry" in
+    */*) macos_entry_dir=${macos_entry%/*}; [ -n "$macos_entry_dir" ] || macos_entry_dir=/ ;;
+    *) macos_entry_dir=. ;;
+esac
+SCRIPT_DIR=$(CDPATH= cd -P -- "$macos_entry_dir" && pwd -P) || exit 1
 SOURCE_DIR=$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P) || exit 1
-unset macos_entry macos_entry_depth macos_link
+unset macos_entry macos_entry_dir macos_entry_depth macos_link
+if [ "$SCRIPT_DIR" != "$SOURCE_DIR/scripts" ] ||
+   [ ! -f "$SOURCE_DIR/build.sh" ] ||
+   [ ! -f "$SCRIPT_DIR/whp-build/shell-functions.sh" ]; then
+    printf 'error: macOS builder does not resolve to a QEMU checkout: %s\n' "$SCRIPT_DIR" >&2
+    exit 1
+fi
 
 # build.sh owns shell selection, validation, incremental defaults, and startup
 # environment normalization.  Keep this compatibility entry point thin so the
