@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "20"
+LIBISOFS_BOOTSTRAP_SCHEMA = "21"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -760,6 +760,8 @@ int main(int argc, char **argv)
             *(compile_flags or []),
             str(probe),
             *(link_flags or []),
+            # A dylib built for a newer macOS must fail admission, not warn.
+            *(["-Wl,-fatal_warnings"] if platform.system() == "Darwin" else []),
             *flags,
             "-o",
             str(binary),
