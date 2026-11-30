@@ -898,15 +898,21 @@ static bool main_loop_should_exit(int *status)
     }
     request = qemu_shutdown_requested();
     if (request) {
+        int exit_code = shutdown_exit_code;
+        bool panic_exit = request == SHUTDOWN_CAUSE_GUEST_PANIC &&
+                          panic_action == PANIC_ACTION_EXIT_FAILURE;
+
+        /* A paused shutdown must not leak its status into a later exit. */
+        shutdown_exit_code = EXIT_SUCCESS;
         qemu_kill_report();
         qemu_system_shutdown(request);
-        if (shutdown_action == SHUTDOWN_ACTION_PAUSE) {
+        if (shutdown_action == SHUTDOWN_ACTION_PAUSE &&
+            !panic_exit && !qemu_force_shutdown_requested()) {
             vm_stop(RUN_STATE_SHUTDOWN);
         } else {
-            if (shutdown_exit_code != EXIT_SUCCESS) {
-                *status = shutdown_exit_code;
-            } else if (request == SHUTDOWN_CAUSE_GUEST_PANIC &&
-                panic_action == PANIC_ACTION_EXIT_FAILURE) {
+            if (exit_code != EXIT_SUCCESS) {
+                *status = exit_code;
+            } else if (panic_exit) {
                 *status = EXIT_FAILURE;
             }
             return true;
@@ -1005,8 +1011,10 @@ void qemu_init_subsystems(void)
 }
 
 
-void qemu_cleanup(int status)
+int qemu_cleanup(int status)
 {
+    int ret;
+
     gdb_exit(status);
 
     /*
@@ -1025,7 +1033,14 @@ void qemu_cleanup(int status)
 
 
     /* No more vcpu or device emulation activity beyond this point */
-    vm_shutdown();
+    ret = vm_shutdown();
+    if (ret != 0) {
+        error_report("VM shutdown failed to stop devices or flush block data "
+                     "(status %d)", ret);
+        if (status == EXIT_SUCCESS) {
+            status = EXIT_FAILURE;
+        }
+    }
     replay_finish();
 
     /*
@@ -1050,4 +1065,5 @@ void qemu_cleanup(int status)
     qemu_display_cleanup();
     user_creatable_cleanup();
     /* TODO: unref root container, check all devices are ok */
+    return status;
 }

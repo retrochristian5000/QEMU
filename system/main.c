@@ -48,7 +48,7 @@ static void *qemu_default_main(void *opaque)
     replay_mutex_lock();
     bql_lock();
     status = qemu_main_loop();
-    qemu_cleanup(status);
+    status = qemu_cleanup(status);
     bql_unlock();
     replay_mutex_unlock();
 

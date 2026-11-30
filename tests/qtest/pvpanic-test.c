@@ -86,12 +86,47 @@ static void test_pvshutdown(void)
     qtest_quit(qts);
 }
 
+static void test_panic_exit_failure(void)
+{
+    QTestState *qts = qtest_init(
+        "-device pvpanic -action panic=exit-failure,shutdown=pause");
+
+    qtest_set_expected_status(qts, EXIT_FAILURE);
+    qtest_outb(qts, 0x505, PVPANIC_PANICKED);
+    qtest_qmp_eventwait(qts, "GUEST_PANICKED");
+    qtest_qmp_eventwait(qts, "SHUTDOWN");
+    qtest_wait_qemu(qts);
+    qtest_quit(qts);
+}
+
+static void test_paused_shutdown_exit_code(void)
+{
+    QTestState *qts;
+
+    if (!qtest_has_device("isa-debug-exit")) {
+        g_test_skip("isa-debug-exit unavailable");
+        return;
+    }
+    qts = qtest_init("-device isa-debug-exit -action shutdown=pause");
+
+    /* Writing zero requests exit status 1, but this action pauses. */
+    qtest_outb(qts, 0x501, 0);
+    qtest_qmp_eventwait(qts, "SHUTDOWN");
+    g_assert_true(qtest_probe_child(qts));
+    qtest_qmp_assert_success(qts, "{'execute':'quit'}");
+    qtest_wait_qemu(qts);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/pvpanic/panic", test_panic);
     qtest_add_func("/pvpanic/panic-nopause", test_panic_nopause);
     qtest_add_func("/pvpanic/pvshutdown", test_pvshutdown);
+    qtest_add_func("/pvpanic/exit-failure", test_panic_exit_failure);
+    qtest_add_func("/pvpanic/paused-shutdown-exit-code",
+                   test_paused_shutdown_exit_code);
 
     return g_test_run();
 }
