@@ -55,6 +55,96 @@ def configured_target_value(configure_args):
 
 
 class WhpIncrementalTests(unittest.TestCase):
+    def test_unchanged_portable_records_keep_mtime(self):
+        mod = load_portable_build()
+        with tempfile.TemporaryDirectory() as td:
+            build = pathlib.Path(td)
+            prefix = build / 'install'
+            args = ['--target-list=i386-softmmu']
+            mod.write_build_tree_owner(build)
+            mod.write_portable_config(build, prefix, args)
+            records = [build / '.whp-build-owner', build / '.whp-config']
+            for record in records:
+                os.utime(record, ns=(1_000_000_000, 1_000_000_000))
+            mod.write_build_tree_owner(build)
+            mod.write_portable_config(build, prefix, args)
+            for record in records:
+                self.assertEqual(record.stat().st_mtime_ns, 1_000_000_000)
+            mod.write_portable_config(build, prefix, ['--target-list=ppc-softmmu'])
+            self.assertIn('QEMU_TARGET_LIST=ppc-softmmu',
+                          records[1].read_text(encoding='utf-8'))
+            self.assertNotEqual(records[1].stat().st_mtime_ns, 1_000_000_000)
+
+    def test_unchanged_openbios_config_keeps_mtime(self):
+        script = ROOT / 'scripts/whp-build/configure-openbios.bash'
+        with tempfile.TemporaryDirectory() as td:
+            with temporary_environment({'BUILD_DIR': td, 'JOBS': '1'}):
+                subprocess.run(['bash', str(script)], check=True)
+                record = pathlib.Path(td) / '.whp-openbios-meson.env'
+                os.utime(record, ns=(1_000_000_000, 1_000_000_000))
+                subprocess.run(['bash', str(script)], check=True)
+                self.assertEqual(record.stat().st_mtime_ns, 1_000_000_000)
+                os.environ['JOBS'] = '2'
+                subprocess.run(['bash', str(script)], check=True)
+                self.assertIn('JOBS=2', record.read_text(encoding='utf-8'))
+                self.assertNotEqual(record.stat().st_mtime_ns, 1_000_000_000)
+
+    def test_ct1741_cache_reuses_valid_rom_and_invalidates_changes(self):
+        script = ROOT / 'scripts/meson-build-seabios.bash'
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            seabios = root / 'seabios'
+            dsp = seabios / 'firmware/ct1741'
+            dsp.mkdir(parents=True)
+            (seabios / 'Makefile').touch()
+            for name in ('Makefile', 'main.c', 'command.c', 'command.h'):
+                (dsp / name).write_text(name, encoding='utf-8')
+            calls = root / 'calls'
+            fake_make = root / 'make'
+            fake_make.write_text(
+                '#!/bin/sh\n'
+                'for arg; do case "$arg" in BUILD_DIR=*) work=${arg#*=};; esac; done\n'
+                'printf "build\\n" >> "$WHP_TEST_CALLS"\n'
+                'dd if=/dev/zero of="$work/ct1741.bin" bs=8192 count=1 2>/dev/null\n',
+                encoding='utf-8',
+            )
+            fake_make.chmod(0o755)
+            compiler = root / 'sdcc'
+            compiler.write_text('compiler identity', encoding='utf-8')
+            compiler.chmod(0o755)
+            config = root / 'seabios.env'
+            config.write_text(
+                f'SEABIOS_DIR="{seabios}"\n'
+                f'SEABIOS_BUILD_ROOT="{root}"\n'
+                'SEABIOS_CROSS_COMPILE=fake-\n'
+                f'MAKE_CMD="{fake_make}"\n',
+                encoding='utf-8',
+            )
+            output = root / 'seabios-ct1741.bin'
+            cmd = ['bash', str(script), str(config), '--ct1741',
+                   str(compiler), str(compiler), str(output)]
+            with temporary_environment({
+                'WHP_TEST_CALLS': str(calls), 'WHP_CT1741_FORCE_REBUILD': '0',
+            }):
+                subprocess.run(cmd, check=True)
+                self.assertEqual(output.stat().st_size, 8192)
+                os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+                subprocess.run(cmd, check=True)
+                self.assertEqual(calls.read_text().splitlines(), ['build'])
+                self.assertEqual(output.stat().st_mtime_ns, 1_000_000_000)
+                (dsp / 'command.h').write_text('changed', encoding='utf-8')
+                subprocess.run(cmd, check=True)
+                self.assertEqual(len(calls.read_text().splitlines()), 2)
+                output.write_bytes(b'corrupt')
+                subprocess.run(cmd, check=True)
+                self.assertEqual(len(calls.read_text().splitlines()), 3)
+                compiler.write_text('new compiler', encoding='utf-8')
+                subprocess.run(cmd, check=True)
+                self.assertEqual(len(calls.read_text().splitlines()), 4)
+                os.environ['WHP_CT1741_FORCE_REBUILD'] = '1'
+                subprocess.run(cmd, check=True)
+                self.assertEqual(len(calls.read_text().splitlines()), 5)
+
     def test_public_host_snapshot_prevents_portable_abi_drift(self):
         mod = load_portable_build()
         # Python's own platform report can differ under alternate launchers.

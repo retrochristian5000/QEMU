@@ -92,8 +92,32 @@ if [[ "$mode" == ct1741 ]]; then
         printf 'error: CT1741 firmware source is missing from SeaBIOS: %s\n' "$dsp_source" >&2
         exit 1
     }
-    # Use a fresh private output directory. MCU objects cannot leak across
-    # toolchains or into the x86 firmware build or provider checkout.
+    # Keep the separate MCU build, but reuse a validated identical ROM.
+    # Hash the precise inputs of the pinned standalone firmware Makefile.
+    source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
+    output="$output_dir/seabios-ct1741.bin"
+    cache="$output_dir/.whp-ct1741-output-cache"
+    signature="$({
+        for file in Makefile command.c command.h main.c; do
+            cksum "$dsp_source/$file" || exit 1
+        done
+        for tool in "$sdcc" "$makebin" "$MAKE_CMD"; do
+            tool_path="$(command -v "$tool")" || exit 1
+            cksum "$tool_path" || exit 1
+        done
+        cksum "$SOURCE_DIR/scripts/meson-build-seabios.bash" \
+            "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash" || exit 1
+        printf 'PATH=%s\nSDCC_HOME=%s\nSDCC_INCLUDE=%s\nSDCC_LIB=%s\n' \
+            "$PATH" "${SDCC_HOME:-}" "${SDCC_INCLUDE:-}" "${SDCC_LIB:-}"
+    } | cksum)" || exit 1
+    if [[ -f "$output" && "$(wc -c < "$output")" -eq 8192 ]] &&
+       whp_openbios_cache_is_fresh "$cache" "$output" "$signature" \
+           "${WHP_CT1741_FORCE_REBUILD:-0}"; then
+        printf 'CT1741 unchanged; reusing %s\n' "$output"
+        exit 0
+    fi
+
+    # On a cache miss use fresh private MCU objects, not x86 build state.
     work="$(mktemp -d "$output_dir/.ct1741.XXXXXX")"
     trap 'rm -rf -- "$work"' EXIT
     "$MAKE_CMD" -C "$dsp_source" "BUILD_DIR=$work" \
@@ -103,9 +127,10 @@ if [[ "$mode" == ct1741 ]]; then
         exit 1
     }
     chmod 0644 "$work/ct1741.bin"
-    if ! cmp -s "$work/ct1741.bin" "$output_dir/seabios-ct1741.bin"; then
-        mv -f "$work/ct1741.bin" "$output_dir/seabios-ct1741.bin"
+    if ! cmp -s "$work/ct1741.bin" "$output"; then
+        mv -f "$work/ct1741.bin" "$output"
     fi
+    whp_openbios_cache_write "$cache" "$output" "$signature"
     exit 0
 fi
 

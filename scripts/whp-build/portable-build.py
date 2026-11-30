@@ -646,7 +646,10 @@ def write_build_tree_owner(build_dir: pathlib.Path) -> None:
         handle.write(f'PROJECT_ID={PROJECT_ID}\n')
         handle.write(f'SOURCE_DIR={ROOT}\n')
         handle.write(f'HOST_TAG={host_build_tag()}\n')
-    os.replace(candidate, owner_file)
+    if owner_file.is_file() and candidate.read_bytes() == owner_file.read_bytes():
+        candidate.unlink()
+    else:
+        os.replace(candidate, owner_file)
 
 
 def write_portable_config(
@@ -671,7 +674,10 @@ def write_portable_config(
         handle.write(f'PREFIX={prefix}\n')
         handle.write(f'QEMU_TARGET_LIST={target_list}\n')
         handle.write(f'CONFIGURE_ARG={" ".join(configure_args)}\n')
-    os.replace(candidate, config_file)
+    if config_file.is_file() and candidate.read_bytes() == config_file.read_bytes():
+        candidate.unlink()
+    else:
+        os.replace(candidate, config_file)
 
 
 def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], List[str], List[str]]:

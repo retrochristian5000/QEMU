@@ -121,5 +121,9 @@ umask 077
     printf 'MAKE_CMD=%q\n' "$make_cmd"
     printf 'JOBS=%q\n' "$jobs"
 } > "$temporary"
-mv -f "$temporary" "$config"
+if [[ -f "$config" ]] && cmp -s "$temporary" "$config"; then
+    rm -f "$temporary"
+else
+    mv -f "$temporary" "$config"
+fi
 trap - EXIT
