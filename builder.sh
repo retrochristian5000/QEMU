@@ -43,8 +43,8 @@ unset whp_entry whp_entry_dir whp_depth whp_link
 if [ "${WHP_BUILD_ENTRY_NORMALIZED:-0}" != 1 ]; then
     exec "$script_dir/build.sh" "$@"
 fi
-script_name=${0##*/}
-bash_name=${script_name%.sh}.bash
+# The resolved checkout owns the backend; an external alias is not its name.
+bash_name=builder.bash
 
 # Only a leading compiler launcher is a cache wrapper. A flag or compiler
 # argument mentioning "sccache" is not evidence that CC/CXX is wrapped.
