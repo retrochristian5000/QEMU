@@ -278,14 +278,57 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("does not resolve to a QEMU checkout", result.stderr)
 
+    def test_macos_launcher_rejects_conflicting_shells(self):
+        checkout = self.directory / "checkout"
+        scripts = checkout / "scripts"
+        (scripts / "whp-build").mkdir(parents=True)
+        (checkout / "build.sh").touch()
+        (scripts / "whp-build/shell-functions.sh").touch()
+        fixture = scripts / "macos-builder.sh"
+        shutil.copyfile(ROOT / "scripts/macos-builder.sh", fixture)
+        env = dict(os.environ, WHP_BUILD_ENTRY_NORMALIZED="1",
+                   WHP_BUILD_BASH="/selected/bash", CONFIG_SHELL="/other/bash")
+        result = subprocess.run(
+            ["sh", str(fixture)], env=env, capture_output=True,
+            text=True, timeout=20, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("CONFIG_SHELL disagrees", result.stderr)
+
+    def test_builder_alias_keeps_canonical_backend(self):
+        checkout = self.directory / "checkout"
+        helpers = checkout / "scripts/whp-build"
+        helpers.mkdir(parents=True)
+        (checkout / "build.sh").touch()
+        fixture = checkout / "builder.sh"
+        shutil.copyfile(ROOT / "builder.sh", fixture)
+        (helpers / "shell-functions.sh").write_text(
+            'whp_exec_bash() { printf "%s\\n" "$@"; }\n', encoding="utf-8",
+        )
+        alias = self.directory / "different-name.sh"
+        alias.symlink_to(fixture)
+        env = dict(os.environ, WHP_BUILD_ENTRY_NORMALIZED="1",
+                   COMPILER_CACHE="none")
+        env.pop("WHP_COMPILER_CACHE_CMD", None)
+        result = subprocess.run(
+            ["sh", str(alias), "qemu-system-ppc"], env=env,
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-2:],
+                         [str(checkout / "builder.bash"), "qemu-system-ppc"])
+
     def test_macos_builder_uses_selected_xcrun(self):
         builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
         begin = builder.index("# Match the SDK resolver")
         end = builder.index("# build.sh normally supplies", begin)
         preflight = builder[begin:end]
+        policy_begin = SOURCE.index('for required in "${WHP_XCRUN_SEED:-xcrun}"')
+        policy_end = SOURCE.index("set_compiler_command()", policy_begin)
+        policy_preflight = SOURCE[policy_begin:policy_end]
         commands = self.directory / "bin"
         commands.mkdir()
-        for name in ("xcode-select", "awk", "grep", "sed", "mktemp",
+        for name in ("xcode-select", "awk", "grep", "sed", "uname", "mktemp",
                      "dirname", "basename", "mv", "ls", "selected-xcrun"):
             executable = commands / name
             executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -302,6 +345,13 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
                 self.assertEqual(result.returncode, expected, result.stderr)
                 if expected:
                     self.assertIn("required Apple build tool is missing", result.stderr)
+                policy = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-c", policy_preflight],
+                    env={"PATH": str(commands),
+                         "WHP_XCRUN_SEED": str(commands / name)},
+                    capture_output=True, text=True, timeout=20, check=False,
+                )
+                self.assertEqual(policy.returncode, expected, policy.stderr)
 
     def test_macos_policy_respects_selected_cxx_seed(self):
         begin = SOURCE.index('if [[ -z "${CXX_FOR_BUILD:-}" ]]; then')
