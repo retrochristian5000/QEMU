@@ -2,20 +2,31 @@
 
 set -euo pipefail
 
-# Resolve the entry script before deriving checkout-relative paths.
+# Anchor the full entry filename before following symlinks.
 macos_entry="${BASH_SOURCE[0]}"
 case "$macos_entry" in
     */*) ;;
     *)
-        if [ -f "$macos_entry" ]; then
-            macos_entry=./$macos_entry
-        else
-            macos_entry=$(command -v "$macos_entry") || exit 1
+        if [ ! -f "$macos_entry" ]; then
+            macos_entry=$(command -v "$macos_entry") || {
+                printf 'error: cannot locate macOS builder entry: %s\n' "${BASH_SOURCE[0]}" >&2
+                exit 1
+            }
         fi
         ;;
 esac
+case "$macos_entry" in
+    /*) ;;
+    *) macos_entry="$(pwd -P)/$macos_entry" ;;
+esac
 macos_entry_depth=0
-while [ -L "$macos_entry" ]; do
+while :; do
+    macos_entry_dir=${macos_entry%/*}
+    [ -n "$macos_entry_dir" ] || macos_entry_dir=/
+    macos_entry_name=${macos_entry##*/}
+    macos_entry_dir=$(CDPATH= cd -P -- "$macos_entry_dir" && pwd -P) || exit 1
+    macos_entry="${macos_entry_dir%/}/$macos_entry_name"
+    [ -L "$macos_entry" ] || break
     macos_entry_depth=$((macos_entry_depth + 1))
     if [ "$macos_entry_depth" -gt 16 ]; then
         printf 'error: macOS builder entry symlink loop: %s\n' "$macos_entry" >&2
@@ -24,16 +35,12 @@ while [ -L "$macos_entry" ]; do
     macos_link=$(readlink "$macos_entry") || exit 1
     case "$macos_link" in
         /*) macos_entry=$macos_link ;;
-        *) macos_entry=${macos_entry%/*}/$macos_link ;;
+        *) macos_entry="${macos_entry_dir%/}/$macos_link" ;;
     esac
 done
-case "$macos_entry" in
-    */*) macos_entry_dir=${macos_entry%/*}; [ -n "$macos_entry_dir" ] || macos_entry_dir=/ ;;
-    *) macos_entry_dir=. ;;
-esac
-SCRIPT_DIR=$(CDPATH= cd -P -- "$macos_entry_dir" && pwd -P) || exit 1
+SCRIPT_DIR=$macos_entry_dir
 SOURCE_DIR=$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P) || exit 1
-unset macos_entry macos_entry_dir macos_entry_depth macos_link
+unset macos_entry macos_entry_dir macos_entry_name macos_entry_depth macos_link
 if [ "$SCRIPT_DIR" != "$SOURCE_DIR/scripts" ] ||
    [ ! -f "$SOURCE_DIR/build.sh" ] ||
    [ ! -f "$SCRIPT_DIR/whp-build/shell-functions.sh" ]; then
