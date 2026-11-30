@@ -50,13 +50,24 @@ apple_ld_identity()
     banner=$(LC_ALL=C "$candidate" -v 2>&1) || exit 1
     first=${banner%%'
 '*}
-    case "$first" in
-        '@(#)PROGRAM:ld PROJECT:ld-'[0-9]*|\
-        '@(#)PROGRAM:ld PROJECT:ld64-'[0-9]*|\
-        '@(#)PROGRAM:ld-classic PROJECT:ld64-'[0-9]*)
-            printf '%s\n' "$first" ;;
+    # Apple ld and ld-classic use different whitespace and may append
+    # build metadata. Parse the first two fields without pathname expansion.
+    set -f
+    IFS=' 	'
+    set -- $first
+    [ "$#" -ge 2 ] || exit 1
+    case "$1:$2" in
+        '@(#)PROGRAM:ld:PROJECT:ld-'[0-9]*|\
+        '@(#)PROGRAM:ld:PROJECT:ld64-'[0-9]*|\
+        '@(#)PROGRAM:ld-classic:PROJECT:ld64-'[0-9]*)
+            version=${2#PROJECT:ld-}
+            version=${version#PROJECT:ld64-} ;;
         *) exit 1 ;;
     esac
+    case "$version" in
+        *[!0-9.]*|.*|*.|*..*) exit 1 ;;
+    esac
+    printf '%s\n' "$first"
 )
 
 select_apple_ld()
@@ -77,20 +88,25 @@ select_apple_ld()
         candidate=$(whp_apple_find_tool ld system) || exit 1
     fi
 
-    if ! apple_ld_identity "$candidate" >/dev/null; then
+    if ! identity=$(apple_ld_identity "$candidate"); then
         printf 'error: selected linker is not an Apple Mach-O linker: %s\n' "$candidate" >&2
         exit 1
     fi
     if [ "$probe" = yes ]; then
         # Reuse the generic seed's native object/link check. Never admit an
         # unrelated LD_FOR_BUILD or turn the optional seed into target LD.
-        if ! WHP_LD_SEED="$candidate" LD_FOR_BUILD= \
-            /bin/sh "$root/seeds/ld.sh" --print-ld >/dev/null; then
+        if ! validated=$(WHP_LD_SEED="$candidate" LD_FOR_BUILD= \
+            /bin/sh "$root/seeds/ld.sh" --print-ld) ||
+            [ "$validated" != "$candidate" ]; then
             printf 'error: Apple linker failed native relocatable link probe: %s\n' "$candidate" >&2
             exit 1
         fi
     fi
-    printf '%s\n' "$candidate"
+    if [ "${report:-no}" = yes ]; then
+        printf 'WHP Apple linker seed: %s (%s)\n' "$candidate" "$identity"
+    else
+        printf '%s\n' "$candidate"
+    fi
 )
 
 case "${1:-}" in
@@ -99,9 +115,8 @@ case "${1:-}" in
         select_apple_ld ;;
     --check)
         probe=yes
-        selected=$(select_apple_ld) || exit 1
-        printf 'WHP Apple linker seed: %s (%s)\n' \
-            "$selected" "$(apple_ld_identity "$selected")" ;;
+        report=yes
+        select_apple_ld ;;
     *)
         # Keep identity validation, but do not compile a new smoke object on
         # each link. Forward the caller's arguments unchanged.
