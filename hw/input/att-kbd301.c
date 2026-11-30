@@ -267,6 +267,8 @@ static void att_kbd301_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, att_kbd301_reset);
     dc->hotpluggable = false;
     device_class_set_props(dc, att_kbd301_properties);
+    object_class_property_set_description(klass, "io",
+        "Enable experimental guest I/O; otherwise attach only");
     object_class_property_add_str(klass, "active-controller",
                                   att_kbd301_active_controller, NULL);
     set_bit(DEVICE_CATEGORY_INPUT, dc->categories);
