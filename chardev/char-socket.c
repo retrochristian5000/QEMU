@@ -1234,6 +1234,11 @@ static int qmp_chardev_open_socket_server(Chardev *chr,
 
     qapi_free_SocketAddress(s->addr);
     s->addr = qio_net_listener_get_local_address(s->listener, 0, errp);
+    if (!s->addr) {
+        object_unref(OBJECT(s->listener));
+        s->listener = NULL;
+        return -1;
+    }
 
 skip_listen:
     if (is_waitconnect) {
@@ -1530,7 +1535,7 @@ char_socket_get_addr(Object *obj, Visitor *v, const char *name,
     SocketChardev *s = SOCKET_CHARDEV(obj);
 
     if (!s->addr) {
-        error_setg(errp, "socket not connected");
+        error_setg(errp, "socket address not configured");
         return;
     }
     visit_type_SocketAddress(v, name, &s->addr, errp);
@@ -1576,6 +1581,8 @@ static void char_socket_class_init(ObjectClass *oc, const void *data)
     object_class_property_add(oc, "addr", "SocketAddress",
                               char_socket_get_addr, NULL,
                               NULL, NULL);
+    object_class_property_set_description(oc, "addr",
+        "Configured socket endpoint, or bound listener address");
 
     object_class_property_add_bool(oc, "connected", char_socket_get_connected,
                                    NULL);
