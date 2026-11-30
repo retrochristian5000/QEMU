@@ -157,6 +157,27 @@ class WhpConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.validate_value(mod.OPTION_BY_KEY['WHP_MESON_PROVIDER'], 'system')
 
+    def test_optional_warning_and_dtc_policies_preserve_explicit_auto(self):
+        mod = load_module()
+        for key, default in (('QEMU_WERROR', 'y'),
+                             ('WHP_DTC_FETCH_MISSING', 'n')):
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual(option.kind, 'choice')
+            self.assertEqual(option.default, default)
+            self.assertEqual(option.choices, ('auto', 'y', 'n'))
+            for state, expected in (('auto', 'auto'), ('y', '1'), ('n', '0')):
+                values = mod.default_values()
+                values[key] = state
+                with tempfile.TemporaryDirectory() as td:
+                    path = pathlib.Path(td) / '.whpconfig'
+                    mod.save_config(path, mod.ConfigState(values))
+                    loaded = mod.load_config(path)
+                    self.assertEqual(loaded.values[key], state)
+                    self.assertIn(f"{key}='{expected}'",
+                                  mod.shell_assignments(loaded, {}))
+                    self.assertNotIn(f"{key}=",
+                                     mod.shell_assignments(loaded, {key: '0'}))
+
     def test_dependency_download_policy(self):
         mod = load_module()
         values = mod.default_values()

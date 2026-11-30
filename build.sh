@@ -790,6 +790,16 @@ whp_prepare_git_dependent_cache()
 # disabled libfdt provider never needs the internal DTC checkout.
 QEMU_DOWNLOAD_DEPENDENCIES=$(whp_require_binary_switch QEMU_DOWNLOAD_DEPENDENCIES "${QEMU_DOWNLOAD_DEPENDENCIES:-1}") || exit 1
 export QEMU_DOWNLOAD_DEPENDENCIES
+# Auto prefetch is limited to an explicitly selected internal provider.
+# It cannot grant download permission or trigger speculative DTC checkout.
+if [ "${WHP_DTC_FETCH_MISSING:-0}" = auto ]; then
+    if [ "${QEMU_FDT_MODE:-auto}" = internal ] &&
+       [ "$QEMU_DOWNLOAD_DEPENDENCIES" = 1 ]; then
+        WHP_DTC_FETCH_MISSING=1
+    else
+        WHP_DTC_FETCH_MISSING=0
+    fi
+fi
 WHP_DTC_FETCH_MISSING=$(whp_require_binary_switch WHP_DTC_FETCH_MISSING "${WHP_DTC_FETCH_MISSING:-0}") || exit 1
 export WHP_DTC_FETCH_MISSING
 if [ "$QEMU_DOWNLOAD_DEPENDENCIES" = 1 ] &&

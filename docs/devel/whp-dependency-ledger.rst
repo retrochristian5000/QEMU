@@ -4123,8 +4123,12 @@ In ``menuconfig``, ``QEMU libfdt provider`` maps to Meson's existing
 ``fdt`` option (``auto``, ``system``, ``internal``, ``enabled``,
 or ``disabled``).  The default is ``auto``, preserving native QEMU
 dependency selection.  The separate ``Prefetch missing pinned DTC checkout``
-switch maps to ``WHP_DTC_FETCH_MISSING=1`` and opts into the existing
-pre-Meson ``--fetch-missing`` helper; by default DTC remains Meson-lazy.
+choice maps ``y`` to ``WHP_DTC_FETCH_MISSING=1`` and opts into the existing
+pre-Meson ``--fetch-missing`` helper; by default (``n``) DTC remains
+Meson-lazy. ``auto`` resolves to prefetch only with an explicit internal
+libfdt provider and downloads enabled. The warning-as-error menu also
+accepts ``auto`` to defer to QEMU configure instead of forcing either
+``--enable-werror`` or ``--disable-werror``; its default remains ``y``.
 With downloads disabled, prefetch cannot obtain an absent pinned commit.
 Neither choice rewrites ``dtc.wrap``, switches a development branch, or
 cleans the incremental build directory.

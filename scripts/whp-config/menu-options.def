@@ -47,12 +47,12 @@ BOOTSTRAP_MOLD|Host features|Managed mold bootstrap/use (Bash runner)|choice|aut
 QEMU_DOWNLOAD_DEPENDENCIES|Host features|Allow QEMU configure/Meson dependency downloads|bool|y||
 WHP_MESON_PROVIDER|Host features|QEMU Meson provider|choice|fork|venv,fork|
 QEMU_FDT_MODE|Host features|QEMU libfdt provider|choice|auto|auto,system,internal,enabled,disabled|
-WHP_DTC_FETCH_MISSING|Host features|Prefetch missing pinned DTC checkout|bool|n||
+WHP_DTC_FETCH_MISSING|Host features|Prefetch missing pinned DTC checkout|choice|n|auto,y,n|
 MACOS_ENABLE_COCOA|Host features|Cocoa|choice|auto|auto,y,n|
 MACOS_ENABLE_COREAUDIO|Host features|CoreAudio|choice|auto|auto,y,n|
 MACOS_ENABLE_GTK|Host features|GTK|choice|auto|auto,y,n|
 MACOS_ENABLE_PA|Host features|PulseAudio|choice|auto|auto,y,n|
-QEMU_WERROR|Diagnostics|Treat compiler warnings as errors|bool|y||
+QEMU_WERROR|Diagnostics|Treat compiler warnings as errors|choice|y|auto,y,n|
 QEMU_ASAN|Diagnostics|AddressSanitizer|bool|n||
 QEMU_UBSAN|Diagnostics|UndefinedBehaviorSanitizer|bool|n||
 QEMU_TSAN|Diagnostics|ThreadSanitizer|bool|n||

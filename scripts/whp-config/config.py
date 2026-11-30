@@ -152,12 +152,12 @@ OPTIONS = (
            'Allow QEMU configure/Meson dependency downloads', 'bool', 'y'),
     Option('WHP_MESON_PROVIDER', 'Host features', 'QEMU Meson provider', 'choice', 'fork', ('venv', 'fork')),
     Option('QEMU_FDT_MODE', 'Host features', 'QEMU libfdt provider', 'choice', 'auto', ('auto', 'system', 'internal', 'enabled', 'disabled')),
-    Option('WHP_DTC_FETCH_MISSING', 'Host features', 'Prefetch missing pinned DTC checkout', 'bool', 'n'),
+    Option('WHP_DTC_FETCH_MISSING', 'Host features', 'Prefetch missing pinned DTC checkout', 'choice', 'n', ('auto', 'y', 'n')),
     Option('MACOS_ENABLE_COCOA', 'Host features', 'Cocoa', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('MACOS_ENABLE_COREAUDIO', 'Host features', 'CoreAudio', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('MACOS_ENABLE_GTK', 'Host features', 'GTK', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('MACOS_ENABLE_PA', 'Host features', 'PulseAudio', 'choice', 'auto', ('auto', 'y', 'n')),
-    Option('QEMU_WERROR', 'Diagnostics', 'Treat compiler warnings as errors', 'bool', 'y'),
+    Option('QEMU_WERROR', 'Diagnostics', 'Treat compiler warnings as errors', 'choice', 'y', ('auto', 'y', 'n')),
     Option('QEMU_ASAN', 'Diagnostics', 'AddressSanitizer', 'bool', 'n'),
     Option('QEMU_UBSAN', 'Diagnostics', 'UndefinedBehaviorSanitizer', 'bool', 'n'),
     Option('QEMU_TSAN', 'Diagnostics', 'ThreadSanitizer', 'bool', 'n'),
@@ -199,6 +199,8 @@ PORTABLE_BOOL_KEYS = {option.key for option in OPTIONS if option.kind == 'bool'}
 RAW_CONFIG_KEYS = {'CONFIG_MAC_NEWWORLD', 'CONFIG_MAC_OLDWORLD'}
 SHELL_BOOL_KEYS = PORTABLE_BOOL_KEYS - RAW_CONFIG_KEYS
 SHELL_TRI_STATE_KEYS = {
+    'QEMU_WERROR',
+    'WHP_DTC_FETCH_MISSING',
     'NATIVE_LLVM_PCH',
     'NATIVE_LLVM_ENABLE_LLDB',
     'NATIVE_LLVM_VALIDATE_ASAN',
@@ -483,9 +485,11 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
         if key in environ:
             continue
         value = state.values[key]
-        if value == 'auto':
+        # These settings have non-auto defaults in the build adapters.
+        # Preserve an explicit auto rather than silently restoring the default.
+        if value == 'auto' and key not in ('QEMU_WERROR', 'WHP_DTC_FETCH_MISSING'):
             continue
-        if key in SHELL_BOOL_KEYS or key in SHELL_TRI_STATE_KEYS:
+        if value != 'auto' and (key in SHELL_BOOL_KEYS or key in SHELL_TRI_STATE_KEYS):
             value = '1' if value == 'y' else '0'
         quoted = "'" + value.replace("'", "'\"'\"'") + "'"
         lines.append(f'{key}={quoted}')

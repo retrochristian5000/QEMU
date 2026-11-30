@@ -89,6 +89,13 @@ def resolved_values() -> Dict[str, str]:
                 raw = 'manual'
             mod.validate_value(option, raw)
             values[option.key] = raw
+    # Match the Bash entry: auto prefetch only for explicit internal libfdt
+    # with downloads permitted. Keep the stored menu value unchanged.
+    if values['WHP_DTC_FETCH_MISSING'] == 'auto':
+        values['WHP_DTC_FETCH_MISSING'] = (
+            'y' if values['QEMU_FDT_MODE'] == 'internal' and
+            values['QEMU_DOWNLOAD_DEPENDENCIES'] == 'y' else 'n'
+        )
     # Convert user policy to the internal Meson stage only in the adapter.
     if values['QEMU_HOST_PGO'] == 'on':
         values['QEMU_HOST_PGO'] = 'use'

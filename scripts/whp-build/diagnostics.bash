@@ -8,8 +8,9 @@ whp_apply_qemu_diagnostics()
     QEMU_UBSAN="${QEMU_UBSAN:-0}"
     QEMU_TSAN="${QEMU_TSAN:-0}"
 
+    whp_require_tristate_values QEMU_WERROR || return 1
     whp_require_boolean_values \
-        QEMU_WERROR QEMU_ASAN QEMU_UBSAN QEMU_TSAN || return 1
+        QEMU_ASAN QEMU_UBSAN QEMU_TSAN || return 1
 
     if [[ "$QEMU_TSAN" == 1 &&
           ( "$QEMU_ASAN" == 1 || "$QEMU_UBSAN" == 1 ) ]]; then
