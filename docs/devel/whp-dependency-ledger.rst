@@ -2451,7 +2451,12 @@ policy. It is not a request to install every tool or library listed below.
 
 * **macOS-only tool-dispatch seed:** ``seeds/xcrun.sh`` verifies that
   the selected Apple ``xcrun`` resolves both the macOS SDK and a native
-  Clang executable. ``build.sh`` selects it once before the Apple SDK
+  Clang executable within the selected developer root. Admission uses
+  ``--no-cache``, validates SDK headers and explicit SDKROOT, and rejects
+  compiler symlinks escaping Xcode/CLT. A broken system dispatcher does
+  not fall back to PATH. Ordinary invocation preserves xcrun arguments,
+  exit status and caching. See https://keith.github.io/xcode-man-pages/xcrun.1.html.
+  ``build.sh`` selects it once before the Apple SDK
   and host compiler; the shared developer-tool resolver honors
   ``WHP_XCRUN_SEED`` instead of independently choosing a different
   dispatcher. On non-Darwin systems ``--check`` reports not applicable,

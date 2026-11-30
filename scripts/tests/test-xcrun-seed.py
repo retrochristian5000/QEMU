@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Hermetic xcrun admission and dispatch tests on Linux or macOS."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SEED = ROOT / "seeds/xcrun.sh"
+
+
+class XcrunSeedTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.app = self.root / "Xcode Test.app"
+        self.dev = self.app / "Contents/Developer"
+        self.sdk = self.dev / "SDKs/MacOSX27.3.sdk"
+        self.clang = self.dev / "usr/bin/clang"
+        self.make_sdk(self.sdk)
+        self.clang.parent.mkdir(parents=True)
+        self.executable(self.clang, "#!/bin/sh\nexit 0\n")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.executable(self.bin / "uname",
+                        '#!/bin/sh\nprintf "%s\\n" "$TEST_KERNEL"\n')
+        self.dispatcher = self.bin / "xcrun"
+        self.executable(self.dispatcher, """#!/bin/sh
+case "$1" in
+    --whp-xcrun-adapter-probe) exit 1 ;;
+    --no-cache)
+        printf '%s\\n' "$*" >> "$TEST_LOG"
+        [ "$DEVELOPER_DIR" = "$TEST_DEVELOPER" ] || exit 2
+        [ "$2" = --sdk ] || exit 2
+        case "$4" in
+            --show-sdk-path) printf '%s\\n' "$TEST_SDK" ;;
+            --find) [ "$5" = clang ] || exit 2; printf '%s\\n' "$TEST_CLANG" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) printf '%s\\n' "$@"; exit 37 ;;
+esac
+""")
+        self.log = self.root / "calls"
+        self.env = os.environ.copy()
+        self.env.pop("SDKROOT", None)
+        self.env.update({
+            "PATH": str(self.bin) + os.pathsep + os.defpath,
+            "WHP_XCRUN_SEED": str(self.dispatcher),
+            "DEVELOPER_DIR": str(self.app),
+            "TEST_DEVELOPER": str(self.dev),
+            "TEST_SDK": str(self.sdk),
+            "TEST_CLANG": str(self.clang),
+            "TEST_KERNEL": "Darwin",
+            "TEST_LOG": str(self.log),
+        })
+
+    def executable(self, path, content):
+        path.write_text(content, encoding="utf-8")
+        path.chmod(0o755)
+
+    def make_sdk(self, sdk):
+        for header in ("stdio.h", "stdlib.h", "unistd.h",
+                       "sys/types.h", "TargetConditionals.h"):
+            path = sdk / "usr/include" / header
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+    def run_seed(self, *args, **overrides):
+        return subprocess.run(
+            ["/bin/sh", str(SEED), *args], env=dict(self.env, **overrides),
+            text=True, capture_output=True, timeout=15,
+        )
+
+    def test_admission_uses_normalized_root_and_same_sdk(self):
+        result = self.run_seed("--print-seed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.dispatcher))
+        self.assertEqual(self.log.read_text().splitlines(), [
+            "--no-cache --sdk macosx --show-sdk-path",
+            f"--no-cache --sdk {self.sdk} --find clang",
+        ])
+
+    def test_explicit_sdk_must_be_honored(self):
+        older = self.dev / "SDKs/MacOSX27.2.sdk"
+        self.make_sdk(older)
+        result = self.run_seed("--check", SDKROOT=str(older))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not honor selected SDK", result.stderr)
+        result = self.run_seed("--check", SDKROOT=str(older), TEST_SDK=str(older))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_foreign_sdk_and_incomplete_sdk(self):
+        foreign = self.root / "CLT/SDKs/MacOSX.sdk"
+        self.make_sdk(foreign)
+        self.assertNotEqual(self.run_seed("--check", TEST_SDK=str(foreign)).returncode, 0)
+        (self.sdk / "usr/include/stdio.h").unlink()
+        result = self.run_seed("--check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing system header stdio.h", result.stderr)
+
+    def test_foreign_clang_and_symlink_escape(self):
+        foreign = self.root / "clang"
+        self.executable(foreign, "#!/bin/sh\nexit 0\n")
+        self.assertNotEqual(self.run_seed("--check", TEST_CLANG=str(foreign)).returncode, 0)
+        self.clang.unlink()
+        self.clang.symlink_to(foreign)
+        self.assertNotEqual(self.run_seed("--check").returncode, 0)
+
+    def test_foreign_platform_and_missing_root(self):
+        foreign = self.dev / "Platforms/iPhoneOS.platform/Developer/SDKs/MacOSX.sdk"
+        self.make_sdk(foreign)
+        self.assertNotEqual(self.run_seed("--check", TEST_SDK=str(foreign)).returncode, 0)
+        result = self.run_seed("--check", DEVELOPER_DIR=str(self.root / "missing.app"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("selected Apple developer directory does not exist", result.stderr)
+
+    def test_dispatch_preserves_arguments_and_exit_status(self):
+        result = self.run_seed("--sdk", "iphoneos", "clang", "file name.c")
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["--sdk", "iphoneos", "clang", "file name.c"])
+        self.assertFalse(self.log.exists())
+
+    def test_non_darwin_and_self_reference(self):
+        result = self.run_seed("--check", TEST_KERNEL="Linux")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not applicable", result.stdout)
+        self.assertNotEqual(self.run_seed("--print-seed", TEST_KERNEL="Linux").returncode, 0)
+        self.assertNotEqual(self.run_seed("--check", WHP_XCRUN_SEED=str(SEED)).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

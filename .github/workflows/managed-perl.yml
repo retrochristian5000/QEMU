@@ -12,6 +12,7 @@ on:
       - 'scripts/tests/test-ar-seed.sh'
       - 'scripts/tests/test-ranlib-seed.sh'
       - 'seeds/xcrun.sh'
+      - 'scripts/tests/test-xcrun-seed.py'
       - 'scripts/whp-build/macos-developer-tools.sh'
       - 'build.sh'
       - 'scripts/ensure-perl.py'
@@ -37,6 +38,7 @@ on:
       - 'scripts/tests/test-ar-seed.sh'
       - 'scripts/tests/test-ranlib-seed.sh'
       - 'seeds/xcrun.sh'
+      - 'scripts/tests/test-xcrun-seed.py'
       - 'scripts/whp-build/macos-developer-tools.sh'
       - 'build.sh'
       - 'scripts/ensure-perl.py'
@@ -76,6 +78,7 @@ jobs:
           python3 scripts/tests/test-perl-core-headers.py -v
           python3 scripts/tests/test-perl-configure-unattended.py
           sh -n seeds/xcrun.sh
+          python3 scripts/tests/test-xcrun-seed.py -v
           if [ "$(uname -s)" = Darwin ]; then
             sh seeds/xcrun.sh --check
             if WHP_XCRUN_SEED=/bin/false sh seeds/xcrun.sh --check; then
