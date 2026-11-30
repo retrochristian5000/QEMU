@@ -71,7 +71,8 @@ whp_macos_arm64e_auto_linker_ready()
        -x "$NATIVE_LLVM_DIR/bin/llvm-objdump" ]] || return 1
 
     local probe_script
-    probe_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/whp-build/arm64e-lld-probe.bash"
+    probe_script="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || return 1
+    probe_script="$probe_script/whp-build/arm64e-lld-probe.bash"
     "${BASH:-bash}" "$probe_script" "$1" "$2" "$3" "$LD" \
         "$NATIVE_LLVM_DIR/bin/llvm-objdump" >/dev/null 2>&1
 }
@@ -248,7 +249,8 @@ whp_macos_audit_linker_driver_flags()
     # versioned arm64e chained fixups, not merely link main().
     if [[ "$linker_kind" == lld && "${WHP_MACOS_ARCH:-auto}" == arm64e ]]; then
         local probe_script
-        probe_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/whp-build/arm64e-lld-probe.bash"
+        probe_script="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || return 1
+        probe_script="$probe_script/whp-build/arm64e-lld-probe.bash"
         if ! "$BASH" "$probe_script" "$CC" "$SDKROOT" \
                 "$MACOSX_DEPLOYMENT_TARGET" "$LD" \
                 "$NATIVE_LLVM_DIR/bin/llvm-objdump"; then
