@@ -156,8 +156,8 @@ sanitize_macos_build_environment()
                 export HOMEBREW_PREFIX
                 whp_remove_path_entry "$HOMEBREW_PREFIX/bin"
                 whp_remove_path_entry "$HOMEBREW_PREFIX/sbin"
-                whp_append_colon_path PATH "$HOMEBREW_PREFIX/sbin"
-                whp_append_colon_path PATH "$HOMEBREW_PREFIX/bin"
+                whp_publish_tool_path "$HOMEBREW_PREFIX/sbin" || return 1
+                whp_publish_tool_path "$HOMEBREW_PREFIX/bin" || return 1
                 ;;
         esac
     fi
