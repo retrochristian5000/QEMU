@@ -69,11 +69,21 @@ select_cc()
 
 select_cc_for_build()
 {
-    whp_cc_session_lookup || select_cc
+    if compiler=$(whp_cc_session_lookup); then
+        # A cached executable admission does not authorize a changed SDK.
+        # Real compile calls also validate the SDK before dispatch.
+        if [ "${1:-}" = --print ] &&
+           [ -n "${WHP_PINNED_MACOS_SDKROOT:-}" ]; then
+            whp_native_sdkroot >/dev/null || return 1
+        fi
+        printf '%s\n' "$compiler"
+    else
+        select_cc
+    fi
 }
 
 case "${1:-}" in
-    --print-cc|--print-seed) select_cc_for_build; exit $? ;;
+    --print-cc|--print-seed) select_cc_for_build --print; exit $? ;;
     --check)
         compiler=$(select_cc) || exit 1
         identity=$(whp_native_compiler_identity "$compiler" c)

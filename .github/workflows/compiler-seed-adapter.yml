@@ -38,6 +38,9 @@ on:
       - 'scripts/tests/test-macos-developer-tools.bash'
       - 'seeds/cxx.sh'
       - 'scripts/whp-build/compiler-seed-common.sh'
+      - 'scripts/whp-build/compiler-seed-session.sh'
+      - 'scripts/tests/test-compiler-seed-session.sh'
+      - 'scripts/tests/test-xcrun-seed.py'
       - 'seeds/ld.sh'
       - 'seeds/Appleld.sh'
       - 'scripts/tests/test-Appleld-seed.py'
@@ -104,6 +107,9 @@ on:
       - 'scripts/tests/test-macos-developer-tools.bash'
       - 'seeds/cxx.sh'
       - 'scripts/whp-build/compiler-seed-common.sh'
+      - 'scripts/whp-build/compiler-seed-session.sh'
+      - 'scripts/tests/test-compiler-seed-session.sh'
+      - 'scripts/tests/test-xcrun-seed.py'
       - 'seeds/ld.sh'
       - 'seeds/Appleld.sh'
       - 'scripts/tests/test-Appleld-seed.py'
@@ -152,6 +158,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify native compiler admission cache and pinned SDK
+        run: |
+          /bin/sh -n scripts/whp-build/compiler-seed-session.sh
+          /bin/sh scripts/tests/test-compiler-seed-session.sh
+          python3 scripts/tests/test-xcrun-seed.py
 
       - name: Verify macOS product-version seed
         run: |

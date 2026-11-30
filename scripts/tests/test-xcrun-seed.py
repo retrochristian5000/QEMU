@@ -40,6 +40,12 @@ case "$1" in
             --find) [ "$5" = clang ] || exit 2; printf '%s\\n' "$TEST_CLANG" ;;
             *) exit 2 ;;
         esac ;;
+    --sdk)
+        case "$3" in
+            --show-sdk-version) printf '%s\\n' "${TEST_SDK_VERSION:-27.3 beta 2}" ;;
+            --show-sdk-build-version) printf '%s\\n' "${TEST_SDK_BUILD:-28C123b}" ;;
+            *) printf '%s\\n' "$@"; exit 37 ;;
+        esac ;;
     *) printf '%s\\n' "$@"; exit 37 ;;
 esac
 """)
@@ -122,6 +128,28 @@ esac
         self.assertEqual(result.returncode, 37, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["--sdk", "iphoneos", "clang", "file name.c"])
         self.assertFalse(self.log.exists())
+
+    def test_shared_compiler_sdk_identity(self):
+        helper = ROOT / "scripts/whp-build/compiler-seed-common.sh"
+        env = dict(self.env, SDKROOT=str(self.sdk),
+                   WHP_PINNED_MACOS_SDKROOT=str(self.sdk),
+                   WHP_PINNED_MACOS_DEVELOPER_DIR=str(self.dev),
+                   WHP_PINNED_MACOS_SDK_VERSION="27.3",
+                   WHP_PINNED_MACOS_SDK_VERSION_RAW="27.3 beta 2",
+                   WHP_PINNED_MACOS_SDK_BUILD_VERSION="28C123b")
+        command = ["/bin/sh", "-c",
+                   'seed_root=$1; . "$2"; whp_native_sdkroot',
+                   "sh", str(ROOT), str(helper)]
+        good = subprocess.run(command, env=env, text=True, capture_output=True,
+                              timeout=15)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertEqual(good.stdout.strip(), str(self.sdk))
+        for change in ({"TEST_SDK_VERSION": "27.3 rc 1"},
+                       {"TEST_SDK_BUILD": "28C124c"}):
+            bad = subprocess.run(command, env=dict(env, **change),
+                                 text=True, capture_output=True, timeout=15)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("SDK identity changed", bad.stderr)
 
     def test_non_darwin_and_self_reference(self):
         result = self.run_seed("--check", TEST_KERNEL="Linux")

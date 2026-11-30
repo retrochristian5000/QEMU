@@ -15,9 +15,21 @@ whp_cc_session_context()
     done
     # The probe sanitizes target flags; retain the environment which may
     # change the native compiler, SDK, linker or its default configuration.
-    printf '%s\n' "${PATH:-}" "${SDKROOT:-}" "${DEVELOPER_DIR:-}" \
+    LC_ALL=C
+    export LC_ALL
+    # Length framing prevents ambiguous contexts when values contain newlines.
+    for value in "${PATH:-}" "${SDKROOT:-}" "${DEVELOPER_DIR:-}" \
         "${WHP_XCRUN_SEED:-}" "${WHP_CLANG_SEED:-}" "${HOME:-}" \
-        "${MACOSX_DEPLOYMENT_TARGET:-}" "${WHP_NATIVE_ARCH:-}"
+        "${MACOSX_DEPLOYMENT_TARGET:-}" "${WHP_NATIVE_ARCH:-}" \
+        "${MACOS_SDK_VERSION:-}" "${MACOS_SDK_VERSION_RAW:-}" \
+        "${MACOS_SDK_BUILD_VERSION:-}" "${WHP_PINNED_MACOS_SDKROOT:-}" \
+        "${WHP_PINNED_MACOS_SDK_VERSION:-}" "${WHP_PINNED_MACOS_SDK_VERSION_RAW:-}" \
+        "${WHP_PINNED_MACOS_SDK_BUILD_VERSION:-}" "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" \
+        "${WHP_SW_VERS_SEED:-}" "${WHP_MACOS_HOST_PRODUCT_VERSION:-}" \
+        "${WHP_MACOS_HOST_BUILD_VERSION:-}" "${CLANG_CONFIG_FILE_SYSTEM_DIR:-}" \
+        "${CLANG_CONFIG_FILE_USER_DIR:-}"; do
+        printf '%s:%s\n' "${#value}" "$value"
+    done
 )
 
 whp_cc_session_fingerprint()

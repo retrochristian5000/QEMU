@@ -47,6 +47,27 @@ reject()
 (PATH=/usr/bin:/bin:; reject 'trailing empty PATH element')
 (HOME="$scratch/other-home"; reject 'HOME')
 (WHP_CLANG_SEED="$scratch/other-clang"; reject 'Clang selection')
+(MACOS_SDK_VERSION=27.3; reject 'numeric SDK version')
+(MACOS_SDK_VERSION_RAW='27.3 beta 2'; reject 'SDK prerelease label')
+(MACOS_SDK_BUILD_VERSION=28C123b; reject 'SDK build version')
+(WHP_PINNED_MACOS_SDK_VERSION_RAW='27.3 rc 1'; reject 'pinned SDK label')
+(WHP_PINNED_MACOS_SDK_BUILD_VERSION=28C124c; reject 'pinned SDK build')
+(WHP_MACOS_HOST_PRODUCT_VERSION=27.3; reject 'host product version')
+(WHP_MACOS_HOST_BUILD_VERSION=28C123b; reject 'host build version')
+(CLANG_CONFIG_FILE_USER_DIR="$scratch/config"; reject 'compiler configuration directory')
+
+# Two contexts with the same newline-separated values must not alias.
+(
+    SDKROOT='a
+b'
+    DEVELOPER_DIR=c
+    first=$(whp_cc_session_context)
+    SDKROOT=a
+    DEVELOPER_DIR='b
+c'
+    second=$(whp_cc_session_context)
+    [ "$first" != "$second" ]
+)
 (whp_cc_session_clear; reject 'cleared session')
 
 # Replacing the executable in place invalidates the admission even if its

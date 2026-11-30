@@ -6284,3 +6284,23 @@ native LLVM, the macOS wrapper and PowerPC host bootstraps consume the same
 validated source. Non-macOS hosts need no Apple utility. The Darwin kernel
 release still comes from uname; SDK version/build still comes from xcrun.
 An SDK prerelease never changes the running OS product version.
+
+Seed admission and incremental reliability
+-------------------------------------------
+
+Native C admission reuse now includes the numeric, raw and build SDK versions,
+the pinned SDK/developer identity, the host OS product/build identity, and
+compiler configuration directory overrides. The session context is length
+framed to avoid aliasing values containing newlines. The common native
+compiler SDK selector also verifies an inherited SDK pin. Unchanged sessions
+retain their admission fast path; changed inputs require fresh admission.
+These checks supplement, not replace, native compile/link/run probes.
+
+Research informing the checks:
+
+* Mokhov, Mitchell and Peyton Jones (2020), *Build systems à la carte: Theory
+  and practice*, https://doi.org/10.1017/S0956796820000088.
+* Bezemer et al. (2017), *An empirical study of unspecified dependencies in
+  make-based build systems*, https://doi.org/10.1007/s10664-017-9510-8.
+* Zheng, Adams and Hassan (2024), *On Build Hermeticity in Bazel-based Build
+  Systems*, https://mcis.cs.queensu.ca/publications/2024/ieeesw-shenyu.pdf.

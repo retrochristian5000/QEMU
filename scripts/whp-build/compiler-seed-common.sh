@@ -19,7 +19,11 @@ whp_native_sdkroot()
     . "$seed_root/scripts/whp-build/macos-developer-tools.sh" || exit 1
     # Always return the normalized absolute SDK path, including when the
     # caller supplied a relative SDKROOT. Bootstrap stages change directories.
-    whp_apple_select_sdk
+    sdk=$(whp_apple_select_sdk) || exit 1
+    if [ -n "${WHP_PINNED_MACOS_SDKROOT:-}" ]; then
+        whp_apple_verify_sdk_identity "$sdk" >/dev/null || exit 1
+    fi
+    printf '%s\n' "$sdk"
 )
 
 # Native compiler wrappers can use TARGET or *_FOR_TARGET to change behavior
