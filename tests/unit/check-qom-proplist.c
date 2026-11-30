@@ -703,6 +703,45 @@ static void test_qom_partial_path(void)
     object_unparent(cont1);
 }
 
+static void test_property_alias_access(void)
+{
+    Object *target = object_new(TYPE_DUMMY);
+    Object *proxy = object_new(TYPE_DUMMY);
+    ObjectProperty *ro, *wo, *rw, *chain;
+    Error *err = NULL;
+
+    object_property_add_bool(target, "read-only", dummy_get_bv, NULL);
+    object_property_add_bool(target, "write-only", NULL, dummy_set_bv);
+
+    ro = object_property_add_alias(proxy, "ro", target, "read-only");
+    wo = object_property_add_alias(proxy, "wo", target, "write-only");
+    rw = object_property_add_alias(proxy, "rw", target, "bv");
+    chain = object_property_add_alias(proxy, "ro-chain", proxy, "ro");
+
+    g_assert_true(ro->get != NULL && ro->set == NULL);
+    g_assert_true(wo->get == NULL && wo->set != NULL);
+    g_assert_true(rw->get != NULL && rw->set != NULL);
+    g_assert_true(chain->get != NULL && chain->set == NULL);
+
+    g_assert_false(object_property_get_bool(proxy, "ro", &error_abort));
+    g_assert_true(object_property_set_bool(proxy, "wo", true, &error_abort));
+    g_assert_true(object_property_get_bool(proxy, "ro-chain", &error_abort));
+    g_assert_false(object_property_set_bool(proxy, "ro", false, &err));
+    g_assert_nonnull(err);
+    error_free(err);
+    err = NULL;
+    object_property_get_bool(proxy, "wo", &err);
+    g_assert_nonnull(err);
+    error_free(err);
+
+    g_assert_true(object_property_get_bool(proxy, "rw", &error_abort));
+    g_assert_true(object_property_set_bool(proxy, "rw", false, &error_abort));
+    g_assert_false(object_property_get_bool(target, "bv", &error_abort));
+
+    object_unref(proxy);
+    object_unref(target);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -728,6 +767,7 @@ int main(int argc, char **argv)
     g_test_add_func("/qom/proplist/class_iterator", test_dummy_class_iterator);
     g_test_add_func("/qom/proplist/delchild", test_dummy_delchild);
     g_test_add_func("/qom/resolve/partial", test_qom_partial_path);
+    g_test_add_func("/qom/proplist/alias-access", test_property_alias_access);
 
     return g_test_run();
 }
