@@ -30,6 +30,12 @@ jobs:
       - name: Verify native seed permissions and POSIX adapter probes
         run: python3 scripts/tests/test-seed-permission-contract.py
 
+      - name: Verify native grep seed and locked routing
+        run: |
+          /bin/sh -n seeds/grep.sh
+          /bin/sh -n scripts/whp-build/seed-bin/grep
+          bash scripts/tests/test-grep-seed-adapter.bash
+
       - name: Validate CI compiler-cache publication rules
         run: python3 scripts/tests/test-ci-compiler-cache-policy.py
 
