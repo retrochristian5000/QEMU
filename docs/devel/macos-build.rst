@@ -204,7 +204,15 @@ Independent native Clang seed
 
 The optional ``seeds/clang.sh`` chooses an actual native Clang C frontend,
 not any executable that happens to be called ``cc`` or ``clang``. It uses
-the shared C compile/link/run probe plus a Clang frontend macro check.
+the shared native probe with separate GNU C11 object generation, linking
+and execution, plus an exact Clang frontend macro check. Object generation
+must produce a nonempty file; a successful exit alone is insufficient.
+The independent Clang seed requests this stricter probe without changing
+generic C or C++ compiler admission requirements.
+
+References: https://clang.llvm.org/docs/Toolchain.html and
+https://clang.llvm.org/docs/LanguageExtensions.html.
+
 On macOS, automatic selection remains inside the active Xcode/CLT developer
 root and the exact validated SDK. Homebrew LLVM is an explicit choice, not
 an accidental replacement for Apple Clang.
