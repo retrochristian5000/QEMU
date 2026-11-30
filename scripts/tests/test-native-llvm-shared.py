@@ -83,16 +83,30 @@ class SharedLLVMProfileTests(unittest.TestCase):
         (lib / "libLLVM.19.dylib").write_bytes(b"mock")
         (lib / "libclang-cpp.19.dylib").write_bytes(b"mock")
         (self.prefix / "bin").mkdir()
-        (self.prefix / "bin" / "clang").write_bytes(b"mock")
+        for driver in ("clang", "clang++"):
+            (self.prefix / "bin" / driver).write_bytes(b"mock")
         otool = self.root / "otool"
         otool.write_text(
-            '#!/bin/sh\nprintf "clang:\\n\\t@rpath/libclang-cpp.19.dylib\\n"\n',
+            '#!/bin/sh\nprintf "%s:\\n\\t@rpath/libclang-cpp.19.dylib\\n" "$2"\n',
             encoding="utf-8",
         )
         otool.chmod(0o755)
         self.check(host="macos")
+        for driver in ("clang", "clang++"):
+            with self.subTest(driver=driver):
+                otool.write_text(
+                    '#!/bin/sh\n'
+                    f'if [ "${{2##*/}}" = "{driver}" ]; then\n'
+                    '  printf "%s:\\n\\t/usr/lib/libSystem.B.dylib\\n" "$2"\n'
+                    'else\n'
+                    '  printf "%s:\\n\\t@rpath/libclang-cpp.19.dylib\\n" "$2"\n'
+                    'fi\n',
+                    encoding="utf-8",
+                )
+                result = self.check(host="macos", expect=1)
+                self.assertIn(f"installed {driver} is not linked", result.stderr)
         otool.write_text(
-            '#!/bin/sh\nprintf "clang:\\n\\t/usr/lib/libSystem.B.dylib\\n"\n',
+            '#!/bin/sh\nprintf "\\t@rpath/libclang-cpp.19.dylib\\n"\nexit 1\n',
             encoding="utf-8",
         )
         self.check(host="macos", expect=1)

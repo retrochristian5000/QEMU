@@ -1579,14 +1579,20 @@ shared_host_libraries_usable()
         return 1
     fi
     if [[ "$host_os" == macos ]]; then
-        # The .dylib must be linked by the consumer, not merely installed.
+        # Both drivers must link the installed shared compiler library.
         # LLVM's own llvm_setup_rpath uses @loader_path/../lib for this.
-        if ! command -v otool >/dev/null 2>&1 ||
-           ! otool -L "$prefix/bin/clang" 2>/dev/null |
-               grep -Eq 'libclang-cpp[^[:space:]]*\.dylib'; then
-            printf 'error: installed Clang is not linked to libclang-cpp.dylib\n' >&2
+        local driver dependencies
+        if ! command -v otool >/dev/null 2>&1; then
+            printf 'error: otool is required to verify shared native LLVM\n' >&2
             return 1
         fi
+        for driver in clang clang++; do
+            if ! dependencies="$(otool -L "$prefix/bin/$driver" 2>/dev/null)" ||
+               ! grep -Eq '^[[:space:]]+.*libclang-cpp[^/[:space:]]*\.dylib([[:space:]]|$)' <<<"$dependencies"; then
+                printf 'error: installed %s is not linked to libclang-cpp.dylib\n' "$driver" >&2
+                return 1
+            fi
+        done
     fi
 }
 
