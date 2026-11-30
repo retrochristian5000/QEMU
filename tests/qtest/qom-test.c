@@ -298,6 +298,40 @@ static void test_pci_host_aperture(gconstpointer data)
     qtest_quit(qts);
 }
 
+static void test_ipmi_bmc_link(void)
+{
+    const char *path = "/machine/peripheral/ssif";
+    QTestState *qts;
+    QDict *reply;
+
+    if (!qtest_has_machine("q35") ||
+        !qtest_has_device("smbus-ipmi") ||
+        !qtest_has_device("ipmi-bmc-sim")) {
+        g_test_skip("SMBus IPMI on Q35 is unavailable");
+        return;
+    }
+
+    qts = qtest_init("-machine q35 -nodefaults "
+                     "-device ipmi-bmc-sim,id=bmc0 "
+                     "-device smbus-ipmi,bus=i2c,address=0x20,"
+                     "id=ssif,bmc=bmc0");
+    g_assert_true(qtest_qom_get_bool(qts, path, "realized"));
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'bmc','value':''}}", path);
+    g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                    ==, "bmc cannot be set to NULL");
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'bmc'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==,
+                    "/machine/peripheral/bmc0");
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -345,6 +379,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
     qtest_add_data_func("qom/pci-host-aperture/q35", "q35",
                         test_pci_host_aperture);
     qtest_add_data_func("qom/pci-host-aperture/pc", "pc",
