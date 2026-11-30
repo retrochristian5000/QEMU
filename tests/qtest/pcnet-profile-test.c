@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "qemu/osdep.h"
 #include "libqtest.h"
+#include "qobject/qdict.h"
 
 #define PCNET_CONFIG 0x80002000U
 #define PCNET_IO 0xc000
@@ -33,8 +34,15 @@ static void test_am79c970a(gconstpointer opaque)
 {
     bool explicit = GPOINTER_TO_INT(opaque);
     QTestState *qts = qtest_initf("-M pc -nodefaults "
-                                 "-device %s,addr=4,romfile=",
+                                 "-device %s,id=nic0,addr=4,romfile=",
                                  explicit ? "am79c970a-pci" : "pcnet");
+    QDict *reply = qtest_qmp(qts, "{'execute':'qom-get',"
+                                "'arguments':{'path':'/machine/peripheral/nic0',"
+                                "'property':'busnr'}}");
+
+    g_assert_true(qdict_haskey(reply, "return"));
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 0);
+    qobject_unref(reply);
 
     g_assert_cmphex(config_read(qts, 0), ==, 0x20001022);
     config_write(qts, 0x10, UINT32_MAX);

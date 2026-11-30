@@ -20,6 +20,7 @@
 #include "system/memory.h"
 #include "exec/tswap.h"
 #include "hw/core/qdev.h"
+#include "hw/pci/pci_device.h"
 #include "hw/core/irq.h"
 #include "hw/core/cpu.h"
 #include "qemu/accel.h"
@@ -773,9 +774,22 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                 value = object_property_get_qobject(obj, prop->name,
                                                     &local_err);
                 if (local_err) {
-                    error_report("qom-tests: %s.%s: get failed: %s",
-                                 type_name, prop->name,
-                                 error_get_pretty(local_err));
+                    /*
+                     * Fresh PCI objects have no bus number until attached.
+                     * Keep the getter exercised, but don't report its
+                     * expected detached-state error as a test failure.
+                     */
+                    if (!(strcmp(prop->name, "busnr") == 0 &&
+                          !prop->set &&
+                          object_dynamic_cast(obj, TYPE_PCI_DEVICE) &&
+                          !qdev_is_realized(DEVICE(obj)) &&
+                          !qdev_get_parent_bus(DEVICE(obj)) &&
+                          strcmp(error_get_pretty(local_err),
+                                 "device not attached to a PCI bus") == 0)) {
+                        error_report("qom-tests: %s.%s: get failed: %s",
+                                     type_name, prop->name,
+                                     error_get_pretty(local_err));
+                    }
                     error_free(local_err);
                     continue;
                 }

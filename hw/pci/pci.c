@@ -79,6 +79,7 @@ static void prop_pci_busnr_get(Object *obj, Visitor *v, const char *name,
 
 static const PropertyInfo prop_pci_busnr = {
     .type = "busnr",
+    .description = "PCI bus number (available after bus attachment)",
     .get = prop_pci_busnr_get,
 };
 
