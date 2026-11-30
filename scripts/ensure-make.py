@@ -30,7 +30,7 @@ SED_ADAPTER = ROOT / "seeds" / "sed.sh"
 
 MAKE_BOOTSTRAP_SCHEMA = "6"
 GNULIB_COMMIT = "b22f5a3037712a3c957a03071ce0b219cef4d65b"
-GNULIB_URL = "https://github.com/coreutils/gnulib.git"
+GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"
 
 MAKE_CONFIGURE_ARGS = (
     "--disable-dependency-tracking",

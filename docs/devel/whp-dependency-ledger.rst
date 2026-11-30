@@ -3706,6 +3706,26 @@ exact QEMU gitlink and replaces GNU Make's moving ``stable-202507`` gnulib
 branch reference with the audited commit
 ``b22f5a3037712a3c957a03071ce0b219cef4d65b``.
 
+WHP gnulib source provider
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+GNU Make's immutable cache and the sed and Libtool forks' nested
+gnulib gitlinks now obtain their respective pinned revisions from
+https://github.com/retrochristian5000/gnulib. The provider change leaves
+each consumer's module selection and pinned gnulib revision intact:
+Make uses the revision above, sed uses
+``eb72eb6f75f5621c5d648acd11467fd124584617``, and Libtool uses
+``491f1bb7d3049f3ab7825f3ee665c209658e9965``.
+All three revisions were verified to exist in the WHP repository.
+Do not replace these with its moving master HEAD without testing each
+consumer's generated Autotools inputs and module licenses. Gnulib is a
+source-level portability library, not a universal installed shared library;
+each consumer imports the modules it needs. See
+https://www.gnu.org/software/gnulib/manual/html_node/index.html.
+Gettext's maintainer bootstrap remains a separate future integration;
+it can mutate its staged gnulib checkout and must not share a writable
+consumer cache. No standalone gnulib build or menu switch is required.
+
 The final Make output marker intentionally includes configure/build inputs
 such as the seed Make, compiler, configuration shell, pkg-config identity,
 Autotools identities, and the fixed configure profile. A change in those
