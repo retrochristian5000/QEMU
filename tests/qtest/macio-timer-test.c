@@ -19,6 +19,7 @@
 #define UNINORTH_AGP_HOST_SLOT   11
 #define MACIO_BAR_BASE       0x80000000
 #define MACIO_TIMER_LOW      (MACIO_BAR_BASE + 0x15038)
+#define MACIO_TIMER_HIGH     (MACIO_BAR_BASE + 0x1503c)
 #define MACIO_SCREAMER_CTRL   (MACIO_BAR_BASE + 0x14000)
 #define MACIO_SCREAMER_CODEC  (MACIO_BAR_BASE + 0x14010)
 #define MACIO_SCREAMER_STATUS (MACIO_BAR_BASE + 0x14020)
@@ -104,15 +105,16 @@ static void uninorth_agp_write(QTestState *qts, unsigned reg, uint32_t value)
     write_le32(qts, UNINORTH_AGP_CONFIG_DATA + (reg & 3), value);
 }
 
-static unsigned find_keylargo_slot(QTestState *qts)
+static unsigned find_keylargo_slot(QTestState *qts, uint64_t config_addr,
+                                   uint64_t config_data)
 {
     uint32_t keylargo_id =
         (PCI_DEVICE_ID_APPLE_UNI_N_KEYL << 16) | PCI_VENDOR_ID_APPLE;
     unsigned slot;
 
     for (slot = 11; slot < 32; slot++) {
-        uninorth_select(qts, slot, 0);
-        if (read_le32(qts, UNINORTH_CONFIG_DATA) == keylargo_id) {
+        write_le32(qts, config_addr, 1U << slot);
+        if (read_le32(qts, config_data) == keylargo_id) {
             return slot;
         }
     }
@@ -120,14 +122,14 @@ static unsigned find_keylargo_slot(QTestState *qts)
     g_assert_not_reached();
 }
 
-static void map_keylargo(QTestState *qts, unsigned slot)
+static void map_keylargo(QTestState *qts, unsigned slot,
+                         uint64_t config_addr, uint64_t config_data)
 {
-    uninorth_select(qts, slot, PCI_BASE_ADDRESS_0);
-    write_le32(qts, UNINORTH_CONFIG_DATA, MACIO_BAR_BASE);
+    write_le32(qts, config_addr, (1U << slot) | PCI_BASE_ADDRESS_0);
+    write_le32(qts, config_data, MACIO_BAR_BASE);
 
-    uninorth_select(qts, slot, PCI_COMMAND);
-    write_le16(qts, UNINORTH_CONFIG_DATA + (PCI_COMMAND & 7),
-               PCI_COMMAND_MEMORY);
+    write_le32(qts, config_addr, (1U << slot) | (PCI_COMMAND & ~7U));
+    write_le16(qts, config_data + (PCI_COMMAND & 7), PCI_COMMAND_MEMORY);
 }
 
 static void uninorth_select_cfa1(QTestState *qts, unsigned bus,
@@ -186,15 +188,14 @@ static void test_keylargo_timer_precision(void)
     uint64_t expected;
     uint32_t actual;
     unsigned slot;
+    bool u3 = g_str_equal(qtest_get_arch(), "ppc64");
+    uint64_t config_addr = u3 ? UNINORTH_AGP_CONFIG_ADDR : UNINORTH_CONFIG_ADDR;
+    uint64_t config_data = u3 ? UNINORTH_AGP_CONFIG_DATA : UNINORTH_CONFIG_DATA;
 
-    if (g_str_equal(qtest_get_arch(), "ppc64")) {
-        g_test_skip("32-bit mac99 uses the UniNorth main PCI config window");
-        return;
-    }
-
+    /* Mac99 selects U3 for its default 970 CPU on ppc64. */
     qts = qtest_init("-M mac99 -nodefaults -boot c");
-    slot = find_keylargo_slot(qts);
-    map_keylargo(qts, slot);
+    slot = find_keylargo_slot(qts, config_addr, config_data);
+    map_keylargo(qts, slot, config_addr, config_data);
 
     g_assert_cmpint(qtest_clock_set(qts, 0), ==, 0);
     g_assert_cmpint(qtest_clock_set(qts, TIMER_PROBE_NS), ==, TIMER_PROBE_NS);
@@ -202,6 +203,23 @@ static void test_keylargo_timer_precision(void)
     expected = TIMER_PROBE_NS * KEYLARGO_TIMER_FREQ / 1000000000ULL;
     actual = read_le32(qts, MACIO_TIMER_LOW);
     g_assert_cmpuint(actual, ==, expected);
+    g_assert_cmpuint(read_le32(qts, MACIO_TIMER_HIGH), ==, 0);
+
+    /* A write must not change the free-running counter. */
+    write_le32(qts, MACIO_TIMER_LOW, UINT32_MAX);
+    write_le32(qts, MACIO_TIMER_HIGH, UINT32_MAX);
+    g_assert_cmpuint(read_le32(qts, MACIO_TIMER_LOW), ==, expected);
+    g_assert_cmpuint(read_le32(qts, MACIO_TIMER_HIGH), ==, 0);
+
+    if (g_test_slow()) {
+        /* At 250 seconds the 32-bit low word has wrapped exactly once. */
+        const int64_t ns = 250 * INT64_C(1000000000);
+        uint64_t ticks = 250 * KEYLARGO_TIMER_FREQ;
+
+        g_assert_cmpint(qtest_clock_set(qts, ns), ==, ns);
+        g_assert_cmphex(read_le32(qts, MACIO_TIMER_LOW), ==, (uint32_t)ticks);
+        g_assert_cmphex(read_le32(qts, MACIO_TIMER_HIGH), ==, ticks >> 32);
+    }
 
     qtest_quit(qts);
 }
@@ -589,19 +607,23 @@ static void test_sawtooth_dbdma_zero_address(void)
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
-    qtest_add_func("/ppc/macio/keylargo-timer-precision",
-                   test_keylargo_timer_precision);
-    qtest_add_func("/ppc/uninorth/mac99-boot-cpu",
-                   test_mac99_uninorth_boot_cpu);
-    qtest_add_func("/ppc/uninorth/sawtooth-registers",
-                   test_sawtooth_uninorth_registers);
-    qtest_add_func("/ppc/display/sawtooth-rage128-firmware-mmio",
-                   test_sawtooth_rage128_firmware_mmio);
-    qtest_add_func("/ppc/macio/sawtooth-screamer-registers",
-                   test_sawtooth_screamer_registers);
-    qtest_add_func("/ppc/macio/sawtooth-dbdma-registers",
-                   test_sawtooth_dbdma_registers);
-    qtest_add_func("/ppc/macio/sawtooth-dbdma-zero-address",
-                   test_sawtooth_dbdma_zero_address);
+    if (qtest_has_machine("mac99")) {
+        qtest_add_func("/ppc/macio/keylargo-timer-precision",
+                       test_keylargo_timer_precision);
+        qtest_add_func("/ppc/uninorth/mac99-boot-cpu",
+                       test_mac99_uninorth_boot_cpu);
+    }
+    if (qtest_has_machine("powermac3_1")) {
+        qtest_add_func("/ppc/uninorth/sawtooth-registers",
+                       test_sawtooth_uninorth_registers);
+        qtest_add_func("/ppc/display/sawtooth-rage128-firmware-mmio",
+                       test_sawtooth_rage128_firmware_mmio);
+        qtest_add_func("/ppc/macio/sawtooth-screamer-registers",
+                       test_sawtooth_screamer_registers);
+        qtest_add_func("/ppc/macio/sawtooth-dbdma-registers",
+                       test_sawtooth_dbdma_registers);
+        qtest_add_func("/ppc/macio/sawtooth-dbdma-zero-address",
+                       test_sawtooth_dbdma_zero_address);
+    }
     return g_test_run();
 }

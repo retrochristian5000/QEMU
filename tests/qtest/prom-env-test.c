@@ -92,7 +92,7 @@ int main(int argc, char *argv[])
         add_tests(ppc_machines);
     } else if (!strcmp(arch, "ppc64")) {
         add_tests(ppc_machines);
-        if (g_test_slow()) {
+        if (g_test_slow() && qtest_has_machine("pseries")) {
             qtest_add_data_func("prom-env/pseries", "pseries", test_machine);
         }
     } else if (!strcmp(arch, "sparc")) {
