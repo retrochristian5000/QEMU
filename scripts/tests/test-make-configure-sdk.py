@@ -28,11 +28,15 @@ def main() -> int:
         raise SystemExit("a native C compiler is required for the Make SDK test")
 
     with tempfile.TemporaryDirectory(prefix="whp-make-sdk-test-") as root:
-        tmp = pathlib.Path(root)
+        tmp = pathlib.Path(root).resolve()
         developer = tmp / "Developer"
         sdk = developer / "SDKs" / "MacOSX15.0.sdk"
         fakebin = tmp / "bin"
-        sdk.mkdir(parents=True)
+        for header in ("stdio.h", "stdlib.h", "unistd.h", "sys/types.h",
+                       "TargetConditionals.h"):
+            path = sdk / "usr/include" / header
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         fakebin.mkdir()
         xcrun = fakebin / "xcrun"
         xcrun.write_text(
@@ -48,6 +52,7 @@ def main() -> int:
             "DEVELOPER_DIR": str(developer),
             "SDKROOT": str(sdk),
             "TEST_MAKE_SDK": str(sdk),
+            "WHP_XCRUN_SEED": str(xcrun),
             "PATH": str(fakebin) + os.pathsep + os.environ["PATH"],
         }
         with mock.patch.object(helper.platform, "system", return_value="Darwin"):

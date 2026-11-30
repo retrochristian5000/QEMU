@@ -19,6 +19,7 @@ on:
       - 'scripts/tests/test-make-seed-adapter.sh'
       - 'scripts/tests/test-make-configure-sdk.py'
       - 'scripts/tests/test-make-gnulib-cache.py'
+      - 'scripts/ci/make-cache-keys.py'
       - 'docs/devel/whp-dependency-ledger.rst'
       - 'scripts/bootstrap_env.py'
       - 'scripts/tests/test-bootstrap-env.py'
@@ -40,6 +41,7 @@ on:
       - 'scripts/tests/test-make-seed-adapter.sh'
       - 'scripts/tests/test-make-configure-sdk.py'
       - 'scripts/tests/test-make-gnulib-cache.py'
+      - 'scripts/ci/make-cache-keys.py'
       - 'docs/devel/whp-dependency-ledger.rst'
       - 'scripts/bootstrap_env.py'
       - 'scripts/tests/test-bootstrap-env.py'
@@ -153,6 +155,24 @@ jobs:
           python3 scripts/tests/test-make-configure-sdk.py
           python3 scripts/tests/test-make-gnulib-cache.py
 
+      - name: Compute source cache identities
+        id: make-cache-keys
+        run: python3 scripts/ci/make-cache-keys.py >> "$GITHUB_OUTPUT"
+
+      - name: Restore pinned gnulib source cache
+        id: gnulib-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/whp-make/cache/gnulib/${{ steps.make-cache-keys.outputs.gnulib_commit }}
+          key: whp-make-gnulib-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.make-cache-keys.outputs.gnulib }}
+
+      - name: Restore generated Make source cache
+        id: make-generated-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/whp-make/cache/make-generated
+          key: whp-make-generated-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.make-cache-keys.outputs.generated }}
+
       - name: Bootstrap managed GNU Make with target poison
         shell: bash
         run: |
@@ -250,3 +270,18 @@ jobs:
             printf '%s\n'               'error: configure-only GNU Make rebuild reran Autoconf generation' >&2
             exit 1
           fi
+
+      # Only publish source caches after all native configure/rebuild checks pass.
+      - name: Save pinned gnulib source cache
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.gnulib-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/whp-make/cache/gnulib/${{ steps.make-cache-keys.outputs.gnulib_commit }}
+          key: whp-make-gnulib-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.make-cache-keys.outputs.gnulib }}
+
+      - name: Save generated Make source cache
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.make-generated-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/whp-make/cache/make-generated
+          key: whp-make-generated-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.make-cache-keys.outputs.generated }}

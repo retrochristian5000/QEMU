@@ -3773,6 +3773,16 @@ Gettext's maintainer bootstrap remains a separate future integration;
 it can mutate its staged gnulib checkout and must not share a writable
 consumer cache. No standalone gnulib build or menu switch is required.
 
+GNU Make CI restores only its pinned gnulib source and generated source
+caches. Exact keys distinguish the gnulib provider/revision, host OS and
+architecture; generated inputs additionally include runner image, source
+gitlinks, bootstrap scripts, generation tools and path environment. The
+existing helper validates both cache contents and generation markers before
+reuse. No compiled Make, object tree or configure results are cached, so the
+target-poison configure test and compiler-change rebuild still run. Only
+successful master push runs save caches; there are no broad fallback keys.
+See https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching.
+
 The final Make output marker intentionally includes configure/build inputs
 such as the seed Make, compiler, configuration shell, pkg-config identity,
 Autotools identities, and the fixed configure profile. A change in those
