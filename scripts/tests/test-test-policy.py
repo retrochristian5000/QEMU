@@ -5,6 +5,10 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import os
+import shutil
+import subprocess
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -64,6 +68,47 @@ class TestPolicyTests(unittest.TestCase):
         self.assertIn("'record'", core)
         self.assertIn('no affected suites; skipping unchanged tests', core)
         self.assertNotIn('install_test_policy', entry)
+
+    def test_meson_worker_override_survives_make_parallelism(self):
+        make = shutil.which('gmake') or shutil.which('make')
+        if not make:
+            self.skipTest('GNU Make unavailable')
+        version = subprocess.run([make, '--version'], capture_output=True, text=True)
+        if 'GNU Make' not in version.stdout:
+            self.skipTest('GNU Make unavailable')
+        generated = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/mtest2make.py')],
+            input='{"targets": [], "tests": [], "benchmarks": []}',
+            text=True, capture_output=True, check=True,
+        ).stdout
+        probe = generated + "\nprobe:\n\t@printf '%s\\n' '$(.mtestargs)'\n"
+        env = os.environ.copy()
+        for key in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS', 'TEST_JOBS'):
+            env.pop(key, None)
+        for flags, override, expected in (
+            (['-j8', 'TEST_JOBS=2'], None, 2),
+            (['-j8'], '3', 3),
+            (['-j8'], None, 8),
+            (['-j1'], None, 1),
+            (['-j'], None, 1),
+        ):
+            with self.subTest(flags=flags, override=override):
+                case_env = env.copy()
+                if override is not None:
+                    case_env['TEST_JOBS'] = override
+                result = subprocess.run(
+                    [make, '--no-print-directory', '-f', '-', *flags, 'probe'],
+                    input=probe, env=case_env, text=True, capture_output=True, check=True,
+                )
+                self.assertIn(f'--num-processes {expected}', result.stdout)
+
+    def test_darwin_test_budget_and_failure_boundary(self):
+        targets = BUILD_TARGETS.read_text(encoding='utf-8')
+        core = PORTABLE_CORE.read_text(encoding='utf-8')
+        self.assertIn('test_jobs=2', targets)
+        self.assertIn('str(min(int(jobs), 2)) if host_is_macos()', core)
+        self.assertIn('"TEST_JOBS=$test_jobs" "${test_targets[@]}" || return 1', targets)
+        self.assertIn("f'TEST_JOBS={test_jobs}'", core)
 
     def test_explicit_full_scope_still_uses_qemu_make_check(self):
         targets = BUILD_TARGETS.read_text(encoding='utf-8')
