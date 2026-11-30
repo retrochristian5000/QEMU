@@ -21,6 +21,7 @@
 #include "exec/tswap.h"
 #include "hw/core/qdev.h"
 #include "hw/pci/pci_device.h"
+#include "hw/pci/pci_host.h"
 #include "hw/core/irq.h"
 #include "hw/core/cpu.h"
 #include "qemu/accel.h"
@@ -373,6 +374,16 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
 
         return !qdev_is_realized(dev) && !qdev_get_parent_bus(dev) &&
                !strcmp(message, "device not attached to a PCI bus");
+    }
+
+    if ((!strcmp(prop->name, "pci-hole64-start") ||
+         !strcmp(prop->name, "pci-hole64-end")) &&
+        !strcmp(prop->type, "uint64") &&
+        object_dynamic_cast(obj, TYPE_PCI_HOST_BRIDGE)) {
+        PCIHostState *host = PCI_HOST_BRIDGE(obj);
+
+        return !qdev_is_realized(DEVICE(obj)) && !host->bus &&
+               !strcmp(message, "PCI host bridge not realized");
     }
 
     if (!strcmp(prop->name, "crash-information") &&
