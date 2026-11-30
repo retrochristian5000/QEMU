@@ -356,12 +356,20 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
     def test_macos_policy_respects_selected_cxx_seed(self):
         begin = SOURCE.index('if [[ -z "${CXX_FOR_BUILD:-}" ]]; then')
         end = SOURCE.index("export CXX_FOR_BUILD", begin)
-        fallback = SOURCE[begin:end]
+        setup_begin = SOURCE.index('whp_macos_policy_file=')
+        setup_end = SOURCE.index('source "$whp_macos_policy_dir/whp-build/macos-target-abi.bash"', setup_begin)
+        developer_begin = SOURCE.index('source "$whp_macos_policy_dir/whp-build/macos-developer-tools.sh"')
+        developer_end = SOURCE.index('cc_was_set=0', developer_begin)
+        fallback = (SOURCE[setup_begin:setup_end] +
+                    SOURCE[developer_begin:developer_end] +
+                    SOURCE[begin:end])
         scripts = self.directory / "scripts"
         helper = scripts / "whp-build"
         helper.mkdir(parents=True)
         shutil.copyfile(ROOT / "scripts/whp-build/shell-functions.sh",
                         helper / "shell-functions.sh")
+        (helper / "macos-developer-tools.sh").write_text(
+            ":\n", encoding="utf-8")
         policy = scripts / "policy.bash"
         policy.write_text(fallback, encoding="utf-8")
         default = self.directory / "seeds"
@@ -384,7 +392,9 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
         def run(**overrides):
             return subprocess.run(
                 ["bash", "--noprofile", "--norc", "-c",
-                 'source "$1" || exit 1; printf "%s\\n" "$CXX_FOR_BUILD"',
+                 'set -u; source "$1" || exit 1; '
+                 '[[ ! ${whp_macos_policy_dir+x} ]] || exit 3; '
+                 'printf "%s\\n" "$CXX_FOR_BUILD"',
                  "whp-cxx-test", str(policy)],
                 env={**env, **overrides}, capture_output=True, text=True,
                 timeout=20, check=False,
