@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+SOURCE_DIR="$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P)" || exit 1
 
 # build.sh is the only public policy entry point.  A direct invocation of this
 # implementation must re-enter through it rather than recreating shell policy.
@@ -12,8 +12,15 @@ if [[ "${WHP_BUILD_ENTRY_NORMALIZED:-0}" != 1 ]]; then
 fi
 : "${WHP_BUILD_BASH:?WHP_BUILD_BASH is required}"
 
-source "$SOURCE_DIR/scripts/whp-build/common.bash"
-source "$SOURCE_DIR/scripts/whp-build/prepare-mold.bash"
+for module in common.bash prepare-mold.bash; do
+    if [[ ! -f "$SCRIPT_DIR/whp-build/$module" || ! -r "$SCRIPT_DIR/whp-build/$module" ]]; then
+        printf 'error: required macOS build module is missing or unreadable: %s\n' \
+            "$SCRIPT_DIR/whp-build/$module" >&2
+        exit 1
+    fi
+    source "$SCRIPT_DIR/whp-build/$module"
+done
+unset module
 source "$SCRIPT_DIR/macos-build-hygiene.bash"
 source "$SCRIPT_DIR/macos-arch-policy.bash"
 
