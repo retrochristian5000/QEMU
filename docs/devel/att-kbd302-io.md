@@ -7,16 +7,19 @@ has an IRQ1 connection.
 
 Use `-machine none -nodefaults -device att-kbd302,io=on` for
 isolated register tests. The optional interface refuses occupied ports.
-The default profile still connects a controller without mapping ports.
+The default profile connects a controller without mapping ports or
+registering host input. Selecting `controller-id` does not enable I/O.
+Attachment-only mode (`io=off`) is normal and does not emit a warning.
 The PC machine's i8042 is independent of -nodefaults.
 
 The existing original UPI-41 shared-buffer handshake is retained.
 The host input path uses the provisional Model 302 scan table and
 passes queued bytes to the empty controller buffer without loss of
 pending bytes. Reads of status do not consume data. The named irq1
-GPIO indicates available output, but a motherboard must connect it
-to its interrupt controller. Commands are latched, not executed:
-the firmware ROM, clock/data wire timing, reset, full board resources,
+GPIO indicates available output and is connected to ISA IRQ1 when a
+matching initialized ISA bus is present. System reset clears the keyboard
+queue and controller state. Commands are latched, not executed:
+the firmware ROM, clock/data wire timing, full board resources,
 and Windows 9x compatibility remain unimplemented. Migration is blocked
 while experimental I/O is enabled because its state is not serialized.
 
