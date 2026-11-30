@@ -30,6 +30,10 @@ MENU_KEYS = (
     "NATIVE_LLVM_LINK_JOBS",
     "NATIVE_LLVM_COMPILE_JOBS",
     "NATIVE_LLVM_TABLEGEN_JOBS",
+    "NATIVE_LLVM_WINDOWS_MANIFEST",
+    "NATIVE_LLVM_TSAN_OBJC",
+    "NATIVE_LLVM_TSAN_OBJCXX",
+    "NATIVE_LLVM_TSAN_LIBFFI",
 )
 
 # Use the saved schema through the actual --shell interface, not a synthetic
@@ -85,7 +89,27 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-menu-") as td:
         "NATIVE_LLVM_COMPILE_JOBS": "4",
         "NATIVE_LLVM_TABLEGEN_JOBS": "2",
     }
+    wanted.update({key: "0" for key in MENU_KEYS[-4:]})
     assert selected == wanted, (selected, shell_text)
+
+    # A legacy saved profile defaults every new option to off. Then enable
+    # them through the same persisted configuration and shell handoff.
+    optional_keys = (
+        "NATIVE_LLVM_WINDOWS_MANIFEST",
+        "NATIVE_LLVM_TSAN_OBJC",
+        "NATIVE_LLVM_TSAN_OBJCXX",
+        "NATIVE_LLVM_TSAN_LIBFFI",
+    )
+    with config_path.open("a", encoding="utf-8") as saved:
+        for key in optional_keys:
+            saved.write(f"{key}=y\n")
+    selected, shell_text = exported()
+    for key in optional_keys:
+        assert selected[key] == "1", (key, shell_text)
+    selected, shell_text = exported(dict.fromkeys(optional_keys, "0"))
+    for key in optional_keys:
+        assert selected[key] == "0", (key, shell_text)
+        assert f"{key}=" not in shell_text, (key, shell_text)
 
     # Explicit environment overrides win over saved menu choices, including
     # auto: bootstrap must interpret auto the same way as an omitted value.

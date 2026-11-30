@@ -371,6 +371,13 @@ existing managed Ninja timing hint (on by default) and experimental shared
 LLVM/Clang library profile (off by default). These do not change the LLVM
 or QEMU executable ABI selections.
 
+The optional native LLVM Windows PE manifest merger (``llvm-mt``) requires
+native libxml2. Three additional switches expose the existing compiler-rt
+TSan Objective-C, Objective-C++ and libffi interceptors on macOS. All four
+are off by default and remain in the collapsed native LLVM group when the
+parent is disabled. The bootstrap enforces host support; these do not enable
+QEMU's own ThreadSanitizer instrumentation or change either executable ABI.
+
 The ``Native LLVM bootstrap`` group is conditional. ``BOOTSTRAP_NATIVE_LLVM=n``
 leaves the C++ language edition, PCH, macOS host ABI, LLDB/ASan diagnostics,
 and LLVM-only job pools collapsed. Enabling the parent reveals them without
