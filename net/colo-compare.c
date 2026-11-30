@@ -60,7 +60,7 @@ static bool colo_compare_active;
 static QemuMutex event_mtx;
 static QemuCond event_complete_cond;
 static int event_unhandled_count;
-static uint32_t max_queue_size;
+static uint32_t max_queue_size = MAX_QUEUE_SIZE;
 
 /*
  *  + CompareState ++
@@ -597,11 +597,12 @@ static int colo_packet_compare_other(Packet *spkt, Packet *ppkt)
                                        ppkt->size - offset);
 }
 
-static int colo_old_packet_check_one(Packet *pkt, int64_t *check_time)
+static int colo_old_packet_check_one(Packet *pkt, uint64_t *check_time)
 {
     int64_t now = qemu_clock_get_ms(QEMU_CLOCK_HOST);
 
-    if ((now - pkt->creation_ms) > (*check_time)) {
+    if (now >= pkt->creation_ms &&
+        (uint64_t)(now - pkt->creation_ms) > *check_time) {
         trace_colo_old_packet_check_found(pkt->creation_ms);
         return 0;
     } else {
@@ -1075,9 +1076,9 @@ static void compare_set_timeout(Object *obj, Visitor *v,
                                 Error **errp)
 {
     CompareState *s = COLO_COMPARE(obj);
-    uint32_t value;
+    uint64_t value;
 
-    if (!visit_type_uint32(v, name, &value, errp)) {
+    if (!visit_type_uint64(v, name, &value, errp)) {
         return;
     }
     if (!value) {
@@ -1129,9 +1130,9 @@ static void set_max_queue_size(Object *obj, Visitor *v,
                                const char *name, void *opaque,
                                Error **errp)
 {
-    uint64_t value;
+    uint32_t value;
 
-    if (!visit_type_uint64(v, name, &value, errp)) {
+    if (!visit_type_uint32(v, name, &value, errp)) {
         return;
     }
     if (!value) {
@@ -1249,21 +1250,6 @@ static void colo_compare_complete(UserCreatable *uc, Error **errp)
         return;
     }
 
-    if (!s->compare_timeout) {
-        /* Set default value to 3000 MS */
-        s->compare_timeout = DEFAULT_TIME_OUT_MS;
-    }
-
-    if (!s->expired_scan_cycle) {
-        /* Set default value to 1000 MS */
-        s->expired_scan_cycle = REGULAR_PACKET_CHECK_MS;
-    }
-
-    if (!max_queue_size) {
-        /* Set default queue size to 1024 */
-        max_queue_size = MAX_QUEUE_SIZE;
-    }
-
     if (find_and_check_chardev(&chr, s->pri_indev, errp) ||
         !qemu_chr_fe_init(&s->chr_pri_in, chr, errp)) {
         return;
@@ -1358,6 +1344,9 @@ static void colo_compare_class_init(ObjectClass *oc, const void *data)
 static void colo_compare_init(Object *obj)
 {
     CompareState *s = COLO_COMPARE(obj);
+
+    s->compare_timeout = DEFAULT_TIME_OUT_MS;
+    s->expired_scan_cycle = REGULAR_PACKET_CHECK_MS;
 
     object_property_add_str(obj, "primary_in",
                             compare_get_pri_indev, compare_set_pri_indev);
