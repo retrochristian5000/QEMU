@@ -456,6 +456,64 @@ static void test_colo_compare_defaults(void)
     qtest_quit(qts);
 }
 
+static void test_thread_context_lifecycle(void)
+{
+    const char *path = "/objects/tc";
+    QTestState *qts = qtest_init("-machine none");
+    QDict *reply;
+    int64_t tid;
+
+    qtest_qmp_assert_success(qts, "{'execute':'object-add','arguments':"
+                            "{'qom-type':'thread-context','id':'tc'}}");
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'thread-id'}}", path);
+    tid = qdict_get_int(reply, "return");
+    g_assert_cmpint(tid, >, 0);
+    g_assert_cmpint(tid, !=, UINT_MAX);
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'cpu-affinity'}}", path);
+#if defined(CONFIG_PTHREAD_AFFINITY_NP) && !defined(_WIN32)
+    g_assert_true(qdict_haskey(reply, "return"));
+    g_assert_false(qlist_empty(qdict_get_qlist(reply, "return")));
+#else
+    {
+        g_autofree char *expected =
+            g_strdup_printf("Getting CPU affinity failed: %s",
+                            strerror(ENOSYS));
+
+        g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                        ==, expected);
+    }
+#endif
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'cpu-affinity','value':[]}}", path);
+    qobject_unref(reply);
+
+    /* Each backend may issue multiple worker requests to the same context. */
+    for (int i = 0; i < 2; i++) {
+        qtest_qmp_assert_success(qts, "{'execute':'object-add','arguments':"
+                                "{'qom-type':'memory-backend-ram','id':'ram',"
+                                "'size':134217728,'prealloc':true,"
+                                "'prealloc-threads':2,"
+                                "'prealloc-context':'tc'}}");
+        qtest_qmp_assert_success(qts, "{'execute':'object-del',"
+                                "'arguments':{'id':'ram'}}");
+    }
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'thread-id'}}", path);
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, tid);
+    qobject_unref(reply);
+    qtest_qmp_assert_success(qts, "{'execute':'object-del',"
+                            "'arguments':{'id':'tc'}}");
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -503,6 +561,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
