@@ -34,6 +34,18 @@ semantic_probe()
 
     result=$(printf '%s\n' '-literal' | "$candidate" -F -e '-literal' 2>/dev/null) || exit 1
     [ "$result" = '-literal' ] || exit 1
+
+    # POSIX distinguishes no match from an operational error.
+    if printf 'alpha\n' | "$candidate" -q '^beta$' 2>/dev/null; then
+        exit 1
+    else
+        [ "$?" -eq 1 ] || exit 1
+    fi
+    if printf 'alpha\n' | "$candidate" -E '[' 2>/dev/null; then
+        exit 1
+    else
+        [ "$?" -gt 1 ] || exit 1
+    fi
 )
 
 resolve_candidate()
@@ -104,7 +116,11 @@ esac
 
 # The public build validates once, then all literal grep calls use its locked
 # executable without repeating semantic probes on the bootstrap hot path.
-if [ "${WHP_GREP_LOCKED:-0}" = 1 ] && [ -n "${WHP_GREP_SEED:-}" ]; then
+if [ "${WHP_GREP_LOCKED:-0}" = 1 ]; then
+    [ -n "${WHP_GREP_SEED:-}" ] || {
+        printf '%s\n' 'error: locked GREP has no selected seed' >&2
+        exit 1
+    }
     case "$WHP_GREP_SEED" in
         */grep.sh|*/scripts/whp-build/seed-bin/grep)
             printf '%s\n' 'error: locked GREP points to the grep bridge' >&2
