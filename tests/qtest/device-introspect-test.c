@@ -668,6 +668,19 @@ static void test_att_kbd301_io(void)
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x0a);
     qtest_system_reset(qts);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
+
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+    qtest_qmp_assert_success(qts,
+        "{'execute':'input-send-event','arguments':{'events':["
+        "{'type':'key','data':{'down':true,"
+        "'key':{'type':'qcode','data':'a'}}},"
+        "{'type':'key','data':{'down':false,"
+        "'key':{'type':'qcode','data':'a'}}}]}}");
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x01);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_quit(qts);
 
     qts = qtest_init("-machine none -nodefaults "
@@ -675,6 +688,9 @@ static void test_att_kbd301_io(void)
                      "-device att-kbd301,id=kbd,controller-id=upi,io=on");
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_quit(qts);
 }
 
@@ -736,6 +752,9 @@ static void test_att_kbd302_io(void)
     qtest_outb(qts, 0x60, 0x55);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x0a);
     g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_quit(qts);
 
     qts = qtest_init("-machine none -nodefaults "
@@ -743,6 +762,9 @@ static void test_att_kbd302_io(void)
                      "-device att-kbd302,id=kbd,controller-id=upi,io=on");
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_quit(qts);
 }
 
