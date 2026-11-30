@@ -660,6 +660,12 @@ static void machine_set_nvdimm_persistence(Object *obj, const char *value,
     MachineState *ms = MACHINE(obj);
     NVDIMMState *nvdimms_state = ms->nvdimms_state;
 
+    /* Round-trip the unset default without advertising persistence. */
+    if (!*value && !nvdimms_state->persistence &&
+        !nvdimms_state->persistence_string) {
+        return;
+    }
+
     if (strcmp(value, "cpu") == 0) {
         nvdimms_state->persistence = 3;
     } else if (strcmp(value, "mem-ctrl") == 0) {
@@ -1256,8 +1262,8 @@ static void machine_initfn(Object *obj)
                                 machine_get_nvdimm_persistence,
                                 machine_set_nvdimm_persistence);
         object_property_set_description(obj, "nvdimm-persistence",
-                                        "Set NVDIMM persistence"
-                                        "Valid values are cpu, mem-ctrl");
+                                        "Set NVDIMM persistence "
+                                        "(cpu, mem-ctrl; unset by default)");
     }
 
     if (mc->cpu_index_to_instance_props && mc->get_default_cpu_node_id) {
@@ -1312,7 +1318,10 @@ static void machine_finalize(Object *obj)
     g_free(ms->dt_compatible);
     g_free(ms->firmware);
     g_free(ms->device_memory);
-    g_free(ms->nvdimms_state);
+    if (ms->nvdimms_state) {
+        g_free(ms->nvdimms_state->persistence_string);
+        g_free(ms->nvdimms_state);
+    }
     g_free(ms->numa_state);
     g_free(ms->audiodev);
 }

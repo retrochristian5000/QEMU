@@ -188,6 +188,37 @@ static void test_properties(QTestState *qts, const char *path, bool recurse)
     qobject_unref(response);
 }
 
+static void test_nvdimm_persistence_default(QTestState *qts)
+{
+    QDict *reply;
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get',"
+                           "'arguments':{'path':'/machine',"
+                           "'property':'nvdimm-persistence'}}");
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "");
+    qtest_qmp_assert_success(qts, "{'execute':'qom-set',"
+                                 "'arguments':{'path':'/machine',"
+                                 "'property':'nvdimm-persistence',"
+                                 "'value':%s}}",
+                            qdict_get_str(reply, "return"));
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-set',"
+                           "'arguments':{'path':'/machine',"
+                           "'property':'nvdimm-persistence',"
+                           "'value':'invalid'}}");
+    g_assert_true(qdict_haskey(reply, "error"));
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get',"
+                           "'arguments':{'path':'/machine',"
+                           "'property':'nvdimm-persistence'}}");
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "");
+    qobject_unref(reply);
+
+    g_assert_false(qtest_qom_get_bool(qts, "/machine", "nvdimm"));
+}
+
 static void test_machine(gconstpointer data)
 {
     const char *machine = data;
@@ -211,6 +242,11 @@ static void test_machine(gconstpointer data)
     }
 
     test_properties(qts, "/machine", true);
+
+    /* Exercise the reported profile using its existing QOM test launch. */
+    if (!strcmp(machine, "monorail-pc133")) {
+        test_nvdimm_persistence_default(qts);
+    }
 
     qlist_append_str(paths, "/");
     test_list_get(qts, paths);
