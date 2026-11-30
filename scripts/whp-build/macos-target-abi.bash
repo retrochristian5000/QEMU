@@ -6,9 +6,9 @@ macos_system_product_version()
 {
     local version
     local seed_root
-    seed_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)" || return 1
+    seed_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)" || return 1
     version="$(
-        source "$seed_root/scripts/whp-build/shell-functions.sh"
+        source "$seed_root/scripts/whp-build/shell-functions.sh" || exit 1
         whp_select_seed_directory "$seed_root" || exit 1
         /bin/sh "$SEEDS_DIR/sw_vers.sh" -productVersion
     )" || return 1
