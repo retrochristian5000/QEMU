@@ -198,8 +198,7 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
     device_cold_reset(DEVICE(s->controller));
     if (!s->io_enabled) {
         qemu_register_resettable(OBJECT(dev));
-        warn_report("AT&T 302 keyboard is connected to UPI-41; "
-                    "experimental guest I/O is disabled");
+        /* Attachment-only mode does not own guest ports or host input. */
         return;
     }
 
@@ -266,6 +265,8 @@ static void att_kbd302_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, att_kbd302_reset);
     dc->hotpluggable = false;
     device_class_set_props(dc, att_kbd302_properties);
+    object_class_property_set_description(klass, "io",
+        "Enable experimental guest I/O; otherwise attach only");
     object_class_property_add_str(klass, "active-controller",
                                   att_kbd302_active_controller, NULL);
     set_bit(DEVICE_CATEGORY_INPUT, dc->categories);
