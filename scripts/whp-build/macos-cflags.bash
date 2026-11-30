@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Sourced by macos-builder.bash; Bash 3.2 compatible.
 
-source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/host-cpu-tuning.bash"
+whp_macos_cflags_dir="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || \
+    return 1 2>/dev/null || exit 1
+source "$whp_macos_cflags_dir/host-cpu-tuning.bash"
+unset whp_macos_cflags_dir
 
 whp_macos_preflight_cflags()
 (
