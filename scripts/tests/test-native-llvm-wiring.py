@@ -873,6 +873,42 @@ filtered_paths = subprocess.run(
 )
 assert filtered_paths.stdout == ''
 
+# Exercise the real environment filter with stale driver/assembler inputs.
+foreign_driver_vars = (
+    'CLANG_CONFIG_PATH', 'IPHONEOS_DEPLOYMENT_TARGET',
+    'TVOS_DEPLOYMENT_TARGET', 'WATCHOS_DEPLOYMENT_TARGET',
+    'DRIVERKIT_DEPLOYMENT_TARGET', 'XROS_DEPLOYMENT_TARGET',
+    'CMAKE_APPLE_SILICON_PROCESSOR', 'CMAKE_OSX_SYSROOT',
+    'CMAKE_OSX_DEPLOYMENT_TARGET', 'ASM', 'ASMFLAGS',
+    'CMAKE_ASM_COMPILER_LAUNCHER', 'CMAKE_C_COMPILER_LAUNCHER',
+    'CMAKE_CXX_COMPILER_LAUNCHER', 'CMAKE_C_LINKER_LAUNCHER',
+    'CMAKE_CXX_LINKER_LAUNCHER',
+)
+driver_env = dict(poisoned_cmake_env, CLANG_NO_DEFAULT_CONFIG='',
+                  SDKROOT='/selected/MacOSX.sdk',
+                  MACOSX_DEPLOYMENT_TARGET='27.2',
+                  DEVELOPER_DIR='/selected/Developer',
+                  NATIVE_LLVM_MACOS_ARCH='arm64e',
+                  NATIVE_LLVM_BOOTSTRAP_CC='/selected/clang')
+driver_env.update(dict.fromkeys(foreign_driver_vars, '/foreign'))
+filtered_driver = subprocess.run(
+    ['bash', '-c', 'set -euo pipefail\n' + cmake_env_isolation +
+     '\nfor name in "$@"; do\n'
+     '    if [[ ${!name+x} ]]; then echo "leaked: $name"; exit 1; fi\n'
+     'done\n'
+     'printf "%s|%s|%s|%s|%s|%s|%s|%s" "$CLANG_NO_DEFAULT_CONFIG" '
+     '"$SDKROOT" "$MACOSX_DEPLOYMENT_TARGET" "$DEVELOPER_DIR" '
+     '"$NATIVE_LLVM_MACOS_ARCH" "$NATIVE_LLVM_BOOTSTRAP_CC" '
+     '"$CMAKE_PREFIX_PATH" "$PKG_CONFIG_PATH"\n',
+     'whp-llvm-driver-env', *foreign_driver_vars],
+    env=driver_env, text=True, capture_output=True, check=True,
+)
+assert filtered_driver.stdout == (
+    '1|/selected/MacOSX.sdk|27.2|/selected/Developer|arm64e|'
+    '/selected/clang|/native/deps|/native/pkgconfig'
+)
+assert 'export SDKROOT="$sdkroot" MACOSX_DEPLOYMENT_TARGET="$deployment_target"' in bootstrap
+
 # A matching marker must not hide an injected cross-toolchain cache entry.
 cache_guard = bootstrap.split(
     '# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_BEGIN\n', 1
@@ -915,6 +951,10 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
         'CMAKE_STATIC_LINKER_FLAGS:STRING=--plugin=/foreign/lto.so',
         'CMAKE_C_COMPILER_TARGET:STRING=x86_64-unknown-linux-gnu',
         'CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN:PATH=/foreign/cross',
+        'CMAKE_APPLE_SILICON_PROCESSOR:STRING=x86_64',
+        'CMAKE_ASM_COMPILER_LAUNCHER:STRING=/foreign/launcher',
+        'CMAKE_C_LINKER_LAUNCHER:STRING=/foreign/linker',
+        'CMAKE_CXX_LINKER_LAUNCHER:STRING=/foreign/linker',
     ):
         cache.write_text(
             'CMAKE_GENERATOR:INTERNAL=Ninja\n' + stale + '\n',
