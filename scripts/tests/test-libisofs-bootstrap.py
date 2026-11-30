@@ -314,7 +314,8 @@ def test_private_install_surface_contract() -> None:
     with tempfile.TemporaryDirectory(prefix="whp-libisofs-install-") as tmp:
         prefix = Path(tmp)
         (prefix / "lib").mkdir()
-        (prefix / "lib/libisofs.a").write_bytes(b"archive")
+        (prefix / "lib/libisofs.6.dylib").write_bytes(b"library")
+        (prefix / "lib/libisofs.dylib").symlink_to("libisofs.6.dylib")
         (prefix / "include/libisofs").mkdir(parents=True)
         (prefix / "include/libisofs/libisofs.h").write_text(
             "/* header */\n", encoding="utf-8"
@@ -331,6 +332,15 @@ def test_private_install_surface_contract() -> None:
         (prefix / "lib/libSDL3.dylib").write_bytes(b"shared fixture")
         helper.verify_private_install_surface(prefix.resolve(), shared_prefix=True)
         (prefix / "lib/libSDL3.dylib").unlink()
+        stale = prefix / "lib/libisofs.a"
+        stale.touch()
+        try:
+            helper.verify_private_install_surface(prefix)
+        except RuntimeError:
+            pass
+        else:
+            raise SystemExit("error: shared-only libisofs accepted a static archive")
+        stale.unlink()
 
         (prefix / "share/doc/libisofs/doc/html").mkdir(parents=True)
         try:
@@ -345,9 +355,9 @@ def test_private_install_surface_contract() -> None:
                 "error: private libisofs install accepted documentation output"
             )
 
-def test_macho_archive_architecture_contract() -> None:
+def test_macho_library_architecture_contract() -> None:
     helper = load_helper_module()
-    archive = Path("/tmp/libisofs.a")
+    archive = Path("/tmp/libisofs.dylib")
     with mock.patch.object(helper.platform, "system", return_value="Darwin"):
         with mock.patch.object(
             helper, "select_macho_lipo", return_value="/managed/llvm-lipo"
@@ -355,7 +365,7 @@ def test_macho_archive_architecture_contract() -> None:
             with mock.patch.object(
                 helper, "run_text", return_value="arm64e \n"
             ) as run_text_mock:
-                helper.verify_macho_archive_architecture(archive, "arm64e")
+                helper.verify_macho_library_architecture(archive, "arm64e")
                 run_text_mock.assert_called_once_with(
                     ["/managed/llvm-lipo", "-archs", str(archive)]
                 )
@@ -364,7 +374,7 @@ def test_macho_archive_architecture_contract() -> None:
                 helper, "run_text", return_value="arm64 arm64e \n"
             ):
                 try:
-                    helper.verify_macho_archive_architecture(archive, "arm64e")
+                    helper.verify_macho_library_architecture(archive, "arm64e")
                 except RuntimeError as exc:
                     if "expected only arm64e" not in str(exc):
                         raise SystemExit(
@@ -379,7 +389,7 @@ def test_macho_archive_architecture_contract() -> None:
                 helper, "run_text", return_value="arm64 \n"
             ):
                 try:
-                    helper.verify_macho_archive_architecture(archive, "arm64e")
+                    helper.verify_macho_library_architecture(archive, "arm64e")
                 except RuntimeError:
                     pass
                 else:
@@ -654,8 +664,8 @@ def main() -> int:
     require(helper, '_Static_assert(sizeof(ino_t) == 8', "Darwin inode ABI guard")
     require(helper, 'sizeof(iso_node_xinfo_func) == sizeof(void *)', "function-pointer ABI guard")
     require(helper, '__has_feature(ptrauth_calls)', "arm64e consumer PAC guard")
-    require(helper, '"--disable-shared"', "static-only fork bootstrap")
-    require(helper, '"--enable-static"', "static fork bootstrap")
+    require(helper, '"--enable-shared"', "shared-only fork bootstrap")
+    require(helper, '"--disable-static"', "no static fork bootstrap")
     require(helper, '"--disable-demo"', "library-only libisofs bootstrap")
     require(helper, '"--disable-docs"', "documentation-free libisofs bootstrap")
     require(helper, '"--disable-xattr"', "QEMU xattr probe disable")
@@ -673,7 +683,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "18"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "20"', "bootstrap schema")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
     require(helper, 'env["SHELL"] = config_shell', "make shell routing")
@@ -699,7 +709,7 @@ def main() -> int:
     )
     require(
         helper,
-        "stage=\"compile private libisofs archive\"",
+        "stage=\"compile private libisofs dylib\"",
         "compile stage diagnostic",
     )
     require(
@@ -721,7 +731,7 @@ def main() -> int:
         raise SystemExit(
             "error: libisofs link probe raises the declared >=1.1.2 API minimum"
         )
-    require(helper, "def find_static_library(", "static archive cache guard")
+    require(helper, "def find_shared_library(", "shared library cache guard")
     require(helper, '"-lz" not in static_flags', "zlib static dependency check")
     require(
         helper,
@@ -863,8 +873,9 @@ def main() -> int:
     require(helper, "def prepare_workspace(", "incremental workspace planner")
     require(helper, ".whp-libisofs-workspace", "workspace identity marker")
     require(helper, "verify_private_install_surface(prefix)", "cache install-surface admission")
-    require(helper, "def verify_macho_archive_architecture(", "Mach-O ABI verifier")
-    require(helper, '"-archs", str(archive)', "archive-safe llvm-lipo architecture query")
+    require(helper, "def verify_macho_library_architecture(", "Mach-O ABI verifier")
+    require(helper, "def verify_macho_install_name(", "Mach-O install name verifier")
+    require(helper, '"-archs", str(library)', "archive-safe llvm-lipo architecture query")
     if "\"-verify_arch\"" in helper:
         raise SystemExit("error: libisofs helper still uses llvm-lipo -verify_arch on archives")
     require(helper, 'deployment_version[0] < 11', "Apple-silicon deployment guard")
@@ -1171,14 +1182,14 @@ def main() -> int:
     )
     require(
         meson,
-        "name: 'libisofs strict prototypes'",
-        "Meson strict-prototype compile probe",
+        "name: 'libisofs consumer link'",
+        "Meson consumer link probe",
     )
     require(meson, "#include <sys/types.h>", "Meson libisofs POSIX types")
     require(meson, "#include <time.h>", "Meson libisofs time types")
     require(
         meson,
-        "libisofs.h is incompatible with -Wstrict-prototypes",
+        "libisofs consumer link failed (check iconv and pkg-config dependencies)",
         "forced dependency diagnostic",
     )
 
@@ -1199,7 +1210,7 @@ def main() -> int:
     test_cpp_define_policy()
     test_qemu_bootstrap_source_pruning()
     test_private_install_surface_contract()
-    test_macho_archive_architecture_contract()
+    test_macho_library_architecture_contract()
     test_macos_deployment_contract()
     test_incremental_workspace()
     print("WHP libisofs bootstrap wiring: verified")

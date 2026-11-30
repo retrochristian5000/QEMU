@@ -426,19 +426,22 @@ jobs:
           export LIBTOOLIZE="$libtool_prefix/bin/libtoolize"
           prefix="$(python3 scripts/ensure-libisofs.py --build-dir "$smoke_root" --mode force)"
           marker="$prefix/.whp-libisofs-bootstrap"
-          archive="$(find "$prefix" -name libisofs.a -print -quit)"
+          library="$prefix/lib/libisofs.dylib"
           pc_file="$(find "$prefix" -path '*/pkgconfig/libisofs-1.pc' -print -quit)"
           pkgconf="$(command -v pkg-config || command -v pkgconf)"
           lipo="$(xcrun --find lipo)"
 
-          test -n "$archive"
+          test -f "$library"
+          test ! -e "$prefix/lib/libisofs.a"
+          xcrun otool -D "$library"
+          xcrun otool -L "$library"
           test -n "$pc_file"
           test -f "$prefix/include/libisofs/libisofs.h"
-          archive_archs="$("$lipo" -archs "$archive")"
+          archive_archs="$("$lipo" -archs "$library")"
           read -r -a archive_arch_list <<< "$archive_archs"
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=18' "$marker"
+          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=20' "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"
@@ -495,26 +498,25 @@ jobs:
           export LIBTOOLIZE="$libtool_prefix/bin/libtoolize"
           prefix="$(python3 scripts/ensure-libisofs.py --build-dir "$smoke_root" --mode force)"
           marker="$prefix/.whp-libisofs-bootstrap"
-          archive="$(find "$prefix" -name libisofs.a -print -quit)"
+          library="$prefix/lib/libisofs.dylib"
           pc_file="$(find "$prefix" -path '*/pkgconfig/libisofs-1.pc' -print -quit)"
           pkgconf="$(command -v pkg-config || command -v pkgconf)"
           lipo="$(xcrun --find lipo)"
 
-          test -n "$archive"
+          test -f "$library"
+          test ! -e "$prefix/lib/libisofs.a"
+          xcrun otool -D "$library"
+          xcrun otool -L "$library"
           test -n "$pc_file"
           test -f "$prefix/include/libisofs/libisofs.h"
           test -z "$(find "$prefix" -name libisofs.la -print -quit)"
-          test -z "$(find "$prefix" \( -name '*.dylib' -o -name '*.so' \) -print -quit)"
           test -z "$(find "$prefix" -path '*/doc/html' -print -quit)"
-          archive_archs="$("$lipo" -archs "$archive")"
+          archive_archs="$("$lipo" -archs "$library")"
           read -r -a archive_arch_list <<< "$archive_archs"
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64e
-          # lipo only reports the selected slice name. Verify that *every*
-          # Mach-O archive member carries versioned arm64e ABI 0 and that
-          # Darwin ranlib points to real exports in the correct member.
-          python3 scripts/tests/test-llvm-ar-arm64e.py --audit-archive "$archive"
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=18' "$marker"
+          # The bootstrap has already linked and run a dylib consumer.
+          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=20' "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64e' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"

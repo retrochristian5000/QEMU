@@ -21,13 +21,13 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import reconcile_submodule, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "19"
+LIBISOFS_BOOTSTRAP_SCHEMA = "20"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
 LIBISOFS_CONFIGURE_ARGS = (
-    "--disable-shared",
-    "--enable-static",
+    "--enable-shared",
+    "--disable-static",
     "--disable-demo",
     "--disable-docs",
     "--disable-versioned-libs",
@@ -734,7 +734,7 @@ int main(int argc, char **argv)
         return 1;
 
     /*
-     * Keep static-only translation units in the link without executing them.
+     * Reference representative library APIs without executing unsafe calls.
      * All referenced APIs predate the declared libisofs >= 1.1.2 minimum.
      * zisofs/gzip pull zlib users; iso_set_local_charset pulls util.c, whose
      * translation unit contains libisofs' iconv users.
@@ -825,17 +825,12 @@ def find_pkgconfig_file(prefix: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
-def find_static_library(prefix: pathlib.Path) -> pathlib.Path | None:
-    for candidate in (
-        prefix / "lib" / "libisofs.a",
-        prefix / "lib64" / "libisofs.a",
-    ):
-        if candidate.is_file():
-            return candidate
-    for candidate in prefix.glob("**/libisofs.a"):
-        if candidate.is_file():
-            return candidate
+def find_shared_library(prefix: pathlib.Path) -> pathlib.Path | None:
+    candidate = prefix / "lib" / "libisofs.dylib"
+    if candidate.is_file() and candidate.resolve().parent == (prefix / "lib").resolve():
+        return candidate
     return None
+
 
 def select_macho_lipo() -> str:
     requested = os.environ.get("LIPO", "")
@@ -867,29 +862,44 @@ def select_macho_lipo() -> str:
     raise RuntimeError("lipo/llvm-lipo is required to verify macOS libisofs ABI")
 
 
-def macho_archive_architectures(archive: pathlib.Path) -> tuple[str, ...]:
+def macho_library_architectures(library: pathlib.Path) -> tuple[str, ...]:
     lipo = select_macho_lipo()
-    output = run_text([lipo, "-archs", str(archive)])
+    output = run_text([lipo, "-archs", str(library)])
     architectures = tuple(output.split())
     if not architectures:
         raise RuntimeError(
-            f"lipo returned no architecture for libisofs archive: {archive}"
+            f"lipo returned no architecture for libisofs library: {library}"
         )
     return architectures
 
 
-def verify_macho_archive_architecture(
-    archive: pathlib.Path,
+def verify_macho_library_architecture(
+    library: pathlib.Path,
     arch: str,
 ) -> None:
     if platform.system() != "Darwin":
         return
-    architectures = macho_archive_architectures(archive)
+    architectures = macho_library_architectures(library)
     if architectures != (arch,):
         found = " ".join(architectures)
         raise RuntimeError(
-            f"libisofs archive Mach-O ABI mismatch: expected only {arch}, "
-            f"found {found}: {archive}"
+            f"libisofs library Mach-O ABI mismatch: expected only {arch}, "
+            f"found {found}: {library}"
+        )
+
+
+def verify_macho_install_name(library: pathlib.Path) -> None:
+    if platform.system() != "Darwin":
+        return
+    otool = run_text(["xcrun", "--find", "otool"])
+    lines = run_text([otool, "-D", str(library)]).splitlines()
+    if len(lines) != 2:
+        raise RuntimeError(f"unexpected libisofs install-name output: {lines}")
+    install_name = pathlib.Path(lines[1].strip())
+    if (not install_name.is_absolute()
+            or install_name.resolve() != library.resolve()):
+        raise RuntimeError(
+            f"libisofs install name does not identify the installed dylib: {install_name}"
         )
 
 
@@ -900,46 +910,27 @@ def prune_private_install_metadata(prefix: pathlib.Path) -> None:
 
 
 def verify_private_install_surface(prefix: pathlib.Path, shared_prefix: bool = False) -> None:
-    archive = find_static_library(prefix)
-    if archive is None:
-        raise RuntimeError(
-            f"libisofs private install lost its static archive: {prefix}"
-        )
+    library = find_shared_library(prefix)
+    if library is None:
+        raise RuntimeError(f"libisofs install lost its shared library: {prefix}")
 
     header = prefix / "include" / "libisofs" / "libisofs.h"
     if not header.is_file():
-        raise RuntimeError(
-            f"libisofs private install lost its public header: {header}"
-        )
+        raise RuntimeError(f"libisofs install lost its public header: {header}")
 
     pc_file = find_pkgconfig_file(prefix)
-    if pc_file is None:
-        raise RuntimeError(
-            f"libisofs private install lost libisofs-1.pc: {prefix}"
-        )
+    if pc_file is None or pc_file.resolve().parent != (prefix / "lib/pkgconfig").resolve():
+        raise RuntimeError(f"libisofs install lost standard pkg-config metadata: {prefix}")
+    if (prefix / "lib/libisofs.a").exists() or (prefix / "lib/libisofs.a").is_symlink():
+        raise RuntimeError("unexpected static libisofs archive in shared-only bootstrap")
+    if (prefix / "lib/libisofs.la").exists():
+        raise RuntimeError("unexpected libisofs.la metadata")
 
-    if shared_prefix:
-        if archive.resolve().parent != prefix / "lib" or pc_file.resolve().parent != prefix / "lib/pkgconfig":
-            raise RuntimeError("libisofs must install to the standard lib and pkgconfig directories")
-        if any((prefix / "lib").glob("libisofs*.dylib")) or any((prefix / "lib").glob("libisofs.so*")):
-            raise RuntimeError("unexpected shared libisofs in static-only bootstrap")
-        return
+    if not shared_prefix:
+        for pattern in ("**/doc/html", "**/demo", "**/libisofs.la"):
+            if any(prefix.glob(pattern)):
+                raise RuntimeError(f"libisofs private install unexpectedly contains {pattern}")
 
-    forbidden: list[pathlib.Path] = []
-    for pattern in (
-        "**/doc/html",
-        "**/demo",
-        "**/*.dylib",
-        "**/*.so",
-        "**/libisofs.la",
-    ):
-        forbidden.extend(prefix.glob(pattern))
-    if forbidden:
-        rendered = ", ".join(str(path) for path in forbidden)
-        raise RuntimeError(
-            "libisofs private install unexpectedly contains non-private "
-            f"artifacts: {rendered}"
-        )
 
 def installed_version(pc_file: pathlib.Path) -> str:
     for line in pc_file.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -1047,8 +1038,8 @@ def workspace_marker_text(
         f"CONFIGURE_ARGS={shlex.join(LIBISOFS_CONFIGURE_ARGS)}\n"
         f"INSTALL_TARGETS={shlex.join(LIBISOFS_INSTALL_TARGETS)}\n"
         "STRICT_PROTOTYPES=1\n"
-        "SHARED=0\n"
-        "STATIC=1\n"
+        "SHARED=1\n"
+        "STATIC=0\n"
     )
 
 
@@ -1115,7 +1106,7 @@ def cache_valid(prefix: pathlib.Path, marker: str, shared_prefix: bool = False) 
     if marker_file.read_text(encoding="utf-8", errors="replace") != marker:
         return False
     pc_file = find_pkgconfig_file(prefix)
-    if pc_file is None or find_static_library(prefix) is None:
+    if pc_file is None or find_shared_library(prefix) is None:
         return False
     if version_tuple(installed_version(pc_file)) < LIBISOFS_MIN_VERSION:
         return False
@@ -1247,14 +1238,19 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         workspace_marker += f"INSTALL_PREFIX={prefix}\n"
     marker = marker_text(revision, workspace_marker)
     if incremental and cache_valid(prefix, marker, shared_prefix):
-        archive = find_static_library(prefix)
-        if archive is None:
-            raise RuntimeError(
-                f"cached libisofs prefix lost its static archive: {prefix}"
-            )
-        verify_macho_archive_architecture(archive, arch)
+        library = find_shared_library(prefix)
+        assert library is not None
+        verify_macho_library_architecture(library, arch)
+        verify_macho_install_name(library)
         return prefix
 
+    # Migrate only an archive belonging to a previously managed install.
+    old_archive = prefix / "lib/libisofs.a"
+    old_marker = prefix / ".whp-libisofs-bootstrap"
+    migrate_archive = (
+        shared_prefix and old_marker.is_file()
+        and "STATIC=1\n" in old_marker.read_text(encoding="utf-8")
+    )
     reused_workspace = prepare_workspace(
         work_dir,
         prefix,
@@ -1297,7 +1293,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
             config_shell,
             str(configure),
             f"--prefix={prefix}",
-            *([f"--libdir={prefix / 'lib'}"] if shared_prefix else []),
+            f"--libdir={prefix / 'lib'}",
             *LIBISOFS_CONFIGURE_ARGS,
         ],
         stage="configure private libisofs build",
@@ -1311,7 +1307,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         )
     run_logged(
         [make, "-j", str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1))))],
-        stage="compile private libisofs archive",
+        stage="compile private libisofs dylib",
         cwd=object_dir,
         env=env,
     )
@@ -1324,15 +1320,18 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         env=env,
     )
 
+    if migrate_archive:
+        old_archive.unlink(missing_ok=True)
     if shared_prefix:
         (prefix / "lib/libisofs.la").unlink(missing_ok=True)
         verify_private_install_surface(prefix, shared_prefix=True)
     else:
         prune_private_install_metadata(prefix)
         verify_private_install_surface(prefix)
-    archive = find_static_library(prefix)
-    assert archive is not None
-    verify_macho_archive_architecture(archive, arch)
+    library = find_shared_library(prefix)
+    assert library is not None
+    verify_macho_library_architecture(library, arch)
+    verify_macho_install_name(library)
 
     pc_file = find_pkgconfig_file(prefix)
     if pc_file is None:
@@ -1358,14 +1357,15 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     # search path could otherwise make the smoke test pass against another
     # libisofs or dependency set.
     probe_env["PKG_CONFIG_PATH"] = pc_dir
+    probe_env["PKG_CONFIG_LIBDIR"] = pc_dir
     static_flags = pkg_config_flags(pkgconf, static=True, env=probe_env)
     if "-lz" not in static_flags:
         raise RuntimeError(
-            "bootstrapped static libisofs does not export its zlib dependency"
+            "bootstrapped libisofs does not export its zlib dependency"
         )
     if "-lpthread" not in static_flags:
         raise RuntimeError(
-            "bootstrapped static libisofs does not export its pthread dependency"
+            "bootstrapped libisofs does not export its pthread dependency"
         )
     architecture_flags = (
         [
@@ -1379,7 +1379,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     if not libisofs_link_probe(
         cc,
         pkgconf,
-        static=True,
+        static=False,
         compile_flags=architecture_flags,
         link_flags=dependency_link_flags,
         env=probe_env,
@@ -1390,24 +1390,6 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         )
         raise RuntimeError(
             "bootstrapped libisofs failed post-install consumer validation:\n"
-            + detail
-        )
-
-    # Meson normally asks pkg-config without --static. Validate that path too
-    # for this static-only provider before publishing the cache marker.
-    probe_diagnostics.clear()
-    if not libisofs_link_probe(
-        cc,
-        pkgconf,
-        static=False,
-        compile_flags=architecture_flags,
-        link_flags=dependency_link_flags,
-        env=probe_env,
-        diagnostics=probe_diagnostics,
-    ):
-        detail = "\n\n".join(probe_diagnostics)
-        raise RuntimeError(
-            "bootstrapped libisofs failed ordinary pkg-config consumer validation:\n"
             + detail
         )
 

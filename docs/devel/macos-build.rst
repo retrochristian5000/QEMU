@@ -1000,13 +1000,10 @@ members are extracted and the final Mach-O subtype survives. It deliberately
 does not execute the image: runtime eligibility for third-party ARM64e
 binaries is a separate macOS policy issue.
 
-The native macOS workflow now runs this test with the **installed pinned
-LLVM tools** and audits the actual pinned libisofs ``arm64e`` static
-archive using ``--audit-archive PATH``. That check reads real Mach-O
-members and confirms indexed symbols resolve to the correct members, rather
-than relying only on the ``lipo -archs`` label. It is an archive integrity
-check, not permission to combine ARM64e with ARM64, change PAC semantics,
-or select Mach-O LLD before its authenticated-link gate passes.
+The native macOS workflow validates the pinned libisofs dylib with
+``lipo -archs``, its Mach-O install name, and a linked and executed consumer.
+The separate archive tests still exercise indexed symbol resolution and
+must not be interpreted as permission to mix ARM64 and ARM64e.
 
 Compiler-rt static archive ABI isolation
 ----------------------------------------

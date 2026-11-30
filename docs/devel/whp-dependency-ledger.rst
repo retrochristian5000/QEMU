@@ -310,8 +310,8 @@ the environment before invoking
 ``configure --prefix=/absolute/path``. Managed GLib, GTK, PulseAudio, SDL3
 and libisofs selected by their respective bootstrap policies instead
 install directly into the normal ``PREFIX/lib``, ``PREFIX/bin``,\n``PREFIX/include`` and ``PREFIX/share`` directories. The cache identity\nand intermediate build directories remain under ``BUILD_DIR/bootstrap``.
-SDL3 installs a shared library; libisofs retains its Darwin static archive
-and does not inspect or delete unrelated shared libraries.
+SDL3 and libisofs install shared libraries and do not inspect or delete
+unrelated shared libraries.
 Auto mode still prefers a usable host provider; selecting the forced fork
 ensures a managed installation. GTK and PulseAudio still consume the
 validated managed GLib, not a system copy. Existing source pins and loader
@@ -3871,8 +3871,8 @@ libisofs bootstrap boundary
 
 The Darwin libisofs bootstrap is an artifact-library edge, not a Meson-owned
 subproject.  QEMU currently uses the pinned fork only for the metadata-assisted
-ISO path.  Its QEMU profile is static-only, library-only, and documentation-free:
-``--disable-shared --enable-static --disable-demo --disable-docs``, with libacl
+ISO path.  Its QEMU profile is shared-only, library-only, and documentation-free:
+``--enable-shared --disable-static --disable-demo --disable-docs``, with libacl
 and libjte disabled.  The standalone libisofs fork keeps both demo and Doxygen
 documentation enabled by default.
 
@@ -3937,7 +3937,7 @@ The prerequisites which must exist *before* libisofs are:
        later Meson dependency resolution.
    * - pkg-config/pkgconf
      - root probe tool
-     - Detects a usable host libisofs and validates the private static install.
+     - Detects a usable host libisofs and validates the private shared install.
        QEMU's later Homebrew path-normalizing wrapper is configure-state policy,
        not a library which must be built before libisofs.
 
@@ -3964,8 +3964,8 @@ pointers. The existing arm64e configure gate separately requires Clang
 pointer-authenticated calls.
 
 QEMU repeats that contract in its consumer link probe, rejects Apple-silicon
-deployment targets below macOS 11, and queries the installed static archive
-with ``lipo -archs``. The private archive must report exactly one architecture
+deployment targets below macOS 11, and queries the installed dylib
+with ``lipo -archs``. The private dylib must report exactly one architecture
 and it must exactly equal the requested Mach-O architecture. This is
 significant for ``arm64e`` because it is a distinct Mach-O CPU subtype, not
 merely an ``arm64`` spelling alias.
@@ -3979,18 +3979,16 @@ is written to its temporary ``probe.c`` before Clang is invoked; this is part
 of the tested bootstrap contract so a missing probe input cannot be hidden by a
 generic validation failure.
 
-Do not use ``llvm-lipo -verify_arch`` on ``libisofs.a`` with the pinned LLVM
-fork. Its ``VerifyArch`` implementation handles Mach-O objects and universal
-binaries but not ``Archive`` inputs, whereas its ``-archs`` path explicitly
-constructs an archive slice, validates that all archive members share the same
-CPU type and CPU subtype, and reports the subtype-aware architecture name.
+The dylib's Mach-O install name must resolve to the installed versioned
+library under the selected prefix. The consumer is linked and executed
+without relying on an ambient DYLD library search path.
 
 The xinfo implementation was audited for pointer-authentication hazards. Its
 function-pointer keys remain stored, compared, and invoked as the declared
 ``iso_node_xinfo_func`` type rather than being flattened through integer or
 data-pointer storage.
 The private QEMU install no longer invokes blanket ``make install``. It calls
-Automake's generated ``install-libLTLIBRARIES`` for the archive and the stable
+Automake's generated ``install-libLTLIBRARIES`` for the dylib and the stable
 ``install-data`` aggregate for the public header plus generated pkg-config
 metadata. The fork's macOS CI uses the same contract; the old
 ``install-pkgconfigDATA`` leaf was invalid because
@@ -4003,12 +4001,12 @@ replace the locally detected install utilities. The targeted install bypasses
 libisofs' ``install-exec-hook`` (including ldconfig), documentation hooks, and
 any future package install class not explicitly admitted to QEMU.
 
-Libtool may still create ``libisofs.la`` while installing the static library;
-QEMU removes that private Libtool metadata immediately because downstream QEMU
-consumers use the archive and pkg-config metadata instead. A post-install
-surface check requires ``libisofs.a``, ``libisofs.h``, and ``libisofs-1.pc``
-and rejects shared libraries, demos, generated documentation, or a leftover
-``libisofs.la``.
+Libtool may still create ``libisofs.la`` while installing the shared library;
+QEMU removes that metadata because consumers use the dylib and pkg-config.
+The post-install check requires ``libisofs.dylib``, ``libisofs.h`` and
+``libisofs-1.pc`` and rejects a stale libisofs static archive. An archive
+from a previous managed install is removed on migration; unrelated shared
+prefix files remain untouched.
 The QEMU configure profile also disables local-filesystem metadata features
 that the Darwin call site does not request: xattr import/export, Linux
 ``chattr`` flags, XFS-style project IDs, and the directory-record prediction
@@ -4074,7 +4072,7 @@ or optimization bundle on top of orchestrator-owned flags; only the
 This empty-``LDFLAGS`` policy is tied to the pinned Automake C link template,
 which expands ``$(CCLD) $(AM_CFLAGS) $(CFLAGS) $(AM_LDFLAGS) $(LDFLAGS)``.
 Thus the Darwin ABI triplet in ``CFLAGS`` reaches Libtool's compiler-driver
-link exactly once. If that Automake template changes, the libisofs static test
+link exactly once. If that Automake template changes, the libisofs shared-library test
 must fail before the policy is reconsidered.
 
 The global ``-Werror=strict-prototypes`` check remains intentional. The pinned
