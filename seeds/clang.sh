@@ -46,7 +46,7 @@ clang_admit()
 {
     value=$1
     report=${2:-quiet}
-    candidate=$(try_compiler c "$value" "$report") || return 1
+    candidate=$(try_compiler c "$value" "$report" clang-object) || return 1
     if ! clang_identity "$candidate"; then
         [ "$report" = report ] &&
             printf 'error: native C compiler is not a usable Clang frontend: %s\n' "$candidate" >&2
