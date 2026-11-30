@@ -1185,6 +1185,19 @@ def main() -> int:
         "name: 'libisofs consumer link'",
         "Meson consumer link probe",
     )
+    configure = (ROOT / "configure").read_text(encoding="utf-8")
+    stage = (ROOT / "scripts/whp-build/configure.bash").read_text(encoding="utf-8")
+    require(configure, "-Dprefer_static=false -Ddefault_library=shared",
+            "dynamic library default")
+    require(configure, "-Dprefer_static=true -Ddefault_library=static",
+            "explicit static mode")
+    require(configure, "-Dwhp_libisofs_prefix=$whp_libisofs_prefix",
+            "persisted libisofs provider")
+    require(configure, ".whp-libisofs-provider", "provider transition marker")
+    require(configure, "--clearcache", "Meson dependency cache refresh")
+    require(stage, "WHP_LIBISOFS_BOOTSTRAP_ID=", "same-prefix rebuild identity")
+    require(meson, "link_args: [libisofs_dylib]", "exact managed dylib link")
+    require(meson, "static: get_option('prefer_static')", "explicit link preference")
     require(meson, "#include <sys/types.h>", "Meson libisofs POSIX types")
     require(meson, "#include <time.h>", "Meson libisofs time types")
     require(

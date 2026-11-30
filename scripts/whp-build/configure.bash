@@ -761,6 +761,13 @@ fi
     printf 'MACOSX_DEPLOYMENT_TARGET=%s\n' "${MACOSX_DEPLOYMENT_TARGET:-}"
     printf 'PKG_CONFIG=%s\n' "${PKG_CONFIG:-pkg-config}"
     printf 'PKG_CONFIG_PATH=%s\n' "${PKG_CONFIG_PATH:-}"
+    printf 'WHP_LIBISOFS_PREFIX=%s\n' "${WHP_LIBISOFS_PREFIX:-}"
+    if [[ -n "${WHP_LIBISOFS_PREFIX:-}" &&
+          -f "$WHP_LIBISOFS_PREFIX/.whp-libisofs-bootstrap" ]]; then
+        printf 'WHP_LIBISOFS_BOOTSTRAP_ID='
+        cksum < "$WHP_LIBISOFS_PREFIX/.whp-libisofs-bootstrap" || return 1
+    fi
+    printf 'WHP_LIBRARY_LINK_POLICY=shared-default-v1\n'
     printf 'PKG_CONFIG_PATH_FOR_BUILD=%s\n' "${PKG_CONFIG_PATH_FOR_BUILD:-}"
     printf 'PKG_CONFIG_LIBDIR=%s\n' "${PKG_CONFIG_LIBDIR:-}"
     printf 'CMAKE_PREFIX_PATH=%s\n' "${CMAKE_PREFIX_PATH:-}"

@@ -975,17 +975,39 @@ if host_os == 'darwin' and (not get_option('libisofs').auto() or have_block)
       return result < 0;
     }
   '''
+  whp_libisofs_prefix = get_option('whp_libisofs_prefix')
   libisofs = dependency('libisofs-1', version: '>=1.1.2',
                         required: get_option('libisofs'),
+                        static: get_option('prefer_static'),
                         method: 'pkg-config')
+  if libisofs.found() and whp_libisofs_prefix != ''
+    if get_option('prefer_static')
+      error('Managed libisofs is shared-only; use a static system provider for explicit static builds')
+    endif
+    if libisofs.get_variable(pkgconfig: 'prefix') != whp_libisofs_prefix
+      error('Selected libisofs does not belong to the managed WHP prefix')
+    endif
+    libisofs_dylib = whp_libisofs_prefix / 'lib' / 'libisofs.dylib'
+    if not fs.is_file(libisofs_dylib)
+      error('Managed libisofs dylib is missing: ' + libisofs_dylib)
+    endif
+    # Keep pkg-config compile flags but bind the exact shared library in Ninja.
+    libisofs = declare_dependency(
+      dependencies: libisofs.partial_dependency(compile_args: true, includes: true),
+      link_args: [libisofs_dylib], version: libisofs.version())
+  endif
   if libisofs.found() and not cc.links(libisofs_probe,
       args: ['-Werror=strict-prototypes'],
       dependencies: libisofs,
       name: 'libisofs consumer link')
-    # A static-only provider may list dependencies in Libs.private.
-    libisofs = dependency('libisofs-1', version: '>=1.1.2',
-                          required: false, static: true,
-                          method: 'pkg-config')
+    # Only unmanaged providers may need static-only pkg-config metadata.
+    # Never replace a selected managed dylib with an unrelated archive.
+    libisofs = not_found
+    if whp_libisofs_prefix == '' and not get_option('prefer_static')
+      libisofs = dependency('libisofs-1', version: '>=1.1.2',
+                            required: false, static: true,
+                            method: 'pkg-config')
+    endif
     if not libisofs.found() or not cc.links(libisofs_probe,
         args: ['-Werror=strict-prototypes'],
         dependencies: libisofs,

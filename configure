@@ -2160,9 +2160,9 @@ if test "$skip_meson" = no; then
   test "$default_feature" = no && meson_option_add -Dauto_features=disabled
   # Synchronize both modes on reconfiguration; Meson retains old options.
   if test "$static" = yes; then
-    meson_option_add -Dprefer_static=true
+    meson_option_add -Dprefer_static=true -Ddefault_library=static
   else
-    meson_option_add -Dprefer_static=false
+    meson_option_add -Dprefer_static=false -Ddefault_library=shared
   fi
   if test "$pie" = yes; then
     meson_option_add -Db_pie=true
@@ -2213,9 +2213,19 @@ if test "$skip_meson" = no; then
   meson_option_add "-Dwhp_glib_prefix=$whp_glib_prefix"
   meson_option_add "-Dwhp_gtk_prefix=$whp_gtk_prefix"
   meson_option_add "-Dwhp_pulse_prefix=$whp_pulse_prefix"
-  if test -n "$whp_glib_prefix" || test -f .whp-glib-provider; then
-    whp_glib_pc_path=$($python -c 'import os,sys; print(repr(list(dict.fromkeys([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))))' "$whp_glib_prefix" "$whp_gtk_prefix" "$whp_pulse_prefix") ||
-      error_exit "Could not construct managed GLib pkg-config path"
+  whp_libisofs_prefix=${WHP_LIBISOFS_PREFIX:-}
+  if test "$host_os" != darwin; then
+    whp_libisofs_prefix=
+  fi
+  if test "$static" = yes && test -n "$whp_libisofs_prefix"; then
+    error_exit "Managed libisofs is shared-only; use BOOTSTRAP_LIBISOFS=0 for a static provider"
+  fi
+  meson_option_add "-Dwhp_libisofs_prefix=$whp_libisofs_prefix"
+  # A managed library may change type without changing its prefix.
+  if test -n "$whp_glib_prefix$whp_gtk_prefix$whp_pulse_prefix$whp_libisofs_prefix" ||
+     test -f .whp-glib-provider || test -f .whp-libisofs-provider; then
+    whp_glib_pc_path=$($python -c 'import os,sys; print(repr(list(dict.fromkeys([p+"/lib/pkgconfig" for p in sys.argv[1:] if p]+[x for x in os.environ.get("PKG_CONFIG_PATH","").split(os.pathsep) if x]))))' "$whp_libisofs_prefix" "$whp_glib_prefix" "$whp_gtk_prefix" "$whp_pulse_prefix") ||
+      error_exit "Could not construct managed library pkg-config path"
     meson_option_add "-Dpkg_config_path=$whp_glib_pc_path"
     # Meson otherwise retains dependency objects from a previous provider.
     if test -n "$meson_reconfigure"; then
@@ -2228,6 +2238,9 @@ if test "$skip_meson" = no; then
   if test -n "$whp_glib_prefix"; then
     printf '%s\n' "$whp_glib_prefix" > .whp-glib-provider
   fi
+  if test -n "$whp_libisofs_prefix"; then
+    printf '%s\n' "$whp_libisofs_prefix" > .whp-libisofs-provider
+  fi
   run_meson() {
     NINJA=$ninja $meson setup "$@" "$PWD" "$source_path"
   }
@@ -2237,6 +2250,9 @@ if test "$skip_meson" = no; then
   fi
   if test -z "$whp_glib_prefix"; then
     rm -f .whp-glib-provider
+  fi
+  if test -z "$whp_libisofs_prefix"; then
+    rm -f .whp-libisofs-provider
   fi
   # An explicit internal provider must resolve the exact WHP DTC Git pin
   # and its Meson wrap checksum. This is read-only: no reset, reconfigure,

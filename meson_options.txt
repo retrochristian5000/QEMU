@@ -44,6 +44,8 @@ option('whp_gtk_prefix', type: 'string', value: '',
        description: 'Validated private WHP GTK3 installation prefix')
 option('whp_pulse_prefix', type: 'string', value: '',
        description: 'Validated private WHP PulseAudio client installation prefix')
+option('whp_libisofs_prefix', type: 'string', value: '',
+       description: 'Validated managed WHP libisofs shared-library prefix')
 option('qom_shared', type: 'boolean', value: false,
        description: 'Experimental private Darwin QOM dynamic library')
 option('tool_list', type : 'array', value : [],

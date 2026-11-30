@@ -6225,3 +6225,18 @@ consumer requires the other. On Darwin SDL3 does not execute the non-Apple
 Unix PulseAudio probe, so its earlier independent bootstrap remains in place.
 Missing or incompatible supporting libraries are reported, not silently
 installed; they need compatible providers before the consumer stage.
+
+Dynamic library preference and graph regeneration
+------------------------------------------------
+
+Native QEMU defaults to ``prefer_static=false`` and ``default_library=shared``;
+explicit ``--static`` selects the static profile. Internal archives and
+freestanding firmware retain their own target-specific linkage. Meson receives
+the selected managed libisofs prefix as an option, validates pkg-config's
+provider, and links the exact ``libisofs.dylib`` rather than retaining an
+obsolete static dependency. The launcher includes the bootstrap marker checksum
+in its configure identity, and configure clears Meson's dependency cache when
+a managed libisofs provider is present or removed. This regenerates Ninja's
+link graph without deleting the build tree. See
+https://mesonbuild.com/Commands.html and
+https://mesonbuild.com/Reference-manual_functions_dependency.html.
