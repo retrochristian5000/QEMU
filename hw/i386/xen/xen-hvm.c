@@ -147,6 +147,17 @@ static void xen_ram_init(PCMachineState *pcms,
         x86ms->above_4g_mem_size = 0;
         x86ms->below_4g_mem_size = ram_size;
     }
+    /* The fixed aliases below require the legacy ROM window to exist. */
+    if (x86ms->below_4g_mem_size < 0xc0000) {
+        error_report("Xen requires at least 768 KiB of RAM below 4 GiB");
+        exit(EXIT_FAILURE);
+    }
+    if (x86ms->below_4g_mem_size < MiB) {
+        warn_report("Only %" PRIu64 " bytes of RAM below the 4 GiB boundary; "
+                    "BIOS may not work with less than 1 MiB",
+                    (uint64_t)x86ms->below_4g_mem_size);
+    }
+
     if (!x86ms->above_4g_mem_size) {
         block_len = ram_size;
     } else {

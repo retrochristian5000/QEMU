@@ -898,6 +898,12 @@ void pc_memory_init(PCMachineState *pcms,
     assert(machine->ram_size == x86ms->below_4g_mem_size +
                                 x86ms->above_4g_mem_size);
 
+    if (x86ms->below_4g_mem_size < MiB) {
+        warn_report("Only %" PRIu64 " bytes of RAM below the 4 GiB boundary; "
+                    "BIOS may not work with less than 1 MiB",
+                    (uint64_t)x86ms->below_4g_mem_size);
+    }
+
     linux_boot = (machine->kernel_filename != NULL);
 
     /*
@@ -1807,11 +1813,7 @@ static void pc_machine_set_max_ram_below_4g(Object *obj, Visitor *v,
         return;
     }
 
-    if (value < 1 * MiB) {
-        warn_report("Only %" PRIu64 " bytes of RAM below the 4GiB boundary,"
-                    "BIOS may not work with less than 1MiB", value);
-    }
-
+    /* Zero selects the machine's default split, not zero low RAM. */
     pcms->max_ram_below_4g = value;
 }
 
@@ -2003,7 +2005,7 @@ static void pc_machine_class_init(ObjectClass *oc, const void *data)
         pc_machine_get_max_ram_below_4g, pc_machine_set_max_ram_below_4g,
         NULL, NULL);
     object_class_property_set_description(oc, PC_MACHINE_MAX_RAM_BELOW_4G,
-        "Maximum ram below the 4G boundary (32bit boundary)");
+        "Maximum RAM below the 4 GiB boundary (0 selects machine default)");
 
     object_class_property_add(oc, PC_MACHINE_VMPORT, "OnOffAuto",
         pc_machine_get_vmport, pc_machine_set_vmport,

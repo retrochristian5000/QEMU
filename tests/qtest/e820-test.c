@@ -63,14 +63,18 @@ static void test_e820_basic(void)
     size_t n, i;
     bool found_ram = false, found_soft_reserved = false;
 
-    s = qtest_init("-machine q35 -m 256M");
+    /* Zero requests the chipset default, not an empty low-memory range. */
+    s = qtest_init("-machine q35,max-ram-below-4g=0 -m 256M");
     fw_cfg = pc_fw_cfg_init(s);
 
     n = get_e820_table(fw_cfg, table);
     for (i = 0; i < n; i++) {
         switch (le32_to_cpu(table[i].type)) {
         case E820_RAM:
-            found_ram = true;
+            if (le64_to_cpu(table[i].address) == 0) {
+                g_assert_cmpuint(le64_to_cpu(table[i].length), ==, 256 * MiB);
+                found_ram = true;
+            }
             break;
         case E820_SOFT_RESERVED:
             found_soft_reserved = true;

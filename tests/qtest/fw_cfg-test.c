@@ -110,10 +110,13 @@ static void test_fw_cfg_ram_size(void)
     QFWCFG *fw_cfg;
     QTestState *s;
 
-    s = qtest_init("");
+    s = qtest_init("-machine pc,max-ram-below-4g=0 -m 128M");
     fw_cfg = pc_fw_cfg_init(s);
 
     g_assert_cmpint(qfw_cfg_get_u64(fw_cfg, FW_CFG_RAM_SIZE), ==, ram_size);
+    /* Verify RAM actually exists above the legacy ROM window. */
+    qtest_writel(s, MiB, 0x12345678);
+    g_assert_cmphex(qtest_readl(s, MiB), ==, 0x12345678);
 
     pc_fw_cfg_uninit(fw_cfg);
     qtest_quit(s);
