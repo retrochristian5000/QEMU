@@ -94,9 +94,11 @@ static void ppc_heathrow_init(MachineState *machine)
     PowerPCCPU *cpu = NULL;
     CPUPPCState *env = NULL;
     char *filename;
-    int i, bios_size = -1;
+    int i;
+    ssize_t bios_size;
     MemoryRegion *bios = g_new(MemoryRegion, 1);
-    uint64_t bios_addr;
+    uint64_t bios_low = 0, bios_high = 0;
+    Error *bios_err = NULL;
     uint32_t kernel_base = 0, initrd_base = 0, cmdline_base = 0;
     int32_t kernel_size = 0, initrd_size = 0;
     PCIBus *pci_bus;
@@ -135,24 +137,45 @@ static void ppc_heathrow_init(MachineState *machine)
     memory_region_add_subregion(get_system_memory(), PROM_BASE, bios);
 
     filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, bios_name);
-    if (filename) {
-        /* Load OpenBIOS (ELF) */
-        bios_size = load_elf(filename, NULL, NULL, NULL, NULL, &bios_addr,
-                             NULL, NULL, ELFDATA2MSB, PPC_ELF_MACHINE, 0, 0);
-        /* Unfortunately, load_elf sign-extends reading elf32 */
-        bios_addr = (uint32_t)bios_addr;
-
-        if (bios_size <= 0) {
-            /* or if could not load ELF try loading a binary ROM image */
-            bios_size = load_image_targphys(filename, PROM_BASE, PROM_SIZE,
-                                            &error_fatal);
-            bios_addr = PROM_BASE;
-        }
-        g_free(filename);
+    if (!filename) {
+        error_report("Could not find PowerPC BIOS '%s' (check -L or -bios)",
+                     bios_name);
+        exit(EXIT_FAILURE);
     }
-    if (bios_size < 0 || bios_addr - PROM_BASE + bios_size > PROM_SIZE) {
-        error_report("could not load PowerPC bios '%s'", bios_name);
-        exit(1);
+
+    bios_size = load_elf(filename, NULL, NULL, NULL, NULL,
+                         &bios_low, &bios_high, NULL,
+                         ELFDATA2MSB, PPC_ELF_MACHINE, 0, 0);
+    if (bios_size > 0) {
+        /* The ELF loader reports the full physical segment range. */
+        if (bios_low < PROM_BASE || bios_high > PROM_BASE + PROM_SIZE ||
+            bios_high <= bios_low) {
+            error_report("PowerPC BIOS '%s' maps outside the OldWorld PROM "
+                         "window (0x%" PRIx64 "..0x%" PRIx64 ")",
+                         bios_name, bios_low, bios_high);
+            exit(EXIT_FAILURE);
+        }
+    } else if (bios_size == ELF_LOAD_NOT_ELF) {
+        bios_size = load_image_targphys(filename, PROM_BASE, PROM_SIZE,
+                                        &bios_err);
+        if (bios_size < 0) {
+            error_reportf_err(bios_err, "Could not load raw PowerPC BIOS '%s': ",
+                              bios_name);
+            exit(EXIT_FAILURE);
+        }
+    } else {
+        error_report("PowerPC BIOS '%s' is not a loadable ELF image: %s",
+                     bios_name, bios_size == 0 ? "no loadable data" :
+                     load_elf_strerror(bios_size));
+        exit(EXIT_FAILURE);
+    }
+    g_free(filename);
+
+    if (bios_size == 0 || bios_size > PROM_SIZE) {
+        error_report("PowerPC BIOS '%s' has invalid loaded size %zd "
+                     "(OldWorld PROM capacity %" PRId64 ")",
+                     bios_name, bios_size, PROM_SIZE);
+        exit(EXIT_FAILURE);
     }
 
     if (machine->kernel_filename) {
