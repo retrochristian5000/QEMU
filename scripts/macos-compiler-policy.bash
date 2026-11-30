@@ -25,7 +25,7 @@ case "$MACOS_ALLOW_NONCLANG" in
         ;;
 esac
 
-for required in xcrun basename sed uname; do
+for required in "${WHP_XCRUN_SEED:-xcrun}" basename sed uname; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: macOS compiler policy dependency not found: %s\n' \
             "$required" >&2
