@@ -264,6 +264,40 @@ static void add_machine_test_case(const char *mname)
     g_free(path);
 }
 
+static void test_pci_host_aperture(gconstpointer data)
+{
+    const char *machine = data;
+    const char *path = !strcmp(machine, "q35") ?
+                       "/machine/q35" : "/machine/i440fx";
+    QTestState *qts;
+    QDict *reply;
+    uint64_t start, end;
+
+    if (!qtest_has_machine(machine)) {
+        g_test_skip("PC machine is unavailable");
+        return;
+    }
+
+    qts = qtest_initf("-machine %s -nodefaults -m 128", machine);
+    g_assert_true(qtest_qom_get_bool(qts, path, "realized"));
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'pci-hole64-start'}}", path);
+    g_assert_true(qdict_haskey(reply, "return"));
+    start = qdict_get_int(reply, "return");
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'pci-hole64-end'}}", path);
+    g_assert_true(qdict_haskey(reply, "return"));
+    end = qdict_get_int(reply, "return");
+    qobject_unref(reply);
+
+    g_assert_cmpuint(start, >=, 1ULL << 32);
+    g_assert_cmpuint(end, >, start);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -311,6 +345,10 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_data_func("qom/pci-host-aperture/q35", "q35",
+                        test_pci_host_aperture);
+    qtest_add_data_func("qom/pci-host-aperture/pc", "pc",
+                        test_pci_host_aperture);
 
     return g_test_run();
 }
