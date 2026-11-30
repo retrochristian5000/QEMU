@@ -67,20 +67,24 @@ class HostCpuTuningTests(unittest.TestCase):
             ),
             encoding='utf-8',
         )
-        self.assertEqual(self.resolve('native', 'arm64'),
-                         ['-mtune=apple-a18-pro'])
+        for arch in ('arm64', 'arm64e', 'aarch64'):
+            with self.subTest(arch=arch):
+                self.assertEqual(self.resolve('native', arch),
+                                 ['-mtune=apple-a18-pro'])
 
     def test_arm64_native_falls_back_to_mtune_native_when_cpu_name_is_hidden(self):
         hidden = pathlib.Path(self.tmp.name) / 'hidden-native-cc'
         hidden.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
         hidden.chmod(0o755)
         compiler = str(hidden)
-        self.assertEqual(
-            mod.resolve_cpu_tuning(
-                'native', 'arm64', compiler, compiler, compiler
-            ),
-            ['-mtune=native'],
-        )
+        for arch in ('arm64', 'arm64e', 'aarch64'):
+            with self.subTest(arch=arch):
+                self.assertEqual(
+                    mod.resolve_cpu_tuning(
+                        'native', arch, compiler, compiler, compiler
+                    ),
+                    ['-mtune=native'],
+                )
 
     def test_arm64e_darwin_tuning_uses_selected_abi_for_both_compilers(self):
         # A Clang++ accepting flags under its default arm64 target is not
@@ -103,16 +107,27 @@ class HostCpuTuningTests(unittest.TestCase):
         guarded.chmod(0o755)
         target = ('-arch', 'arm64e', '-isysroot', '/fake/MacOSX.sdk',
                   '-mmacosx-version-min=15.0')
-        self.assertEqual(
-            mod.resolve_cpu_tuning('native', 'arm64', str(guarded),
-                                   str(guarded), str(guarded), target),
-            ['-mtune=apple-a18-pro'],
-        )
+        for host in ('arm64', 'arm64e'):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    mod.resolve_cpu_tuning('native', host, str(guarded),
+                                           str(guarded), str(guarded), target),
+                    ['-mtune=apple-a18-pro'],
+                )
         self.assertEqual(
             mod.resolve_cpu_tuning('native', 'arm64', str(guarded),
                                    str(guarded), str(guarded)),
             [],
         )
+
+    def test_arm64e_never_falls_back_to_native_isa(self):
+        from unittest.mock import patch
+
+        with patch.object(mod, 'compiler_native_cpu', return_value='apple-a18-pro'), \
+                patch.object(mod, 'compilers_accept', return_value=False) as accepts:
+            self.assertEqual(self.resolve('native', 'arm64e'), [])
+        self.assertEqual([call.args[0] for call in accepts.call_args_list],
+                         [('-mtune=apple-a18-pro',), ('-mtune=native',)])
 
     def test_rejects_malformed_managed_darwin_flags(self):
         import subprocess
