@@ -84,6 +84,26 @@ class PkgConfigSeedTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("WHP_PKG_CONFIG_SEED", result.stderr)
 
+    def test_check_rejects_version_only_impostor(self):
+        result = self.run_seed("--check", PATH=str(self.bin) + os.pathsep + os.defpath)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("metadata probe failed", result.stderr)
+
+    def test_check_real_provider_with_contaminated_paths(self):
+        import shutil
+        real = shutil.which("pkg-config") or shutil.which("pkgconf")
+        if not real:
+            self.skipTest("no real pkg-config provider")
+        result = self.run_seed(
+            "--check", WHP_PKG_CONFIG_SEED=real,
+            PATH=str(self.bin) + os.pathsep + os.defpath,
+            PKG_CONFIG_LIBDIR="/missing-target-libdir",
+            PKG_CONFIG_PATH="/missing-target-overlay",
+            PKG_CONFIG_SYSROOT_DIR="/missing-target-sysroot",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("metadata probe passed", result.stdout)
+
     def test_provider_selection_precedes_host_seed(self):
         source = PREPARE.read_text(encoding="utf-8")
         self.assertIn('seeds/pkg-config.sh', source)

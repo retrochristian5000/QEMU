@@ -217,3 +217,9 @@
 	url = https://github.com/retrochristian5000/PulseAudio.git
 	branch = master
 	shallow = false
+
+[submodule "toolchains/pkgconf"]
+	path = toolchains/pkgconf
+	url = https://github.com/retrochristian5000/PKGCONF.git
+	branch = main
+	shallow = true

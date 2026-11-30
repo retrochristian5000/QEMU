@@ -62,12 +62,42 @@ select_pkg_config()
     return 1
 }
 
+# Explicit diagnostics must verify metadata resolution, not just a version
+# banner. Isolate the fixture from the caller's target paths and sysroot.
+check_pkg_config()
+(
+    selected=$1
+    umask 077
+    probe=$(mktemp -d "${TMPDIR:-/tmp}/whp-pkg-config.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$probe"' 0
+    trap 'exit 1' 1 2 3 15
+    printf '%s\n' \
+        'Name: whp-pc-probe' 'Description: WHP native metadata probe' \
+        'Version: 1.2.3' 'Cflags: -DWHP_PKGCONF_PROBE=1' \
+        'Libs: -lwhp_pc_probe' > "$probe/whp-pc-probe.pc"
+    unset PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_TOP_BUILD_DIR
+    unset PKG_CONFIG_PRELOADED_FILES PKG_CONFIG_PERSONALITY
+    export PKG_CONFIG_LIBDIR="$probe" PKG_CONFIG_PATH=
+    version=$("$selected" --modversion whp-pc-probe) || exit 1
+    [ "$version" = 1.2.3 ] || exit 1
+    "$selected" --exists 'whp-pc-probe >= 1.2' || exit 1
+    if "$selected" --exists 'whp-pc-probe >= 2.0'; then
+        exit 1
+    fi
+    [ "$("$selected" --cflags whp-pc-probe)" = '-DWHP_PKGCONF_PROBE=1' ] || exit 1
+    [ "$("$selected" --libs whp-pc-probe)" = '-lwhp_pc_probe' ] || exit 1
+)
+
 case "${1:-}" in
     --print-seed|--print-pkg-config)
         select_pkg_config ;;
     --check)
         selected=$(select_pkg_config) || exit 1
-        printf 'WHP pkg-config seed: %s\n' "$selected" ;;
+        if ! check_pkg_config "$selected"; then
+            printf 'error: pkg-config metadata probe failed: %s\n' "$selected" >&2
+            exit 1
+        fi
+        printf 'WHP pkg-config seed: %s (metadata probe passed)\n' "$selected" ;;
     *)
         selected=$(select_pkg_config) || exit 1
         exec "$selected" "$@" ;;

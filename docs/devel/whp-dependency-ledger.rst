@@ -618,6 +618,13 @@ by the WHP account.
      - ``Python``
      - yes
      - Python >= 3.9 fallback; POSIX bootstrap requires a host C compiler and GNU Make. The independent ``seeds/python.sh`` selects installed Python before source or managed Python exists; it never bootstraps itself.
+   * - ``toolchains/pkgconf``
+     - ``PKGCONF``
+     - yes
+     - Pinned optional native metadata tool source (pkgconf 3.0.0).
+       Explicit Meson build after native compiler, Python and Ninja are
+       available; the installed tool can be selected by the existing
+       pkg-config seed adapter. No automatic provider replacement.
    * - ``toolchains/make``
      - ``make``
      - yes
@@ -1326,6 +1333,41 @@ Add further provider selection only after identifying a concrete
 broken command/capability and its earliest consumer, with a targeted
 portable regression test.  No Coreutils source fork or build is
 currently needed on the normal path.
+
+Managed pkgconf source provider
+-------------------------------
+
+The ``toolchains/pkgconf`` gitlink tracks the separate WHP PKGCONF fork.
+The full Meson build needs Meson >= 0.61 and a native C compiler;
+it installs pkgconf, libpkgconf, headers and pkg.m4. The lite Makefile
+lacks cross-compilation support and must not replace target pkg-config.
+The normal QEMU build still uses its selected installed provider.
+
+For an explicit native build, initialize the pinned checkout, then use a
+private prefix. Set NATIVE_PC_DIRS to the validated native metadata search
+directories for the chosen system or package manager (not target sysroot
+directories) before configuring::
+
+  git submodule update --init -- toolchains/pkgconf
+  : "${NATIVE_PC_DIRS:?set validated native pkg-config search directories}"
+  pc_prefix="$PWD/build/host-tools/pkgconf"
+  meson setup build/pkgconf-build toolchains/pkgconf \
+    --prefix="$pc_prefix" --libdir=lib --wrap-mode=nodownload \
+    -Ddefault_library=static -Dwith-pkg-config-dir="$NATIVE_PC_DIRS"
+  meson compile -C build/pkgconf-build
+  meson install -C build/pkgconf-build
+  WHP_PKG_CONFIG_SEED="$pc_prefix/bin/pkgconf" /bin/sh seeds/pkg-config.sh --check
+
+The explicit check uses a temporary synthetic .pc file to validate version
+constraints and compiler/linker flag queries independently of ambient target
+metadata paths. Use the validated executable as ``WHP_PKG_CONFIG_SEED`` for
+native build-machine discovery. For native-only builds the caller may also
+select it as ``PKG_CONFIG``; never overwrite a target-specific wrapper or
+replace the selected package manager's metadata search directories.
+Autotools consumers that require pkg.m4 can use the installed
+``share/aclocal`` directory. The managed source is not a universal root
+dependency; an automatic bootstrap/menu policy is deferred until its
+earliest consumers and provider path isolation are tested.
 
 External host-tool edges by active consumer
 ------------------------------------------
