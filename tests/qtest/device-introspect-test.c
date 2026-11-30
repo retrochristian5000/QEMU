@@ -207,16 +207,34 @@ static void assert_device_help_desc(const char *help,
                                     const char *desc)
 {
     g_autofree char *name_needle = g_strdup_printf("name \"%s\"", name);
-    g_autofree char *desc_needle = g_strdup_printf("desc \"%s\"", desc);
-    const char *line = strstr(help, name_needle);
+    g_autofree char *desc_needle = g_strdup_printf(", desc \"%s\"", desc);
+    const char *line = help;
     const char *line_end;
+    size_t name_len = strlen(name_needle);
 
-    g_assert_nonnull(line);
+    g_test_message("Checking device '%s', expected description '%s'", name, desc);
+    while (*line && !(g_str_has_prefix(line, name_needle) &&
+                      (line[name_len] == ',' || line[name_len] == '\n' ||
+                       line[name_len] == '\0'))) {
+        line = strchr(line, '\n');
+        if (!line) {
+            break;
+        }
+        line++;
+    }
+    if (!line || !*line) {
+        g_error("Device '%s' missing from device help", name);
+    }
     line_end = strchr(line, '\n');
     if (!line_end) {
         line_end = line + strlen(line);
     }
-    g_assert_nonnull(g_strstr_len(line, line_end - line, desc_needle));
+    if (!g_strstr_len(line, line_end - line, desc_needle)) {
+        g_autofree char *actual = g_strndup(line, line_end - line);
+
+        g_error("Device '%s': expected description '%s'; actual: %s",
+                name, desc, actual);
+    }
 }
 
 static void test_device_intro_display_descriptions(void)
@@ -229,7 +247,9 @@ static void test_device_intro_display_descriptions(void)
           "AT&T 301 keyboard (Intel 8741 included; guest I/O pending)" },
         { "att-kbd302",
           "AT&T 302 keyboard (Intel UPI-41; experimental I/O optional)" },
-        { "ati-vga", "ATI Rage 128 Pro / Radeon RV100 PCI VGA controller" },
+        { "ati-vga", "ATI Rage 128 Pro PCI VGA (legacy ati-vga name)" },
+        { "ati-rage128p", "ATI Rage 128 Pro GL (PCI 1002:5046)" },
+        { "ati-rv100", "ATI Radeon RV100 VE (PCI 1002:5159)" },
         { "cirrus-vga-generic",
           "Generic Cirrus Logic VGA (PCI default)" },
         { "cirrus-vga-generic-pci",
