@@ -1183,13 +1183,28 @@ typedef struct {
 } CharSocketServerTestConfig;
 
 
+static void char_socket_unconfigured_test(void)
+{
+    Object *obj = object_new(TYPE_CHARDEV_SOCKET);
+    Error *err = NULL;
+    QObject *addr;
+
+    g_assert_false(object_property_get_bool(obj, "connected", &error_abort));
+    addr = object_property_get_qobject(obj, "addr", &err);
+    g_assert_null(addr);
+    g_assert_nonnull(err);
+    g_assert_cmpstr(error_get_pretty(err), ==, "socket address not configured");
+    error_free(err);
+    object_unref(obj);
+}
+
 static void char_socket_server_test(gconstpointer opaque)
 {
     const CharSocketServerTestConfig *config = opaque;
     Chardev *chr;
     CharFrontend c = {0};
     CharSocketTestData data = {0};
-    QObject *qaddr;
+    QObject *qaddr, *current_addr;
     SocketAddress *addr;
     Visitor *v;
     QemuThread thread;
@@ -1224,7 +1239,6 @@ static void char_socket_server_test(gconstpointer opaque)
     v = qobject_input_visitor_new(qaddr);
     visit_type_SocketAddress(v, "addr", &addr, &error_abort);
     visit_free(v);
-    qobject_unref(qaddr);
 
     qemu_chr_fe_init(&c, chr, &error_abort);
 
@@ -1282,6 +1296,10 @@ static void char_socket_server_test(gconstpointer opaque)
     g_assert(!object_property_get_bool(OBJECT(chr), "connected", &error_abort));
     g_assert(data.event == CHR_EVENT_CLOSED);
     g_assert(data.got_pong);
+    current_addr = object_property_get_qobject(OBJECT(chr), "addr",
+                                               &error_abort);
+    g_assert_true(qobject_is_equal(qaddr, current_addr));
+    qobject_unref(current_addr);
 
     qemu_thread_join(&thread);
 
@@ -1290,6 +1308,7 @@ static void char_socket_server_test(gconstpointer opaque)
         goto reconnect;
     }
 
+    qobject_unref(qaddr);
     qapi_free_SocketAddress(addr);
     object_unparent(OBJECT(chr));
     g_free(optstr);
@@ -2094,6 +2113,7 @@ int main(int argc, char **argv)
     qemu_add_opts(&qemu_chardev_opts);
 
     g_test_add_func("/char/null", char_null_test);
+    g_test_add_func("/char/socket/unconfigured", char_socket_unconfigured_test);
     g_test_add_func("/char/modem/model/default",
                     char_modem_default_model_test);
     g_test_add_func("/char/modem/model/explicit",
