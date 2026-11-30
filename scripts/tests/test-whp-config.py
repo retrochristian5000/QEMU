@@ -790,6 +790,40 @@ class WhpConfigTests(unittest.TestCase):
             self.assertIn("QEMU_HOST_LTO='1'", result.stdout)
             self.assertIn("WHP_INCREMENTAL_BUILD='0'", result.stdout)
 
+    def test_directory_roles_are_independent(self):
+        mod = load_portable_build_module()
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td).resolve()
+            source = root / 'source'
+            build = source / 'build'
+            prefix = root / 'install with spaces'
+            source.mkdir()
+            with mock.patch.object(mod, 'ROOT', source), \
+                 mock.patch.dict(os.environ, {'BUILD_DIR': 'build'}, clear=True):
+                self.assertEqual(mod.resolve_build_dir(), build)
+                self.assertEqual(mod.resolve_prefix(build, str(prefix)), prefix)
+                self.assertEqual(mod.resolve_prefix(build, 'auto'), build / 'install')
+                for invalid in (source, build, pathlib.Path('relative')):
+                    with self.subTest(prefix=invalid), self.assertRaises(ValueError):
+                        mod.resolve_prefix(build, str(invalid))
+                with mock.patch.dict(os.environ, {'BUILD_DIR': str(source)}):
+                    with self.assertRaises(ValueError):
+                        mod.resolve_build_dir()
+                with mock.patch.dict(os.environ, {'BUILD_DIR': str(root)}):
+                    with self.assertRaises(ValueError):
+                        mod.resolve_build_dir()
+
+    def test_managed_prefix_rejects_staging_but_normal_install_allows_it(self):
+        mod = load_portable_build_module()
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td).resolve()
+            build = root / 'build'
+            prefix = root / 'install'
+            with mock.patch.dict(os.environ, {'DESTDIR': str(root / 'stage')}):
+                self.assertEqual(mod.resolve_prefix(build, str(prefix)), prefix)
+                with self.assertRaisesRegex(ValueError, 'DESTDIR'):
+                    mod.resolve_prefix(build, str(prefix), managed=True)
+
     def test_prefix_allows_spaces_and_remains_shell_quoted(self):
         mod = load_module()
         with tempfile.TemporaryDirectory() as td:
