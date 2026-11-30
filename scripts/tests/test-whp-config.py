@@ -271,6 +271,27 @@ class WhpConfigTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(keys[0], result.stderr)
 
+    def test_native_llvm_automatic_diagnostic_options(self):
+        mod = load_module()
+        values = mod.default_values()
+        for key, default in (
+            ('NATIVE_LLVM_CRITICAL_PATH_TIMES', 'auto'),
+            ('NATIVE_LLVM_ASAN_AUTO_DEBUG', 'n'),
+        ):
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual(option.default, default)
+            self.assertEqual(option.choices, ('auto', 'y', 'n'))
+            for choice, expected in (('auto', 'auto'), ('y', '1'), ('n', '0')):
+                values[key] = choice
+                values['BOOTSTRAP_NATIVE_LLVM'] = 'y'
+                assignments = mod.shell_assignments(mod.ConfigState(values), {})
+                if choice == 'auto' and default == 'auto':
+                    self.assertNotIn(f"{key}=", assignments)
+                else:
+                    self.assertIn(f"{key}='{expected}'", assignments)
+                self.assertNotIn(f"{key}=", mod.shell_assignments(
+                    mod.ConfigState(values), {key: '0'}))
+
     def test_dependency_download_policy(self):
         mod = load_module()
         values = mod.default_values()

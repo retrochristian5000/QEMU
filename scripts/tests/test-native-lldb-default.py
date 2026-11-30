@@ -35,13 +35,19 @@ class LldbDefaultTests(unittest.TestCase):
         cls.prebuild += (
             '\nprintf "WHP_LLDB_RESULT=%s:%s\\n" '
             '"$NATIVE_LLVM_ENABLE_LLDB" "$NATIVE_LLVM_ASAN_AUTO_DEBUG" >&2\n'
+            'printf "WHP_TIMING_RESULT=%s\\n" "$LLVM_NINJA_CRITICAL_PATH_TIMES" >&2\n'
+            'printf "WHP_ASAN_RESULT=%s\\n" "$NATIVE_LLVM_VALIDATE_ASAN" >&2\n'
         )
 
-    def check_policy(self, host, enabled=None, auto_debug=None):
+    def check_policy(self, host, enabled=None, auto_debug=None,
+                     validate="auto", qemu_asan="0", timing="auto"):
         env = dict(os.environ)
         env["WHP_HOST_OS"] = host
         env["WHP_TEST_NATIVE_LLVM_SCRIPT_DIR"] = str(BOOTSTRAP.parent)
         env["WHP_HOST_ARCH"] = "aarch64"
+        env["NATIVE_LLVM_VALIDATE_ASAN"] = validate
+        env["QEMU_ASAN"] = qemu_asan
+        env["NATIVE_LLVM_CRITICAL_PATH_TIMES"] = timing
         env["NATIVE_LLVM_ASAN_AUTO_DEBUG"] = "0" if auto_debug is None else auto_debug
         if enabled is None:
             env.pop("NATIVE_LLVM_ENABLE_LLDB", None)
@@ -81,6 +87,34 @@ class LldbDefaultTests(unittest.TestCase):
         result = self.check_policy("linux", "1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("WHP_LLDB_RESULT=1:0", result.stderr)
+
+    def test_auto_replay_follows_existing_validation_and_debugger(self):
+        for host, enabled, validate, asan, expected in (
+            ("macos", "auto", "auto", "1", "1:1"),
+            ("macos", "auto", "1", "0", "1:1"),
+            ("macos", "auto", "auto", "0", "1:0"),
+            ("macos", "auto", "0", "1", "1:0"),
+            ("macos", "0", "1", "0", "0:0"),
+            ("linux", "auto", "auto", "1", "0:0"),
+            ("linux", "1", "auto", "1", "1:0"),
+        ):
+            with self.subTest(host=host, enabled=enabled, validate=validate,
+                              asan=asan):
+                result = self.check_policy(host, enabled, "auto", validate, asan)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("WHP_LLDB_RESULT=" + expected, result.stderr)
+                resolved = "1" if validate == "1" or (
+                    validate == "auto" and asan == "1") else "0"
+                self.assertIn("WHP_ASAN_RESULT=" + resolved, result.stderr)
+
+    def test_timing_auto_and_explicit_overrides(self):
+        for timing, expected in (("auto", "1"), ("1", "1"), ("0", "0")):
+            result = self.check_policy("macos", timing=timing)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("WHP_TIMING_RESULT=" + expected, result.stderr)
+        result = self.check_policy("macos", timing="invalid")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NATIVE_LLVM_CRITICAL_PATH_TIMES must be", result.stderr)
 
     def test_invalid_setting_is_rejected(self):
         result = self.check_policy("macos", "yes")

@@ -922,7 +922,8 @@ and the installation cache identity are unchanged.
 
 To compare the old and new scheduling policy, set
 ``NATIVE_LLVM_CRITICAL_PATH_TIMES=0`` to disable the hint or
-``NATIVE_LLVM_CRITICAL_PATH_TIMES=1`` to enable it. The setting only affects
+``NATIVE_LLVM_CRITICAL_PATH_TIMES=1`` to enable it. The default ``auto``
+requests the hint, which only compatible Ninja versions use. The setting only affects
 build scheduling, not the generated machine ABI. System Ninja binaries that
 lack the WHP extension ignore ``NINJA_CRITICAL_PATH_TIMES``. This is a
 potential incremental-build speedup, not a verified wall-clock improvement;

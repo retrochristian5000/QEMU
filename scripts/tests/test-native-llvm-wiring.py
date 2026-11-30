@@ -645,8 +645,8 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
 # WHP Ninja reuses recorded compile/link durations to prioritize the critical
 # path on subsequent LLVM builds. It is a scheduling-only switch, not an ABI
 # or installed-compiler cache input. Preserve Ninja's job and link pools.
-assert 'LLVM_NINJA_CRITICAL_PATH_TIMES="${NATIVE_LLVM_CRITICAL_PATH_TIMES:-1}"' in bootstrap
-assert 'NATIVE_LLVM_CRITICAL_PATH_TIMES must be 0 or 1' in bootstrap
+assert 'LLVM_NINJA_CRITICAL_PATH_TIMES="${NATIVE_LLVM_CRITICAL_PATH_TIMES:-auto}"' in bootstrap
+assert 'NATIVE_LLVM_CRITICAL_PATH_TIMES must be auto, 0, or 1' in bootstrap
 assert 'NINJA_CRITICAL_PATH_TIMES="$LLVM_NINJA_CRITICAL_PATH_TIMES" \\' in bootstrap
 assert '"$cmake_cmd" --build "$LLVM_BUILD_DIR" --target distribution ' in bootstrap
 marker_block = bootstrap.split('expected_marker="$(cat <<EOF', 1)[1].split('\nEOF\n)', 1)[0]

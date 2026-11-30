@@ -367,7 +367,8 @@ The menu exposes managed GTK3 and PulseAudio client bootstraps (macOS only,
 both require explicitly enabled managed GLib) separately from enabling the
 QEMU backends. Both remain opt-in. Diagnostics includes verbose Clang
 driver output (off by default). The native LLVM group also exposes the
-existing managed Ninja timing hint (on by default) and experimental shared
+existing managed Ninja timing hint (auto by default, equivalent to on for
+managed Ninja) and experimental shared
 LLVM/Clang library profile (off by default). These do not change the LLVM
 or QEMU executable ABI selections.
 
@@ -401,7 +402,10 @@ host-specific limits intact; explicit linker jobs must be positive, and
 compile/TableGen pools accept ``0`` to request no explicit pool limit.
 ``NATIVE_LLVM_ENABLE_LLDB=auto`` preserves the bootstrap's macOS-on,
 other-hosts-off policy. ASan validation and LLDB auto-debug replay are macOS
-diagnostics; replay needs LLDB and ASan validation enabled. Selecting
+diagnostics; explicit replay needs LLDB and ASan validation enabled.
+Replay also accepts auto, which enables it only when macOS, LLDB and an
+already requested ASan validation are active. Replay remains off by default
+and auto never forces a debugger build or ASan validation. Selecting
 ``NATIVE_LLVM_MACOS_ARCH=arm64e`` is an explicit ABI request: the existing
 bootstrap still requires C and C++ compile, link and execution capability
 probes, and refuses unsupported hosts or SDKs. The menu never automatically

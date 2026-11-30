@@ -22,11 +22,12 @@ LLVM_TABLEGEN_JOBS="${NATIVE_LLVM_TABLEGEN_JOBS-}"
 # chain first on later incremental LLVM builds. A first build still uses normal
 # graph depth; system Ninja ignores this optional environment setting.
 # Keep it out of the installed LLVM toolchain's ABI/cache identity.
-LLVM_NINJA_CRITICAL_PATH_TIMES="${NATIVE_LLVM_CRITICAL_PATH_TIMES:-1}"
+LLVM_NINJA_CRITICAL_PATH_TIMES="${NATIVE_LLVM_CRITICAL_PATH_TIMES:-auto}"
 case "$LLVM_NINJA_CRITICAL_PATH_TIMES" in
+    auto) LLVM_NINJA_CRITICAL_PATH_TIMES=1 ;; # System Ninja ignores the hint.
     0|1) ;;
     *)
-        printf 'error: NATIVE_LLVM_CRITICAL_PATH_TIMES must be 0 or 1: %s\n' \
+        printf 'error: NATIVE_LLVM_CRITICAL_PATH_TIMES must be auto, 0, or 1: %s\n' \
             "$LLVM_NINJA_CRITICAL_PATH_TIMES" >&2
         exit 1
         ;;
@@ -74,9 +75,9 @@ case "$NATIVE_LLVM_ENABLE_LLDB" in
         ;;
 esac
 case "$NATIVE_LLVM_ASAN_AUTO_DEBUG" in
-    0|1) ;;
+    auto|0|1) ;;
     *)
-        printf 'error: NATIVE_LLVM_ASAN_AUTO_DEBUG must be 0 or 1\n' >&2
+        printf 'error: NATIVE_LLVM_ASAN_AUTO_DEBUG must be auto, 0, or 1\n' >&2
         exit 1
         ;;
 esac
@@ -259,6 +260,15 @@ if [[ "$NATIVE_LLVM_ENABLE_LLDB" == auto ]]; then
         macos) NATIVE_LLVM_ENABLE_LLDB=1 ;;
         *) NATIVE_LLVM_ENABLE_LLDB=0 ;;
     esac
+fi
+# Automatic replay is subordinate to an already requested ASan check.
+# It must not activate validation or enable a debugger on its own.
+if [[ "$NATIVE_LLVM_ASAN_AUTO_DEBUG" == auto ]]; then
+    NATIVE_LLVM_ASAN_AUTO_DEBUG=0
+    if [[ "$host_os" == macos && "$NATIVE_LLVM_ENABLE_LLDB" == 1 &&
+          "$NATIVE_LLVM_VALIDATE_ASAN" == 1 ]]; then
+        NATIVE_LLVM_ASAN_AUTO_DEBUG=1
+    fi
 fi
 if [[ "$NATIVE_LLVM_ASAN_AUTO_DEBUG" == 1 &&
       "$NATIVE_LLVM_ENABLE_LLDB" != 1 ]]; then
