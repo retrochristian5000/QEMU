@@ -13,6 +13,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/rcu.h"
+#include "qemu/error-report.h"
 #include "system/cpus.h"
 #include "qemu/guest-random.h"
 #include "qemu/main-loop.h"
@@ -44,15 +45,19 @@ static void *dummy_cpu_thread_fn(void *arg)
 
     do {
         qemu_process_cpu_events(cpu);
+        if (cpu->unplug) {
+            break;
+        }
         bql_unlock();
 #ifndef _WIN32
         do {
             int sig;
             r = sigwait(&waitset, &sig);
-        } while (r == -1 && (errno == EAGAIN || errno == EINTR));
-        if (r == -1) {
-            perror("sigwait");
-            exit(1);
+        } while (r == EAGAIN || r == EINTR);
+        if (r != 0) {
+            error_report("CPU %d: sigwait failed: %s",
+                         cpu->cpu_index, strerror(r));
+            exit(EXIT_FAILURE);
         }
 #else
         qemu_sem_wait(&cpu->sem);
@@ -60,6 +65,7 @@ static void *dummy_cpu_thread_fn(void *arg)
         bql_lock();
     } while (!cpu->unplug);
 
+    cpu_thread_signal_destroyed(cpu);
     bql_unlock();
     rcu_unregister_thread();
     return NULL;
@@ -71,9 +77,9 @@ void dummy_start_vcpu_thread(CPUState *cpu)
 
     snprintf(thread_name, VCPU_THREAD_NAME_SIZE, "CPU %d/DUMMY",
              cpu->cpu_index);
-    qemu_thread_create(cpu->thread, thread_name, dummy_cpu_thread_fn, cpu,
-                       QEMU_THREAD_JOINABLE);
 #ifdef _WIN32
     qemu_sem_init(&cpu->sem, 0);
 #endif
+    qemu_thread_create(cpu->thread, thread_name, dummy_cpu_thread_fn, cpu,
+                       QEMU_THREAD_JOINABLE);
 }

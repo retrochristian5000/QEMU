@@ -406,10 +406,10 @@ void qemu_process_cpu_events(CPUState *cpu)
 
 void cpus_kick_thread(CPUState *cpu)
 {
-    if (qatomic_read(&cpu->thread_kicked)) {
+    /* Claim the pending kick atomically across concurrent producers. */
+    if (qatomic_xchg(&cpu->thread_kicked, true)) {
         return;
     }
-    qatomic_set(&cpu->thread_kicked, true);
 
 #ifndef _WIN32
     int err = pthread_kill(cpu->thread->thread, SIG_IPI);

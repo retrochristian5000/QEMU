@@ -69,6 +69,32 @@ static void test_plug_with_device_add(gconstpointer data)
     g_free(args);
 }
 
+static void test_pc_thread_lifecycle(void)
+{
+    QTestState *qts = qtest_init("-machine pc -nodefaults -smp 4 -S");
+    QDict *response;
+    int i;
+
+    response = qtest_qmp(qts, "{'execute':'query-cpus-fast'}");
+    g_assert_cmpuint(qlist_size(qdict_get_qlist(response, "return")), ==, 4);
+    qobject_unref(response);
+
+    /* Exercise the qtest accelerator's actual dummy vCPU threads. */
+    for (i = 0; i < 8; i++) {
+        qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+        qtest_qmp_eventwait(qts, "RESUME");
+        qtest_qmp_assert_success(qts, "{'execute':'stop'}");
+        qtest_qmp_eventwait(qts, "STOP");
+        g_assert_true(qtest_probe_child(qts));
+    }
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+    qtest_qmp_eventwait(qts, "RESUME");
+    qtest_qmp_assert_success(qts, "{'execute':'quit'}");
+    qtest_wait_qemu(qts);
+    g_assert_false(qtest_probe_child(qts));
+    qtest_quit(qts);
+}
+
 static void test_data_free(gpointer data)
 {
     PlugTestData *pc = data;
@@ -185,6 +211,10 @@ int main(int argc, char **argv)
 
     if (strcmp(arch, "i386") == 0 || strcmp(arch, "x86_64") == 0) {
         qtest_cb_for_every_machine(add_pc_test_case, g_test_quick());
+        if (qtest_has_machine("pc")) {
+            qtest_add_func("cpu-plug/pc/thread-lifecycle",
+                           test_pc_thread_lifecycle);
+        }
     } else if (g_str_equal(arch, "ppc64")) {
         qtest_cb_for_every_machine(add_pseries_test_case, g_test_quick());
     } else if (g_str_equal(arch, "s390x")) {
