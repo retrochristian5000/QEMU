@@ -27,6 +27,7 @@
 #include "exec/log.h"
 #include "helper-tcg.h"
 #include "seg_helper.h"
+#include "vme-flags.h"
 #include "access.h"
 #include "tcg-cpu.h"
 #include "qemu/plugin.h"
@@ -524,6 +525,8 @@ static void switch_tss_ra(CPUX86State *env, int tss_selector,
     eflags_mask = TF_MASK | AC_MASK | ID_MASK |
         IF_MASK | IOPL_MASK | VM_MASK | RF_MASK | NT_MASK;
     if (type & 8) {
+        /* A 32-bit TSS carries the virtual interrupt state. */
+        eflags_mask |= vme_system_flags_mask(0, true);
         cpu_load_eflags(env, new_eflags, eflags_mask);
         for (i = 0; i < 8; i++) {
             env->regs[i] = new_regs[i];
@@ -2218,6 +2221,7 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
     if (is_iret) {
         /* NOTE: 'cpl' is the _old_ CPL */
         eflags_mask = TF_MASK | AC_MASK | ID_MASK | RF_MASK | NT_MASK;
+        eflags_mask |= vme_system_flags_mask(cpl, shift != 0);
         if (cpl == 0) {
             eflags_mask |= IOPL_MASK;
         }

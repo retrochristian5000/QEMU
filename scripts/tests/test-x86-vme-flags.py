@@ -30,6 +30,28 @@ SOURCE = r"""
 
 int main(void)
 {
+    for (unsigned cpl = 0; cpl < 4; cpl++) {
+        for (unsigned wide = 0; wide < 2; wide++) {
+            uint32_t mask = vme_system_flags_mask(cpl, wide);
+
+            assert(mask == (cpl == 0 && wide ? VIF_MASK | VIP_MASK : 0));
+            for (unsigned old = 0; old < 4; old++) {
+                for (unsigned next = 0; next < 4; next++) {
+                    uint32_t before = VM_MASK | IF_MASK |
+                                      (old & 1 ? VIF_MASK : 0) |
+                                      (old & 2 ? VIP_MASK : 0);
+                    uint32_t image = (next & 1 ? VIF_MASK : 0) |
+                                     (next & 2 ? VIP_MASK : 0);
+                    uint32_t result = (before & ~mask) | (image & mask);
+
+                    assert((result & (VM_MASK | IF_MASK)) == (VM_MASK | IF_MASK));
+                    assert((result & (VIF_MASK | VIP_MASK)) ==
+                           (mask ? image : before & (VIF_MASK | VIP_MASK)));
+                }
+            }
+        }
+    }
+
     for (uint32_t cr4 = 0; cr4 < 4; cr4++) {
         for (unsigned vm = 0; vm < 2; vm++) {
             for (unsigned vip = 0; vip < 2; vip++) {

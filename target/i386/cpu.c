@@ -886,7 +886,8 @@ void x86_cpu_vendor_words2str(char *dst, uint32_t vendor1,
           /* partly implemented:
           CPUID_MTRR, CPUID_MCA, CPUID_CLFLUSH (needed for Win64) */
           /* missing:
-          CPUID_VME, CPUID_DTS, CPUID_SS, CPUID_TM, CPUID_PBE */
+          CPUID_VME (INT n redirection and complete VM86 semantics),
+          CPUID_DTS, CPUID_SS, CPUID_TM, CPUID_PBE */
 
 /*
  * Kernel-only features that can be shown to usermode programs even if

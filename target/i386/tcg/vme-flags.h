@@ -5,6 +5,12 @@
 #ifndef X86_TCG_VME_FLAGS_H
 #define X86_TCG_VME_FLAGS_H
 
+/* Only privileged, wide system restores may load VIF and VIP. */
+static inline uint32_t vme_system_flags_mask(unsigned cpl, bool wide)
+{
+    return cpl == 0 && wide ? VIF_MASK | VIP_MASK : 0;
+}
+
 /* Caller has already checked CPL > IOPL and CPL == 3. */
 static inline bool vme_if_allowed(uint32_t cr4, uint32_t flags,
                                   bool set)
