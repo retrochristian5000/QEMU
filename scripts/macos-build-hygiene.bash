@@ -209,8 +209,8 @@ whp_normalize_build_dir()
     esac
     parent="$(dirname "$requested")"
     leaf="$(basename "$requested")"
-    mkdir -p "$parent"
-    parent="$(cd -- "$parent" && pwd -P)"
+    mkdir -p "$parent" || return 1
+    parent="$(CDPATH= cd -P -- "$parent" && pwd -P)" || return 1
     printf '%s/%s\n' "$parent" "$leaf"
 }
 
