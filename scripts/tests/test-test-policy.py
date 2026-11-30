@@ -102,6 +102,32 @@ class TestPolicyTests(unittest.TestCase):
                 )
                 self.assertIn(f'--num-processes {expected}', result.stdout)
 
+    def test_make_check_live_output_default_and_override(self):
+        make = shutil.which('gmake') or shutil.which('make')
+        if not make:
+            self.skipTest('GNU Make unavailable')
+        version = subprocess.run([make, '--version'], capture_output=True, text=True)
+        if 'GNU Make' not in version.stdout:
+            self.skipTest('GNU Make unavailable')
+        generated = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/mtest2make.py')],
+            input='{"targets": [], "tests": [], "benchmarks": []}',
+            text=True, capture_output=True, check=True,
+        ).stdout
+        probe = generated + "\nrun-ninja: ; @:\nMESON = printf '%s\\n' \"$MESON_TEST_LIVE_OUTPUT\"\n"
+        env = os.environ.copy()
+        for key in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS',
+                    'QEMU_TEST_LIVE_OUTPUT', 'MESON_TEST_LIVE_OUTPUT'):
+            env.pop(key, None)
+        for flags, expected in (([], '1'), (['QEMU_TEST_LIVE_OUTPUT=0'], '0')):
+            with self.subTest(flags=flags):
+                result = subprocess.run(
+                    [make, '--no-print-directory', '-s', '-f', '-',
+                     *flags, 'do-meson-check'],
+                    input=probe, env=env, text=True, capture_output=True, check=True,
+                )
+                self.assertEqual(result.stdout.splitlines()[0], expected)
+
     def test_darwin_test_budget_and_failure_boundary(self):
         targets = BUILD_TARGETS.read_text(encoding='utf-8')
         core = PORTABLE_CORE.read_text(encoding='utf-8')
