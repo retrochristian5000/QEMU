@@ -12,8 +12,14 @@ fi
 # Use the shared Darwin-family syntax checker without assuming all Darwin
 # implementations use Apple's vendor name. The Apple SDK, linker, runtime and
 # effective ABI still require independent native build probes.
-whp_macos_policy_dir="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || \
+whp_macos_policy_file="${BASH_SOURCE[0]}"
+case "$whp_macos_policy_file" in
+    */*) whp_macos_policy_dir="${whp_macos_policy_file%/*}" ;;
+    *) whp_macos_policy_dir=. ;;
+esac
+whp_macos_policy_dir="$(CDPATH= cd -P -- "$whp_macos_policy_dir" && pwd -P)" || \
     return 1 2>/dev/null || exit 1
+unset whp_macos_policy_file
 source "$whp_macos_policy_dir/whp-build/macos-target-abi.bash"
 
 MACOS_ALLOW_NONCLANG="${MACOS_ALLOW_NONCLANG:-0}"
@@ -241,7 +247,7 @@ export OBJC="${OBJC:-$APPLE_CLANG}"
 export CC_FOR_BUILD="${CC_FOR_BUILD:-$APPLE_CLANG}"
 if [[ -z "${CXX_FOR_BUILD:-}" ]]; then
     CXX_FOR_BUILD="$(
-        seed_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
+        seed_root="$(CDPATH= cd -P -- "$whp_macos_policy_dir/.." && pwd -P)" || exit 1
         source "$seed_root/scripts/whp-build/shell-functions.sh" || exit 1
         whp_select_seed_directory "$seed_root" || exit 1
         "$SEEDS_DIR/cxx.sh" --print-cxx
