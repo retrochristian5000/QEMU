@@ -213,6 +213,7 @@ void qemu_thread_create_with_stack(QemuThread *thread, const char *name,
                                   void *(*start_routine)(void *),
                                   void *arg, int mode, size_t min_stack_size);
 #endif
+/* Affinity helpers return zero on success or a positive errno value. */
 int qemu_thread_set_affinity(QemuThread *thread, unsigned long *host_cpus,
                              unsigned long nbits);
 int qemu_thread_get_affinity(QemuThread *thread, unsigned long **host_cpus,
