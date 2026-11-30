@@ -32,6 +32,14 @@ class LldbDefaultTests(unittest.TestCase):
         cls.prebuild = cls.prebuild.replace(
             entry, 'SCRIPT_DIR="${WHP_TEST_NATIVE_LLVM_SCRIPT_DIR:?}"', 1
         )
+        # Host admission has its own tests. This fixture injects the
+        # already-validated host identity at the explicit policy boundary
+        # so both macOS and Linux policies run on either CI host.
+        begin = "# WHP_NATIVE_LLVM_HOST_IDENTITY_BEGIN"
+        end = "# WHP_NATIVE_LLVM_HOST_IDENTITY_END"
+        before, rest = cls.prebuild.split(begin, 1)
+        _, after = rest.split(end, 1)
+        cls.prebuild = before + 'host_os="${WHP_HOST_OS:?}"\n' + after
         cls.prebuild += (
             '\nprintf "WHP_LLDB_RESULT=%s:%s\\n" '
             '"$NATIVE_LLVM_ENABLE_LLDB" "$NATIVE_LLVM_ASAN_AUTO_DEBUG" >&2\n'
