@@ -43,6 +43,11 @@ on:
 permissions:
   contents: read
 
+# Supersede obsolete automatic runs without canceling manual diagnostics.
+concurrency:
+  group: whp-ci-git-bootstrap-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bootstrap:
     strategy:

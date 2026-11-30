@@ -78,6 +78,11 @@ on:
 permissions:
   contents: read
 
+# Supersede obsolete automatic runs without canceling manual diagnostics.
+concurrency:
+  group: whp-ci-bootstrap-phase-order-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
