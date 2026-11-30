@@ -234,6 +234,7 @@ ERST
 DEF("accel", HAS_ARG, QEMU_OPTION_accel,
     "-accel [accel=]accelerator[,prop=value[,...]]\n"
     "                select accelerator (kvm, xen, hvf, nitro, nvmm, whpx, mshv or tcg; use 'help' for a list)\n"
+    "                qtest is reserved for internal tests and omitted from 'help'\n"
     "                igd-passthru=on|off (enable Xen integrated Intel graphics passthrough, default=off)\n"
     "                kernel-irqchip=on|off|split controls accelerated irqchip support (default=on)\n"
     "                kvm-shadow-mem=size of KVM shadow MMU in bytes\n"
@@ -256,6 +257,11 @@ SRST
     By default, tcg is used. If there is more than one accelerator
     specified, the next one is used if the previous one fails to
     initialize.
+
+    The internal ``qtest`` accelerator is reserved for device testing and
+    is intentionally omitted from ``-accel help``. It does not execute
+    guest CPU instructions and is not a substitute for TCG or hardware
+    virtualization.
 
     ``igd-passthru=on|off``
         When Xen is in use, this option controls whether Intel
