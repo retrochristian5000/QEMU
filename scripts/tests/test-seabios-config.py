@@ -150,6 +150,54 @@ class SeaBiosConfigTests(unittest.TestCase):
             self.assertEqual(before,
                              [(output / name).stat().st_mtime_ns for name in names])
 
+    def test_bios_publication_preserves_unchanged_outputs(self):
+        import os
+
+        make = shutil.which('gmake') or shutil.which('make')
+        if not make:
+            self.skipTest('GNU Make required')
+        source = (ROOT / 'roms' / 'Makefile').read_text()
+        start = source.index('seabios_publish =')
+        end = source.index('# CPU variants', start)
+        grub_start = source.index('SEABIOS_GRUB_OUTPUT ?=')
+        grub_end = source.index('.PHONY: vgabios', grub_start)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            cache = root / 'cache'
+            output = root / 'output'
+            variants = {'seabios-128k': 'bios.bin',
+                        'seabios-256k': 'bios-256k.bin',
+                        'seabios-microvm': 'bios-microvm.bin',
+                        'seabios-grub': 'seabios-grub.ELF'}
+            for variant in variants:
+                directory = cache / variant
+                directory.mkdir(parents=True)
+                name = 'bios.bin.elf' if variant == 'seabios-grub' else 'bios.bin'
+                (directory / name).write_text(variant)
+            (root / 'Makefile').write_text(
+                source[start:end] + source[grub_start:grub_end] +
+                '\n.PHONY: ide-option-rom\nide-option-rom: ; @:\n'
+                'build-seabios-config-%: ; @:\n')
+            command = [make, '-C', str(root),
+                       f'SEABIOS_BUILD_ROOT={cache}',
+                       f'SEABIOS_OUTPUT_DIR={output}',
+                       'SEABIOS_GRUB_OUTPUT=seabios-grub.ELF', 'bios',
+                       'seabios-grub']
+            subprocess.run(command, check=True, capture_output=True)
+            for name in variants.values():
+                os.utime(output / name, ns=(1_000_000_000, 1_000_000_000))
+            subprocess.run(command, check=True, capture_output=True)
+            for name in variants.values():
+                self.assertEqual((output / name).stat().st_mtime_ns,
+                                 1_000_000_000)
+            (cache / 'seabios-256k/bios.bin').write_text('changed')
+            subprocess.run(command, check=True, capture_output=True)
+            self.assertEqual((output / 'bios-256k.bin').read_text(), 'changed')
+            self.assertNotEqual((output / 'bios-256k.bin').stat().st_mtime_ns,
+                                1_000_000_000)
+            self.assertEqual((output / 'bios.bin').stat().st_mtime_ns,
+                             1_000_000_000)
+
     def test_firmware_bundle_links_follow_provider_switch(self):
         import json
         import os
@@ -231,7 +279,7 @@ class SeaBiosConfigTests(unittest.TestCase):
         makefile = (ROOT / 'roms' / 'Makefile').read_text()
         default_rule = makefile.split('\nbios: ', 1)[1].split('\n\n', 1)[0]
         self.assertNotIn('seabios-external-ide', default_rule)
-        self.assertIn('seabios-128k/bios.bin $(SEABIOS_OUTPUT_DIR)/bios.bin',
+        self.assertIn('seabios-128k/bios.bin,$(SEABIOS_OUTPUT_DIR)/bios.bin',
                       default_rule)
         self.assertNotIn('seabios-128k-external-ide/bios.bin', default_rule)
         self.assertIn('bios-128k-external-ide.bin', makefile)

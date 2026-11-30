@@ -143,16 +143,8 @@ make_args=(
     "SEABIOS_HOSTCC=${SEABIOS_HOSTCC:-cc}"
 )
 if [[ "$mode" == grub ]]; then
-    "$MAKE_CMD" "${make_args[@]}" seabios-grub
-
-    # SeaBIOS/roms still emits the historical lowercase filename. Keep that
-    # upstream-facing convention at the boundary, then publish the WHP-owned
-    # linked executable using the internal .ELF assignment.
-    legacy_elf="$output_dir/seabios-grub.elf"
-    canonical_elf="$output_dir/seabios-grub.ELF"
-    if [[ -f "$legacy_elf" ]]; then
-        mv -f "$legacy_elf" "$canonical_elf"
-    fi
+    # Publish directly to the Meson output without rewriting a legacy alias.
+    "$MAKE_CMD" "${make_args[@]}" "SEABIOS_GRUB_OUTPUT=seabios-grub.ELF" seabios-grub
 elif [[ "$mode" == vgabios ]]; then
     "$MAKE_CMD" "${make_args[@]}" vgabios
 else
