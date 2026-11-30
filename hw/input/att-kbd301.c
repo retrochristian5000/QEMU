@@ -9,12 +9,22 @@
  *
  * The original keyboard is connected through the 8041/8741 controller.
  * It is not an AT/PS/2 keyboard. Reuse an explicit controller or own
- * a private controller independently of machine defaults. Do not claim guest I/O
- * ports, IRQs or host input until the native board interface is ready.
+ * a private controller independently of machine defaults. The experimental
+ * board register interface is opt-in and never overlays occupied I/O ports.
+ * Share the existing PC 6300 motherboard register decoder with the 302;
+ * the 301 scan map remains independent and provisional.
+ * Controller ROM execution and serial timing are not yet implemented.
  */
 
 #include "qemu/osdep.h"
 #include "hw/core/qdev.h"
+#include "hw/core/irq.h"
+#include "hw/input/att-kbd302-io.h"
+#include "migration/blocker.h"
+#include "qapi/error.h"
+#include "system/address-spaces.h"
+#include "system/memory.h"
+#include "ui/input.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/input/att-kbd301.h"
 #include "hw/input/intel-8741-device.h"
@@ -29,6 +39,12 @@ struct AttKbd301State {
     AttKbd301Core core;
     Intel8741State *controller;
     char *controller_id;
+    bool io_enabled;
+    MemoryRegion data_io;
+    MemoryRegion command_io;
+    qemu_irq irq;
+    QemuInputHandlerState *input;
+    Error *migration_blocker;
 };
 
 static bool att_kbd301_read_byte(void *opaque, uint8_t *value)
@@ -36,6 +52,110 @@ static bool att_kbd301_read_byte(void *opaque, uint8_t *value)
     AttKbd301State *s = opaque;
 
     return att_kbd301_core_read(&s->core, value);
+}
+
+/*
+ * Provisional byte-level receive path: never remove a keyboard byte
+ * until the shared UPI-41 data buffer is free. Host commands are latched
+ * but not executed; do not invent 8042 acknowledgements or consume IBF.
+ */
+static void att_kbd301_pump(AttKbd301State *s)
+{
+    Intel8741Core *core = &s->controller->core;
+    uint8_t value;
+
+    if (!(intel_8741_status(core) & (INTEL_8741_IBF | INTEL_8741_OBF)) &&
+        intel_8741_read_keyboard(s->controller, &value)) {
+        bool accepted = intel_8741_mcu_write(core, value);
+
+        assert(accepted);
+        qemu_irq_raise(s->irq);
+    }
+}
+
+static void att_kbd301_input(DeviceState *dev, QemuConsole *src,
+                             QemuInputEvent *evt)
+{
+    AttKbd301State *s = ATT_KBD301(dev);
+
+    if (evt->type == INPUT_EVENT_KIND_KEY &&
+        att_kbd301_core_linux_key(&s->core, evt->key.key, evt->key.down)) {
+        att_kbd301_pump(s);
+    }
+}
+
+static const QemuInputHandler att_kbd301_input_handler = {
+    .name = "AT&T 301 experimental keyboard",
+    .mask = INPUT_EVENT_MASK_KEY,
+    .event = att_kbd301_input,
+};
+
+static uint64_t att_kbd301_read_port(AttKbd301State *s, unsigned int port)
+{
+    uint8_t value = 0xff;
+
+    if (att_kbd302_io_read(&s->controller->core, port, &value) &&
+        port == ATT_KBD302_DATA_PORT) {
+        /* End this IRQ before raising another for a queued byte. */
+        qemu_irq_lower(s->irq);
+        att_kbd301_pump(s);
+    }
+    return value;
+}
+
+static uint64_t att_kbd301_data_read(void *opaque, hwaddr addr, unsigned size)
+{
+    return att_kbd301_read_port(opaque, ATT_KBD302_DATA_PORT);
+}
+
+static uint64_t att_kbd301_status_read(void *opaque, hwaddr addr, unsigned size)
+{
+    return att_kbd301_read_port(opaque, ATT_KBD302_COMMAND_PORT);
+}
+
+static void att_kbd301_data_write(void *opaque, hwaddr addr,
+                                  uint64_t value, unsigned size)
+{
+    AttKbd301State *s = opaque;
+
+    att_kbd302_io_write(&s->controller->core, ATT_KBD302_DATA_PORT, value);
+}
+
+static void att_kbd301_command_write(void *opaque, hwaddr addr,
+                                     uint64_t value, unsigned size)
+{
+    AttKbd301State *s = opaque;
+
+    att_kbd302_io_write(&s->controller->core, ATT_KBD302_COMMAND_PORT, value);
+}
+
+static const MemoryRegionOps att_kbd301_data_ops = {
+    .read = att_kbd301_data_read,
+    .write = att_kbd301_data_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+};
+
+static const MemoryRegionOps att_kbd301_command_ops = {
+    .read = att_kbd301_status_read,
+    .write = att_kbd301_command_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+};
+
+static bool att_kbd301_port_available(unsigned int port, Error **errp)
+{
+    MemoryRegionSection section = memory_region_find(get_system_io(), port, 1);
+
+    if (!section.mr) {
+        return true;
+    }
+    error_setg(errp, "AT&T 301 I/O port 0x%02x is already in use by %s",
+               port, memory_region_name(section.mr));
+    memory_region_unref(section.mr);
+    return false;
 }
 
 static char *att_kbd301_active_controller(Object *obj, Error **errp)
@@ -51,6 +171,7 @@ static void att_kbd301_reset(DeviceState *dev)
     AttKbd301State *s = ATT_KBD301(dev);
 
     att_kbd301_core_reset(&s->core);
+    qemu_irq_lower(s->irq);
     if (s->controller) {
         device_cold_reset(DEVICE(s->controller));
     }
@@ -60,6 +181,12 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
 {
     AttKbd301State *s = ATT_KBD301(dev);
 
+    if (s->io_enabled &&
+        (!att_kbd301_port_available(ATT_KBD302_DATA_PORT, errp) ||
+         !att_kbd301_port_available(ATT_KBD302_COMMAND_PORT, errp))) {
+        return;
+    }
+
     s->controller = intel_8741_attach_keyboard(dev, s->controller_id,
                                                att_kbd301_read_byte,
                                                s, errp);
@@ -68,27 +195,63 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
     }
 
     att_kbd301_reset(dev);
-    warn_report("AT&T 301 keyboard and Intel 8741 are connected, but "
-                "guest I/O and keyboard input are not yet implemented");
+    if (!s->io_enabled) {
+        /* Attachment-only mode does not own guest ports or host input. */
+        return;
+    }
+
+    error_setg(&s->migration_blocker,
+               "AT&T 301 experimental I/O state cannot be migrated");
+    if (migrate_add_blocker(&s->migration_blocker, errp) < 0) {
+        intel_8741_detach_keyboard(dev, s->controller, s);
+        s->controller = NULL;
+        return;
+    }
+    memory_region_init_io(&s->data_io, OBJECT(dev), &att_kbd301_data_ops,
+                          s, "att-kbd301-data", 1);
+    memory_region_init_io(&s->command_io, OBJECT(dev), &att_kbd301_command_ops,
+                          s, "att-kbd301-command", 1);
+    memory_region_add_subregion(get_system_io(), ATT_KBD302_DATA_PORT,
+                                &s->data_io);
+    memory_region_add_subregion(get_system_io(), ATT_KBD302_COMMAND_PORT,
+                                &s->command_io);
+    s->input = qemu_input_handler_register(dev, &att_kbd301_input_handler);
+    warn_report("AT&T 301 experimental I/O enabled: controller command "
+                "execution and motherboard IRQ1 wiring are incomplete");
 }
 
 static void att_kbd301_unrealize(DeviceState *dev)
 {
     AttKbd301State *s = ATT_KBD301(dev);
 
+    if (s->io_enabled) {
+        g_clear_pointer(&s->input, qemu_input_handler_unregister);
+        qemu_irq_lower(s->irq);
+        memory_region_del_subregion(get_system_io(), &s->command_io);
+        memory_region_del_subregion(get_system_io(), &s->data_io);
+        migrate_del_blocker(&s->migration_blocker);
+    }
     intel_8741_detach_keyboard(dev, s->controller, s);
     s->controller = NULL;
 }
 
+static void att_kbd301_init(Object *obj)
+{
+    AttKbd301State *s = ATT_KBD301(obj);
+
+    qdev_init_gpio_out_named(DEVICE(obj), &s->irq, "irq1", 1);
+}
+
 static const Property att_kbd301_properties[] = {
     DEFINE_PROP_STRING("controller-id", AttKbd301State, controller_id),
+    DEFINE_PROP_BOOL("io", AttKbd301State, io_enabled, false),
 };
 
 static void att_kbd301_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
-    dc->desc = "AT&T 301 keyboard (Intel 8741 included; guest I/O pending)";
+    dc->desc = "AT&T 301 keyboard (Intel UPI-41; experimental I/O optional)";
     dc->realize = att_kbd301_realize;
     dc->unrealize = att_kbd301_unrealize;
     device_class_set_legacy_reset(dc, att_kbd301_reset);
@@ -103,6 +266,7 @@ static const TypeInfo att_kbd301_info = {
     .name = TYPE_ATT_KBD301,
     .parent = TYPE_DEVICE,
     .instance_size = sizeof(AttKbd301State),
+    .instance_init = att_kbd301_init,
     .class_init = att_kbd301_class_init,
 };
 
