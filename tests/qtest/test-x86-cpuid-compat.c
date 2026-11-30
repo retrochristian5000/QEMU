@@ -230,6 +230,18 @@ static void test_p55c_reserved_ebx_property(const void *opaque)
     path = get_cpu0_qom_path();
     g_assert_cmpint(qom_get_bool(path, "x-p5-cpuid1-reserved-ebx"), ==,
                     strcmp(model, "pentium_mmx-v1") != 0);
+
+    /* No panic record exists for a healthy CPU, even after realization. */
+    if (!strcmp(model, "pentium_mmx")) {
+        QDict *reply = qmp("{'execute':'qom-get',"
+                           "'arguments':{'path':%s,"
+                           "'property':'crash-information'}}", path);
+        QDict *error = qdict_get_qdict(reply, "error");
+
+        g_assert_nonnull(error);
+        g_assert_cmpstr(qdict_get_str(error, "desc"), ==, "No crash occurred");
+        qobject_unref(reply);
+    }
     qtest_end();
 }
 

@@ -353,6 +353,38 @@ static void qtest_install_gpio_out_intercept(DeviceState *dev, const char *name,
     *disconnected = qdev_intercept_gpio_out(dev, icpt, name, n);
 }
 
+/*
+ * Some read-only properties describe runtime state that a newly created
+ * object cannot have. Exercise their getters, but classify the documented
+ * absence of that state separately from unexpected errors.
+ */
+static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
+                                        Error *err)
+{
+    const char *message = error_get_pretty(err);
+
+    if (prop->set) {
+        return false;
+    }
+
+    if (!strcmp(prop->name, "busnr") &&
+        object_dynamic_cast(obj, TYPE_PCI_DEVICE)) {
+        DeviceState *dev = DEVICE(obj);
+
+        return !qdev_is_realized(dev) && !qdev_get_parent_bus(dev) &&
+               !strcmp(message, "device not attached to a PCI bus");
+    }
+
+    if (!strcmp(prop->name, "crash-information") &&
+        !strcmp(prop->type, "GuestPanicInformation") &&
+        object_dynamic_cast(obj, TYPE_CPU)) {
+        return !CPU(obj)->crash_occurred &&
+               !strcmp(message, "No crash occurred");
+    }
+
+    return false;
+}
+
 static void qtest_process_command(CharFrontend *chr, gchar **words)
 {
     const gchar *command;
@@ -756,6 +788,8 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                     new_ns == ns ? "OK" : "FAIL", new_ns);
     } else if (strcmp(words[0], "qom-tests") == 0) {
         GSList *list, *l;
+        unsigned int expected_errors = 0;
+        unsigned int get_errors = 0, set_errors = 0;
 
         list = object_class_get_list(NULL, false);
         for (l = list; l; l = l->next) {
@@ -774,18 +808,10 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                 value = object_property_get_qobject(obj, prop->name,
                                                     &local_err);
                 if (local_err) {
-                    /*
-                     * Fresh PCI objects have no bus number until attached.
-                     * Keep the getter exercised, but don't report its
-                     * expected detached-state error as a test failure.
-                     */
-                    if (!(strcmp(prop->name, "busnr") == 0 &&
-                          !prop->set &&
-                          object_dynamic_cast(obj, TYPE_PCI_DEVICE) &&
-                          !qdev_is_realized(DEVICE(obj)) &&
-                          !qdev_get_parent_bus(DEVICE(obj)) &&
-                          strcmp(error_get_pretty(local_err),
-                                 "device not attached to a PCI bus") == 0)) {
+                    if (qtest_qom_expected_get_error(obj, prop, local_err)) {
+                        expected_errors++;
+                    } else {
+                        get_errors++;
                         error_report("qom-tests: %s.%s: get failed: %s",
                                      type_name, prop->name,
                                      error_get_pretty(local_err));
@@ -797,6 +823,7 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
                 if (prop->set) {
                     if (!object_property_set_qobject(obj, prop->name, value,
                                                      &local_err)) {
+                        set_errors++;
                         error_report("qom-tests: %s.%s: set failed: %s",
                                      type_name, prop->name,
                                      error_get_pretty(local_err));
@@ -810,6 +837,13 @@ static void qtest_process_command(CharFrontend *chr, gchar **words)
             object_unref(obj);
         }
         g_slist_free(list);
+        qtest_log_send("qom-tests: %u expected unavailable, "
+                       "%u get errors, %u set errors\n",
+                       expected_errors, get_errors, set_errors);
+        if (get_errors || set_errors) {
+            error_report("qom-tests: %u unexpected get errors, "
+                         "%u unexpected set errors", get_errors, set_errors);
+        }
         qtest_send(chr, "OK\n");
     } else if (process_command_cb && process_command_cb(chr, words)) {
         /* Command got consumed by the callback handler */
