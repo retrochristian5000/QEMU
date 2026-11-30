@@ -154,8 +154,16 @@ if [[ "$run_qemu_tests" == 1 ]]; then
                 'Install GNU Make, set MAKE_CMD, or disable tests in menuconfig.' >&2
             return 1
         fi
-        printf 'WHP QEMU tests: %s\n' "${test_targets[*]}"
-        "$MAKE_CMD" -C "$BUILD_DIR" -j"$JOBS" "${test_targets[@]}"
+        local test_jobs="${TEST_JOBS:-$JOBS}"
+        if [[ -z "${TEST_JOBS:-}" && "${HOST_OS:-}" == Darwin && "$JOBS" -gt 2 ]]; then
+            test_jobs=2
+        fi
+        if [[ ! "$test_jobs" =~ ^[1-9][0-9]*$ ]]; then
+            printf 'error: TEST_JOBS must be a positive integer: %s\n' "$test_jobs" >&2
+            return 1
+        fi
+        printf 'WHP QEMU tests (%s workers): %s\n' "$test_jobs" "${test_targets[*]}"
+        "$MAKE_CMD" -C "$BUILD_DIR" -j"$JOBS" "TEST_JOBS=$test_jobs" "${test_targets[@]}" || return 1
     else
         printf '%s\n' 'WHP QEMU tests: no affected suites; skipping unchanged tests.'
     fi
