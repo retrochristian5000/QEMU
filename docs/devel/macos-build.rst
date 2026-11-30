@@ -736,6 +736,16 @@ If unsupported, it tries ``-mtune=native`` or retains portable tuning.
 It never falls back to ``-mcpu=native`` on either ARM64 host spelling.
 The target triple continues to describe the ABI and OS, not the CPU model.
 
+For explicit A18 Pro ISA selection use ``-mcpu=apple-a18-pro`` instead of
+an unrestricted generic Armv9.2-A ``-march`` override. Native ISA selection
+can use ``-march=native`` when the actual compiler and host are validated.
+ARM64e requires an Armv8.3-A or newer base and PAuth in this fork. Apple
+compiler-rt's SME2 assembly probes ``-march=armv8.3-a+sme2`` first and the
+legacy spelling ``-march=armv8.3a+sme2`` only if necessary. Both probe
+PAuth and SME2 instructions without an overriding assembler directive.
+These flags are local to the SME2 runtime, not a global A18 Pro policy.
+See https://clang.llvm.org/docs/PointerAuthentication.html.
+
 LLVM's ``apple-a18-pro`` now selects a separate
 ``AppleA18ProModel`` rather than the Apple A7-era ``CycloneModel``.
 The new scheduling model is deliberately incomplete: it does not inherit

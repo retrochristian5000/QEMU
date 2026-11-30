@@ -119,10 +119,14 @@ compiler_rt_builtins = (
 )
 if compiler_rt_builtins.is_file():
     compiler_rt_text = compiler_rt_builtins.read_text(encoding='utf-8')
-    assert 'foreach(march -march=armv8-a+sme -march=armv8a+sme)' in compiler_rt_text
+    assert 'foreach(march -march=armv8.3-a+sme2 -march=armv8.3a+sme2)' in compiler_rt_text
     assert 'set(apple_sme_arch_flags -arch ${arch})' in compiler_rt_text
     assert 'FLAGS ${apple_sme_arch_flags} ${march} -x assembler' in compiler_rt_text
     assert 'COMPILE_FLAGS "${apple_sme_march}"' in compiler_rt_text
+    assert 'SOURCE "pacia x0, x1\\nsmstart\\nldr zt0, [sp]"' in compiler_rt_text
+    apple_sme_source = compiler_rt_builtins.parent / 'aarch64/arm_apple_sme_abi.s'
+    assert '.arch armv8.3-a+sme2' in apple_sme_source.read_text(encoding='utf-8')
+
 
     # Exercise the actual flag-selection block, without needing an Apple SDK.
     selection = compiler_rt_text.split(
@@ -141,9 +145,9 @@ if compiler_rt_builtins.is_file():
             '  endif()\n'
             '  math(EXPR arch_index "${arch_index}+1")\n'
             '  list(GET ARGN ${arch_index} arch)\n'
-            '  if("-march=armv8-a+sme" IN_LIST ARGN)\n'
+            '  if("-march=armv8.3-a+sme2" IN_LIST ARGN)\n'
             '    set(kind canonical)\n'
-            '  elseif("-march=armv8a+sme" IN_LIST ARGN)\n'
+            '  elseif("-march=armv8.3a+sme2" IN_LIST ARGN)\n'
             '    set(kind legacy)\n'
             '  else()\n'
             '    message(FATAL_ERROR "missing march")\n'
@@ -160,8 +164,8 @@ if compiler_rt_builtins.is_file():
             encoding='utf-8',
         )
         for mode, expected in (
-            ('canonical', '-march=armv8-a+sme'),
-            ('legacy', '-march=armv8a+sme'),
+            ('canonical', '-march=armv8.3-a+sme2'),
+            ('legacy', '-march=armv8.3a+sme2'),
             ('neither', None),
         ):
             result = subprocess.run(
@@ -175,7 +179,7 @@ if compiler_rt_builtins.is_file():
                 assert 'probe=arm64:' in result.stdout, result.stdout
             else:
                 assert result.returncode != 0
-                assert 'neither -march=armv8-a+sme' in result.stderr, result.stderr
+                assert 'neither -march=armv8.3-a+sme2' in result.stderr, result.stderr
 
 # The installed compiler must be smoke-tested with the ABI selected for the
 # toolchain itself.  A plain clang invocation defaults back to arm64 on macOS
