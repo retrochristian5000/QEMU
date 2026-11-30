@@ -26,6 +26,7 @@
 
 #include "hw/core/qdev-properties.h"
 #include "qom/object.h"
+#include "qobject/qobject.h"
 #include "qapi/error.h"
 #include "qapi/visitor.h"
 
@@ -44,11 +45,16 @@ struct MyType {
 
     uint32_t prop1;
     uint32_t prop2;
+    uint64_t masked;
+    uint64_t masked_auto;
 };
 
 static const Property static_props[] = {
     DEFINE_PROP_UINT32("prop1", MyType, prop1, PROP_DEFAULT),
     DEFINE_PROP_UINT32("prop2", MyType, prop2, PROP_DEFAULT),
+    DEFINE_PROP_UINT64_CHECKMASK("masked", MyType, masked, 0x3f),
+    DEFINE_PROP_UINT64_CHECKMASK_DEFAULT("masked-auto", MyType, masked_auto,
+                                        0x3f, UINT64_C(0xffffffffffffffc0)),
 };
 
 static void static_prop_class_init(ObjectClass *oc, const void *data)
@@ -302,6 +308,42 @@ static void test_subclass_global_props(void)
     g_assert_cmpuint(mt->prop2, ==, 104);
 }
 
+static void test_masked_property_roundtrip(void)
+{
+    Object *obj = object_new(TYPE_STATIC_PROPS);
+    const uint64_t automatic = UINT64_C(0xffffffffffffffc0);
+    Error *err = NULL;
+    QObject *value;
+
+    g_assert_cmphex(object_property_get_uint(obj, "masked-auto", &error_abort),
+                    ==, automatic);
+    value = object_property_get_qobject(obj, "masked-auto", &error_abort);
+    g_assert_true(object_property_set_qobject(obj, "masked-auto", value,
+                                             &error_abort));
+    qobject_unref(value);
+
+    g_assert_true(object_property_set_uint(obj, "masked-auto", 0x3f,
+                                          &error_abort));
+    g_assert_false(object_property_set_uint(obj, "masked-auto", 0x40, &err));
+    g_assert_nonnull(err);
+    error_free(err);
+    err = NULL;
+    g_assert_cmphex(object_property_get_uint(obj, "masked-auto", &error_abort),
+                    ==, 0x3f);
+    g_assert_true(object_property_set_uint(obj, "masked-auto", automatic,
+                                          &error_abort));
+    g_assert_cmphex(object_property_get_uint(obj, "masked-auto", &error_abort),
+                    ==, automatic);
+
+    g_assert_true(object_property_set_uint(obj, "masked", 0x1, &error_abort));
+    g_assert_false(object_property_set_uint(obj, "masked", automatic, &err));
+    g_assert_nonnull(err);
+    error_free(err);
+    g_assert_cmphex(object_property_get_uint(obj, "masked", &error_abort),
+                    ==, 0x1);
+    object_unref(obj);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -316,6 +358,8 @@ int main(int argc, char **argv)
 
     test_init_machine();
 
+    g_test_add_func("/qdev/properties/masked/roundtrip",
+                    test_masked_property_roundtrip);
     g_test_add_func("/qdev/properties/static/default/subprocess",
                     test_static_prop_subprocess);
     g_test_add_func("/qdev/properties/static/default",

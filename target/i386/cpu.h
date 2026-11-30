@@ -428,6 +428,8 @@ typedef enum X86CPUGeneration {
 
 #define MSR_IA32_PERF_CAPABILITIES      0x345
 #define PERF_CAP_LBR_FMT                0x3f
+/* QOM sentinel: retain the CPU model's LBR format, not an MSR value. */
+#define PERF_CAP_LBR_FMT_AUTO           (~(uint64_t)PERF_CAP_LBR_FMT)
 
 #define MSR_IA32_TSX_CTRL               0x122
 #define MSR_IA32_TSCDEADLINE            0x6e0
@@ -2409,10 +2411,9 @@ struct ArchCPU {
 
     /*
      * Enable LBR_FMT bits of IA32_PERF_CAPABILITIES MSR.
-     * This can't be initialized with a default because it doesn't have
-     * stable ABI support yet. It is only allowed to pass all LBR_FMT bits
-     * returned by kvm_arch_get_supported_msr_feature()(which depends on both
-     * host CPU and kernel capabilities) to the guest.
+     * PERF_CAP_LBR_FMT_AUTO retains the model's format. An explicit format
+     * must fit the architectural field and meet accelerator capability
+     * checks at realization; the sentinel is never passed to the guest.
      */
     uint64_t lbr_fmt;
 

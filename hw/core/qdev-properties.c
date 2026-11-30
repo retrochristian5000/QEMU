@@ -494,20 +494,27 @@ static void set_uint64_checkmask(Object *obj, Visitor *v, const char *name,
 {
     const Property *prop = opaque;
     uint64_t *ptr = object_field_prop_ptr(obj, prop);
+    uint64_t value = 0;
 
-    if (!visit_type_uint64(v, name, ptr, errp)) {
+    if (!visit_type_uint64(v, name, &value, errp)) {
         return;
     }
-    if (*ptr & ~prop->bitmask) {
-        error_setg(errp, "Property value for '%s' has bits outside mask '0x%" PRIx64 "'",
-                   name, prop->bitmask);
+    /* An explicitly declared default may represent automatic selection. */
+    if ((value & ~prop->bitmask) &&
+        !(prop->set_default && value == prop->defval.u)) {
+        error_setg(errp, "Property value for '%s' (0x%" PRIx64
+                   ") has bits outside mask '0x%" PRIx64 "'",
+                   name, value, prop->bitmask);
+        return;
     }
+    *ptr = value;
 }
 
 const PropertyInfo qdev_prop_uint64_checkmask = {
     .type  = "uint64",
     .get   = get_uint64,
     .set   = set_uint64_checkmask,
+    .set_default_value = qdev_propinfo_set_default_value_uint,
 };
 
 /* --- pointer-size integer --- */

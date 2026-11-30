@@ -134,6 +134,15 @@ extern const PropertyInfo qdev_prop_link;
                 .bitmask    = (_bitmask),                     \
                 .set_default = false)
 
+/*
+ * Like CHECKMASK, but the exact declared default is also accepted.
+ * This permits an explicit automatic-selection sentinel without allowing
+ * other out-of-mask values. QOM initializes the declared default.
+ */
+#define DEFINE_PROP_UINT64_CHECKMASK_DEFAULT(_name, _state, _field, _mask, _default) \
+    DEFINE_PROP(_name, _state, _field, qdev_prop_uint64_checkmask, uint64_t, \
+                .bitmask = (_mask), .set_default = true, .defval.u = (_default))
+
 /**
  * DEFINE_PROP_ARRAY:
  * @_name: name of the array
