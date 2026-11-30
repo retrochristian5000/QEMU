@@ -114,7 +114,7 @@ class TestPolicyTests(unittest.TestCase):
             input='{"targets": [], "tests": [], "benchmarks": []}',
             text=True, capture_output=True, check=True,
         ).stdout
-        probe = generated + "\nrun-ninja: ; @:\nMESON = printf '%s\\n' \"$MESON_TEST_LIVE_OUTPUT\"\n"
+        probe = generated + "\nrun-ninja: ; @:\nMESON = printf '%s\\n' \"$$MESON_TEST_LIVE_OUTPUT\"\n"
         env = os.environ.copy()
         for key in ('MAKEFLAGS', 'MFLAGS', 'GNUMAKEFLAGS',
                     'QEMU_TEST_LIVE_OUTPUT', 'MESON_TEST_LIVE_OUTPUT'):
