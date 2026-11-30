@@ -1728,7 +1728,10 @@ static void pnv_chip_power8_realize(DeviceState *dev, Error **errp)
     Error *local_err = NULL;
     int i;
 
-    assert(chip8->xics);
+    if (!chip8->xics) {
+        error_setg(errp, "PowerNV POWER8 chip requires an XICS fabric");
+        return;
+    }
 
     /* XSCOM bridge is first */
     pnv_xscom_init(chip, PNV_XSCOM_SIZE, PNV_XSCOM_BASE(chip));
@@ -3055,6 +3058,8 @@ static void pnv_chip_class_init(ObjectClass *klass, const void *data)
     dc->realize = pnv_chip_realize;
     device_class_set_props(dc, pnv_chip_properties);
     dc->desc = "PowerNV Chip";
+    /* Chips are instantiated and wired by the PowerNV machine. */
+    dc->user_creatable = false;
 }
 
 PnvCore *pnv_chip_find_core(PnvChip *chip, uint32_t core_id)
