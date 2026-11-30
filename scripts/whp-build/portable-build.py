@@ -354,9 +354,14 @@ def run_qemu_tests(build_dir: pathlib.Path, jobs: str) -> None:
 
     if test_targets:
         make = select_gnu_make()
-        print(f"WHP QEMU tests: {' '.join(test_targets)}")
+        test_jobs = os.environ.get('TEST_JOBS') or (
+            str(min(int(jobs), 2)) if host_is_macos() else jobs
+        )
+        if not test_jobs.isascii() or not test_jobs.isdecimal() or test_jobs.startswith('0'):
+            raise RuntimeError(f'TEST_JOBS must be a positive integer: {test_jobs}')
+        print(f"WHP QEMU tests ({test_jobs} workers): {' '.join(test_targets)}", flush=True)
         subprocess.run(
-            [*make, '-C', str(build_dir), f'-j{jobs}', *test_targets],
+            [*make, '-C', str(build_dir), f'-j{jobs}', f'TEST_JOBS={test_jobs}', *test_targets],
             check=True,
         )
     else:
