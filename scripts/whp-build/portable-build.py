@@ -183,11 +183,13 @@ def default_build_dir() -> pathlib.Path:
 
 def resolve_build_dir() -> pathlib.Path:
     requested = os.environ.get('BUILD_DIR')
-    if not requested:
-        return default_build_dir()
-    build_dir = pathlib.Path(requested).expanduser()
+    build_dir = (pathlib.Path(requested).expanduser() if requested
+                 else default_build_dir())
     if not build_dir.is_absolute():
         build_dir = ROOT / build_dir
+    physical = build_dir.resolve()
+    if physical == ROOT or physical in ROOT.parents:
+        raise ValueError(f'BUILD_DIR must not be the source tree or its ancestor: {build_dir}')
     return build_dir
 
 
@@ -198,6 +200,21 @@ def default_prefix(build_dir: pathlib.Path) -> pathlib.Path:
         if home_path.is_dir() and os.access(home_path, os.W_OK):
             return home_path / '.local' / 'whp-qemu'
     return build_dir / 'install'
+
+
+def resolve_prefix(build_dir: pathlib.Path, value: str, managed: bool = False) -> pathlib.Path:
+    prefix = default_prefix(build_dir) if not value or value == 'auto' else pathlib.Path(value).expanduser()
+    if not prefix.is_absolute():
+        raise ValueError(f'PREFIX must be an absolute installation directory: {prefix}')
+    physical = prefix.resolve()
+    if physical == ROOT or physical == build_dir.resolve():
+        raise ValueError(f'PREFIX must differ from SOURCE_DIR and BUILD_DIR: {prefix}')
+    if managed:
+        if prefix == pathlib.Path('/') or physical != prefix:
+            raise ValueError('managed runtime prefix must be absolute and not symlinked')
+        if os.environ.get('DESTDIR'):
+            raise ValueError('managed runtime prefix does not support DESTDIR')
+    return prefix
 
 
 def optional_switch(args: List[str], value: str, feature: str) -> None:
@@ -653,8 +670,8 @@ def write_portable_config(
 def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], List[str], List[str]]:
     values = resolved_values()
     build_dir = resolve_build_dir()
-    prefix_value = values['PREFIX']
-    prefix = default_prefix(build_dir) if prefix_value == 'auto' else pathlib.Path(prefix_value).expanduser()
+    prefix = resolve_prefix(build_dir, values['PREFIX'],
+                            managed=values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y')
 
     alias_enabled = values['QEMU_X86_FAMILY_LINK'] == 'y'
     if alias_enabled:
@@ -921,7 +938,11 @@ def main(argv: List[str]) -> int:
         return 2
 
     if argv == ['--print-build-dir']:
-        print(resolve_build_dir())
+        try:
+            print(resolve_build_dir())
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f'error: {exc}', file=sys.stderr)
+            return 2
         return 0
 
     if argv == ['--print-prefix']:
@@ -929,12 +950,8 @@ def main(argv: List[str]) -> int:
             # build.sh has already merged saved settings and environment.
             # Do not run portable compiler-cache admission before its bootstrap.
             value = os.environ.get('PREFIX') or 'auto'
-            prefix = default_prefix(resolve_build_dir()) if value == 'auto' else pathlib.Path(value).expanduser()
-            if not prefix.is_absolute() or prefix == pathlib.Path('/') or prefix.resolve() != prefix:
-                raise ValueError('managed runtime prefix must be absolute and not symlinked')
-            if os.environ.get('DESTDIR'):
-                raise ValueError('managed runtime prefix does not support DESTDIR')
-            print(prefix)
+            print(resolve_prefix(resolve_build_dir(), value,
+                                 managed=os.environ.get('WHP_BOOTSTRAP_RUNTIME_PREFIX') == '1'))
         except (OSError, RuntimeError, ValueError) as exc:
             print(f'error: {exc}', file=sys.stderr)
             return 2
