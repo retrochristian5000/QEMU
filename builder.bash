@@ -72,7 +72,6 @@ source "$BUILD_SYSTEM_DIR/prepare-seabios-grub.bash"
 source "$BUILD_SYSTEM_DIR/prepare-mold.bash"
 source "$BUILD_SYSTEM_DIR/host-cpu-tuning.bash"
 source "$BUILD_SYSTEM_DIR/configure.bash"
-source "$BUILD_SYSTEM_DIR/build-targets.bash"
 source "$BUILD_SYSTEM_DIR/homebrew-deps.bash"
 
 # CPU tuning belongs to QEMU host objects only. Remove inherited copies before
@@ -173,8 +172,14 @@ if [[ "$HOST_OS" == Darwin ]]; then
     # leak into SeaBIOS or OpenBIOS toolchains.
     whp_prepare_homebrew_pkg_config
 fi
+printf '%s\n' 'WHP phase: configure (Meson)'
 whp_configure_build
+# Configuration arguments are not needed by the compilation or test stages.
+unset configure_args
+source "$BUILD_SYSTEM_DIR/build-targets.bash"
+printf 'WHP phase: build (jobs=%s)\n' "$JOBS"
 whp_build_targets "$@"
 
+printf '%s\n' 'WHP phase: verify build outputs'
 source "$BUILD_SYSTEM_DIR/post-build.bash"
 whp_verify_build_outputs "$@"
