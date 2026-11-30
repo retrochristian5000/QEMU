@@ -297,8 +297,10 @@ static void spapr_xive_realize(DeviceState *dev, Error **errp)
     Error *local_err = NULL;
 
     /* Set by spapr_irq_init() */
-    g_assert(xive->nr_irqs);
-    g_assert(xive->nr_ends);
+    if (!xive->nr_irqs || !xive->nr_ends) {
+        error_setg(errp, "sPAPR XIVE requires nonzero nr-irqs and nr-ends");
+        return;
+    }
 
     sxc->parent_realize(dev, &local_err);
     if (local_err) {
