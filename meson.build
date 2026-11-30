@@ -963,23 +963,39 @@ if not get_option('libiscsi').auto() or have_block
 endif
 libisofs = not_found
 if host_os == 'darwin' and (not get_option('libisofs').auto() or have_block)
+  libisofs_probe = '''
+    #include <sys/types.h>
+    #include <time.h>
+    #include <libisofs.h>
+    int main(void) {
+      if (iso_init() < 0)
+        return 1;
+      int result = iso_set_local_charset((char *) "UTF-8", 0);
+      iso_finish();
+      return result < 0;
+    }
+  '''
   libisofs = dependency('libisofs-1', version: '>=1.1.2',
                         required: get_option('libisofs'),
                         method: 'pkg-config')
-  if libisofs.found() and not cc.compiles('''
-      #include <sys/types.h>
-      #include <time.h>
-      #include <libisofs.h>
-      int main(void) { return 0; }
-    ''',
-    args: ['-Werror=strict-prototypes'],
-    dependencies: libisofs,
-    name: 'libisofs strict prototypes')
-    libisofs = not_found
-    if get_option('libisofs').enabled()
-      error('libisofs.h is incompatible with -Wstrict-prototypes')
-    else
-      warning('libisofs.h fails -Wstrict-prototypes; disabling libisofs support')
+  if libisofs.found() and not cc.links(libisofs_probe,
+      args: ['-Werror=strict-prototypes'],
+      dependencies: libisofs,
+      name: 'libisofs consumer link')
+    # A static-only provider may list dependencies in Libs.private.
+    libisofs = dependency('libisofs-1', version: '>=1.1.2',
+                          required: false, static: true,
+                          method: 'pkg-config')
+    if not libisofs.found() or not cc.links(libisofs_probe,
+        args: ['-Werror=strict-prototypes'],
+        dependencies: libisofs,
+        name: 'libisofs static consumer link')
+      libisofs = not_found
+      if get_option('libisofs').enabled()
+        error('libisofs consumer link failed (check iconv and pkg-config dependencies)')
+      else
+        warning('libisofs consumer link failed; disabling libisofs support')
+      endif
     endif
   endif
 endif

@@ -21,7 +21,7 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import reconcile_submodule, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "18"
+LIBISOFS_BOOTSTRAP_SCHEMA = "19"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -89,6 +89,7 @@ DEPENDENCY_FLAG_ENV = (
     "OBJCXXFLAGS",
     "LDFLAGS",
     "LIBS",
+    "ICONV_LIBS",
     "CPP",
     "LD",
     # Ambient dependency search roots can silently reintroduce Homebrew or
@@ -246,6 +247,9 @@ def git_checkout_available() -> bool:
 def archive_source_signature() -> str:
     candidates = (
         SUBMODULE_DIR / "configure.ac",
+        SUBMODULE_DIR / "acinclude.m4",
+        SUBMODULE_DIR / "Makefile.am",
+        SUBMODULE_DIR / "libisofs-1.pc.in",
         SUBMODULE_DIR / "libisofs" / "libisofs.h",
         SUBMODULE_DIR / "libisofs" / "messages.c",
     )
@@ -1390,6 +1394,24 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         )
         raise RuntimeError(
             "bootstrapped libisofs failed post-install consumer validation:\n"
+            + detail
+        )
+
+    # Meson normally asks pkg-config without --static. Validate that path too
+    # for this static-only provider before publishing the cache marker.
+    probe_diagnostics.clear()
+    if not libisofs_link_probe(
+        cc,
+        pkgconf,
+        static=False,
+        compile_flags=architecture_flags,
+        link_flags=dependency_link_flags,
+        env=probe_env,
+        diagnostics=probe_diagnostics,
+    ):
+        detail = "\n\n".join(probe_diagnostics)
+        raise RuntimeError(
+            "bootstrapped libisofs failed ordinary pkg-config consumer validation:\n"
             + detail
         )
 
