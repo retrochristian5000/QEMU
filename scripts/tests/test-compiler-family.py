@@ -188,6 +188,8 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
         for root, label in ((checkout, "correct"), (shadow, "shadow")):
             modules = root / "scripts/whp-build"
             modules.mkdir(parents=True)
+            (root / "build.sh").touch()
+            (modules / "shell-functions.sh").touch()
             for name in ("common", "prepare-mold"):
                 (modules / f"{name}.bash").write_text(
                     f'printf "%s\\n" "{label} {name}"\n', encoding="utf-8",
@@ -222,7 +224,9 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
     def test_macos_entry_resolves_checkout_from_outside(self):
         checkout = self.directory / "checkout space"
         scripts = checkout / "scripts"
-        scripts.mkdir(parents=True)
+        (scripts / "whp-build").mkdir(parents=True)
+        (checkout / "build.sh").touch()
+        (scripts / "whp-build/shell-functions.sh").touch()
         outside = self.directory / "outside"
         outside.mkdir()
         shadow = self.directory / "shadow"
@@ -234,8 +238,7 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
         for suffix, shell in (("sh", "sh"), ("bash", "bash")):
             name = f"macos-builder.{suffix}"
             source = (ROOT / "scripts" / name).read_text(encoding="utf-8")
-            end = source.index("unset macos_entry macos_entry_depth macos_link")
-            end = source.index("\n", end)
+            end = source.index("\n# build.sh", source.index("unset macos_entry"))
             fixture = scripts / name
             fixture.write_text(
                 source[:end] + '\nprintf "%s\\n" "$SCRIPT_DIR" "$SOURCE_DIR"\n',
@@ -252,6 +255,7 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
             for path, cwd in (
                 (fixture, outside),
                 (Path("scripts") / name, checkout),
+                (Path(name), scripts),
                 (relative, outside),
                 (absolute, outside),
                 (chain, outside),
@@ -265,6 +269,14 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.splitlines(),
                                      [str(scripts.resolve()), str(checkout.resolve())])
+            misplaced = outside / name
+            shutil.copyfile(fixture, misplaced)
+            result = subprocess.run(
+                [shell, str(misplaced)], cwd=outside, env=env,
+                capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("does not resolve to a QEMU checkout", result.stderr)
 
     def test_macos_builder_uses_selected_xcrun(self):
         builder = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
