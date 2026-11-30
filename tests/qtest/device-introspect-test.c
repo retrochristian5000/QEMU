@@ -497,6 +497,57 @@ static void test_generic_device_types(void)
     }
 }
 
+static void test_netdev_binding(void)
+{
+    static const struct {
+        const char *path;
+        const char *backend;
+    } nics[] = {
+        { "/machine/peripheral/empty", "" },
+        { "/machine/peripheral/omitted", "" },
+        { "/machine/peripheral/bound", "net0" },
+    };
+    QTestState *qts;
+    QDict *reply;
+
+    if (!qtest_has_machine("pc") || !qtest_has_device("rtl8139")) {
+        g_test_skip("RTL8139 on PC is unavailable");
+        return;
+    }
+
+    qts = qtest_init("-M pc -nodefaults "
+                     "-netdev hubport,id=net0,hubid=0 "
+                     "-device rtl8139,id=empty,netdev=,romfile= "
+                     "-device rtl8139,id=omitted,romfile= "
+                     "-device rtl8139,id=bound,netdev=net0,romfile=");
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'device_add','arguments':"
+        "{'driver':'rtl8139','id':'missing','romfile':'',"
+        "'netdev':'missing-test-backend'}}");
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'device_add','arguments':"
+        "{'driver':'rtl8139','id':'duplicate','romfile':'','netdev':'net0'}}");
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':'/machine/peripheral/bound','property':'netdev','value':''}}");
+    qobject_unref(reply);
+
+    for (size_t i = 0; i < ARRAY_SIZE(nics); i++) {
+        g_assert_true(qtest_qom_get_bool(qts, nics[i].path, "realized"));
+        reply = qtest_qmp(qts,
+            "{'execute':'qom-get','arguments':"
+            "{'path':%s,'property':'netdev'}}", nics[i].path);
+        g_assert_cmpstr(qdict_get_str(reply, "return"), ==, nics[i].backend);
+        qobject_unref(reply);
+    }
+    qtest_quit(qts);
+}
+
 static void test_att_kbd301_controller(void)
 {
     QTestState *qts = qtest_init(common_args);
@@ -904,6 +955,7 @@ int main(int argc, char **argv)
     qtest_add_func("device/introspect/cli-help", test_device_help_cli);
     qtest_add_func("device/introspect/generic-types",
                    test_generic_device_types);
+    qtest_add_func("device/introspect/netdev-binding", test_netdev_binding);
     qtest_add_func("device/introspect/att-kbd301-controller",
                    test_att_kbd301_controller);
     qtest_add_func("device/introspect/att-kbd301-io",
