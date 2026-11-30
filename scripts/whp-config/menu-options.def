@@ -24,6 +24,8 @@ NATIVE_LLVM_ASAN_AUTO_DEBUG|Host features|LLDB replay on LLVM ASan failures (mac
 NATIVE_LLVM_LINK_JOBS|Host features|LLVM parallel linker jobs (auto or positive integer)|string|auto||Native LLVM bootstrap
 NATIVE_LLVM_COMPILE_JOBS|Host features|LLVM compile job pool (auto, 0=unlimited, or positive integer)|string|auto||Native LLVM bootstrap
 NATIVE_LLVM_TABLEGEN_JOBS|Host features|LLVM TableGen job pool (auto, 0=unlimited, or positive integer)|string|auto||Native LLVM bootstrap
+NATIVE_LLVM_CRITICAL_PATH_TIMES|Host features|Use LLVM incremental Ninja timing hints (managed Ninja)|bool|y||Native LLVM bootstrap
+NATIVE_LLVM_SHARED_TOOLCHAIN|Host features|Shared LLVM/Clang libraries (experimental)|bool|n||Native LLVM bootstrap
 BOOTSTRAP_PYTHON|Host features|Bootstrap/use WHP Python|choice|auto|auto,y,n|
 BOOTSTRAP_BASH|Host features|Bootstrap/use WHP Bash|choice|auto|auto,y,n|
 BOOTSTRAP_AUTOMAKE|Host features|Bootstrap/use WHP Automake|choice|auto|auto,y,n|
@@ -36,6 +38,8 @@ BOOTSTRAP_GIT|Host features|Bootstrap/use WHP Git|choice|auto|auto,y,n|
 BOOTSTRAP_NINJA|Host features|Bootstrap/use WHP Ninja|choice|auto|auto,y,n|
 BOOTSTRAP_CMAKE|Host features|Bootstrap/use WHP CMake|choice|auto|auto,y,n|
 BOOTSTRAP_GLIB|Host features|Bootstrap/use WHP GLib (development)|choice|n|auto,y,n|
+BOOTSTRAP_GTK|Host features|Bootstrap managed GTK3 (macOS; requires managed GLib)|bool|n||
+BOOTSTRAP_PULSEAUDIO|Host features|Bootstrap managed PulseAudio client (macOS; requires managed GLib)|bool|n||
 BOOTSTRAP_SDL|Host features|Bootstrap/use WHP SDL3|choice|auto|auto,y,n|
 BOOTSTRAP_JACK|Host features|Bootstrap/use WHP JACK|choice|auto|auto,y,n|
 BOOTSTRAP_ZLIB|Host features|Bootstrap/use WHP zlib|choice|auto|auto,y,n|
@@ -53,6 +57,7 @@ MACOS_ENABLE_COREAUDIO|Host features|CoreAudio|choice|auto|auto,y,n|
 MACOS_ENABLE_GTK|Host features|GTK|choice|auto|auto,y,n|
 MACOS_ENABLE_PA|Host features|PulseAudio|choice|auto|auto,y,n|
 QEMU_WERROR|Diagnostics|Treat compiler warnings as errors|choice|y|auto,y,n|
+WHP_CLANG_VERBOSE|Diagnostics|Verbose Clang driver output (-v)|bool|n||
 QEMU_ASAN|Diagnostics|AddressSanitizer|bool|n||
 QEMU_UBSAN|Diagnostics|UndefinedBehaviorSanitizer|bool|n||
 QEMU_TSAN|Diagnostics|ThreadSanitizer|bool|n||

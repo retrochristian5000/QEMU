@@ -178,6 +178,26 @@ class WhpConfigTests(unittest.TestCase):
                     self.assertNotIn(f"{key}=",
                                      mod.shell_assignments(loaded, {key: '0'}))
 
+    def test_new_bootstrap_and_diagnostic_controls(self):
+        mod = load_module()
+        for key in ('BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO'):
+            values = mod.default_values()
+            self.assertEqual(values[key], 'n')
+            values[key] = 'y'
+            with self.assertRaisesRegex(ValueError, 'requires BOOTSTRAP_GLIB=y'):
+                mod.validate_combinations(values)
+            values['BOOTSTRAP_GLIB'] = 'y'
+            values['WHP_CLANG_VERBOSE'] = 'y'
+            values['NATIVE_LLVM_SHARED_TOOLCHAIN'] = 'y'
+            values['NATIVE_LLVM_CRITICAL_PATH_TIMES'] = 'n'
+            text = mod.shell_assignments(mod.ConfigState(values), {})
+            self.assertIn(f"{key}='1'", text)
+            self.assertIn("WHP_CLANG_VERBOSE='1'", text)
+            self.assertIn("NATIVE_LLVM_SHARED_TOOLCHAIN='1'", text)
+            self.assertIn("NATIVE_LLVM_CRITICAL_PATH_TIMES='0'", text)
+            self.assertNotIn(f"{key}=", mod.shell_assignments(
+                mod.ConfigState(values), {key: '0'}))
+
     def test_dependency_download_policy(self):
         mod = load_module()
         values = mod.default_values()

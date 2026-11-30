@@ -250,6 +250,13 @@ validate_saved_configuration()
             'Cannot save: QEMU_TSAN=y conflicts with QEMU_ASAN=y or QEMU_UBSAN=y' >&2
         return 1
     fi
+    if [ "$(menu_value_or_default BOOTSTRAP_GTK n)" = y ] ||
+       [ "$(menu_value_or_default BOOTSTRAP_PULSEAUDIO n)" = y ]; then
+        if [ "$(menu_value_or_default BOOTSTRAP_GLIB n)" != y ]; then
+            printf '%s\n' 'Cannot save: Managed GTK/PulseAudio requires BOOTSTRAP_GLIB=y' >&2
+            return 1
+        fi
+    fi
     linker=$(menu_value_or_default QEMU_HOST_LINKER auto)
     mold_policy=$(menu_value_or_default BOOTSTRAP_MOLD auto)
     case "$linker:$mold_policy" in

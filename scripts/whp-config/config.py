@@ -62,6 +62,8 @@ NATIVE_LLVM_DETAIL_KEYS = (
     'NATIVE_LLVM_LINK_JOBS',
     'NATIVE_LLVM_COMPILE_JOBS',
     'NATIVE_LLVM_TABLEGEN_JOBS',
+    'NATIVE_LLVM_CRITICAL_PATH_TIMES',
+    'NATIVE_LLVM_SHARED_TOOLCHAIN',
 )
 
 VISIBILITY_PARENT_KEYS = frozenset({
@@ -127,6 +129,12 @@ OPTIONS = (
     Option('NATIVE_LLVM_TABLEGEN_JOBS', 'Host features',
            'LLVM TableGen job pool (auto, 0=unlimited, or positive integer)',
            'string', 'auto', group='Native LLVM bootstrap'),
+    Option('NATIVE_LLVM_CRITICAL_PATH_TIMES', 'Host features',
+           'Use LLVM incremental Ninja timing hints (managed Ninja)', 'bool', 'y',
+           group='Native LLVM bootstrap'),
+    Option('NATIVE_LLVM_SHARED_TOOLCHAIN', 'Host features',
+           'Shared LLVM/Clang libraries (experimental)', 'bool', 'n',
+           group='Native LLVM bootstrap'),
     Option('BOOTSTRAP_PYTHON', 'Host features', 'Bootstrap/use WHP Python', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_BASH', 'Host features', 'Bootstrap/use WHP Bash', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_AUTOMAKE', 'Host features', 'Bootstrap/use WHP Automake', 'choice', 'auto', ('auto', 'y', 'n')),
@@ -139,6 +147,10 @@ OPTIONS = (
     Option('BOOTSTRAP_NINJA', 'Host features', 'Bootstrap/use WHP Ninja', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_CMAKE', 'Host features', 'Bootstrap/use WHP CMake', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_GLIB', 'Host features', 'Bootstrap/use WHP GLib (development)', 'choice', 'n', ('auto', 'y', 'n')),
+    Option('BOOTSTRAP_GTK', 'Host features',
+           'Bootstrap managed GTK3 (macOS; requires managed GLib)', 'bool', 'n'),
+    Option('BOOTSTRAP_PULSEAUDIO', 'Host features',
+           'Bootstrap managed PulseAudio client (macOS; requires managed GLib)', 'bool', 'n'),
     Option('BOOTSTRAP_SDL', 'Host features', 'Bootstrap/use WHP SDL3', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_JACK', 'Host features', 'Bootstrap/use WHP JACK', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_ZLIB', 'Host features', 'Bootstrap/use WHP zlib', 'choice', 'auto', ('auto', 'y', 'n')),
@@ -160,6 +172,7 @@ OPTIONS = (
     Option('MACOS_ENABLE_GTK', 'Host features', 'GTK', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('MACOS_ENABLE_PA', 'Host features', 'PulseAudio', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('QEMU_WERROR', 'Diagnostics', 'Treat compiler warnings as errors', 'choice', 'y', ('auto', 'y', 'n')),
+    Option('WHP_CLANG_VERBOSE', 'Diagnostics', 'Verbose Clang driver output (-v)', 'bool', 'n'),
     Option('QEMU_ASAN', 'Diagnostics', 'AddressSanitizer', 'bool', 'n'),
     Option('QEMU_UBSAN', 'Diagnostics', 'UndefinedBehaviorSanitizer', 'bool', 'n'),
     Option('QEMU_TSAN', 'Diagnostics', 'ThreadSanitizer', 'bool', 'n'),
@@ -291,6 +304,9 @@ def validate_combinations(values: Dict[str, str]) -> None:
             'QEMU_TSAN=y cannot be combined with QEMU_ASAN=y or QEMU_UBSAN=y; '
             'disable ThreadSanitizer or the other sanitizers'
         )
+    if (values['BOOTSTRAP_GTK'] == 'y' or
+            values['BOOTSTRAP_PULSEAUDIO'] == 'y') and values['BOOTSTRAP_GLIB'] != 'y':
+        raise ValueError('Managed GTK/PulseAudio requires BOOTSTRAP_GLIB=y')
     linker = values['QEMU_HOST_LINKER']
     if linker in ('system', 'lld') and values['BOOTSTRAP_MOLD'] == 'y':
         raise ValueError(
@@ -457,6 +473,7 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
     for key in ('QEMU_TSAN', 'QEMU_ASAN', 'QEMU_UBSAN',
                 'QEMU_HOST_LTO', 'QEMU_HOST_LTO_MODE',
                 'QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD',
+                'BOOTSTRAP_GLIB', 'BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO',
                 'BOOTSTRAP_NATIVE_LLVM', 'NATIVE_LLVM_ENABLE_LLDB',
                 'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG'):
         if key in environ:

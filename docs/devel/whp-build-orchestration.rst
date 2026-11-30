@@ -363,6 +363,14 @@ Shell export derives auto/y/n conversion from the option definitions;
 hardware presets retain literal y/n and explicit auto is exported for
 tri-state settings whose default is not auto.
 
+The menu exposes managed GTK3 and PulseAudio client bootstraps (macOS only,
+both require explicitly enabled managed GLib) separately from enabling the
+QEMU backends. Both remain opt-in. Diagnostics includes verbose Clang
+driver output (off by default). The native LLVM group also exposes the
+existing managed Ninja timing hint (on by default) and experimental shared
+LLVM/Clang library profile (off by default). These do not change the LLVM
+or QEMU executable ABI selections.
+
 The ``Native LLVM bootstrap`` group is conditional. ``BOOTSTRAP_NATIVE_LLVM=n``
 leaves the C++ language edition, PCH, macOS host ABI, LLDB/ASan diagnostics,
 and LLVM-only job pools collapsed. Enabling the parent reveals them without
