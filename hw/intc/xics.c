@@ -313,8 +313,10 @@ static void icp_realize(DeviceState *dev, Error **errp)
     CPUPPCState *env;
     Error *err = NULL;
 
-    assert(icp->xics);
-    assert(icp->cs);
+    if (!icp->xics || !icp->cs) {
+        error_setg(errp, "XICS presenter requires an interrupt fabric and CPU");
+        return;
+    }
 
     cpu = POWERPC_CPU(icp->cs);
     env = &cpu->env;
@@ -607,7 +609,10 @@ static void ics_realize(DeviceState *dev, Error **errp)
 {
     ICSState *ics = ICS(dev);
 
-    assert(ics->xics);
+    if (!ics->xics) {
+        error_setg(errp, "XICS source requires an interrupt fabric");
+        return;
+    }
 
     if (!ics->nr_irqs) {
         error_setg(errp, "Number of interrupts needs to be greater 0");
