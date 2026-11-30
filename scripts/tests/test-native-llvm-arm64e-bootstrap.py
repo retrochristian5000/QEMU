@@ -111,17 +111,71 @@ if llvm_cmake.is_file() and llvm_config.is_file():
     assert 'CMAKE_HOST_APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin"' in config_text
     assert 'Native macOS LLVM host triple must describe macOS/Darwin' in config_text
 
-# Apple compiler-rt's SME assembly path uses the armv8a+sme driver spelling.
-# Do not normalize it to armv8-a+sme: that form is accepted in other AArch64
-# parser contexts but is rejected by the Apple compiler-rt build path.
+# Apple SME runtime assembly must test its driver spelling for the selected
+# ABI, not hard-code a spelling independently of the capability probe.
 compiler_rt_builtins = (
     ROOT / 'toolchains' / 'llvm-project' / 'compiler-rt' / 'lib' / 'builtins'
     / 'CMakeLists.txt'
 )
 if compiler_rt_builtins.is_file():
     compiler_rt_text = compiler_rt_builtins.read_text(encoding='utf-8')
-    assert '-march=armv8a+sme' in compiler_rt_text
-    assert '-march=armv8-a+sme' not in compiler_rt_text
+    assert 'foreach(march -march=armv8-a+sme -march=armv8a+sme)' in compiler_rt_text
+    assert 'set(apple_sme_arch_flags -arch ${arch})' in compiler_rt_text
+    assert 'FLAGS ${apple_sme_arch_flags} ${march} -x assembler' in compiler_rt_text
+    assert 'COMPILE_FLAGS "${apple_sme_march}"' in compiler_rt_text
+
+    # Exercise the actual flag-selection block, without needing an Apple SDK.
+    selection = compiler_rt_text.split(
+        '    set(apple_sme_probe_archs ${CMAKE_OSX_ARCHITECTURES})', 1
+    )[1].split('    list(APPEND aarch64_SOURCES aarch64/arm_apple_sme_abi.s)', 1)[0]
+    selection = 'set(apple_sme_probe_archs ${CMAKE_OSX_ARCHITECTURES})' + selection
+    with tempfile.TemporaryDirectory(prefix='whp-sme-march-') as td:
+        script = Path(td) / 'probe.cmake'
+        script.write_text(
+            'cmake_minimum_required(VERSION 3.20)\n'
+            'set(CMAKE_OSX_ARCHITECTURES "arm64;arm64e")\n'
+            'function(try_compile_only output)\n'
+            '  list(FIND ARGN "-arch" arch_index)\n'
+            '  if(arch_index LESS 0)\n'
+            '    message(FATAL_ERROR "missing ABI")\n'
+            '  endif()\n'
+            '  math(EXPR arch_index "${arch_index}+1")\n'
+            '  list(GET ARGN ${arch_index} arch)\n'
+            '  if("-march=armv8-a+sme" IN_LIST ARGN)\n'
+            '    set(kind canonical)\n'
+            '  elseif("-march=armv8a+sme" IN_LIST ARGN)\n'
+            '    set(kind legacy)\n'
+            '  else()\n'
+            '    message(FATAL_ERROR "missing march")\n'
+            '  endif()\n'
+            '  message(STATUS "probe=${arch}:${kind}")\n'
+            '  if(MODE STREQUAL "neither" OR\n'
+            '     (MODE STREQUAL "legacy" AND kind STREQUAL "canonical" AND arch STREQUAL "arm64e"))\n'
+            '    set(${output} FALSE PARENT_SCOPE)\n'
+            '  else()\n'
+            '    set(${output} TRUE PARENT_SCOPE)\n'
+            '  endif()\n'
+            'endfunction()\n' + selection +
+            '\nmessage(STATUS "selected=${apple_sme_march}")\n',
+            encoding='utf-8',
+        )
+        for mode, expected in (
+            ('canonical', '-march=armv8-a+sme'),
+            ('legacy', '-march=armv8a+sme'),
+            ('neither', None),
+        ):
+            result = subprocess.run(
+                ['cmake', '-DMODE=' + mode, '-P', str(script)],
+                text=True, capture_output=True, check=False, timeout=30,
+            )
+            if expected:
+                assert result.returncode == 0, result.stderr
+                assert 'selected=' + expected in result.stdout, result.stdout
+                assert 'probe=arm64e:' in result.stdout, result.stdout
+                assert 'probe=arm64:' in result.stdout, result.stdout
+            else:
+                assert result.returncode != 0
+                assert 'neither -march=armv8-a+sme' in result.stderr, result.stderr
 
 # The installed compiler must be smoke-tested with the ABI selected for the
 # toolchain itself.  A plain clang invocation defaults back to arm64 on macOS
