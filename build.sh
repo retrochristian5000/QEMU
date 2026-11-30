@@ -570,17 +570,19 @@ eval "$WHP_CONFIG_ENV"
 unset WHP_CONFIG_ENV
 
 WHP_BOOTSTRAP_RUNTIME_PREFIX=$(whp_require_binary_switch WHP_BOOTSTRAP_RUNTIME_PREFIX "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}") || exit 1
+export WHP_BOOTSTRAP_RUNTIME_PREFIX
+# All runners share the same installation root, independently of source and build paths.
+PREFIX=$("$PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --print-prefix) || exit 1
+export PREFIX
 WHP_RUNTIME_INSTALL_PREFIX=
 if [ "$WHP_BOOTSTRAP_RUNTIME_PREFIX" = 1 ]; then
     case "$WHP_HOST_OS" in
         macos|linux) ;;
         *) printf 'error: managed runtime prefix supports native macOS and Linux only\n' >&2; exit 1 ;;
     esac
-    PREFIX=$("$PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --print-prefix) || exit 1
     WHP_RUNTIME_INSTALL_PREFIX=$PREFIX
-    export PREFIX
 fi
-export WHP_BOOTSTRAP_RUNTIME_PREFIX WHP_RUNTIME_INSTALL_PREFIX
+export WHP_RUNTIME_INSTALL_PREFIX
 
 # Validate native LLVM selection before PGO recursion, managed Git, Cargo,
 # CMake, Ninja, or other optional host dependency work. Saved settings have
