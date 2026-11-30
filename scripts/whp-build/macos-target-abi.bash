@@ -5,7 +5,9 @@
 macos_system_product_version()
 {
     local version
-    version="$(SYSTEM_VERSION_COMPAT=0 /usr/bin/sw_vers -productVersion)" || return 1
+    local seed_root
+    seed_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)" || return 1
+    version="$(/bin/sh "$seed_root/seeds/sw_vers.sh" -productVersion)" || return 1
     if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
         printf 'error: invalid system macOS product version: %s\n' "$version" >&2
         return 1

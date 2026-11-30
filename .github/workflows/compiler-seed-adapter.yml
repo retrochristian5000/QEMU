@@ -4,6 +4,9 @@ on:
   push:
     branches: [master]
     paths:
+      - 'seeds/sw_vers.sh'
+      - 'scripts/tests/test-sw-vers-seed.py'
+      - 'scripts/whp-build/macos-target-abi.bash'
       - 'seeds/bash.sh'
       - 'scripts/tests/test-bash-seed.py'
       - 'scripts/whp-build/host-tools.sh'
@@ -67,6 +70,9 @@ on:
       - '.github/workflows/compiler-seed-adapter.yml'
   pull_request:
     paths:
+      - 'seeds/sw_vers.sh'
+      - 'scripts/tests/test-sw-vers-seed.py'
+      - 'scripts/whp-build/macos-target-abi.bash'
       - 'seeds/bash.sh'
       - 'scripts/tests/test-bash-seed.py'
       - 'scripts/whp-build/host-tools.sh'
@@ -146,6 +152,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify macOS product-version seed
+        run: |
+          /bin/sh -n seeds/sw_vers.sh
+          python3 scripts/tests/test-sw-vers-seed.py
 
       - name: Verify cross C compiler seed stays separate from native CC
         run: |

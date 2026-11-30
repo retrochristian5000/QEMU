@@ -6271,3 +6271,16 @@ when the selected numeric release is older than the active SDK. Actual compiler,
 SDK header, library and ABI probes remain required. See
 https://manp.gs/mac/1/xcrun and
 https://developer.apple.com/documentation/xcode/testing-a-beta-os.
+
+Native macOS product-version seed
+---------------------------------
+
+``seeds/sw_vers.sh`` admits the installed OS's ``/usr/bin/sw_vers``, or an
+explicit ``WHP_SW_VERS_SEED`` that agrees with it on product name, version
+and OS build identifier. It disables compatibility version reporting and
+rejects recursive adapters, stale overrides and malformed identities.
+The public launcher records the product/build pair before SDK discovery;
+native LLVM, the macOS wrapper and PowerPC host bootstraps consume the same
+validated source. Non-macOS hosts need no Apple utility. The Darwin kernel
+release still comes from uname; SDK version/build still comes from xcrun.
+An SDK prerelease never changes the running OS product version.

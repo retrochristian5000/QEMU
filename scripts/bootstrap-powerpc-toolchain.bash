@@ -256,7 +256,7 @@ if [[ "$(uname -s)" == Darwin &&
 fi
 
 if [[ "$(uname -s)" == Darwin ]]; then
-    for required in xcrun sw_vers; do
+    for required in xcrun; do
         if ! command -v "$required" >/dev/null 2>&1; then
             printf 'error: required Apple tool is missing: %s\n' "$required" >&2
             exit 1
@@ -288,7 +288,13 @@ if [[ "$(uname -s)" == Darwin ]]; then
             ;;
     esac
 
-    MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | awk -F. '{print $1 "." $2}')}"
+    if [[ -z "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+        source "$SOURCE_DIR/scripts/whp-build/macos-target-abi.bash"
+        host_product_version="$(macos_system_product_version)" || exit 1
+        MACOSX_DEPLOYMENT_TARGET="$(macos_default_deployment_version "$host_product_version")" || exit 1
+    else
+        MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
+    fi
     toolchain_host_cc_family="$(compiler_family "$TOOLCHAIN_HOST_CC")"
     toolchain_host_cxx_family="$(compiler_family "$TOOLCHAIN_HOST_CXX")"
     if [[ "$toolchain_host_cc_family" == unknown ||

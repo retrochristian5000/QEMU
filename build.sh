@@ -400,6 +400,13 @@ unset WHP_MAKE_REQUESTED
 
 # Use the same SDK for seed checks and the native tools they bootstrap.
 if [ "$WHP_HOST_OS" = macos ]; then
+    # Capture the running OS before selecting Xcode or an SDK.
+    WHP_SW_VERS_SEED=$(/bin/sh "$SOURCE_DIR/seeds/sw_vers.sh" --print-seed) || exit 1
+    export WHP_SW_VERS_SEED
+    WHP_MACOS_HOST_PRODUCT_VERSION=$(SYSTEM_VERSION_COMPAT=0 "$WHP_SW_VERS_SEED" -productVersion) || exit 1
+    WHP_MACOS_HOST_BUILD_VERSION=$(SYSTEM_VERSION_COMPAT=0 "$WHP_SW_VERS_SEED" -buildVersion) || exit 1
+    export WHP_MACOS_HOST_PRODUCT_VERSION WHP_MACOS_HOST_BUILD_VERSION
+    printf 'QEMU seed sw_vers: %s (%s, build %s)\n' "$WHP_SW_VERS_SEED" "$WHP_MACOS_HOST_PRODUCT_VERSION" "$WHP_MACOS_HOST_BUILD_VERSION" >&2
     # Validate the Apple tool dispatcher before compiler or SDK discovery.
     # This is a macOS root dependency, never a non-Darwin prerequisite.
     WHP_XCRUN_SEED=$(/bin/sh "$SOURCE_DIR/seeds/xcrun.sh" --print-seed) || exit 1

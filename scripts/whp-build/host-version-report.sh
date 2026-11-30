@@ -89,7 +89,15 @@ for module in toolchains/llvm-project toolchains/meson toolchains/bash \
 done
 
 if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
-    whp_report_field apple.os_version "$(sw_vers -productVersion 2>/dev/null || printf unavailable)"
+    # A launched build has an admitted native version seed. Standalone
+    # diagnostics remain best-effort when Apple tools are unavailable.
+    if [ -n "${WHP_SW_VERS_SEED:-}" ]; then
+        whp_report_field apple.os_version "$(/bin/sh "$whp_source_dir/seeds/sw_vers.sh" -productVersion 2>/dev/null || printf unavailable)"
+        whp_report_field apple.os_build "$(/bin/sh "$whp_source_dir/seeds/sw_vers.sh" -buildVersion 2>/dev/null || printf unavailable)"
+    else
+        whp_report_field apple.os_version "$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion 2>/dev/null || printf unavailable)"
+        whp_report_field apple.os_build "$(SYSTEM_VERSION_COMPAT=0 sw_vers -buildVersion 2>/dev/null || printf unavailable)"
+    fi
     if [ -n "${DEVELOPER_DIR:-}" ]; then
         whp_developer=$DEVELOPER_DIR
         whp_origin=DEVELOPER_DIR

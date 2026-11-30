@@ -311,14 +311,20 @@ fi
 
 cmake_platform_args=()
 if [[ "$(uname -s)" == Darwin ]]; then
-    for required in xcrun sw_vers; do
+    for required in xcrun; do
         if ! command -v "$required" >/dev/null 2>&1; then
             printf 'error: required Apple tool is missing: %s\n' "$required" >&2
             exit 1
         fi
     done
     sdkroot="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
-    deployment_target="${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | awk -F. '{print $1 "." $2}')}"
+    if [[ -z "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+        source "$SOURCE_DIR/scripts/whp-build/macos-target-abi.bash"
+        host_product_version="$(macos_system_product_version)" || exit 1
+        deployment_target="$(macos_default_deployment_version "$host_product_version")" || exit 1
+    else
+        deployment_target="$MACOSX_DEPLOYMENT_TARGET"
+    fi
     case "$(uname -m)" in
         arm64|aarch64) host_arch=arm64 ;;
         x86_64) host_arch=x86_64 ;;
