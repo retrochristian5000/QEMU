@@ -297,8 +297,8 @@
 #     milliseconds (default: 3000)
 #
 # @expired_scan_cycle: the interval at which colo-compare checks
-#     whether packets from @primary have timed out, in milliseconds
-#     (default: 3000)
+#     whether packets from @primary_in have timed out, in milliseconds
+#     (default: 1000)
 #
 # @max_queue_size: the maximum number of packets to keep in the queue
 #     for comparing with incoming packets from @secondary_in.  If the
