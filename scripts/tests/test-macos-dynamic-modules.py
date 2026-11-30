@@ -92,6 +92,9 @@ for token in (
 ):
     assert token in dyld_test, f"missing native Mach-O module ABI check: {token}"
 assert '-dynamiclib "$work/plugin.c"' not in dyld_test
+assert "export_dynamic: export_module_symbols" in meson
+assert "export_module_symbols = (host_os == 'darwin' and target_type == 'system' and" in meson
+assert "enable_modules and not qom_shared)" in meson
 assert "g_module = g_module_open(fname, flags);" in module_c
 assert "G_MODULE_BIND_LOCAL" in module_c
 assert "DSO_STAMP_FUN_STR" in module_c

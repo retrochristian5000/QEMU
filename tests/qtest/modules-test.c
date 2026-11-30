@@ -34,6 +34,12 @@ int main(int argc, char *argv[])
 #ifdef CONFIG_RBD
         "block-", "rbd",
 #endif
+#ifdef CONFIG_DBUS_DISPLAY
+        "ui-", "dbus",
+#ifdef CONFIG_PIXMAN
+        "audio-", "dbus",
+#endif
+#endif
 #ifdef CONFIG_AUDIO_ALSA
         "audio-", "alsa",
 #endif

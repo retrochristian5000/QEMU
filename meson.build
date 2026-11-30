@@ -4098,6 +4098,9 @@ foreach target : target_dirs
       exe_name += '-unsigned'
     endif
 
+    # Darwin bundles resolve host symbols at load time.
+    export_module_symbols = (host_os == 'darwin' and target_type == 'system' and
+                             enable_modules and not qom_shared)
     emulator = executable(exe_name, exe['sources'],
                install: true,
                c_args: c_args,
@@ -4105,6 +4108,7 @@ foreach target : target_dirs
                objects: lib.extract_all_objects(recursive: true),
                link_depends: [block_syms, qemu_syms],
                link_args: link_args,
+               export_dynamic: export_module_symbols,
                win_subsystem: exe['win_subsystem'])
 
     if host_os == 'darwin'
