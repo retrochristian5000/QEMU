@@ -17,6 +17,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 SUBMODULE_REL = pathlib.Path("toolchains/jack")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -135,7 +136,7 @@ def command_path(value: str, env_name: str, fallbacks: tuple[str, ...]) -> str:
             return str(path)
         raise RuntimeError(f"{build_env} is not executable: {candidate}")
 
-    adapter = ROOT / "seeds" / ("cc.sh" if env_name == "CC" else "cxx.sh")
+    adapter = seed_directory(ROOT) / ("cc.sh" if env_name == "CC" else "cxx.sh")
     if adapter.is_file() and os.access(adapter, os.X_OK):
         mode = "--print-cc" if env_name == "CC" else "--print-cxx"
         completed = subprocess.run(

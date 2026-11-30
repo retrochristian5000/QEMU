@@ -13,9 +13,8 @@ esac
 SCRIPT_DIR=$(CDPATH= cd -- "$whp_entry_dir" && pwd)
 unset whp_entry_dir
 SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
-SEEDS_DIR="$SOURCE_DIR/seeds"
-export SEEDS_DIR
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
 PYTHON_BOOTSTRAP_SCHEMA=5

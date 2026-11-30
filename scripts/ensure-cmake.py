@@ -18,6 +18,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 
 SUBMODULE = Path("toolchains/cmake")
@@ -26,7 +27,7 @@ MINIMUM = (3, 20)
 
 
 def admitted_tool(seed: str, option: str) -> str:
-    adapter = ROOT / "seeds" / seed
+    adapter = seed_directory(ROOT) / seed
     if not adapter.is_file():
         raise RuntimeError(f"native {seed} adapter is missing: {adapter}")
     # Several POSIX seed adapters are tracked without executable mode

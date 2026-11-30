@@ -9,9 +9,8 @@ exec 1>&2
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-SEEDS_DIR="$SOURCE_DIR/seeds"
-export SEEDS_DIR
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+whp_select_seed_directory "$SOURCE_DIR" || exit 1
 source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
 LLVM_SUBMODULE_PATH="${NATIVE_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
 LLVM_SOURCE_DIR="$SOURCE_DIR/$LLVM_SUBMODULE_PATH"

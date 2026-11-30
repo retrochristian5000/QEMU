@@ -27,7 +27,8 @@ whp_cc_session_context()
         "${WHP_PINNED_MACOS_SDK_BUILD_VERSION:-}" "${WHP_PINNED_MACOS_DEVELOPER_DIR:-}" \
         "${WHP_SW_VERS_SEED:-}" "${WHP_MACOS_HOST_PRODUCT_VERSION:-}" \
         "${WHP_MACOS_HOST_BUILD_VERSION:-}" "${CLANG_CONFIG_FILE_SYSTEM_DIR:-}" \
-        "${CLANG_CONFIG_FILE_USER_DIR:-}"; do
+        "${CLANG_CONFIG_FILE_USER_DIR:-}" "${BUILD_SEEDS_DIR:-}" \
+        "${SEEDS_DIR:-}" "${WHP_SEED_DIR:-}"; do
         printf '%s:%s\n' "${#value}" "$value"
     done
 )

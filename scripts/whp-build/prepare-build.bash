@@ -1,8 +1,8 @@
 # WHP host, toolchain, and build-policy preparation stage.
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-SEEDS_DIR="$SOURCE_DIR/seeds"
-export SEEDS_DIR
+source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+whp_select_seed_directory "$SOURCE_DIR" || return 1
 source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 
 flag_string_has_lto()

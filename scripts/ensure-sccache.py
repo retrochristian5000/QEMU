@@ -19,6 +19,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import clean_host_environment, reconcile_submodule
 SUBMODULE = pathlib.Path('toolchains/sccacher')
 SCHEMA = 9
@@ -112,9 +113,9 @@ def archive_pair(environ):
 
 def select_archive_pair():
     """Admit the same seed pair for standalone CLI bootstraps."""
-    ar = call(['/bin/sh', str(ROOT / 'seeds/ar.sh'), '--print-seed'],
+    ar = call(['/bin/sh', str(seed_directory(ROOT) / 'ar.sh'), '--print-seed'],
               capture=True)
-    ranlib = call(['/bin/sh', str(ROOT / 'seeds/ranlib.sh'), '--print-seed'],
+    ranlib = call(['/bin/sh', str(seed_directory(ROOT) / 'ranlib.sh'), '--print-seed'],
                   env={**os.environ, 'WHP_AR_SEED': ar}, capture=True)
     selected = {'WHP_SCCACHE_BUILD_AR': ar, 'WHP_SCCACHE_BUILD_RANLIB': ranlib}
     if not all(archive_pair(selected)):
@@ -268,9 +269,9 @@ def host_tools():
     # Cargo is a pre-QEMU root capability, selected through the WHP seed.
     # Use /bin/sh explicitly so the seed also works from source archives
     # that did not preserve executable file modes.
-    cargo = call(['/bin/sh', str(ROOT / 'seeds/cargo.sh'), '--print-seed'],
+    cargo = call(['/bin/sh', str(seed_directory(ROOT) / 'cargo.sh'), '--print-seed'],
                  capture=True)
-    rustc = call(['/bin/sh', str(ROOT / 'seeds/rustc.sh'), '--print-seed'],
+    rustc = call(['/bin/sh', str(seed_directory(ROOT) / 'rustc.sh'), '--print-seed'],
                  capture=True)
     version = call([rustc, '--version'], capture=True)
     require_tool_version('rustc', version)

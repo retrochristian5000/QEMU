@@ -617,3 +617,26 @@ whp_exec_bash()
         -u SHELLOPTS -u BASHOPTS \
         "$whp_exec_bash_runner" --noprofile --norc "$@"
 }
+
+# Repository default, caller override, and effective seed directory are
+# independent. Only BUILD_SEEDS_DIR is a user input. Normalize it once
+# before any bootstrap changes directory. Do not fall back on invalid input.
+whp_select_seed_directory()
+{
+    WHP_SEED_DIR="$1/seeds"
+    SEEDS_DIR=$WHP_SEED_DIR
+    if [ -n "${BUILD_SEEDS_DIR:-}" ]; then
+        case "$BUILD_SEEDS_DIR" in
+            /*) whp_requested_seeds=$BUILD_SEEDS_DIR ;;
+            *) whp_requested_seeds=./$BUILD_SEEDS_DIR ;;
+        esac
+        SEEDS_DIR=$(CDPATH= cd -P -- "$whp_requested_seeds" 2>/dev/null && pwd -P) || {
+            printf 'error: BUILD_SEEDS_DIR is not an accessible directory: %s\n' "$BUILD_SEEDS_DIR" >&2
+            return 1
+        }
+        BUILD_SEEDS_DIR=$SEEDS_DIR
+        export BUILD_SEEDS_DIR
+        unset whp_requested_seeds
+    fi
+    export WHP_SEED_DIR SEEDS_DIR
+}

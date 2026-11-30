@@ -13,6 +13,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bootstrap_env import seed_directory
+
 spec = importlib.util.spec_from_file_location(
     "ensure_glib", Path(__file__).with_name("ensure-glib.py"))
 glib = importlib.util.module_from_spec(spec)
@@ -125,7 +128,7 @@ def bootstrap(args):
                                        env.get("PATH", "")])
     # The Autoconf phase may already have selected GNU M4. Use its seed
     # contract rather than letting Meson silently pick a different m4.
-    m4_path = glib.run(["/bin/sh", str(glib.ROOT / "seeds/gnum4.sh"),
+    m4_path = glib.run(["/bin/sh", str(seed_directory(glib.ROOT) / "gnum4.sh"),
                         "--print-seed"], env=env)
     m4 = glib.command(shlex.quote(m4_path))
     if len(ninja) != 1:

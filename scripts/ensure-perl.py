@@ -28,6 +28,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import (
     clean_host_environment, reconcile_submodule, select_native_cc,
     select_native_sdk, select_bootstrap_cflags, select_bootstrap_ldflags,
@@ -106,7 +107,7 @@ def root_perl() -> str:
         env["WHP_PERL_SEED"] = seed
         env["PERL"] = seed
     result = subprocess.run(
-        ["/bin/sh", str(ROOT / "seeds" / "perl.sh"), "--print-seed"],
+        ["/bin/sh", str(seed_directory(ROOT) / "perl.sh"), "--print-seed"],
         env=env, text=True, capture_output=True, check=False,
     )
     path = result.stdout.strip()
@@ -544,7 +545,7 @@ def select_native_archive_pair() -> tuple[str, str]:
     executable as a locked WHP_AR_SEED rather than searching for another ar.
     """
     ar_result = subprocess.run(
-        ["/bin/sh", str(ROOT / "seeds" / "ar.sh"), "--print-seed"],
+        ["/bin/sh", str(seed_directory(ROOT) / "ar.sh"), "--print-seed"],
         text=True, capture_output=True, check=False,
     )
     if ar_result.returncode or not ar_result.stdout.strip():
@@ -555,7 +556,7 @@ def select_native_archive_pair() -> tuple[str, str]:
     ranlib_env = os.environ.copy()
     ranlib_env["WHP_AR_SEED"] = ar_path
     ranlib_result = subprocess.run(
-        ["/bin/sh", str(ROOT / "seeds" / "ranlib.sh"), "--print-seed"],
+        ["/bin/sh", str(seed_directory(ROOT) / "ranlib.sh"), "--print-seed"],
         env=ranlib_env, text=True, capture_output=True, check=False,
     )
     if ranlib_result.returncode or not ranlib_result.stdout.strip():

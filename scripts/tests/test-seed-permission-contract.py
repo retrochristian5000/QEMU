@@ -38,13 +38,13 @@ SHELL_CALL_CONTRACTS = {
         "[\"/bin/sh\", str(adapter), option]",
     ),
     "scripts/ensure-sccache.py": (
-        "['/bin/sh', str(ROOT / 'seeds/cargo.sh')",
-        "['/bin/sh', str(ROOT / 'seeds/rustc.sh')",
+        "['/bin/sh', str(seed_directory(ROOT) / 'cargo.sh')",
+        "['/bin/sh', str(seed_directory(ROOT) / 'rustc.sh')",
     ),
     "scripts/ensure-perl.py": (
-        "[\"/bin/sh\", str(ROOT / \"seeds\" / \"perl.sh\")",
-        "[\"/bin/sh\", str(ROOT / \"seeds\" / \"ar.sh\")",
-        "[\"/bin/sh\", str(ROOT / \"seeds\" / \"ranlib.sh\")",
+        "[\"/bin/sh\", str(seed_directory(ROOT) / \"perl.sh\")",
+        "[\"/bin/sh\", str(seed_directory(ROOT) / \"ar.sh\")",
+        "[\"/bin/sh\", str(seed_directory(ROOT) / \"ranlib.sh\")",
     ),
     "scripts/ensure-autoconf.py": (
         "[\"/bin/sh\", str(adapter), \"--print-autotools-seed\"]",
@@ -53,7 +53,7 @@ SHELL_CALL_CONTRACTS = {
     "scripts/ensure-automake.py": (
         "[\"/bin/sh\", str(adapter), \"--print-autotools-seed\"]",
         "[\"/bin/sh\", str(adapter), flag]",
-        "[\"/bin/sh\", str(ROOT / \"seeds\" / \"automake.sh\")",
+        "[\"/bin/sh\", str(seed_directory(ROOT) / \"automake.sh\")",
     ),
     "scripts/whp-build/native-archive-pair.sh": (
         "/bin/sh \"$root/seeds/GNUar.sh\"",

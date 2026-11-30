@@ -18,6 +18,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -372,7 +373,7 @@ def select_sed() -> str:
             raise RuntimeError(f"SED is not a usable sed executable: {candidate}")
         return str(path)
 
-    adapter = ROOT / "seeds" / "sed.sh"
+    adapter = seed_directory(ROOT) / "sed.sh"
     if not adapter.is_file() or not os.access(adapter, os.X_OK):
         raise RuntimeError(f"QEMU sed seed adapter is unavailable: {adapter}")
     completed = subprocess.run(
@@ -427,7 +428,7 @@ def gnu_m4_version(path: str) -> str:
 
 def select_gnu_m4() -> str:
     # Share the Autoconf/Libtool GNU M4 admission and candidate priority.
-    adapter = ROOT / "seeds" / "gnum4.sh"
+    adapter = seed_directory(ROOT) / "gnum4.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU M4 seed is unavailable: {adapter}")
     completed = subprocess.run(

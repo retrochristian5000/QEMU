@@ -6321,6 +6321,11 @@ selections and POSIX interpreter boundaries are unchanged.
 ``SEEDS_DIR`` is the canonical shell variable for the repository's seed
 adapters. It is derived from the resolved ``SOURCE_DIR`` at build and
 standalone bootstrap entry points, never from the caller's working directory.
-``WHP_SEED_DIR`` remains a compatibility alias in the public launcher.
-The shell tool-selection stages use ``$SEEDS_DIR/<tool>.sh``; independent
-Python helpers and literal-command bridges retain checkout-relative resolution.
+``WHP_SEED_DIR`` always identifies the built-in repository seed directory.
+``BUILD_SEEDS_DIR`` is the optional user-selected replacement directory;
+``SEEDS_DIR`` is the effective directory used by the build. Relative user
+paths are normalized to physical absolute paths before bootstrapping.
+An invalid override fails rather than falling back to the built-in seeds.
+Override directories must supply compatible adapters for the requested build;
+internal adapter dependencies may still refer to their own source checkout.
+Neither ``SEEDS_DIR`` nor ``WHP_SEED_DIR`` is an independent user override.

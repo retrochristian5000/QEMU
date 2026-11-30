@@ -7,7 +7,11 @@ macos_system_product_version()
     local version
     local seed_root
     seed_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)" || return 1
-    version="$(/bin/sh "$seed_root/seeds/sw_vers.sh" -productVersion)" || return 1
+    version="$(
+        source "$seed_root/scripts/whp-build/shell-functions.sh"
+        whp_select_seed_directory "$seed_root" || exit 1
+        /bin/sh "$SEEDS_DIR/sw_vers.sh" -productVersion
+    )" || return 1
     if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
         printf 'error: invalid system macOS product version: %s\n' "$version" >&2
         return 1

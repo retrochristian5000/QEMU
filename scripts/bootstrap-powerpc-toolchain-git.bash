@@ -5,8 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CORE_BOOTSTRAP="$SCRIPT_DIR/bootstrap-powerpc-toolchain.sh"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-SEEDS_DIR="$SOURCE_DIR/seeds"
-export SEEDS_DIR
+source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+whp_select_seed_directory "$SOURCE_DIR" || exit 1
 TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$SOURCE_DIR/build/toolchain-downloads}"
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
 TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$SOURCE_DIR/build/toolchains/$TOOLCHAIN_TARGET}"

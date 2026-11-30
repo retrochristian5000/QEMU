@@ -68,6 +68,8 @@ c'
     second=$(whp_cc_session_context)
     [ "$first" != "$second" ]
 )
+(BUILD_SEEDS_DIR="$scratch/custom"; reject 'user seed directory')
+(SEEDS_DIR="$scratch/custom"; reject 'effective seed directory')
 (whp_cc_session_clear; reject 'cleared session')
 
 # Replacing the executable in place invalidates the admission even if its

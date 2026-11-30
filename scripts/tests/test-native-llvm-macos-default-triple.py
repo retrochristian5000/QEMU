@@ -24,7 +24,7 @@ assert 'macos_native_triple' in block
 assert 'llvm_default_target_triple="$llvm_host_triple"' in block
 
 abi_helpers = (root / 'scripts/whp-build/macos-target-abi.bash').read_text()
-assert 'seeds/sw_vers.sh" -productVersion' in abi_helpers
+assert '$SEEDS_DIR/sw_vers.sh" -productVersion' in abi_helpers
 assert s.index('host_product_version="$(macos_system_product_version)"') < s.index(
     '# WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN')
 for version, expected in (('15.6', '15.6'), ('26.2.1', '26.2'),

@@ -6,7 +6,8 @@
 whp_llvm_select_cmake_ninja()
 {
     local requested candidate dir
-    local SEEDS_DIR="$SOURCE_DIR/seeds"
+    source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+    whp_select_seed_directory "$SOURCE_DIR" || return 1
 
     # LLVM cannot use itself to bootstrap CMake. Reuse the independent seed
     # contract (including explicit overrides and the minimum CMake version).

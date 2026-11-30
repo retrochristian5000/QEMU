@@ -26,7 +26,9 @@ seed_adapter()
         esac
     done
     root=$(CDPATH= cd -P -- "${entry%/*}/../../.." && pwd -P) || exit 1
-    adapter="$root/seeds/cp.sh"
+    . "$root/scripts/whp-build/shell-functions.sh" || exit 1
+    whp_select_seed_directory "$root" || exit 1
+    adapter="$SEEDS_DIR/cp.sh"
     [ -f "$adapter" ] && [ -x "$adapter" ] || {
         printf 'error: QEMU seed adapter is missing or not executable: %s\n' "$adapter" >&2
         exit 1

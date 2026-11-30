@@ -14,10 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 def launcher_prefix(name: str) -> str:
     body = (ROOT / name).read_text(encoding="utf-8")
     if name == "build.sh":
-        anchor = '. "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"'
+        anchor = '. "$SOURCE_DIR/scripts/whp-build/compiler-seed-session.sh"'
         prefix = body.split(anchor, 1)[0]
         output = 'printf "root=%s\\n" "$SOURCE_DIR"\n'
-        output += 'test "$SEEDS_DIR" = "$SOURCE_DIR/seeds" && test "$WHP_SEED_DIR" = "$SEEDS_DIR"\n'
+        output += 'test "$WHP_SEED_DIR" = "$SOURCE_DIR/seeds"\n'
+        output += 'test "$SEEDS_DIR" = "${BUILD_SEEDS_DIR:-$WHP_SEED_DIR}"\n'
     elif name == "builder.sh":
         anchor = "# Direct calls must enter through the public policy boundary first."
         prefix = body.split(anchor, 1)[0]
@@ -45,7 +46,8 @@ class BuildEntryPathTests(unittest.TestCase):
         self.cwd.mkdir()
         (self.checkout / "scripts/whp-build").mkdir(parents=True)
         (self.checkout / "scripts/whp-build/shell-functions.sh").write_text(
-            "# smoke-test fixture\n", encoding="utf-8"
+            (ROOT / "scripts/whp-build/shell-functions.sh").read_text(encoding="utf-8"),
+            encoding="utf-8"
         )
         (self.checkout / "seeds").mkdir()
         (self.cwd / "seeds").mkdir()
@@ -61,6 +63,7 @@ class BuildEntryPathTests(unittest.TestCase):
 
     def run_script(self, command, *, prepend_path=False):
         env = os.environ.copy()
+        env.pop("BUILD_SEEDS_DIR", None)
         if prepend_path:
             env["PATH"] = str(self.launcher_dir) + os.pathsep + env.get("PATH", "")
         return subprocess.run(
@@ -109,12 +112,33 @@ class BuildEntryPathTests(unittest.TestCase):
     def test_root_launch_uses_checkout_seeds(self):
         result = subprocess.run(
             ["/bin/sh", "./build.sh"], cwd=self.checkout,
-            env={**os.environ, "SEEDS_DIR": str(self.cwd / "seeds"),
+            env={**os.environ, "BUILD_SEEDS_DIR": "", "SEEDS_DIR": str(self.cwd / "seeds"),
                  "WHP_SEED_DIR": str(self.cwd / "seeds")},
             text=True, capture_output=True, check=False, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"QEMU seed directory: {self.physical_checkout}/seeds", result.stderr)
+
+    def test_relative_user_override(self):
+        result = subprocess.run(
+            ["/bin/sh", str(self.checkout / "build.sh")], cwd=self.cwd,
+            env={**os.environ, "BUILD_SEEDS_DIR": "./seeds",
+                 "SEEDS_DIR": "/ignored", "WHP_SEED_DIR": "/ignored"},
+            text=True, capture_output=True, check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"QEMU seed directory: {self.cwd.resolve()}/seeds", result.stderr)
+        self.assertIn(f"QEMU repository seed directory: {self.physical_checkout}/seeds",
+                      result.stderr)
+
+    def test_invalid_user_override_does_not_fallback(self):
+        result = subprocess.run(
+            ["/bin/sh", str(self.checkout / "build.sh")], cwd=self.cwd,
+            env={**os.environ, "BUILD_SEEDS_DIR": "./missing"},
+            text=True, capture_output=True, check=False, timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BUILD_SEEDS_DIR is not an accessible directory", result.stderr)
 
     def test_missing_seeds_fails_before_bootstrap(self):
         (self.checkout / "seeds").rmdir()
@@ -144,6 +168,7 @@ class BuildEntryPathTests(unittest.TestCase):
                 alias.symlink_to(os.path.relpath(bridge, alias.parent))
                 env = os.environ.copy()
                 env.pop(f"WHP_{name.upper()}_LOCKED", None)
+                env.pop("BUILD_SEEDS_DIR", None)
                 env["PATH"] = str(self.launcher_dir) + ":/usr/bin:/bin"
                 for command in ([str(alias), "--check"], [name, "--check"]):
                     result = subprocess.run(
@@ -153,6 +178,16 @@ class BuildEntryPathTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.strip(),
                                      f"{adapter.resolve()}|--check")
+                custom = self.cwd / "seeds" / f"{name}.sh"
+                custom.write_text(adapter.read_text(), encoding="utf-8")
+                custom.chmod(0o755)
+                result = subprocess.run(
+                    [str(alias), "--check"], cwd=self.cwd,
+                    env=dict(env, BUILD_SEEDS_DIR="./seeds"),
+                    text=True, capture_output=True, check=False, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), f"{custom.resolve()}|--check")
 
     def test_wrong_checkout_is_not_silently_accepted(self):
         fake = self.cwd / "unrelated-build"

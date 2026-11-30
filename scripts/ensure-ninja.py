@@ -19,6 +19,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -83,7 +84,7 @@ def select_host_cxx() -> str:
     if requested:
         return requested
 
-    adapter = ROOT / 'seeds' / 'cxx.sh'
+    adapter = seed_directory(ROOT) / 'cxx.sh'
     if adapter.is_file() and os.access(adapter, os.X_OK):
         completed = subprocess.run(
             [str(adapter), '--print-cxx'],

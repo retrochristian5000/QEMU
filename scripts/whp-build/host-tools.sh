@@ -1,9 +1,8 @@
 # WHP host bootstrap tool selection.
 # Sourced by build.sh after Python, host identity, BUILD_DIR, and .whpconfig are ready.
 
-SEEDS_DIR="$SOURCE_DIR/seeds"
-export SEEDS_DIR
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+whp_select_seed_directory "$SOURCE_DIR" || exit 1
 . "$SOURCE_DIR/scripts/whp-build/native-tool-prefix.sh"
 whp_native_tool_prefix_init || exit 1
 

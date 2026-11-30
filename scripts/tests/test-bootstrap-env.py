@@ -342,3 +342,18 @@ for project in ("git", "automake", "autoconf", "make", "sed"):
     assert 'BOOTSTRAP_LDFLAGS={bootstrap_ldflags}' in source, project
 
 print("WHP native bootstrap environment and cache provenance: verified")
+
+# Only the explicit user input can replace the repository seed directory.
+with tempfile.TemporaryDirectory(prefix="whp-seed-directory-") as td:
+    custom = pathlib.Path(td).resolve()
+    with mock.patch.dict("os.environ", {"SEEDS_DIR": "/ignored", "WHP_SEED_DIR": "/ignored"}, clear=True):
+        assert module.seed_directory(ROOT) == ROOT / "seeds"
+    with mock.patch.dict("os.environ", {"BUILD_SEEDS_DIR": str(custom)}, clear=True):
+        assert module.seed_directory(ROOT) == custom
+    with mock.patch.dict("os.environ", {"BUILD_SEEDS_DIR": str(custom / "missing")}, clear=True):
+        try:
+            module.seed_directory(ROOT)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("invalid user seed directory accepted")

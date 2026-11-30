@@ -25,13 +25,14 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
                            select_native_sdk, select_bootstrap_cflags,
                            select_bootstrap_ldflags)
 SUBMODULE_REL = pathlib.Path("toolchains/automake")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-SED_ADAPTER = ROOT / "seeds" / "sed.sh"
+SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
 AUTOMAKE_BOOTSTRAP_SCHEMA = "6"
 
 
@@ -109,7 +110,7 @@ def explicit_tool(env_name: str) -> str | None:
 def select_seed_perl() -> str:
     # A native Perl is required by source generation. Validate it once
     # through the same seed adapter instead of trusting a path-only probe.
-    adapter = ROOT / "seeds" / "perl.sh"
+    adapter = seed_directory(ROOT) / "perl.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU Perl seed is unavailable: {adapter}")
     completed = subprocess.run(
@@ -159,7 +160,7 @@ def select_makeinfo() -> str:
     Automake-specific overrides apply only to this consumer; generic
     WHP_MAKEINFO_SEED/MAKEINFO remain the seed's ordinary precedence.
     """
-    adapter = ROOT / "seeds" / "makeinfo.sh"
+    adapter = seed_directory(ROOT) / "makeinfo.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU Texinfo makeinfo seed is missing: {adapter}")
     env = os.environ.copy()
@@ -186,7 +187,7 @@ def select_gnu_m4() -> str:
     Delegate identity, minimum version, macro, trace and frozen-state
     admission to the GNU-specific seed. Do not treat generic m4 as GNU.
     """
-    adapter = ROOT / "seeds" / "gnum4.sh"
+    adapter = seed_directory(ROOT) / "gnum4.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU M4 seed is missing: {adapter}")
     completed = subprocess.run(
@@ -356,7 +357,7 @@ def automake_pair_usable(prefix: pathlib.Path) -> bool:
     env["WHP_AUTOMAKE_SEED"] = str(automake)
     env["WHP_ACLOCAL_SEED"] = str(aclocal)
     checked = subprocess.run(
-        ["/bin/sh", str(ROOT / "seeds" / "automake.sh"), "--check-macros"],
+        ["/bin/sh", str(seed_directory(ROOT) / "automake.sh"), "--check-macros"],
         env=env, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, check=False,
     )
@@ -408,7 +409,7 @@ def select_seed_autoconf_pair(build_root: pathlib.Path) -> tuple[str, str]:
     itself needs Automake. Neither may select Autoconf output being built
     later in this same tree.
     """
-    adapter = ROOT / "seeds" / "autoconf.sh"
+    adapter = seed_directory(ROOT) / "autoconf.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU Autoconf seed adapter is unavailable: {adapter}")
     selected = []

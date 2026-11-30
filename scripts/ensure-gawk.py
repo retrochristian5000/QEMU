@@ -19,6 +19,7 @@ import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import (clean_host_environment, reconcile_submodule,
                            select_native_cc, select_native_sdk,
                            select_bootstrap_cflags, select_bootstrap_ldflags)
@@ -45,7 +46,7 @@ def command(argv: list[str], *, cwd: pathlib.Path | None = None,
 
 
 def seed_awk() -> str:
-    adapter = ROOT / "seeds" / "awk.sh"
+    adapter = seed_directory(ROOT) / "awk.sh"
     env = os.environ.copy()
     original = env.get("WHP_AWK_BOOTSTRAP_SEED", "")
     if original:

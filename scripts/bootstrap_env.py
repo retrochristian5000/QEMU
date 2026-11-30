@@ -420,10 +420,24 @@ def select_native_sdk(root: pathlib.Path) -> str:
     return sdkroot
 
 
+def seed_directory(root: pathlib.Path) -> pathlib.Path:
+    """Resolve the user override without trusting inherited derived paths."""
+    requested = os.environ.get("BUILD_SEEDS_DIR")
+    if not requested:
+        return root / "seeds"
+    try:
+        selected = pathlib.Path(requested).resolve(strict=True)
+    except OSError as exc:
+        raise RuntimeError(f"invalid BUILD_SEEDS_DIR: {requested}") from exc
+    if not selected.is_dir():
+        raise RuntimeError(f"BUILD_SEEDS_DIR is not a directory: {requested}")
+    return selected
+
+
 def select_native_cc(root: pathlib.Path) -> str:
     """Resolve the validated C role via the existing cc.sh adapter."""
     result = subprocess.run(
-        [str(root / "seeds" / "cc.sh"), "--print-cc"],
+        [str(seed_directory(root) / "cc.sh"), "--print-cc"],
         text=True, capture_output=True, check=False,
     )
     path = result.stdout.strip()

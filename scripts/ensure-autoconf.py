@@ -28,13 +28,14 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
                            select_native_sdk, select_bootstrap_cflags,
                            select_bootstrap_ldflags)
 SUBMODULE_REL = pathlib.Path("toolchains/autoconf")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-SED_ADAPTER = ROOT / "seeds" / "sed.sh"
+SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
 AUTOCONF_BOOTSTRAP_SCHEMA = "7"
 
 # Installed scripts to inspect individually before using or caching a prefix.
@@ -254,7 +255,7 @@ def first_line(command: list[str]) -> str:
 def select_seed_perl() -> str:
     # A native Perl is required by source generation. Validate it once
     # through the same seed adapter instead of trusting a path-only probe.
-    adapter = ROOT / "seeds" / "perl.sh"
+    adapter = seed_directory(ROOT) / "perl.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU Perl seed is unavailable: {adapter}")
     completed = subprocess.run(
@@ -347,7 +348,7 @@ def select_gnu_m4() -> str:
     # One validated GNU M4 selection for all maintainer-source consumers.
     # The seed checks the Autoconf 1.4.16 floor and GNU macro execution,
     # including explicitly requested M4/WHP_M4_SEED implementations.
-    adapter = ROOT / "seeds" / "gnum4.sh"
+    adapter = seed_directory(ROOT) / "gnum4.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU M4 seed is unavailable: {adapter}")
     completed = subprocess.run(
@@ -368,7 +369,7 @@ def select_gnu_m4() -> str:
 def select_automake_pair() -> tuple[str, str]:
     # Resolve both tools through the same seed. PATH may contain a different
     # aclocal release from the Automake selected by the caller.
-    adapter = ROOT / "seeds" / "automake.sh"
+    adapter = seed_directory(ROOT) / "automake.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU Automake seed adapter is unavailable: {adapter}")
     selected = []
@@ -433,7 +434,7 @@ def select_seed_sed() -> str:
 
 def select_seed_ln() -> str:
     """Admit the same native ln implementation used by the QEMU root build."""
-    adapter = ROOT / "seeds" / "ln.sh"
+    adapter = seed_directory(ROOT) / "ln.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU ln seed adapter is missing: {adapter}")
     completed = subprocess.run(
@@ -460,7 +461,7 @@ def select_bootstrap_text_tool(name: str) -> str:
     """Resolve validated host AWK or grep after optional Gawk promotion."""
     if name not in ("awk", "grep"):
         raise ValueError(f"unsupported Autoconf text-tool seed: {name}")
-    adapter = ROOT / "seeds" / f"{name}.sh"
+    adapter = seed_directory(ROOT) / f"{name}.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU {name} seed adapter is missing: {adapter}")
     result = subprocess.run(
@@ -495,7 +496,7 @@ def select_bootstrap_git() -> str | None:
         if not run_text([path, "--version"]).startswith("git version "):
             raise RuntimeError(f"WHP_GIT_SEED is not Git: {selected}")
         return path
-    adapter = ROOT / "seeds" / "git.sh"
+    adapter = seed_directory(ROOT) / "git.sh"
     result = subprocess.run(
         ["/bin/sh", str(adapter), "--print-seed"], text=True,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
