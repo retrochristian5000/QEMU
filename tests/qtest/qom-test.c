@@ -332,6 +332,59 @@ static void test_ipmi_bmc_link(void)
     qtest_quit(qts);
 }
 
+static void test_host_numa_defaults(void)
+{
+    const char *path = "/objects/numa-test";
+    QTestState *qts;
+    QDict *reply;
+
+    qts = qtest_init("-machine none "
+                     "-object memory-backend-ram,id=numa-test,size=65536");
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'host-nodes'}}", path);
+    g_assert_true(qlist_empty(qdict_get_qlist(reply, "return")));
+    qtest_qmp_assert_success(qts, "{'execute':'qom-set','arguments':"
+                            "{'path':%s,'property':'host-nodes','value':%p}}",
+                            path, qobject_ref(qdict_get(reply, "return")));
+    qobject_unref(reply);
+
+    qtest_qmp_assert_success(qts, "{'execute':'qom-set','arguments':"
+                            "{'path':%s,'property':'policy',"
+                            "'value':'default'}}", path);
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'host-nodes','value':[0,'invalid']}}", path);
+    qobject_unref(reply);
+
+#ifndef CONFIG_NUMA
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'host-nodes','value':[0]}}", path);
+    g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                    ==, "Host NUMA node binding is not supported by this QEMU");
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'policy','value':'bind'}}", path);
+    g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                    ==, "Host NUMA policies are not supported by this QEMU");
+    qobject_unref(reply);
+#endif
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'host-nodes'}}", path);
+    g_assert_true(qlist_empty(qdict_get_qlist(reply, "return")));
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'policy'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "default");
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -379,6 +432,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
     qtest_add_data_func("qom/pci-host-aperture/q35", "q35",
                         test_pci_host_aperture);
