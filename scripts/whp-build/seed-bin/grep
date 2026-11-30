@@ -2,9 +2,30 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Canonical name for literal grep calls; never install it over host utilities.
 set -eu
+
+if [ "${1:-}" = --whp-grep-adapter-probe ]; then
+    printf '%s\n' 'whp-qemu-grep-seed-adapter'
+    exit 0
+fi
+
+# Management commands always request a fresh semantic check.
+case "${1:-}" in
+    --print-seed|--check)
+        exec "${0%/*}/../../../seeds/grep.sh" "$@" ;;
+esac
+
 if [ "${WHP_GREP_LOCKED:-0}" = 1 ]; then
-    [ -n "${WHP_GREP_SEED:-}" ] && [ -x "$WHP_GREP_SEED" ] || {
-        printf '%s\n' 'error: locked WHP grep has no usable seed' >&2
+    [ -n "${WHP_GREP_SEED:-}" ] || {
+        printf '%s\n' 'error: locked GREP has no selected seed' >&2
+        exit 1
+    }
+    case "$WHP_GREP_SEED" in
+        */grep.sh|*/scripts/whp-build/seed-bin/grep)
+            printf '%s\n' 'error: locked GREP points to the grep bridge' >&2
+            exit 1 ;;
+    esac
+    [ -x "$WHP_GREP_SEED" ] || {
+        printf 'error: locked GREP is not executable: %s\n' "$WHP_GREP_SEED" >&2
         exit 1
     }
     exec "$WHP_GREP_SEED" "$@"
