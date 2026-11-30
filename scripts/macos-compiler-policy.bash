@@ -12,7 +12,9 @@ fi
 # Use the shared Darwin-family syntax checker without assuming all Darwin
 # implementations use Apple's vendor name. The Apple SDK, linker, runtime and
 # effective ABI still require independent native build probes.
-source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/whp-build/macos-target-abi.bash"
+whp_macos_policy_dir="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || \
+    return 1 2>/dev/null || exit 1
+source "$whp_macos_policy_dir/whp-build/macos-target-abi.bash"
 
 MACOS_ALLOW_NONCLANG="${MACOS_ALLOW_NONCLANG:-0}"
 case "$MACOS_ALLOW_NONCLANG" in
@@ -211,7 +213,8 @@ require_supported_compiler_pair()
 }
 
 # Apple defaults must follow the active Xcode or standalone CLT root.
-source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/whp-build/macos-developer-tools.sh"
+source "$whp_macos_policy_dir/whp-build/macos-developer-tools.sh"
+unset whp_macos_policy_dir
 APPLE_CLANG="$(whp_apple_find_tool clang)" || return 1 2>/dev/null || exit 1
 APPLE_CLANGXX="$(whp_apple_find_tool clang++)" || return 1 2>/dev/null || exit 1
 
@@ -238,7 +241,7 @@ export OBJC="${OBJC:-$APPLE_CLANG}"
 export CC_FOR_BUILD="${CC_FOR_BUILD:-$APPLE_CLANG}"
 if [[ -z "${CXX_FOR_BUILD:-}" ]]; then
     CXX_FOR_BUILD="$(
-        seed_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
+        seed_root="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || exit 1
         source "$seed_root/scripts/whp-build/shell-functions.sh" || exit 1
         whp_select_seed_directory "$seed_root" || exit 1
         "$SEEDS_DIR/cxx.sh" --print-cxx
