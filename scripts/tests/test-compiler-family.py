@@ -369,7 +369,8 @@ if compiler_probe_once bad target CC broken; then exit 1; fi
         shutil.copyfile(ROOT / "scripts/whp-build/shell-functions.sh",
                         helper / "shell-functions.sh")
         (helper / "macos-developer-tools.sh").write_text(
-            ":\n", encoding="utf-8")
+            'whp_apple_find_tool() { printf "/mock/apple/%s\\n" "$1"; }\n',
+            encoding="utf-8")
         policy = scripts / "policy.bash"
         policy.write_text(fallback, encoding="utf-8")
         default = self.directory / "seeds"
