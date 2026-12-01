@@ -23,34 +23,51 @@ def run(args):
     return p.stdout
 
 
+class ArchiveProbeError(ValueError):
+    """Archive admission failed independently of Python optimization."""
+
+
+def require(condition, message):
+    if not condition:
+        raise ArchiveProbeError(message)
+
+
+def member_matches(actual, expected):
+    # Darwin ar includes alignment padding in the member's recorded size.
+    # Never strip arbitrary bytes from the object or ignore ABI differences.
+    padding = (-len(expected)) % 8
+    return actual == expected or actual == expected + b"\n" * padding
+
+
 def exports(data):
-    assert len(data) >= 32, "truncated Mach-O member"
+    require(len(data) >= 32, "truncated Mach-O member")
     magic, cpu, subtype, filetype, ncmds, cmdsize = struct.unpack_from("<6I", data)
-    assert (magic, cpu, subtype, filetype) == (
+    require((magic, cpu, subtype, filetype) == (
         0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0, 1
-    ), f"wrong ARM64e ABI header: cpu={cpu:#x} subtype={subtype:#x} type={filetype}"
-    assert 32 + cmdsize <= len(data), "truncated load commands"
+    ), f"wrong ARM64e ABI header: cpu={cpu:#x} subtype={subtype:#x} type={filetype}")
+    require(32 + cmdsize <= len(data), "truncated load commands")
     pos = 32
     symtab = None
     for _ in range(ncmds):
-        assert pos + 8 <= 32 + cmdsize
+        require(pos + 8 <= 32 + cmdsize, "truncated load command header")
         cmd, size = struct.unpack_from("<II", data, pos)
-        assert size >= 8 and pos + size <= 32 + cmdsize
+        require(size >= 8 and pos + size <= 32 + cmdsize, "invalid load command size")
         if cmd == 2:  # LC_SYMTAB
-            assert size >= 24 and symtab is None
+            require(size >= 24 and symtab is None, "invalid or duplicate LC_SYMTAB")
             symtab = struct.unpack_from("<4I", data, pos + 8)
         pos += size
-    assert pos == 32 + cmdsize and symtab is not None, "missing LC_SYMTAB"
+    require(pos == 32 + cmdsize and symtab is not None, "missing or malformed LC_SYMTAB")
     symoff, nsyms, stroff, strsize = symtab
-    assert symoff + nsyms * 16 <= len(data) and stroff + strsize <= len(data)
+    require(symoff + nsyms * 16 <= len(data) and stroff + strsize <= len(data),
+            "truncated Mach-O symbol or string table")
     result = []
     for i in range(nsyms):
         strx, flags, _, _, _ = struct.unpack_from("<IBBHQ", data, symoff + i * 16)
         if flags & 0xe0 or not flags & 1 or (flags & 0xe) == 0:
             continue
-        assert strx < strsize
+        require(strx < strsize, "invalid Mach-O symbol name offset")
         end = data.find(b"\0", stroff + strx, stroff + strsize)
-        assert end >= 0
+        require(end >= 0, "unterminated Mach-O symbol name")
         result.append(data[stroff + strx:end].decode("utf-8"))
     return result
 
@@ -82,27 +99,27 @@ def check_nm(nm, archive, expected_objects):
 
 
 def members(data):
-    assert data.startswith(b"!<arch>\n"), "not a regular BSD/Darwin archive"
+    require(data.startswith(b"!<arch>\n"), "not a regular BSD/Darwin archive")
     pos = 8
     out = []
     while pos < len(data):
-        assert pos + 60 <= len(data), "truncated ar header"
+        require(pos + 60 <= len(data), "truncated ar header")
         hdr = data[pos:pos + 60]
-        assert hdr[58:60] == bytes((96, 10)), "invalid ar header terminator"
+        require(hdr[58:60] == bytes((96, 10)), "invalid ar header terminator")
         raw = hdr[:16].decode("ascii").strip()
         size = int(hdr[48:58].decode("ascii").strip())
-        assert pos + 60 + size <= len(data), "truncated ar member"
+        require(0 <= size <= len(data) - pos - 60, "invalid or truncated ar member size")
         body = data[pos + 60:pos + 60 + size]
         if raw.startswith("#1/"):
             name_len = int(raw[3:])
-            assert name_len <= size
+            require(0 <= name_len <= size, "invalid BSD member name length")
             name = body[:name_len].rstrip(b"\0").decode("utf-8")
             body = body[name_len:]
         else:
             name = raw.rstrip("/")
         out.append((pos, name, body))
         pos += 60 + size + size % 2
-    assert pos == len(data), "trailing/incomplete archive data"
+    require(pos == len(data), "trailing/incomplete archive data")
     return out
 
 
@@ -110,34 +127,39 @@ def audit(data, exact_bytes=None, complete_index=True):
     entries = members(data)
     indexes = [body for _, name, body in entries
                if name in ("__.SYMDEF", "__.SYMDEF SORTED")]
-    assert len(indexes) == 1, "expected exactly one Darwin BSD ranlib index"
+    require(len(indexes) == 1, "expected exactly one Darwin BSD ranlib index")
     index = indexes[0]
+    require(len(index) >= 8, "truncated Darwin ranlib index")
     count = struct.unpack_from("<I", index)[0]
-    assert count % 8 == 0 and 8 + count <= len(index)
+    require(count % 8 == 0 and 8 + count <= len(index), "invalid ranlib record table")
     names_len = struct.unpack_from("<I", index, 4 + count)[0]
     names_off = 8 + count
-    assert names_off + names_len <= len(index), "truncated ranlib names"
+    require(names_off + names_len <= len(index), "truncated ranlib names")
     objects = {offset: (name, data) for offset, name, data in entries
                if not name.startswith("__.SYMDEF")}
-    assert objects, "empty object archive"
+    require(bool(objects), "empty object archive")
+    if exact_bytes is not None:
+        require(Counter(name for name, _ in objects.values()) ==
+                Counter(exact_bytes.keys()), "archive member inventory differs from inputs")
     declared = Counter()
     for offset, (name, body) in objects.items():
-        if exact_bytes is not None and name in exact_bytes:
-            assert body == exact_bytes[name], f"{name}: object bytes mutated by ar"
+        if exact_bytes is not None:
+            require(member_matches(body, exact_bytes[name]),
+                    f"{name}: object bytes mutated by ar")
         for sym in exports(body):
             declared[(sym, offset)] += 1
     indexed = Counter()
     for i in range(count // 8):
         strx, off = struct.unpack_from("<II", index, 4 + i * 8)
-        assert off in objects, "ranlib points outside an object member"
-        assert strx < names_len
+        require(off in objects, "ranlib points outside an object member")
+        require(strx < names_len, "invalid ranlib symbol name offset")
         last = index.find(b"\0", names_off + strx, names_off + names_len)
-        assert last >= 0, "unterminated ranlib symbol"
+        require(last >= 0, "unterminated ranlib symbol")
         indexed[(index[names_off + strx:last].decode("utf-8"), off)] += 1
-    assert indexed, "Darwin ranlib has no indexed exports"
-    assert not indexed - declared, f"stale/wrong ranlib symbols: {indexed-declared}"
+    require(bool(indexed), "Darwin ranlib has no indexed exports")
+    require(not indexed - declared, f"stale/wrong ranlib symbols: {indexed-declared}")
     if complete_index:
-        assert declared == indexed, f"missing ranlib symbols: {declared-indexed}"
+        require(declared == indexed, f"missing ranlib symbols: {declared-indexed}")
     return entries
 
 
@@ -163,8 +185,8 @@ def bootstrap_probe(args):
             exports(obj.read_bytes())
         lib = root / "libprobe.a"
         run([args.ar, "rcS", str(lib), str(first), str(second)])
-        assert not any(name.startswith("__.SYMDEF") for _, name, _ in
-                       members(lib.read_bytes())), "rcS did not omit the index"
+        require(not any(name.startswith("__.SYMDEF") for _, name, _ in
+                        members(lib.read_bytes())), "rcS did not omit the index")
         run([args.ranlib, str(lib)])
         raw = {obj.name: obj.read_bytes() for obj in (first, second)}
         audit(lib.read_bytes(), raw)
@@ -178,7 +200,8 @@ def bootstrap_probe(args):
         audit(lib.read_bytes(), raw)
         for obj in (first, second):
             extracted = subprocess.check_output([args.ar, "p", str(lib), obj.name])
-            assert extracted == raw[obj.name], "archive extraction changed member bytes"
+            require(member_matches(extracted, raw[obj.name]),
+                    f"{obj.name}: archive extraction changed member bytes")
         if args.sdkroot:
             main = root / "main.c"
             main.write_text("extern int (*pointer)(void);\n"
@@ -186,9 +209,10 @@ def bootstrap_probe(args):
                             "int main(void) { return pointer() + second() + replacement() != 13; }\n")
             exe = root / "probe"
             run([args.clang, *flags, str(main), str(lib), "-o", str(exe)])
-            assert struct.unpack_from("<3I", exe.read_bytes()) == (
-                0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0
-            ), "linked executable lost ARM64e subtype"
+            header = exe.read_bytes()[:16]
+            require(len(header) == 16 and struct.unpack("<4I", header) == (
+                0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0, 2
+            ), "linked executable lost ARM64e subtype or executable file type")
             run([str(exe)])
     print("ARM64e bootstrap archive pair: indexed members and replacement verified" +
           ("; native link/run passed" if args.sdkroot else "; cross objects only"))
@@ -244,7 +268,7 @@ def main():
             # ranlib repairs it, or the indexer would not actually be tested.
             try:
                 audit(lib.read_bytes(), raw)
-            except AssertionError as error:
+            except ArchiveProbeError as error:
                 assert "expected exactly one Darwin BSD ranlib index" in str(error), str(error)
             else:
                 raise AssertionError("llvm-ar unexpectedly indexed rcS archive")
@@ -284,7 +308,7 @@ def main():
         run([args.ranlib, str(mixed)])
         try:
             audit(mixed.read_bytes())
-        except AssertionError as error:
+        except ArchiveProbeError as error:
             assert "wrong ARM64e ABI header" in str(error), str(error)
         else:
             raise AssertionError("mixed ARM64/ARM64e archive passed ABI audit")
@@ -345,7 +369,7 @@ def main():
         struct.pack_into("<I", broken, members(broken)[0][0] + 60 + 20, 0)
         try:
             audit(broken)
-        except AssertionError as error:
+        except ArchiveProbeError as error:
             assert "ranlib points outside" in str(error), str(error)
         else:
             raise AssertionError("corrupt Darwin symbol index was accepted")
@@ -377,4 +401,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ArchiveProbeError, RuntimeError, OSError, ValueError, struct.error) as error:
+        raise SystemExit(f"ARM64e archive probe failed: {error}") from error

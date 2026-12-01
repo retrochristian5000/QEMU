@@ -151,7 +151,7 @@ select_native_pair()
 admit_selected_pair()
 {
     [ -n "$arm64e_sdk" ] || return 0
-    PYTHONOPTIMIZE=0 "${PYTHON:-python3}" "$root/scripts/tests/test-llvm-ar-arm64e.py" \
+    "${PYTHON:-python3}" "$root/scripts/tests/test-llvm-ar-arm64e.py" \
         --bootstrap-probe --clang "$compiler" --ar "$ar" --ranlib "$ranlib" \
         --sdkroot "$arm64e_sdk" --deployment-target "$arm64e_deployment" >&2
 }
