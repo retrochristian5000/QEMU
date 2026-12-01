@@ -104,7 +104,7 @@ and does not implement the AT&T command protocol.
 ROM mode owns DBB transfers exclusively: the provisional host scan-code
 injection is disabled because serial pins and keyboard timing are not
 implemented. This is not cycle-accurate execution; no independent MCU
-clock, interrupt delivery or full instruction set is implemented. The
+clock or full instruction set is implemented. The
 firmware warning remains appropriate. Both keyboard models expose a
 read-only `host-input-enabled` property, true only when the host input
 handler is registered. The synthetic ROM test checks this is false;
@@ -126,8 +126,8 @@ These allow firmware to test individual bits and execute counted loops.
 Tests cover both register banks, counter wraparound and branch decisions.
 The interpreter also supports CLR A, CPL A, SWAP A and ordinary CALL/RET
 using the eight RAM-backed stack slots (Intel manual, Appendix A).
-RET preserves the current upper PSW bits; interrupt return (RETR) is
-not implemented. Unsupported instructions report the controller type,
+RET preserves the current upper PSW bits; RETR restores the saved
+upper PSW bits and exits interrupt service. Unsupported instructions report the controller type,
 program counter and opcode byte. The negative firmware test intentionally
 executes unsupported opcode 0x01 at reset, so a fault warning from that
 case is expected; it is not evidence of a physical ROM failure.
@@ -144,16 +144,26 @@ The polling interpreter now counts completed machine cycles and implements
 MOV A,T, MOV T,A, STRT T, STRT CNT, STOP TCNT and JTF. The internal
 8-bit timer advances every 32 completed cycles; the event counter samples
 T1 falling transitions at instruction boundaries. Overflow latches the
-pollable timer flag. Interrupt delivery and virtual-time scheduling are
-not implemented. This does not yet supply keyboard serial input.
+pollable timer flag. EN I/DIS I control host-write interrupts at vector
+3; EN TCNTI/DIS TCNTI control overflow interrupts at vector 7. Entry
+saves PC and the upper PSW bits, consumes two machine cycles, and
+blocks nesting until RETR. Host-write requests take priority; the
+pollable timer flag and pending timer interrupt are separate. Host-write
+recognition currently uses the shared IBF level at instruction boundaries;
+precise request-latch timing on the original silicon remains unverified.
+Virtual-time scheduling and serial input remain unimplemented.
+
+Reference: Intel 9800255D (December 1978), pp. 1-9, 3-31–32,
+3-41 (RETR), and 4-2 (UPI-41 write interrupts).
+https://bitsavers.org/components/intel/8048/9800255D_MCS-48_and_UPI-41_Assembly_Language_Manual_Dec1978.pdf
 
 Remaining implementation dependencies, in order:
 
 1. Verify the exact controller variant, ROM identity and schematic
    pin assignments before wiring P1/P2 or T0/T1.
-2. Implement interrupt entry/return and schedule bounded execution on
-   virtual time, independently of host register polling. Refine timer
-   and counter sampling with that clock.
+2. Schedule bounded execution on virtual time, independently of host
+   register polling. Refine timer and counter sampling and interrupt
+   recognition with that clock.
 3. Implement keyboard-side serial direction arbitration, bit order,
    clock edges and reset. Keep the 301 and 302 scan maps distinct.
 4. Test an isolated synthetic firmware transaction with virtual clock
