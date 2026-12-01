@@ -452,6 +452,17 @@ static bool qtest_qom_expected_set_error(Object *obj, ObjectProperty *prop,
                !strcmp(error_get_pretty(err), expected);
     }
 
+    if (!strcmp(prop->name, "chardev") &&
+        !strcmp(prop->type, "string") &&
+        object_dynamic_cast(obj, TYPE_QTEST) &&
+        str && !*qstring_get_str(str)) {
+        QTest *q = QTEST(obj);
+
+        return qtest != q && !q->chr_name && !q->chr &&
+               !strcmp(error_get_pretty(err),
+                       "Cannot find character device ''");
+    }
+
     return !strcmp(prop->name, "bmc") &&
            !strcmp(prop->type, "link<" TYPE_IPMI_BMC ">") &&
            object_dynamic_cast(obj, TYPE_DEVICE) &&

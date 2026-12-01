@@ -622,6 +622,50 @@ static void test_cxl_bus_uids(void)
     qtest_quit(qts);
 }
 
+static void test_qtest_chardev(void)
+{
+    const char *path = "/machine/qtest";
+    const char *invalid_ids[] = { "", "missing-qtest-chardev" };
+    QTestState *qts = qtest_init("-machine none");
+    g_autofree char *original = NULL;
+    QDict *reply;
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'chardev'}}", path);
+    original = g_strdup(qdict_get_str(reply, "return"));
+    g_assert_nonnull(original);
+    g_assert_true(*original != '\0');
+    qobject_unref(reply);
+
+    for (size_t i = 0; i < ARRAY_SIZE(invalid_ids); i++) {
+        g_autofree char *expected = g_strdup_printf(
+            "Cannot find character device '%s'", invalid_ids[i]);
+
+        reply = qtest_qmp_assert_failure_ref(qts,
+            "{'execute':'object-add','arguments':"
+            "{'qom-type':'qtest','id':'invalid-qtest',"
+            "'chardev':%s}}", invalid_ids[i]);
+        g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                        ==, expected);
+        qobject_unref(reply);
+    }
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'chardev','value':''}}", path);
+    g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                    ==, "Property 'chardev' can not be set now");
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'chardev'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, original);
+    qobject_unref(reply);
+
+    qtest_qom_tests(qts);
+    qtest_quit(qts);
+}
+
 static void test_qom_qtests(void)
 {
     QTestState *qts;
@@ -669,6 +713,7 @@ int main(int argc, char **argv)
 
     qtest_cb_for_every_machine(add_machine_test_case, g_test_quick());
     qtest_add_func("qom/qom-qtests", test_qom_qtests);
+    qtest_add_func("qom/qtest-chardev", test_qtest_chardev);
     qtest_add_func("qom/cxl-bus-uids", test_cxl_bus_uids);
     qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
