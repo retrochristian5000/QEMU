@@ -2300,6 +2300,21 @@ MemoryRegionSection memory_region_find(MemoryRegion *mr,
                                        hwaddr addr, uint64_t size);
 
 /**
+ * memory_region_find_local: look up a range in the nearest address space
+ * rooted at @mr or one of its ancestors.
+ * @mr: region relative to which the address is specified
+ * @addr: offset within @mr
+ * @size: number of bytes to search
+ *
+ * Unlike memory_region_find(), prefer a registered bus address space
+ * over an enclosing CPU address space. If no nearer address space exists,
+ * use the outermost one. The returned region reference has the same
+ * ownership rules as memory_region_find().
+ */
+MemoryRegionSection memory_region_find_local(MemoryRegion *mr,
+                                             hwaddr addr, uint64_t size);
+
+/**
  * memory_global_dirty_log_sync: synchronize the dirty log for all memory
  *
  * Synchronizes the dirty page log for all address spaces.

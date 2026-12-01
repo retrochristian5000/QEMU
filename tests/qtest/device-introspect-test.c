@@ -887,6 +887,27 @@ static void test_articia_isa_serial(void)
     qtest_quit(qts);
 }
 
+static void test_raven_isa_serial(void)
+{
+    QTestState *qts;
+    const uint64_t scratch = 0x800003ff;
+
+    if (!qtest_has_machine("40p") || !qtest_has_device("isa-serial")) {
+        g_test_skip("Raven PReP machine or ISA serial unavailable");
+        return;
+    }
+
+    qts = qtest_init("-machine 40p -nodefaults -serial none "
+                     "-chardev null,id=uart "
+                     "-device isa-serial,index=0,chardev=uart");
+    /* Raven's forwarding aperture must not hide the local ISA UART. */
+    qtest_writeb(qts, scratch, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, scratch), ==, 0x5a);
+    qtest_writeb(qts, scratch, 0xa5);
+    g_assert_cmphex(qtest_readb(qts, scratch), ==, 0xa5);
+    qtest_quit(qts);
+}
+
 static void test_pnv_missing_chip(void)
 {
     g_autofree char *binary = g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
@@ -1485,6 +1506,8 @@ int main(int argc, char **argv)
                    test_att_keyboard_isa_irq);
     qtest_add_func("device/introspect/articia-isa-serial",
                    test_articia_isa_serial);
+    qtest_add_func("device/introspect/raven-isa-serial",
+                   test_raven_isa_serial);
     qtest_add_func("device/introspect/pnv-missing-chip",
                    test_pnv_missing_chip);
     qtest_add_func("device/introspect/att-keyboard-io-collision",

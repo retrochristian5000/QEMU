@@ -231,7 +231,14 @@ ISA COM port UART profiles
 The ``isa-serial`` device remains a generic 16550A-compatible UART.
 Automatic COM ports on ``pc`` use ``ns16550a``; ``generic-pc`` and the
 versioned machines keep ``isa-serial``. Serial backends, COM indexing,
-I/O addresses, IRQ defaults, and explicit device selection are unchanged.
+IRQ defaults and explicit device selection remain unchanged. An ISA UART
+with neither an explicit index nor I/O address selects the first unused
+conventional COM index whose eight-port range is free and whose default
+IRQ is connected (unless an IRQ is explicitly specified). Explicit
+indices retain their conventional address unless overridden; an explicit
+address that overlaps another device remains an error. Allocation checks
+current decoding, not future device reservations; use explicit resources
+for reproducible guest configurations.
 The explicit ``ins8250a``, ``ns16450`` and ``ns16550a`` ISA devices
 select National Semiconductor-compatible register interfaces. The
 INS8250A and NS16450 have a scratch register but do not implement

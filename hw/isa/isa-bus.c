@@ -171,10 +171,13 @@ bool isa_ioport_range_available(ISADevice *dev, uint32_t start,
     /*
      * A bridge can provide fallback accesses through an I/O ancestor.
      * That is not a peripheral occupying a port in its child aperture.
+     * Prefer a registered bus address space: a sibling CPU-side forwarding
+     * aperture (such as Raven's) is not a device on that bus.
      * Check each port so a fallback cannot hide an occupied subrange.
      */
     for (uint32_t offset = 0; offset < size; offset++) {
-        MemoryRegionSection section = memory_region_find(io, start + offset, 1);
+        MemoryRegionSection section =
+            memory_region_find_local(io, start + offset, 1);
         MemoryRegion *ancestor;
 
         if (!section.mr) {

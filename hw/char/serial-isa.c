@@ -79,15 +79,35 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
     ISASerialState *isa = ISA_SERIAL(dev);
     SerialState *s = &isa->state;
     ISABus *bus = isa_bus_from_device(isadev);
+    bool automatic = isa->index == UINT32_MAX &&
+                     isa->iobase == UINT32_MAX;
 
     qbus_walk_children(BUS(bus), serial_isa_collect_indices,
                        NULL, NULL, NULL, &used);
     if (isa->index == UINT32_MAX) {
         for (isa->index = 0; isa->index < MAX_ISA_SERIAL_PORTS; isa->index++) {
-            if (!(used & (1U << isa->index))) {
-                break;
+            if (used & (1U << isa->index)) {
+                continue;
             }
+            /* Explicit addresses retain their existing validation below. */
+            if (isa->iobase == UINT32_MAX &&
+                !isa_ioport_range_available(isadev,
+                                            isa_serial_io[isa->index],
+                                            8, NULL)) {
+                continue;
+            }
+            if (automatic && isa->isairq == UINT32_MAX &&
+                (!bus->irqs_in || !bus->irqs_in[isa_serial_irq[isa->index]])) {
+                continue;
+            }
+            break;
         }
+    }
+    if (automatic && isa->index == MAX_ISA_SERIAL_PORTS &&
+        used != (1U << MAX_ISA_SERIAL_PORTS) - 1) {
+        error_setg(errp, "isa-serial: no available automatic COM I/O "
+                   "range and IRQ route");
+        return;
     }
     if (isa->index >= MAX_ISA_SERIAL_PORTS) {
         error_setg(errp, "Max. supported number of ISA serial ports is %d.",

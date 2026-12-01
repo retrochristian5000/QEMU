@@ -162,6 +162,22 @@ static void test_unassigned_io_root(void)
     qtest_quit(s);
 }
 
+static void test_serial_automatic_io(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -serial none "
+                              "-device ne2k_isa,iobase=0x3e0,irq=10 "
+                              "-chardev null,id=uart "
+                              "-device isa-serial,id=uartdev,chardev=uart");
+
+    /* The NIC occupies both COM1 and COM3. The UART must select COM2. */
+    qtest_outb(s, 0x2ff, 0x5a);
+    g_assert_cmphex(qtest_inb(s, 0x2ff), ==, 0x5a);
+    qtest_outb(s, 0x2ff, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0x2ff), ==, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0x3e0), ==, CR_STOP_NODMA);
+    qtest_quit(s);
+}
+
 static void test_separate_io_windows(void)
 {
     QTestState *s = qtest_init("-M pc -nodefaults "
@@ -237,6 +253,8 @@ int main(int argc, char **argv)
                    test_unassigned_io_root);
     qtest_add_func("/ne2000/isa/separate-io-windows",
                    test_separate_io_windows);
+    qtest_add_func("/ne2000/isa/serial-automatic-io",
+                   test_serial_automatic_io);
     for (unsigned i = 0; i < ARRAY_SIZE(conflicts); i++) {
         g_autofree char *name = g_strdup_printf(
             "/ne2000/isa/resource-conflict/%u", i);

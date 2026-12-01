@@ -579,9 +579,6 @@ static AddressSpace *memory_region_to_address_space(MemoryRegion *mr)
 {
     AddressSpace *as;
 
-    while (mr->container) {
-        mr = mr->container;
-    }
     QTAILQ_FOREACH(as, &address_spaces, address_spaces_link) {
         if (mr == as->root) {
             return as;
@@ -2740,7 +2737,8 @@ bool memory_region_is_mapped(const MemoryRegion *mr)
  * returned region.  It must be called from an RCU critical section.
  */
 static MemoryRegionSection memory_region_find_rcu(MemoryRegion *mr,
-                                                  hwaddr addr, uint64_t size)
+                                                  hwaddr addr, uint64_t size,
+                                                  bool local)
 {
     MemoryRegionSection ret = { .mr = NULL };
     MemoryRegion *root;
@@ -2749,13 +2747,20 @@ static MemoryRegionSection memory_region_find_rcu(MemoryRegion *mr,
     FlatView *view;
     FlatRange *fr;
 
-    addr += mr->addr;
-    for (root = mr; root->container; ) {
-        root = root->container;
+    /*
+     * Device buses may have their own address space even when their
+     * root is mapped under another region. Keep the legacy outermost
+     * lookup unless the caller explicitly requests the nearest space.
+     */
+    for (root = mr; ; root = root->container) {
         addr += root->addr;
+        if (local || !root->container) {
+            as = memory_region_to_address_space(root);
+            if (as || !root->container) {
+                break;
+            }
+        }
     }
-
-    as = memory_region_to_address_space(root);
     if (!as) {
         return ret;
     }
@@ -2789,7 +2794,20 @@ MemoryRegionSection memory_region_find(MemoryRegion *mr,
 {
     MemoryRegionSection ret;
     RCU_READ_LOCK_GUARD();
-    ret = memory_region_find_rcu(mr, addr, size);
+    ret = memory_region_find_rcu(mr, addr, size, false);
+    if (ret.mr) {
+        memory_region_ref(ret.mr);
+    }
+    return ret;
+}
+
+MemoryRegionSection memory_region_find_local(MemoryRegion *mr,
+                                             hwaddr addr, uint64_t size)
+{
+    MemoryRegionSection ret;
+    RCU_READ_LOCK_GUARD();
+
+    ret = memory_region_find_rcu(mr, addr, size, true);
     if (ret.mr) {
         memory_region_ref(ret.mr);
     }
@@ -2828,7 +2846,7 @@ bool memory_region_present(MemoryRegion *container, hwaddr addr)
     MemoryRegion *mr;
 
     RCU_READ_LOCK_GUARD();
-    mr = memory_region_find_rcu(container, addr, 1).mr;
+    mr = memory_region_find_rcu(container, addr, 1, false).mr;
     return mr && mr != container;
 }
 
