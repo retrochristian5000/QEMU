@@ -76,6 +76,8 @@ default help:
 	@echo "  seabios-pentium    -- build optional P54C-tuned 256 KiB BIOS"
 	@echo "  seabios-pentium-mmx -- build optional P55C-tuned 256 KiB BIOS"
 	@echo "  seabios-grub       -- build GRUB Multiboot SeaBIOS payload"
+	@echo "  seabios-upi41-8041 -- stage local 1 KiB 8041 ROM (UPI41_ROM=path)"
+	@echo "  seabios-upi41-8741 -- stage local 1 KiB 8741 ROM (UPI41_ROM=path)"
 	@echo "  seabios-external-ide -- build experimental 128 KiB core without ATA"
 	@echo "  ide-option-rom     -- build experimental read-only ISA IDE expansion ROM"
 	@echo "  vgabios            -- update vgabios binaries (seabios)"
