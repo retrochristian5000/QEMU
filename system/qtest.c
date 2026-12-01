@@ -26,6 +26,7 @@
 #include "hw/pci/pci_bridge.h"
 #include "hw/pci/pci_host.h"
 #include "hw/ipmi/ipmi.h"
+#include "hw/mem/pc-dimm.h"
 #include "hw/core/irq.h"
 #include "hw/core/cpu.h"
 #include "qemu/accel.h"
@@ -419,6 +420,15 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
 
         return !qdev_is_realized(DEVICE(obj)) && !host->bus &&
                !strcmp(message, "PCI host bridge not realized");
+    }
+
+    if (!strcmp(prop->name, PC_DIMM_SIZE_PROP) &&
+        !strcmp(prop->type, "uint64") &&
+        object_dynamic_cast(obj, TYPE_PC_DIMM)) {
+        PCDIMMDevice *dimm = PC_DIMM(obj);
+
+        return !qdev_is_realized(DEVICE(obj)) && !dimm->hostmem &&
+               !strcmp(message, "'" PC_DIMM_MEMDEV_PROP "' property must be set");
     }
 
     if (!strcmp(prop->name, "crash-information") &&

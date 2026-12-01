@@ -13,6 +13,7 @@
 #include "qobject/qlist.h"
 #include "qobject/qstring.h"
 #include "qemu/cutils.h"
+#include "qemu/units.h"
 #include "libqtest.h"
 
 #define RAM_NAME "node0"
@@ -328,6 +329,52 @@ static void test_ipmi_bmc_link(void)
                       "{'path':%s,'property':'bmc'}}", path);
     g_assert_cmpstr(qdict_get_str(reply, "return"), ==,
                     "/machine/peripheral/bmc0");
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
+static void test_pc_dimm_size(void)
+{
+    const char *path = "/machine/peripheral/dimm0";
+    QTestState *qts;
+    QDict *reply;
+
+    if (!qtest_has_machine("q35") || !qtest_has_device("pc-dimm")) {
+        g_test_skip("PC DIMM on Q35 is unavailable");
+        return;
+    }
+
+    qts = qtest_init("-machine q35 -nodefaults "
+                     "-m 128M,slots=2,maxmem=512M "
+                     "-object memory-backend-ram,id=dimm-mem,size=128M "
+                     "-device pc-dimm,id=dimm0,memdev=dimm-mem");
+    g_assert_true(qtest_qom_get_bool(qts, path, "realized"));
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'memdev'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "/objects/dimm-mem");
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'size'}}", path);
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 128 * MiB);
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'size','value':0}}", path);
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'device_add','arguments':"
+        "{'driver':'pc-dimm','id':'missing-memdev'}}");
+    g_assert_nonnull(strstr(qdict_get_str(qdict_get_qdict(reply, "error"),
+                                         "desc"), "'memdev' property"));
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'size'}}", path);
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 128 * MiB);
     qobject_unref(reply);
     qtest_quit(qts);
 }
@@ -717,6 +764,7 @@ int main(int argc, char **argv)
     qtest_add_func("qom/cxl-bus-uids", test_cxl_bus_uids);
     qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
+    qtest_add_func("qom/pc-dimm-size", test_pc_dimm_size);
     qtest_add_func("qom/host-memory-size", test_host_memory_size);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
