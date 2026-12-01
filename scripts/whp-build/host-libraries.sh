@@ -75,6 +75,41 @@ whp_prepare_bootstrap_zlib()
     whp_prepare_zlib_phase bootstrap
 }
 
+# Only suppress automatic acquisition; Meson still discovers installed backends.
+whp_optional_media_bootstrap_needed()
+{
+    case "$1:$2" in
+        *:1) return 0 ;;
+        *:0) return 1 ;;
+    esac
+
+    case "$1" in
+        sdl)
+            case "${QEMU_ENABLE_SDL:-auto}:${QEMU_ENABLE_SDL_AUDIO:-auto}" in
+                0:0|0:n|n:0|n:n) return 1 ;;
+                1:*|y:*|*:1|*:y) return 0 ;;
+            esac
+            if [ "$WHP_HOST_OS" = macos ]; then
+                case "${MACOS_ENABLE_COCOA:-auto}:${MACOS_ENABLE_COREAUDIO:-auto}" in
+                    1:1|1:y|y:1|y:y) return 1 ;;
+                esac
+            fi
+            ;;
+        jack)
+            case "${QEMU_ENABLE_JACK:-auto}" in
+                0|n) return 1 ;;
+                1|y) return 0 ;;
+            esac
+            if [ "$WHP_HOST_OS" = macos ]; then
+                case "${MACOS_ENABLE_COREAUDIO:-auto}" in
+                    1|y) return 1 ;;
+                esac
+            fi
+            ;;
+    esac
+    return 0
+}
+
 whp_prepare_qemu_host_libraries()
 {
     # Artifact zlib is compiler-selected. Reuse bootstrap zlib only when native
@@ -108,7 +143,7 @@ whp_prepare_qemu_host_libraries()
     # fallback and leaves normal host dependency discovery untouched.
     if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
        [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-       [ "$BOOTSTRAP_SDL" != 0 ]; then
+       whp_optional_media_bootstrap_needed sdl "$BOOTSTRAP_SDL"; then
         SDL_BOOTSTRAP_MODE=auto
         if [ "$BOOTSTRAP_SDL" = 1 ]; then
             SDL_BOOTSTRAP_MODE=force
@@ -181,7 +216,7 @@ whp_prepare_qemu_host_libraries()
     # 1 forces the fork, and 0 disables only the bundled fallback.
     if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
        [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-       [ "$BOOTSTRAP_JACK" != 0 ]; then
+       whp_optional_media_bootstrap_needed jack "$BOOTSTRAP_JACK"; then
         JACK_BOOTSTRAP_MODE=auto
         if [ "$BOOTSTRAP_JACK" = 1 ]; then
             JACK_BOOTSTRAP_MODE=force
