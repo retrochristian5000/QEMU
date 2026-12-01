@@ -55,11 +55,20 @@ static void set_tpm(Object *obj, Visitor *v, const char *name, void *opaque,
         return;
     }
 
+    /* Preserve the unset value until a backend is assigned. */
+    if (!*str && !*be) {
+        g_free(str);
+        return;
+    }
+
     s = qemu_find_tpm_be(str);
     if (s == NULL) {
         error_setg(errp, "Property '%s.%s' can't find value '%s'",
                    object_get_typename(obj), name, str);
-    } else if (tpm_backend_init(s, TPM_IF(obj), errp) == 0) {
+    } else if (*be && *be != s) {
+        error_setg(errp, "Property '%s.%s' already has a TPM backend",
+                   object_get_typename(obj), name);
+    } else if (!*be && tpm_backend_init(s, TPM_IF(obj), errp) == 0) {
         *be = s; /* weak reference, avoid cyclic ref */
     }
     g_free(str);
