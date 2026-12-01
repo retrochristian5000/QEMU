@@ -121,7 +121,7 @@ Remaining implementation dependencies, in order:
 1. Verify the exact controller variant, ROM identity and schematic
    pin assignments before wiring P1/P2 or T0/T1.
 2. Account for individual MCU instruction cycles, implement the timer
-   and counter, stack and interrupt entry/return, and schedule bounded
+   and counter, interrupt entry/return, and schedule bounded
    execution on virtual time, independently of host register polling.
 3. Implement keyboard-side serial direction arbitration, bit order,
    clock edges and reset. Keep the 301 and 302 scan maps distinct.
