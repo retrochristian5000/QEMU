@@ -789,12 +789,14 @@ fi
     printf 'WHP_MESON_PROVIDER=%s\n' "${WHP_MESON_PROVIDER:-fork}"
     printf 'WHP_MESON_GITLINK=%s\n' "$meson_gitlink"
     printf 'BOOTSTRAP_PULSEAUDIO=%s\n' "${BOOTSTRAP_PULSEAUDIO:-0}"
-    if [[ "${BOOTSTRAP_PULSEAUDIO:-0}" == 1 || "${BOOTSTRAP_PULSEAUDIO:-0}" == y ]]; then
+    if [[ "${BOOTSTRAP_PULSEAUDIO:-0}" == 1 || "${BOOTSTRAP_PULSEAUDIO:-0}" == y ||
+          "${BOOTSTRAP_PULSEAUDIO:-0}" == auto ]]; then
         "${GIT:-git}" -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/pulseaudio || return 1
         printf 'WHP_PULSE_BOOTSTRAP_BLOB=%s\n' "$("${GIT:-git}" -C "$SOURCE_DIR" hash-object scripts/ensure-pulseaudio.py)" || return 1
     fi
     printf 'BOOTSTRAP_GTK=%s\n' "${BOOTSTRAP_GTK:-0}"
-    if [[ "${BOOTSTRAP_GTK:-0}" == 1 || "${BOOTSTRAP_GTK:-0}" == y ]]; then
+    if [[ "${BOOTSTRAP_GTK:-0}" == 1 || "${BOOTSTRAP_GTK:-0}" == y ||
+          "${BOOTSTRAP_GTK:-0}" == auto ]]; then
         "${GIT:-git}" -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gtk || return 1
         printf 'WHP_GTK_BOOTSTRAP_BLOB=%s\n' "$("${GIT:-git}" -C "$SOURCE_DIR" hash-object scripts/ensure-gtk.py)" || return 1
     fi
@@ -841,6 +843,10 @@ if [[ ! -f "$BUILD_DIR/build.ninja" ]] ||
    [[ "$glib_cache_missing" == 1 ]] ||
    [[ "${BOOTSTRAP_GTK:-0}" == 1 || "${BOOTSTRAP_GTK:-0}" == y ]] ||
    [[ "${BOOTSTRAP_PULSEAUDIO:-0}" == 1 || "${BOOTSTRAP_PULSEAUDIO:-0}" == y ]] ||
+   [[ "$HOST_OS" == Darwin && "${BOOTSTRAP_GLIB:-0}" != 0 &&
+      "${BOOTSTRAP_GLIB:-0}" != n &&
+      ( ( "${BOOTSTRAP_GTK:-0}" == auto && "$MACOS_ENABLE_GTK" == 1 ) ||
+        ( "${BOOTSTRAP_PULSEAUDIO:-0}" == auto && "$MACOS_ENABLE_PA" == 1 ) ) ]] ||
    [[ ! -f "$config_file" ]] ||
    ! cmp -s "$config_candidate" "$config_file"; then
     # The selected QEMU artifact CC may differ from the earlier host seed.
