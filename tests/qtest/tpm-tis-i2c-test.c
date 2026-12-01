@@ -583,8 +583,8 @@ int main(int argc, char **argv)
     args = g_strdup_printf(
         "-machine rainier-bmc -accel tcg "
         "-chardev socket,id=chr,path=%s "
-        "-tpmdev emulator,id=tpm0,chardev=chr "
-        "-device tpm-tis-i2c,tpmdev=tpm0,bus=aspeed.i2c.bus.%d,address=0x%x",
+        "-tpmdev emulator,id=i2c-tpm,chardev=chr "
+        "-device tpm-tis-i2c,tpmdev=i2c-tpm,bus=aspeed.i2c.bus.%d,address=0x%x",
         test.addr->u.q_unix.path,
         I2C_DEV_BUS_NUM,
         I2C_SLAVE_ADDR);
