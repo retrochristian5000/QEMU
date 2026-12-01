@@ -88,28 +88,19 @@ static void filter_buffer_cleanup(NetFilterState *nf)
 {
     FilterBufferState *s = FILTER_BUFFER(nf);
 
-    if (s->interval) {
-        timer_del(&s->release_timer);
-    }
-
-    /* flush packets */
     if (s->incoming_queue) {
+        timer_del(&s->release_timer);
+        timer_deinit(&s->release_timer);
         filter_buffer_flush(nf);
-        g_free(s->incoming_queue);
+        qemu_del_net_queue(s->incoming_queue);
+        s->incoming_queue = NULL;
     }
 }
 
-static void filter_buffer_setup_timer(NetFilterState *nf)
+static void filter_buffer_arm_timer(FilterBufferState *s)
 {
-    FilterBufferState *s = FILTER_BUFFER(nf);
-
-    if (s->interval) {
-        timer_init_us(&s->release_timer, QEMU_CLOCK_VIRTUAL,
-                      filter_buffer_release_timer, nf);
-        /* Timer armed to fire in s->interval microseconds. */
-        timer_mod(&s->release_timer,
-                  qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->interval);
-    }
+    timer_mod(&s->release_timer,
+              qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->interval);
 }
 
 static void filter_buffer_setup(NetFilterState *nf, Error **errp)
@@ -127,20 +118,25 @@ static void filter_buffer_setup(NetFilterState *nf, Error **errp)
     }
 
     s->incoming_queue = qemu_new_net_queue(qemu_netfilter_pass_to_next, nf);
-    filter_buffer_setup_timer(nf);
+    timer_init_us(&s->release_timer, QEMU_CLOCK_VIRTUAL,
+                  filter_buffer_release_timer, nf);
+    if (nf->on) {
+        filter_buffer_arm_timer(s);
+    }
 }
 
 static void filter_buffer_status_changed(NetFilterState *nf, Error **errp)
 {
     FilterBufferState *s = FILTER_BUFFER(nf);
 
+    if (!s->incoming_queue) {
+        return;
+    }
     if (!nf->on) {
-        if (s->interval) {
-            timer_del(&s->release_timer);
-        }
+        timer_del(&s->release_timer);
         filter_buffer_flush(nf);
     } else {
-        filter_buffer_setup_timer(nf);
+        filter_buffer_arm_timer(s);
     }
 }
 
@@ -165,6 +161,10 @@ static void filter_buffer_set_interval(Object *obj, Visitor *v,
     if (!visit_type_uint32(v, name, &value, errp)) {
         return;
     }
+    /* An unconfigured object may round-trip its unset interval. */
+    if (!value && !s->interval && !s->incoming_queue) {
+        return;
+    }
     if (!value) {
         error_setg(errp, "Property '%s.%s' requires a positive value",
                    object_get_typename(obj), name);
@@ -172,9 +172,8 @@ static void filter_buffer_set_interval(Object *obj, Visitor *v,
     }
     s->interval = value;
 
-    if (nf->netdev && nf->on) {
-        timer_mod(&s->release_timer,
-                  qemu_clock_get_us(QEMU_CLOCK_VIRTUAL) + s->interval);
+    if (s->incoming_queue && nf->on) {
+        filter_buffer_arm_timer(s);
     }
 }
 
