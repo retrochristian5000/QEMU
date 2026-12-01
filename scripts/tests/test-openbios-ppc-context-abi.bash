@@ -29,5 +29,6 @@ grep -Fq '#define STKOFF STACKFRAME_MINSIZE' "$OPENBIOS/arch/ppc/qemu/switch.S"
 grep -Fq '#define SAVE_SPACE 328' "$OPENBIOS/arch/ppc/qemu/switch.S"
 
 bash "$ABI_TEST"
+python3 "$OPENBIOS/tests/test-ppc-reset-layout.py"
 
 printf 'QEMU/OpenBIOS PPC32/PPC64 context ABI: verified\n'
