@@ -178,6 +178,43 @@ class WhpConfigTests(unittest.TestCase):
                     self.assertNotIn(f"{key}=",
                                      mod.shell_assignments(loaded, {key: '0'}))
 
+    def test_managed_consumer_auto_policy(self):
+        mod = load_module()
+        schema = {
+            row.split('|')[0]: row.split('|')
+            for row in (CONFIG_DIR / 'menu-options.def').read_text().splitlines()
+        }
+        for key in ('BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO'):
+            values = mod.default_values()
+            self.assertEqual(values[key], 'n')
+            self.assertEqual(mod.OPTION_BY_KEY[key].choices, ('auto', 'y', 'n'))
+            self.assertEqual(schema[key][3:6], ['choice', 'n', 'auto,y,n'])
+            values[key] = 'auto'
+            mod.validate_combinations(values)
+            self.assertIn(f"{key}='auto'", mod.shell_assignments(
+                mod.ConfigState(values), {}))
+            self.assertNotIn(f"{key}=", mod.shell_assignments(
+                mod.ConfigState(values), {key: '0'}))
+
+        configure = (ROOT / 'configure').read_text()
+        start = configure.index('  whp_resolve_consumer_policy() {')
+        end = configure.index('  whp_gtk_policy=$(', start)
+        function = configure[start:end]
+        for host in ('darwin', 'linux'):
+            for prefix in ('', '/managed/glib'):
+                for feature in ('enabled', 'disabled', 'auto'):
+                    for policy in ('0', '1', 'auto'):
+                        result = subprocess.check_output(
+                            ['sh', '-c', function +
+                             '\nhost_os="$1"; whp_glib_prefix="$2"; '
+                             'whp_resolve_consumer_policy "$3" "$4"',
+                             'test', host, prefix, policy, feature],
+                            text=True).strip()
+                        expected = (policy if policy != 'auto' else
+                                    str(int(host == 'darwin' and bool(prefix)
+                                            and feature == 'enabled')))
+                        self.assertEqual(result, expected)
+
     def test_new_bootstrap_and_diagnostic_controls(self):
         mod = load_module()
         for key in ('BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO'):
