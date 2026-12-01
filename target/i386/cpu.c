@@ -8155,7 +8155,14 @@ static void x86_cpu_list_entry(gpointer data, gpointer user_data)
     g_autofree char *name = x86_cpu_class_get_model_name(cc);
     g_autofree char *desc = g_strdup(cc->model_description);
     g_autofree char *alias_of = x86_cpu_class_get_alias_of(cc);
-    g_autofree char *model_id = x86_cpu_class_get_model_id(cc);
+    g_autofree char *model_id = NULL;
+    bool implicit_version = cc->model && !cc->model->cpudef->versions;
+
+    /* Show the implicit v1 name on the base model's row. */
+    if (implicit_version && !cc->model->is_alias) {
+        return;
+    }
+    model_id = x86_cpu_class_get_model_id(cc);
 
     if (!desc && alias_of) {
         if (cc->model && cc->model->version == CPU_VERSION_AUTO) {
@@ -8174,6 +8181,14 @@ static void x86_cpu_list_entry(gpointer data, gpointer user_data)
     if (cc->model && cc->model->cpudef->deprecation_note) {
         g_autofree char *olddesc = desc;
         desc = g_strdup_printf("%s (deprecated)", olddesc);
+    }
+
+    if (implicit_version) {
+        g_autofree char *pinned =
+            x86_cpu_versioned_model_name(cc->model->cpudef, 1);
+        g_autofree char *olddesc = desc;
+
+        desc = g_strdup_printf("%s; pinned: %s", olddesc, pinned);
     }
 
     qemu_printf("  %-20s  %s\n", name, desc);
