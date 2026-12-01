@@ -8,6 +8,9 @@
 #include "qemu/osdep.h"
 #include "hw/input/intel-8741-device.h"
 #include "qapi/error.h"
+#include "hw/core/loader.h"
+#include "hw/core/qdev-properties.h"
+#include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "system/reset.h"
 
@@ -130,6 +133,43 @@ bool intel_8741_read_keyboard(Intel8741State *s, uint8_t *value)
            s->keyboard_read(s->keyboard_opaque, value);
 }
 
+void intel_8741_run_firmware(Intel8741State *s)
+{
+    if (!s->firmware_loaded || s->firmware_fault) {
+        return;
+    }
+
+    /* Polling firmware must not monopolize the guest I/O thread. */
+    for (unsigned int i = 0; i < 256; i++) {
+        Intel8741StepResult result;
+
+        if (s->core.status & INTEL_8741_OBF) {
+            return;
+        }
+        result = intel_8741_program_step(&s->program, &s->core,
+                                        s->rom, sizeof(s->rom));
+        if (result == INTEL_8741_STEP_HANDSHAKE) {
+            return;
+        }
+        if (result != INTEL_8741_STEP_OK) {
+            s->firmware_fault = true;
+            warn_report("Intel UPI-41 firmware stopped at PC 0x%03x "
+                        "(instruction result %d)", s->program.pc, result);
+            return;
+        }
+    }
+}
+
+static bool intel_8741_firmware_loaded(Object *obj, Error **errp)
+{
+    return INTEL_UPI41(obj)->firmware_loaded;
+}
+
+static bool intel_8741_firmware_fault(Object *obj, Error **errp)
+{
+    return INTEL_UPI41(obj)->firmware_fault;
+}
+
 static bool intel_8741_keyboard_attached(Object *obj, Error **errp)
 {
     return INTEL_UPI41(obj)->keyboard_read != NULL;
@@ -141,10 +181,25 @@ static void intel_8741_reset(DeviceState *dev)
 
     intel_8741_core_reset(&s->core);
     intel_8741_program_reset(&s->program);
+    s->firmware_fault = false;
 }
 
 static void intel_8741_realize(DeviceState *dev, Error **errp)
 {
+    Intel8741State *s = INTEL_UPI41(dev);
+
+    if (s->firmware && *s->firmware) {
+        uint8_t image[INTEL_8741_PROGRAM_SIZE + 1];
+        ssize_t size = load_image_size(s->firmware, image, sizeof(image));
+
+        if (size != INTEL_8741_PROGRAM_SIZE) {
+            error_setg(errp, "Intel UPI-41 firmware '%s' must be a readable "
+                       "1024-byte ROM", s->firmware);
+            return;
+        }
+        memcpy(s->rom, image, sizeof(s->rom));
+        s->firmware_loaded = true;
+    }
     /* An explicitly declared controller may acquire its keyboard later. */
     intel_8741_reset(dev);
     /* Busless controllers are not reached through the system bus. */
@@ -153,8 +208,16 @@ static void intel_8741_realize(DeviceState *dev, Error **errp)
 
 static void intel_8741_unrealize(DeviceState *dev)
 {
+    Intel8741State *s = INTEL_UPI41(dev);
+
     qemu_unregister_resettable(OBJECT(dev));
+    s->firmware_loaded = false;
+    s->firmware_fault = false;
 }
+
+static const Property intel_upi41_properties[] = {
+    DEFINE_PROP_STRING("firmware", Intel8741State, firmware),
+};
 
 static void intel_upi41_class_init(ObjectClass *klass, const void *data)
 {
@@ -162,6 +225,11 @@ static void intel_upi41_class_init(ObjectClass *klass, const void *data)
 
     object_class_property_add_bool(klass, "keyboard-attached",
                                    intel_8741_keyboard_attached, NULL);
+    device_class_set_props(dc, intel_upi41_properties);
+    object_class_property_add_bool(klass, "firmware-loaded",
+                                   intel_8741_firmware_loaded, NULL);
+    object_class_property_add_bool(klass, "firmware-fault",
+                                   intel_8741_firmware_fault, NULL);
     dc->realize = intel_8741_realize;
     dc->unrealize = intel_8741_unrealize;
     device_class_set_legacy_reset(dc, intel_8741_reset);
