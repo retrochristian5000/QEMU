@@ -615,3 +615,20 @@ include intact rather than installing a partial result.
 
 The x86 option-ROM rules track the linker script and checksum generator as
 prerequisites so changes rebuild the affected firmware images and checksums.
+
+Compiler-rt custom compilation
+------------------------------
+
+The pinned LLVM fork registers compiler-generated depfiles for CRT startup
+objects and sanitizer test objects with single-config Ninja and Makefile
+generators. The CRT rule enables GCC-style dependency flags only for GNU
+and GNU-mode Clang-family compilers. Other generators/frontends retain the
+existing explicit dependency path. The compiler's ``-MD``, ``-MF`` and
+``-MQ`` options capture headers, isolate each object's depfile and escape
+its target name. See `CMake DEPFILE <https://cmake.org/cmake/help/v3.20/command/add_custom_command.html>`__
+and `Clang dependency options <https://clang.llvm.org/docs/ClangCommandLineReference.html>`__.
+
+With the LLVM submodule initialized, run the focused incremental fixture::
+
+  python3 scripts/tests/test-compiler-rt-depfiles.py
+
