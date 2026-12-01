@@ -69,10 +69,22 @@ but TCG continues to filter it out. The shared TCG flag paths now handle
 restricted CPL 3 CLI/STI using CR4.VME or CR4.PVI, and 16-bit virtual-8086
 PUSHF/POPF using CR4.VME. Physical IF and IOPL remain unchanged on these
 virtual paths. Pending virtual interrupts and disallowed operand sizes
-retain their architectural faults. Software interrupt redirection via the
-TSS bitmap and virtual-8086 IRET still require implementation and guest
-regression tests before VME can be advertised. No CPU model version or
-migration field is changed by this work.
+retain their architectural faults. A restricted 16-bit virtual-8086
+IRET path is present, but still needs guest-level validation. Software
+interrupt redirection via the TSS bitmap remains unimplemented. The
+generic decoder still rejects restricted INT n before bitmap lookup.
+The original 16-bit x86 translator is not a VME target.
+
+The CPU feature tests distinguish requested VME in filtered-features
+from available VME in feature-words. A reserved-bit MOV to CR4 now
+raises #GP(0) rather than initiating an SVM exit directly. Invalid
+VMRUN state remains a separate SVM validation path.
+
+No CPU model version or migration field is changed. The warning is
+intentional until the full extension is implemented and tested.
 
 Reference: Intel 64 and IA-32 Architectures Software Developer's Manual,
-Volume 3A, 8086 Emulation; Volume 2, CLI, STI, PUSHF and POPF.
+Volume 3B, section 23.3.3 (revision 090), Software Interrupt Handling
+in Virtual-8086 Mode; Volume 2, MOV (control registers), CLI, STI,
+PUSHF, POPF and IRET.
+https://cdrdv2-public.intel.com/874250/253669-090-sdm-vol-3b.pdf
