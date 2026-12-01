@@ -93,6 +93,7 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
 {
     uint16_t next;
     uint8_t op, value;
+    unsigned int sp;
     uint8_t *reg;
     bool command, taken;
 
@@ -146,6 +147,15 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
 
     switch (op) {
     case 0x00: /* NOP */
+        break;
+    case 0x27: /* CLR A */
+        s->acc = 0;
+        break;
+    case 0x37: /* CPL A */
+        s->acc = ~s->acc;
+        break;
+    case 0x47: /* SWAP A */
+        s->acc = (s->acc << 4) | (s->acc >> 4);
         break;
     case 0x22: /* IN A,DBB */
         if (!intel_8741_mcu_read(core, &value, &command)) {
@@ -297,6 +307,26 @@ branch:
         } else {
             next = (next + 1) & PROGRAM_MASK;
         }
+        break;
+    case 0x14: /* CALL page 0 */
+    case 0x34: /* CALL page 1 */
+    case 0x54: /* CALL page 2 */
+    case 0x74: /* CALL page 3 */
+        /* The eight return slots occupy RAM 8 through 23. */
+        sp = s->psw & INTEL_8741_PSW_SP;
+        value = rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        s->ram[8 + 2 * sp] = next;
+        s->ram[9 + 2 * sp] = (next >> 8) |
+                             (intel_8741_program_psw(s, core) & 0xf0);
+        s->psw = (s->psw & ~INTEL_8741_PSW_SP) | ((sp + 1) & 7);
+        next = ((op & 0x60) << 3) | value;
+        break;
+    case 0x83: /* RET: do not restore the saved PSW high nibble */
+        sp = (s->psw - 1) & INTEL_8741_PSW_SP;
+        s->psw = (s->psw & ~INTEL_8741_PSW_SP) | sp;
+        next = (s->ram[8 + 2 * sp] |
+                (s->ram[9 + 2 * sp] << 8)) & PROGRAM_MASK;
         break;
     case 0x04: /* JMP page 0 */
     case 0x24: /* JMP page 1 */
