@@ -23,7 +23,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-NINJA_BOOTSTRAP_SCHEMA='6'
+NINJA_BOOTSTRAP_SCHEMA='7'
 
 
 def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
@@ -543,12 +543,14 @@ def bootstrap_environment(
         common_flags = ' '.join(flags)
         bootstrap_env['SDKROOT'] = sdkroot
         bootstrap_env['CXXFLAGS'] = common_flags
-        link_flags = common_flags
+        # Ninja's configure.py already forwards CXXFLAGS to the C++ linker.
+        # Keep only additional link options here, not a second SDK/arch pair.
+        link_flags = ''
         if platform.system() == 'Darwin':
             # Ninja is a build helper, not a QEMU deliverable. Optimize and
             # dead-strip the helper itself without leaking these flags into
             # QEMU, firmware, or cross-toolchain link commands.
-            link_flags += ' -Wl,-O2 -Wl,-dead_strip'
+            link_flags = '-Wl,-O2 -Wl,-dead_strip'
         bootstrap_env['LDFLAGS'] = link_flags
     if os.environ.get('AR_FOR_BUILD'):
         native_ar = resolve_build_archiver(os.environ['AR_FOR_BUILD'])

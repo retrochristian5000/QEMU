@@ -6285,6 +6285,12 @@ The Ninja README also documents optional read-only ``od`` inspection of
 binary ``.ninja_deps`` headers and initial records before Ninja's recovery
 can remove or truncate malformed logs. This uses an available host utility
 and introduces no automatic bootstrap or runtime dependency.
+The Python Ninja generator uses ``CPPFLAGS`` for compilation only and
+``CXXFLAGS`` for compilation and C++ driver linking; ``CFLAGS`` is a legacy
+fallback only when ``CXXFLAGS`` is unset. The managed macOS bootstrap supplies
+SDK and architecture in ``CXXFLAGS`` once and keeps only extra linker options
+in ``LDFLAGS``. Explicit repeated flags retain their ordering; there is no
+blanket token deduplication. The Ninja cache schema is advanced for this change.
 
 Optional media provider acquisition
 -----------------------------------

@@ -6,6 +6,9 @@ from __future__ import annotations
 import importlib.util
 import os
 import pathlib
+import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -120,6 +123,8 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
             os.environ,
             {
                 'CXX': '/tmp/target-clang++',
+                'CFLAGS': '-DWRONG_C',
+                'CPPFLAGS': '-DWRONG_CPP',
                 'CXXFLAGS': '--target=aarch64-apple-darwin',
                 'LDFLAGS': '--target=aarch64-apple-darwin',
                 'SDKROOT': '/wrong-sdk',
@@ -139,12 +144,46 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
         )
         self.assertEqual(
             env['LDFLAGS'],
-            '-arch arm64e -isysroot /SDKs/MacOSX.sdk -Wl,-O2 -Wl,-dead_strip',
+            '-Wl,-O2 -Wl,-dead_strip',
         )
         self.assertEqual(env['AR'], '/usr/bin/ar')
         self.assertNotIn('--target=aarch64-apple-darwin', env['CXXFLAGS'])
         self.assertNotIn('--target=aarch64-apple-darwin', env['LDFLAGS'])
         self.assertNotIn('-Wl,-dead_strip', env['CXXFLAGS'])
+        self.assertNotIn('CFLAGS', env)
+        self.assertNotIn('CPPFLAGS', env)
+        driver_flags = shlex.split(env['CXXFLAGS']) + shlex.split(env['LDFLAGS'])
+        self.assertEqual(driver_flags.count('-arch'), 1)
+        self.assertEqual(driver_flags.count('-isysroot'), 1)
+
+    def test_ninja_configure_flag_channels(self):
+        configure = ROOT / 'toolchains/ninja-builder/configure.py'
+        if not configure.is_file():
+            self.skipTest('pinned Ninja source is not initialized')
+        for cxxflags in (None, '', '-DWHPCXX -DREPEATED -DREPEATED'):
+            with self.subTest(cxxflags=cxxflags), tempfile.TemporaryDirectory() as tmp:
+                env = os.environ.copy()
+                for key in ('CFLAGS', 'CPPFLAGS', 'CXXFLAGS', 'LDFLAGS',
+                            'GTEST_SOURCE_DIR'):
+                    env.pop(key, None)
+                env.update(CFLAGS='-DWHPC', CPPFLAGS='-DWHPCPP',
+                           LDFLAGS='-Wl,--as-needed')
+                if cxxflags is not None:
+                    env['CXXFLAGS'] = cxxflags
+                subprocess.run([sys.executable, str(configure), '--platform=linux',
+                                '--host=linux'], cwd=tmp, env=env, check=True,
+                               capture_output=True, text=True)
+                lines = (pathlib.Path(tmp) / 'build.ninja').read_text().splitlines()
+                compile_flags = next(line for line in lines if line.startswith('cflags = ')).split()
+                link_flags = next(line for line in lines if line.startswith('ldflags = ')).split()
+                self.assertEqual(compile_flags.count('-DWHPCPP'), 1)
+                self.assertNotIn('-DWHPCPP', link_flags)
+                for flags in (compile_flags, link_flags):
+                    self.assertEqual(flags.count('-DWHPC'), int(cxxflags is None))
+                    self.assertEqual(flags.count('-DWHPCXX'), int(bool(cxxflags)))
+                    self.assertEqual(flags.count('-DREPEATED'), 2 if cxxflags else 0)
+                self.assertNotIn('-Wl,--as-needed', compile_flags)
+                self.assertEqual(link_flags.count('-Wl,--as-needed'), 1)
 
     def test_marker_records_selected_macos_architecture(self):
         mod = load_bootstrap_module()
