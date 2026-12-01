@@ -682,6 +682,8 @@ static void test_att_kbd301_io(void)
                      "-device att-kbd301,id=kbd,io=on");
     g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                       "irq1-connected"));
+    g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                     "host-input-enabled"));
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
     g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_qmp_assert_success(qts, "{'execute':'cont'}");
@@ -725,6 +727,8 @@ static void test_att_kbd301_io(void)
                      "-device att-kbd301,id=kbd,controller-id=upi,io=on");
     g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                       "irq1-connected"));
+    g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                     "host-input-enabled"));
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
     qtest_system_reset(qts);
@@ -786,6 +790,8 @@ static void test_att_kbd302_io(void)
                      "-device att-kbd302,id=kbd,io=on");
     g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                       "irq1-connected"));
+    g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                     "host-input-enabled"));
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
     g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_outb(qts, 0x64, 0x37);
@@ -803,6 +809,8 @@ static void test_att_kbd302_io(void)
                      "-device att-kbd302,id=kbd,controller-id=upi,io=on");
     g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                       "irq1-connected"));
+    g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                     "host-input-enabled"));
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
     qtest_system_reset(qts);
@@ -988,6 +996,8 @@ static void test_att_keyboard_firmware(void)
                           i == 0 ? quoted : quoted_name, cases[i].keyboard);
         g_assert_true(qtest_qom_get_bool(qts, path, "firmware-loaded"));
         g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                          "host-input-enabled"));
         g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
         qtest_outb(qts, 0x64, 0x37);
         g_assert_cmphex(qtest_inb(qts, 0x64), ==, 1);
@@ -1009,6 +1019,8 @@ static void test_att_keyboard_firmware(void)
                           common_args, quoted_dir, cases[i].keyboard,
                           i == 0 ? quoted : quoted_name);
         g_assert_true(qtest_qom_get_bool(qts, private_path, "firmware-loaded"));
+        g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                          "host-input-enabled"));
         qtest_outb(qts, 0x64, 0x37);
         g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x38);
         qtest_system_reset(qts);
