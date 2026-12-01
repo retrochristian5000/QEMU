@@ -6265,6 +6265,19 @@ The explicit lane re-enters configure to validate its cached provider;
 matching artifacts may be reused. The audio backend still needs a reachable
 PulseAudio server when actually selected at runtime.
 
+Ninja browse generator alternatives
+----------------------------------
+
+The Ninja fork generates its optional browse header using Python's standard
+library in the Python bootstrap, or CMake's native file and string operations
+in the CMake build. Neither generator requires the external od or sed tools,
+and header generation no longer invokes inline.sh. CMake probes fork and pipe
+with the already-selected C++ compiler rather than a separate C compiler.
+The browse tool itself still requires Python at runtime and supported process
+APIs; core Ninja execution does not. Retain the checked-in lexer and depfile
+parser fallback when re2c is unavailable. GoogleTest and the test-specific
+thread dependency remain separate from the normal binary bootstrap.
+
 Optional media provider acquisition
 -----------------------------------
 
