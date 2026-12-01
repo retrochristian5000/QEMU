@@ -1,5 +1,23 @@
 .. include:: ../cpu-models-x86.rst.inc
 
+CPU model revisions
+-------------------
+
+The fork lists CPU models without explicit revision tables once in
+``-cpu help``, with the pinned ``-v1`` name on the same line. The pinned
+name remains accepted by the command line and reported by
+``query-cpu-definitions``. Unversioned names retain their existing machine
+compatibility policy.
+
+A CPU model revision is a compatibility snapshot, not a new physical
+processor. Do not introduce a new revision for implementation fixes that
+leave the guest-visible CPU contract unchanged. Keep genuine hardware
+variants distinct, and retain existing snapshots where changing the
+guest-visible contract would affect compatibility. See the upstream
+migration compatibility documentation at
+https://www.qemu.org/docs/master/devel/migration/compatibility.html .
+
+
 Legacy Pentium profiles
 -----------------------
 
