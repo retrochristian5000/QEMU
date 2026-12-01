@@ -574,6 +574,8 @@ meson_options=
 # Track the effective FDT selection from the actual configure arguments.
 # WHP menuconfig is only one caller; direct configure also accepts -Dfdt.
 fdt_provider=auto
+gtk_feature=auto
+pa_feature=auto
 meson_option_add() {
   local arg
   for arg; do
@@ -652,6 +654,15 @@ for opt do
   ;;
   --enable-fdt=*) fdt_provider="$optarg"
                   meson_option_parse "$opt" "$optarg"
+  ;;
+  --enable-gtk|--disable-gtk|--enable-pa|--disable-pa)
+    case "$opt" in
+      --enable-gtk) gtk_feature=enabled ;;
+      --disable-gtk) gtk_feature=disabled ;;
+      --enable-pa) pa_feature=enabled ;;
+      --disable-pa) pa_feature=disabled ;;
+    esac
+    meson_option_parse "$opt" "$optarg"
   ;;
   --disable-docs) docs=disabled
   ;;
@@ -769,6 +780,10 @@ for opt do
   --*) meson_option_parse "$opt" "$optarg"
   ;;
   # Pass through -Dxxxx options to meson
+  -Dgtk=*) gtk_feature="$optarg"; meson_option_add "$opt"
+  ;;
+  -Dpa=*) pa_feature="$optarg"; meson_option_add "$opt"
+  ;;
   -Dfdt=*) fdt_provider="$optarg"
            meson_option_add "$opt"
   ;;
@@ -1946,12 +1961,12 @@ if test "$skip_meson" = no; then
   whp_pulse_policy="${BOOTSTRAP_PULSEAUDIO:-0}"
   for whp_consumer_policy in "$whp_gtk_policy" "$whp_pulse_policy"; do
     case "$whp_consumer_policy" in
-      0|n) ;;
+      0|n|auto) ;;
       1|y)
         test "$host_os" = darwin || error_exit "Managed GTK/PulseAudio requires macOS"
         test "$whp_glib_policy" = 1 || error_exit "Managed GTK/PulseAudio requires BOOTSTRAP_GLIB=1"
         ;;
-      *) error_exit "BOOTSTRAP_GTK and BOOTSTRAP_PULSEAUDIO must be 0 or 1" ;;
+      *) error_exit "BOOTSTRAP_GTK and BOOTSTRAP_PULSEAUDIO must be 0, 1, or auto" ;;
     esac
   done
   # Opt-in: install managed runtime dependencies at their final private
@@ -1989,6 +2004,21 @@ if test "$skip_meson" = no; then
       --consumer-ldflags="$EXTRA_LDFLAGS") || error_exit "Managed GLib preparation failed"
   fi
 
+  # Auto follows the validated GLib provider, but only for explicitly
+  # enabled features. Never bootstrap optional consumers speculatively.
+  whp_resolve_consumer_policy() {
+    if test "$1" != auto; then
+      printf '%s\n' "$1"
+    elif test "$host_os" = darwin && test -n "$whp_glib_prefix" &&
+         test "$2" = enabled; then
+      printf '1\n'
+    else
+      printf '0\n'
+    fi
+  }
+  whp_gtk_policy=$(whp_resolve_consumer_policy "$whp_gtk_policy" "$gtk_feature")
+  whp_pulse_policy=$(whp_resolve_consumer_policy "$whp_pulse_policy" "$pa_feature")
+
   # Resolve all requested consumer inputs before spending CPU on either
   # library. GTK and PulseAudio are siblings, not dependencies of each other.
   whp_glib_consumer() {
@@ -2011,7 +2041,7 @@ if test "$skip_meson" = no; then
 
   # GTK is a consumer, never a prerequisite of GLib.
   whp_gtk_prefix=
-  case "${BOOTSTRAP_GTK:-0}" in
+  case "$whp_gtk_policy" in
     0|n) ;;
     1|y)
       test "$host_os" = darwin || error_exit "Managed GTK requires macOS"
@@ -2024,7 +2054,7 @@ if test "$skip_meson" = no; then
 
   # PulseAudio's GLib main-loop adapter is a consumer of this provider.
   whp_pulse_prefix=
-  case "${BOOTSTRAP_PULSEAUDIO:-0}" in
+  case "$whp_pulse_policy" in
     0|n) ;;
     1|y)
       test "$host_os" = darwin || error_exit "Managed PulseAudio currently requires macOS"
