@@ -510,6 +510,41 @@ case "$WHP_HOST_OS" in
         ;;
 esac
 
+# Read only known Python bootstrap settings before Python can load the
+# full menu configuration. The file is data, never sourced as shell code.
+whp_config_python_setting()
+{
+    [ -f "$WHP_USER_CONFIG" ] || return 1
+    python_config_value=
+    while IFS= read -r python_config_line || [ -n "$python_config_line" ]; do
+        case "$python_config_line" in
+            *=*)
+                python_config_key=${python_config_line%%=*}
+                python_config_key=${python_config_key#"${python_config_key%%[![:space:]]*}"}
+                python_config_key=${python_config_key%"${python_config_key##*[![:space:]]}"}
+                if [ "$python_config_key" = "$1" ]; then
+                    python_config_value=${python_config_line#*=}
+                    python_config_value=${python_config_value#"${python_config_value%%[![:space:]]*}"}
+                    python_config_value=${python_config_value%"${python_config_value##*[![:space:]]}"}
+                fi
+                ;;
+        esac
+    done < "$WHP_USER_CONFIG"
+    [ -n "$python_config_value" ] || return 1
+    printf '%s\n' "$python_config_value"
+}
+
+WHP_PYTHON_JOBS="${WHP_PYTHON_JOBS-$(whp_config_python_setting WHP_PYTHON_JOBS || printf 'auto\n')}"
+export WHP_PYTHON_JOBS
+WHP_PYTHON_COMPILEALL_JOBS="${WHP_PYTHON_COMPILEALL_JOBS-$(whp_config_python_setting WHP_PYTHON_COMPILEALL_JOBS || printf 'auto\n')}"
+export WHP_PYTHON_COMPILEALL_JOBS
+WHP_PYTHON_TEST_MODULES="${WHP_PYTHON_TEST_MODULES-$(whp_config_python_setting WHP_PYTHON_TEST_MODULES || printf 'auto\n')}"
+export WHP_PYTHON_TEST_MODULES
+WHP_PYTHON_ALLOCATOR="${WHP_PYTHON_ALLOCATOR-$(whp_config_python_setting WHP_PYTHON_ALLOCATOR || printf 'default\n')}"
+export WHP_PYTHON_ALLOCATOR
+WHP_PYTHON_DARWIN_ARCH="${WHP_PYTHON_DARWIN_ARCH-$(whp_config_python_setting WHP_PYTHON_DARWIN_ARCH || printf 'native\n')}"
+export WHP_PYTHON_DARWIN_ARCH
+
 # Explicit PYTHON remains authoritative. Otherwise BOOTSTRAP_PYTHON follows the
 # same auto/force/disable policy as the other WHP-managed dependencies:
 # auto uses a usable host Python and falls back to the pinned fork, 1 forces
