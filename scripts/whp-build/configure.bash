@@ -770,8 +770,9 @@ fi
         cksum < "$WHP_LIBISOFS_PREFIX/.whp-libisofs-bootstrap" || return 1
     fi
     printf 'WHP_LIBRARY_LINK_POLICY=shared-default-v1\n'
-    printf 'PKG_CONFIG_PATH_FOR_BUILD=%s\n' "${PKG_CONFIG_PATH_FOR_BUILD:-}"
-    printf 'PKG_CONFIG_LIBDIR=%s\n' "${PKG_CONFIG_LIBDIR:-}"
+    printf 'PKG_CONFIG_PATH_FOR_BUILD=%s\n' "${PKG_CONFIG_PATH_FOR_BUILD-<unset>}"
+    printf 'PKG_CONFIG_LIBDIR=%s\n' "${PKG_CONFIG_LIBDIR-<unset>}"
+    printf 'PKG_CONFIG_SYSROOT_DIR=%s\n' "${PKG_CONFIG_SYSROOT_DIR-<unset>}"
     printf 'CMAKE_PREFIX_PATH=%s\n' "${CMAKE_PREFIX_PATH:-}"
     printf 'WHP_REAL_PKG_CONFIG=%s\n' "${WHP_REAL_PKG_CONFIG:-}"
     printf 'WHP_MACOS_DEPENDENCY_PROVIDER=%s\n' "${WHP_MACOS_DEPENDENCY_PROVIDER:-}"
