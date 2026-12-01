@@ -86,6 +86,34 @@ static void intel_8741_add(Intel8741Program *s, uint8_t value, bool with_carry)
     s->acc = sum;
 }
 
+static void intel_8741_timer_increment(Intel8741Program *s)
+{
+    if (++s->timer == 0) {
+        s->timer_flag = true;
+    }
+}
+
+/*
+ * Advance the timer for completed machine cycles. The polling interpreter
+ * has no independent oscillator. In counter mode the supplied T1 level
+ * is constant throughout an instruction, so sample it once per step.
+ */
+static void intel_8741_timer_advance(Intel8741Program *s, unsigned int cycles)
+{
+    if (s->timer_mode == INTEL_8741_TIMER_RUNNING) {
+        s->timer_prescaler += cycles;
+        if (s->timer_prescaler >= 32) {
+            s->timer_prescaler -= 32;
+            intel_8741_timer_increment(s);
+        }
+    } else if (s->timer_mode == INTEL_8741_COUNTER_RUNNING) {
+        if (s->counter_t1 && !s->test_input[1]) {
+            intel_8741_timer_increment(s);
+        }
+        s->counter_t1 = s->test_input[1];
+    }
+}
+
 /*
  * Machine cycles for the implemented original UPI-41 subset.
  * Intel manual 9800255D, Appendix A, instruction summary.
@@ -103,6 +131,7 @@ static unsigned int intel_8741_instruction_cycles(uint8_t op)
     case 0x09: case 0x0a:             /* IN A,Pp */
     case 0x39: case 0x3a:             /* OUTL Pp,A */
     case 0x89: case 0x8a: case 0x99: case 0x9a: /* Port masks */
+    case 0x16:                        /* JTF */
     case 0xc6: case 0x96: case 0xe6: case 0xf6:
     case 0xb6: case 0x76: case 0x26: case 0x36:
     case 0x46: case 0x56: case 0x86: case 0xd6: /* Conditional jumps */
@@ -122,7 +151,7 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
 {
     uint16_t next;
     uint8_t op, value;
-    unsigned int sp;
+    unsigned int sp, cycles;
     uint8_t *reg;
     bool command, taken;
 
@@ -132,6 +161,7 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     }
 
     op = rom[s->pc];
+    cycles = intel_8741_instruction_cycles(op);
     next = (s->pc + 1) & PROGRAM_MASK;
 
     /* Contiguous register opcode groups all address the active bank. */
@@ -307,6 +337,18 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0x71: /* ADDC A,@R1 */
         intel_8741_add(s, *intel_8741_indirect(s, op & 1), (op & 0x10) != 0);
         break;
+    case 0x42: /* MOV A,T */
+    case 0x62: /* MOV T,A */
+    case 0x45: /* STRT CNT */
+    case 0x55: /* STRT T */
+    case 0x65: /* STOP TCNT */
+        /* Apply timer register changes after accounting for this cycle. */
+        break;
+    case 0x16: /* JTF */
+        intel_8741_timer_advance(s, cycles);
+        taken = s->timer_flag;
+        s->timer_flag = false;
+        goto branch;
     case 0xc6: /* JZ */
     case 0x96: /* JNZ */
         taken = (s->acc == 0) == (op == 0xc6);
@@ -368,7 +410,34 @@ branch:
     }
 
 complete:
+    if (op != 0x16) {
+        intel_8741_timer_advance(s, cycles);
+    }
+
+    switch (op) {
+    case 0x42:
+        s->acc = s->timer;
+        break;
+    case 0x62:
+        s->timer = s->acc;
+        break;
+    case 0x45:
+        if (s->timer_mode != INTEL_8741_COUNTER_RUNNING) {
+            s->counter_t1 = s->test_input[1];
+        }
+        s->timer_mode = INTEL_8741_COUNTER_RUNNING;
+        break;
+    case 0x55:
+        s->timer_prescaler = 0;
+        s->timer_mode = INTEL_8741_TIMER_RUNNING;
+        break;
+    case 0x65:
+        s->timer_mode = INTEL_8741_TIMER_STOPPED;
+        break;
+    default:
+        break;
+    }
     s->pc = next;
-    s->cycles += intel_8741_instruction_cycles(op);
+    s->cycles += cycles;
     return INTEL_8741_STEP_OK;
 }

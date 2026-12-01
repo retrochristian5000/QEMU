@@ -16,6 +16,12 @@
 #define INTEL_8741_PSW_FIXED 0x08
 #define INTEL_8741_PSW_SP 0x07
 
+typedef enum Intel8741TimerMode {
+    INTEL_8741_TIMER_STOPPED,
+    INTEL_8741_TIMER_RUNNING,
+    INTEL_8741_COUNTER_RUNNING,
+} Intel8741TimerMode;
+
 typedef struct Intel8741Program {
     uint16_t pc;
     uint8_t acc;
@@ -27,6 +33,11 @@ typedef struct Intel8741Program {
     uint8_t port_latch[2];
     uint8_t port_input[2];
     bool test_input[2];
+    Intel8741TimerMode timer_mode;
+    uint8_t timer;
+    uint8_t timer_prescaler;
+    bool timer_flag;
+    bool counter_t1;
 } Intel8741Program;
 
 typedef enum Intel8741StepResult {
@@ -51,9 +62,10 @@ uint8_t intel_8741_program_psw(const Intel8741Program *s,
  * Execute at most one instruction from a complete 1 KiB ROM.
  * A failed or handshake-blocked step does not advance PC or cycles,
  * or modify accumulator or DBB.
- * P1/P2 and T0/T1 model static pin levels, not serial timing. CALL
- * and RET use the RAM-backed stack. Timer, interrupt (including RETR)
- * and expander instructions remain unimplemented.
+ * P1/P2 and T0/T1 model static pin levels, not serial timing. The timer
+ * advances on completed instruction cycles; the counter samples T1 at
+ * instruction boundaries. CALL and RET use the RAM-backed stack.
+ * Interrupt (including RETR) and expander instructions remain unimplemented.
  */
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
                                            Intel8741Core *core,

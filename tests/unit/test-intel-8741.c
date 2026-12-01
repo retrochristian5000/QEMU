@@ -524,6 +524,111 @@ static void test_program_cycles(void)
     g_assert_cmpuint(cpu.cycles, ==, 0);
 }
 
+static void test_program_timer(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        0x23, 0xff, /* MOV A,#ffh */
+        0x62,       /* MOV T,A */
+        0x55,       /* STRT T */
+        [0x40] = 0x16, 0x50, /* JTF 50h */
+        0x16, 0x50,         /* JTF again */
+        [0x50] = 0x42,      /* MOV A,T */
+        0x65,               /* STOP TCNT */
+        0x55,               /* STRT T */
+        0x22,               /* IN A,DBB (blocked) */
+        0x01,               /* Undefined */
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+
+    intel_8741_core_reset(&core);
+    intel_8741_program_reset(&cpu);
+    for (unsigned int i = 0; i < 3; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    g_assert_cmphex(cpu.timer, ==, 0xff);
+    g_assert_cmpuint(cpu.timer_prescaler, ==, 0);
+    for (unsigned int i = 0; i < 31; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    g_assert_cmphex(cpu.timer, ==, 0xff);
+    g_assert_false(cpu.timer_flag);
+    cpu.pc = 0x40;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.pc, ==, 0x50);
+    g_assert_cmphex(cpu.timer, ==, 0);
+    g_assert_false(cpu.timer_flag);
+    g_assert_cmpuint(cpu.timer_prescaler, ==, 1);
+    cpu.pc = 0x42;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.pc, ==, 0x44);
+    cpu.pc = 0x50;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.acc, ==, 0);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmpint(cpu.timer_mode, ==, INTEL_8741_TIMER_STOPPED);
+    cpu.pc = 4;
+    for (unsigned int i = 0; i < 32; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    g_assert_cmphex(cpu.timer, ==, 0);
+    cpu.pc = 0x52;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmpuint(cpu.timer_prescaler, ==, 0);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_HANDSHAKE);
+    g_assert_cmpuint(cpu.timer_prescaler, ==, 0);
+    cpu.pc = 0x54;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_UNSUPPORTED);
+    g_assert_cmpuint(cpu.timer_prescaler, ==, 0);
+    intel_8741_program_reset(&cpu);
+    g_assert_cmpint(cpu.timer_mode, ==, INTEL_8741_TIMER_STOPPED);
+    g_assert_false(cpu.timer_flag);
+}
+
+static void test_program_counter(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        0x45, 0x00, 0x00, 0x00, 0x00, 0x65, 0x00,
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+    static const bool levels[] = { false, false, true, false };
+    static const uint8_t expected[] = { 0xff, 0xff, 0xff, 0 };
+
+    intel_8741_core_reset(&core);
+    intel_8741_program_reset(&cpu);
+    cpu.timer = 0xfe;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    for (unsigned int i = 0; i < ARRAY_SIZE(levels); i++) {
+        intel_8741_program_set_test_input(&cpu, 1, levels[i]);
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+        g_assert_cmphex(cpu.timer, ==, expected[i]);
+    }
+    g_assert_true(cpu.timer_flag);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    intel_8741_program_set_test_input(&cpu, 1, true);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    intel_8741_program_set_test_input(&cpu, 1, false);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.timer, ==, 0);
+    g_assert_true(cpu.timer_flag);
+}
+
 static void test_program_test_pins(void)
 {
     static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
@@ -568,5 +673,7 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-ports", test_program_ports);
     g_test_add_func("/intel-8741/program-test-pins", test_program_test_pins);
     g_test_add_func("/intel-8741/program-cycles", test_program_cycles);
+    g_test_add_func("/intel-8741/program-timer", test_program_timer);
+    g_test_add_func("/intel-8741/program-counter", test_program_counter);
     return g_test_run();
 }

@@ -86,7 +86,7 @@ and does not implement the AT&T command protocol.
 ROM mode owns DBB transfers exclusively: the provisional host scan-code
 injection is disabled because serial pins and keyboard timing are not
 implemented. This is not cycle-accurate execution; no independent MCU
-clock, timer, interrupt or full instruction set is implemented. The
+clock, interrupt delivery or full instruction set is implemented. The
 firmware warning remains appropriate. Both keyboard models expose a
 read-only `host-input-enabled` property, true only when the host input
 handler is registered. The synthetic ROM test checks this is false;
@@ -122,13 +122,20 @@ Controller-to-keyboard transfers change data on rising edges and
 sample it on falling edges. Keyboard-to-controller transfers use
 the opposite edge convention. Do not substitute PS/2 framing.
 
+The polling interpreter now counts completed machine cycles and implements
+MOV A,T, MOV T,A, STRT T, STRT CNT, STOP TCNT and JTF. The internal
+8-bit timer advances every 32 completed cycles; the event counter samples
+T1 falling transitions at instruction boundaries. Overflow latches the
+pollable timer flag. Interrupt delivery and virtual-time scheduling are
+not implemented. This does not yet supply keyboard serial input.
+
 Remaining implementation dependencies, in order:
 
 1. Verify the exact controller variant, ROM identity and schematic
    pin assignments before wiring P1/P2 or T0/T1.
-2. Account for individual MCU instruction cycles, implement the timer
-   and counter, interrupt entry/return, and schedule bounded
-   execution on virtual time, independently of host register polling.
+2. Implement interrupt entry/return and schedule bounded execution on
+   virtual time, independently of host register polling. Refine timer
+   and counter sampling with that clock.
 3. Implement keyboard-side serial direction arbitration, bit order,
    clock edges and reset. Keep the 301 and 302 scan maps distinct.
 4. Test an isolated synthetic firmware transaction with virtual clock
