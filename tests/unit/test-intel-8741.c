@@ -274,6 +274,54 @@ static void test_program_add(void)
     }
 }
 
+static void test_program_startup(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        [0] = 0x34, 0x20, /* CALL 120h */
+        0x47,             /* SWAP A */
+        [0x120] = 0x27,   /* CLR A */
+        0x37,             /* CPL A */
+        0x54, 0x40,       /* CALL 240h */
+        0x83,             /* RET */
+        [0x240] = 0x23, 0x12, /* MOV A,#12h */
+        0x97,                 /* CLR C */
+        0x85,                 /* CLR F0 */
+        0x83,                 /* RET */
+        [0x3ff] = 0x14,       /* CALL with operand wrapping to address 0 */
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+    static const uint16_t pcs[] = {
+        0x120, 0x121, 0x122, 0x240, 0x242, 0x243, 0x244, 0x124, 2, 3,
+    };
+
+    intel_8741_core_reset(&core);
+    intel_8741_program_reset(&cpu);
+    cpu.psw = INTEL_8741_PSW_C | INTEL_8741_PSW_AC | INTEL_8741_PSW_BS;
+    intel_8741_mcu_set_f0(&core, true);
+    for (unsigned int i = 0; i < ARRAY_SIZE(pcs); i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                        sizeof(rom)), ==, INTEL_8741_STEP_OK);
+        g_assert_cmpuint(cpu.pc, ==, pcs[i]);
+    }
+    g_assert_cmphex(cpu.ram[8], ==, 2);
+    g_assert_cmphex(cpu.ram[9], ==, 0xf0);
+    g_assert_cmphex(cpu.ram[10], ==, 0x24);
+    g_assert_cmphex(cpu.ram[11], ==, 0xf1);
+    g_assert_cmphex(cpu.acc, ==, 0x21);
+    g_assert_cmphex(cpu.psw, ==, INTEL_8741_PSW_AC | INTEL_8741_PSW_BS);
+    g_assert_false(core.status & INTEL_8741_F0);
+
+    cpu.pc = 0x3ff;
+    cpu.psw |= 7;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                    sizeof(rom)), ==, INTEL_8741_STEP_OK);
+    g_assert_cmpuint(cpu.pc, ==, 0x34);
+    g_assert_cmphex(cpu.ram[22], ==, 1);
+    g_assert_cmphex(cpu.ram[23], ==, 0x50);
+    g_assert_cmpuint(cpu.psw & INTEL_8741_PSW_SP, ==, 0);
+}
+
 static void test_program_rotate(void)
 {
     static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
@@ -469,6 +517,7 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-registers", test_program_registers);
     g_test_add_func("/intel-8741/program-psw", test_program_psw);
     g_test_add_func("/intel-8741/program-add", test_program_add);
+    g_test_add_func("/intel-8741/program-startup", test_program_startup);
     g_test_add_func("/intel-8741/program-rotate", test_program_rotate);
     g_test_add_func("/intel-8741/program-branches", test_program_branches);
     g_test_add_func("/intel-8741/program-ports", test_program_ports);
