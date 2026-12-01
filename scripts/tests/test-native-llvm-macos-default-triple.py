@@ -21,6 +21,8 @@ assert 'host_product_version="$(macos_system_product_version)"' in s
 block = s.split('# WHP_NATIVE_LLVM_TRIPLE_SELECTION_BEGIN\n', 1)[1].split(
     '# WHP_NATIVE_LLVM_TRIPLE_SELECTION_END', 1)[0]
 assert 'macos_native_triple' in block
+assert block.count('macos_upgrade_native_llvm_triple') == 2
+assert '"$llvm_host_triple" != "$llvm_cxx_target_triple"' in block
 assert 'llvm_default_target_triple="$llvm_host_triple"' in block
 
 abi_helpers = (root / 'scripts/whp-build/macos-target-abi.bash').read_text()
@@ -66,6 +68,9 @@ for arch, version in (('arm64', '10.15'), ('arm64e', 'invalid'),
 for host_os, arch, version, seed, wanted in [
     ("macos", "arm64", "26.0", "aarch64-apple-darwin25.0.0", "aarch64-apple-macosx26.0"),
     ("macos", "arm64", "15.6", "aarch64-apple-darwin24.6", "aarch64-apple-macosx15.6"),
+    ("macos", "arm64", "27.2", "arm64-apple-darwin27.3.0", "aarch64-apple-macosx27.2"),
+    ("macos", "aarch64", "27.2", "arm64-apple-macosx26.0", "aarch64-apple-macosx27.2"),
+    ("macos", "arm64e", "27.2", "arm64-apple-darwin27.3.0", "arm64e-apple-macosx27.2"),
     ("macos", "arm64e", "27.2", "aarch64-apple-darwin27.2.0", "arm64e-apple-macosx27.2"),
     ("macos", "arm64e", "26.3", "arm64e-apple-darwin25.2.0", "arm64e-apple-macosx26.3"),
     ("macos", "x86_64", "13.7", "x86_64-apple-darwin22", "x86_64-apple-macosx13.7"),
@@ -76,6 +81,7 @@ for host_os, arch, version, seed, wanted in [
         f'host_product_version=27.4.1\ndeployment_target={version!r}\n'
         f'darwin_cmake_arch={arch!r}\n'
         f'bootstrap_cc_target_canonical={seed!r}\n'
+        f'bootstrap_cxx_target_canonical={seed!r}\n'
     )
     result = subprocess.run(["bash", "-c", 'set -eu\n' + abi_helpers + setup +
                              block + '\nprintf "%s|%s\\n" "$llvm_host_triple" '
@@ -87,6 +93,40 @@ for host_os, arch, version, seed, wanted in [
         system_arch = "aarch64" if arch.startswith("arm64") else arch
         assert f"WHP native LLVM system triple: {system_arch}-apple-macosx27.4.1" in result.stderr
         assert f"WHP native LLVM deployment triple: {wanted}" in result.stderr
+
+# Exercise both seed spellings through the actual handoff, including different
+# default versions. The selected effective ABI, not the seed spelling, wins.
+for c_seed, cxx_seed, selected, expected in (
+    ("aarch64-apple-darwin27.3", "arm64-apple-macosx26.0", "arm64",
+     "aarch64-apple-macosx27.2"),
+    ("arm64-apple-darwin27.3", "aarch64-apple-macosx26.0", "arm64e",
+     "arm64e-apple-macosx27.2"),
+    ("arm64-apple-darwin27.3", "arm64e-apple-macosx27.0", "arm64e",
+     "arm64e-apple-macosx27.2"),
+    ("arm64e-apple-darwin27.3", "arm64-apple-macosx27.0", "arm64", None),
+    ("arm64-apple-darwin27.3", "arm64e-apple-macosx27.0", "arm64", None),
+    ("arm64-apple-darwin27.3", "arm64-unknown-darwin27.0", "arm64e", None),
+    ("arm64-apple-darwin27.3", "arm64-apple-ios27.0", "arm64e", None),
+    ("arm64-apple-darwin27.3", "aarch64_32-apple-darwin27.0", "arm64e", None),
+    ("arm64-apple-darwin27.3", "arm64ec-apple-darwin27.0", "arm64e", None),
+    ("arm64-apple-darwin27.3", "arm64e.x1-apple-darwin27.0", "arm64e", None),
+):
+    setup = (
+        "host_os=macos\nhost_tag=aarch64\nhost_product_version=27.3\n"
+        "deployment_target=27.2\n"
+        f"darwin_cmake_arch={shlex.quote(selected)}\n"
+        f"bootstrap_cc_target_canonical={shlex.quote(c_seed)}\n"
+        f"bootstrap_cxx_target_canonical={shlex.quote(cxx_seed)}\n"
+    )
+    result = subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + abi_helpers + setup + block
+         + '\nprintf "%s\\n" "$llvm_default_target_triple"'],
+        capture_output=True, text=True)
+    if expected is None:
+        assert result.returncode != 0, (c_seed, cxx_seed, selected)
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == expected, result.stdout
 
 # Never rewrite untrusted or non-Apple Darwin triples to Apple macOS.
 for bad_seed, selected, version in [

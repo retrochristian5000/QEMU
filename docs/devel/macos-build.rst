@@ -96,6 +96,13 @@ The native LLVM bootstrap allows native seed Clang to report a Darwin kernel
 triple, such as ``aarch64-apple-darwin25``, but **upgrades the configured
 LLVM host/default triples** to versioned macOS product targets using the
 validated deployment minimum (for example ``aarch64-apple-macosx26.0``).
+Both ``aarch64-`` and ``arm64-`` seed spellings are recognized as ordinary
+AArch64 on Apple macOS. Each C/C++ seed is upgraded independently after the
+effective architecture, SDK, deployment and executable probes succeed; the
+two resulting targets must agree. Ordinary ARM64 stays canonical
+``aarch64-`` in the LLVM configuration. An ARM64e upgrade requires an
+explicit ARM64e selection and successful PAC probes, never an architecture
+name alone. ARM64e seeds are not silently downgraded to ARM64.
 The raw seed identity remains recorded for diagnostics and cache provenance:
 Darwin kernel releases are not used as macOS product versions. An *installed*
 Clang or Clang++ that reports a **versioned Darwin kernel triple** may still

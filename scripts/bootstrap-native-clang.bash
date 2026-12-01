@@ -1276,11 +1276,25 @@ if [[ "$host_os" == macos ]]; then
             "$host_tag" "$host_product_version" >&2
         exit 1
     }
-    llvm_host_triple="$(macos_native_triple "$darwin_cmake_arch" "$deployment_target")" || {
-        printf 'error: invalid native LLVM macOS output ABI: %s/%s\n' \
-            "$darwin_cmake_arch" "$deployment_target" >&2
+    # The effective ABI probes above admitted both frontends. Upgrade each
+    # reported seed identity independently; never infer ARM64e from spelling.
+    llvm_host_triple="$(macos_upgrade_native_llvm_triple \
+        "$bootstrap_cc_target_canonical" "$darwin_cmake_arch" "$deployment_target")" || {
+        printf 'error: cannot upgrade native LLVM C seed triple: %s -> %s/%s\n' \
+            "$bootstrap_cc_target_canonical" "$darwin_cmake_arch" "$deployment_target" >&2
         exit 1
     }
+    llvm_cxx_target_triple="$(macos_upgrade_native_llvm_triple \
+        "$bootstrap_cxx_target_canonical" "$darwin_cmake_arch" "$deployment_target")" || {
+        printf 'error: cannot upgrade native LLVM C++ seed triple: %s -> %s/%s\n' \
+            "$bootstrap_cxx_target_canonical" "$darwin_cmake_arch" "$deployment_target" >&2
+        exit 1
+    }
+    if [[ "$llvm_host_triple" != "$llvm_cxx_target_triple" ]]; then
+        printf 'error: upgraded native LLVM C/C++ triples disagree: %s vs %s\n' \
+            "$llvm_host_triple" "$llvm_cxx_target_triple" >&2
+        exit 1
+    fi
     printf 'WHP native LLVM system triple: %s\n' "$system_host_triple" >&2
     printf 'WHP native LLVM deployment triple: %s\n' "$llvm_host_triple" >&2
 else
