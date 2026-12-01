@@ -55,6 +55,73 @@ def configured_target_value(configure_args):
 
 
 class WhpIncrementalTests(unittest.TestCase):
+    def test_configure_cppflags_reach_probes_and_meson_compile_args(self):
+        source = (ROOT / 'configure').read_text(encoding='utf-8')
+        start = source.index('compile_object() {')
+        end = source.index('\n}\n', source.index('compile_prog() {', start)) + 3
+        probes = source[start:end]
+        start = source.index('  meson_quote() {')
+        quote = source[start:source.index('\n  }\n', start) + 5]
+        lines = [line for line in source.splitlines()
+                 if any(f'{key} = [$(meson_quote' in line for key in
+                        ('c_args', 'cpp_args', 'objc_args',
+                         'c_link_args', 'cpp_link_args', 'objc_link_args'))]
+        self.assertEqual(len(lines), 6)
+        with tempfile.TemporaryDirectory() as td:
+            script = '\n'.join([
+                probes, quote,
+                'do_cc() { printf "%s\\n" "$*"; }',
+                'CFLAGS=-DC_ONLY CXXFLAGS=-DCXX_ONLY OBJCFLAGS=-DOBJC_ONLY',
+                'CPPFLAGS=-DCOMMON LDFLAGS=-Wl,--as-needed',
+                'EXTRA_CFLAGS=-DEXTRA_C EXTRA_CXXFLAGS=-DEXTRA_CXX',
+                'EXTRA_OBJCFLAGS=-DEXTRA_OBJC EXTRA_LDFLAGS=',
+                'TMPO=probe.o TMPC=probe.c TMPE=probe objcc=clang',
+                'compile_object -DPROBE',
+                'compile_prog -DPROBE -lm',
+                'cross=machine.txt',
+                *lines, 'cat "$cross"',
+            ])
+            result = subprocess.run(['sh', '-c', script], cwd=td,
+                                    check=True, text=True, capture_output=True)
+        output = result.stdout.splitlines()
+        self.assertIn('-DC_ONLY -DCOMMON -DEXTRA_C -DPROBE', output[0])
+        self.assertIn('-DC_ONLY -DCOMMON -DEXTRA_C -DPROBE', output[1])
+        self.assertIn('-Wl,--as-needed', output[1])
+        for line, lang in zip(output[2:5], ('C', 'CXX', 'OBJC')):
+            self.assertIn(f"'-D{lang}_ONLY','-DCOMMON','-DEXTRA_{lang}'", line)
+        for line in output[5:]:
+            self.assertNotIn('-DCOMMON', line)
+            self.assertIn('-Wl,--as-needed', line)
+
+    def test_config_status_preserves_exact_environment(self):
+        source = (ROOT / 'configure').read_text(encoding='utf-8')
+        start = source.index('preserve_env() {')
+        end = source.index('\n}\n', start) + 3
+        names = ('CPPFLAGS', 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG_SYSROOT_DIR',
+                 'OBJC', 'CCAS', 'READELF')
+        for name in names:
+            self.assertIn(f'\npreserve_env {name}\n', source)
+        env = os.environ.copy()
+        env.update(CPPFLAGS="-DNAME=O'Reilly; $(touch sentinel)\n",
+                   PKG_CONFIG_LIBDIR='', PKG_CONFIG_SYSROOT_DIR='/sdk root')
+        env.pop('OBJC', None)
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(['sh', '-c', source[start:end] + '\n' +
+                            '\n'.join(f'preserve_env {name}' for name in names)],
+                           env=env, cwd=td, check=True)
+            inherited = dict(env, CPPFLAGS='wrong', OBJC='wrong',
+                             PKG_CONFIG_LIBDIR='/foreign',
+                             PKG_CONFIG_SYSROOT_DIR='/foreign-sdk')
+            result = subprocess.check_output(
+                ['sh', '-c', '. ./config.status; '
+                 'printf "%s\\0%s\\0%s\\0%s\\0%s\\0" "$CPPFLAGS" '
+                 '"${PKG_CONFIG_LIBDIR+x}" "$PKG_CONFIG_LIBDIR" '
+                 '"$PKG_CONFIG_SYSROOT_DIR" "${OBJC+x}"'],
+                env=inherited, cwd=td)
+            self.assertEqual(result.split(b'\0'), [
+                env['CPPFLAGS'].encode(), b'x', b'', b'/sdk root', b'', b''])
+            self.assertFalse((pathlib.Path(td) / 'sentinel').exists())
+
     def test_unchanged_portable_records_keep_mtime(self):
         mod = load_portable_build()
         with tempfile.TemporaryDirectory() as td:

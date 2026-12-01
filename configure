@@ -121,13 +121,13 @@ do_cc() {
 
 compile_object() {
   local_cflags="$1"
-  do_cc $CFLAGS $EXTRA_CFLAGS $local_cflags -c -o $TMPO $TMPC
+  do_cc $CFLAGS $CPPFLAGS $EXTRA_CFLAGS $local_cflags -c -o $TMPO $TMPC
 }
 
 compile_prog() {
   local_cflags="$1"
   local_ldflags="$2"
-  do_cc $CFLAGS $EXTRA_CFLAGS $local_cflags -o $TMPE $TMPC \
+  do_cc $CFLAGS $CPPFLAGS $EXTRA_CFLAGS $local_cflags -o $TMPE $TMPC \
       $LDFLAGS $EXTRA_LDFLAGS $local_ldflags
 }
 
@@ -2088,9 +2088,9 @@ if test "$skip_meson" = no; then
   fi
 
   echo "[built-in options]" >> $cross
-  echo "c_args = [$(meson_quote $CFLAGS $EXTRA_CFLAGS)]" >> $cross
-  echo "cpp_args = [$(meson_quote $CXXFLAGS $EXTRA_CXXFLAGS)]" >> $cross
-  test -n "$objcc" && echo "objc_args = [$(meson_quote $OBJCFLAGS $EXTRA_OBJCFLAGS)]" >> $cross
+  echo "c_args = [$(meson_quote $CFLAGS $CPPFLAGS $EXTRA_CFLAGS)]" >> $cross
+  echo "cpp_args = [$(meson_quote $CXXFLAGS $CPPFLAGS $EXTRA_CXXFLAGS)]" >> $cross
+  test -n "$objcc" && echo "objc_args = [$(meson_quote $OBJCFLAGS $CPPFLAGS $EXTRA_OBJCFLAGS)]" >> $cross
   echo "c_link_args = [$(meson_quote $CFLAGS $LDFLAGS $EXTRA_CFLAGS $EXTRA_LDFLAGS)]" >> $cross
   echo "cpp_link_args = [$(meson_quote $CXXFLAGS $LDFLAGS $EXTRA_CXXFLAGS $EXTRA_LDFLAGS)]" >> $cross
   test -n "$objcc" && echo "objc_link_args = [$(meson_quote $OBJCFLAGS $LDFLAGS $EXTRA_OBJCFLAGS $EXTRA_LDFLAGS)]" >> $cross
@@ -2316,24 +2316,25 @@ EOD
 
 preserve_env() {
     envname=$1
+    eval "envset=\${$envname+x}"
+    eval "envval=\${$envname-}"
 
-    eval envval=\$$envname
-
-    if test -n "$envval"
-    then
-	echo "$envname='$envval'" >> config.status
-	echo "export $envname" >> config.status
+    if test "$envset" = x; then
+        # Retain explicit empty values and quote shell metacharacters.
+        envquoted=$(printf '%s.' "$envval" | sed "s/'/'\\\\''/g")
+        printf "%s='%s'\nexport %s\n" "$envname" "${envquoted%.}" "$envname" >> config.status
     else
-	echo "unset $envname" >> config.status
+        printf 'unset %s\n' "$envname" >> config.status
     fi
 }
-
 # Preserve various env variables that influence what
 # features/build target configure will detect
 preserve_env AR
 preserve_env AS
 preserve_env CC
+preserve_env CCAS
 preserve_env CFLAGS
+preserve_env CPPFLAGS
 preserve_env CXX
 preserve_env CXXFLAGS
 preserve_env DLLTOOL
@@ -2341,6 +2342,7 @@ preserve_env LD
 preserve_env LDFLAGS
 preserve_env LD_LIBRARY_PATH
 preserve_env NM
+preserve_env OBJC
 preserve_env OBJCFLAGS
 preserve_env OBJCOPY
 preserve_env PATH
@@ -2352,8 +2354,10 @@ preserve_env BOOTSTRAP_PULSEAUDIO
 preserve_env PKG_CONFIG
 preserve_env PKG_CONFIG_LIBDIR
 preserve_env PKG_CONFIG_PATH
+preserve_env PKG_CONFIG_SYSROOT_DIR
 preserve_env PYTHON
 preserve_env RANLIB
+preserve_env READELF
 preserve_env QEMU_GA_MANUFACTURER
 preserve_env QEMU_GA_DISTRO
 preserve_env QEMU_GA_VERSION

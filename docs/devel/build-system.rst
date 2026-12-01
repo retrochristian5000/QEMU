@@ -539,14 +539,20 @@ Built by configure:
 ``config-meson.cross``
 
   A Meson "cross file" (or native file) used to communicate the paths to
-  the toolchain and other configuration options.
+  the toolchain and other configuration options. The C, C++ and Objective-C
+  compile arguments include ``CPPFLAGS`` after the language-specific flags
+  and before the extra configure flags. Configure's C probes use the same
+  ordering. Preprocessor flags are not added to link-only Meson arguments.
 
 ``config.status``
 
   A small shell script that will invoke configure again with the same
   environment variables that were set during the first run.  It's used to
   rerun configure after changes to the source code, but it can also be
-  inspected manually to check the contents of the environment.
+  inspected manually to check the contents of the environment. Explicitly
+  empty variables remain distinct from unset variables, including
+  ``PKG_CONFIG_LIBDIR``. ``CPPFLAGS`` and ``PKG_CONFIG_SYSROOT_DIR`` are
+  preserved so a reconfigure does not silently select different headers.
 
 ``Makefile.prereqs``
 
