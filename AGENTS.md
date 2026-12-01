@@ -32,3 +32,12 @@
 - Prefer repository-native search for code. Use general web search only for external documentation, upstream evidence, or when the repository host cannot be searched directly.
 - When a search returns no result, verify repository, branch/default-branch coverage, path, and submodule boundary before broadening the query.
 - Avoid repeating an identical failed search. Change the scope, identifier, path, repository, or search method.
+
+## Test Execution and Feedback
+- Choose the smallest test set that adequately validates the requested change. High thinking effort does not require exhaustive tests or repeated validation of unchanged components.
+- Announce the test scope before a potentially lengthy run. Report completed checks, failures, unexpected silence, and blockers as they become known, rather than waiting for the entire suite to finish.
+- Use bounded command waits and test timeouts appropriate to the test. Where supported, stream output or inspect incremental logs; report progress to the user at intervals of about 20 seconds during active work. If a tool blocks longer than expected, report the limitation as soon as control returns.
+- Distinguish running, passed, failed, timed out, skipped, and not run. Silence alone is not evidence of a hang or a pass. Preserve the failing test name, elapsed time, exit status or signal, and relevant diagnostics when available.
+- Investigate the first actionable failure before rerunning a broad suite. Avoid identical retries without new evidence, and do not extend timeouts merely to hide a stall. Stop only the test processes owned by the current run when cleanup is necessary.
+- If a full build or test suite cannot finish within the available session, report the verified subset and outstanding checks. Never claim that an unexecuted test passed or promise later results without a supported execution mechanism.
+- Do not modify guest disk images without permission. Do not weaken assertions, disable tests, or change unrelated components merely to reduce turnaround time.
