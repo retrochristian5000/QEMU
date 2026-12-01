@@ -249,10 +249,15 @@ import pathlib
 import struct
 import sys
 
-header = pathlib.Path(sys.argv[1]).read_bytes()[:12]
-if len(header) != 12 or struct.unpack("<III", header) != (
-        0xfeedfacf, 0x0100000c, 0x80000002):
-    raise SystemExit("error: LTO output lost the ARM64e Mach-O ABI subtype")
+header = pathlib.Path(sys.argv[1]).read_bytes()[:32]
+if len(header) != 32:
+    raise SystemExit("error: truncated LTO Mach-O header")
+actual = struct.unpack_from("<4I", header)
+# macOS MH_EXECUTE uses versioned PAC ABI 1, unlike MH_OBJECT.
+if actual != (0xfeedfacf, 0x0100000c, 0x81000002, 2):
+    raise SystemExit("error: LTO output lost the ARM64e Mach-O ABI subtype "
+                     f"or executable type: {tuple(hex(x) for x in actual)}; "
+                     "expected PAC ABI 1 MH_EXECUTE")
 PY
 else
     case " $arches " in

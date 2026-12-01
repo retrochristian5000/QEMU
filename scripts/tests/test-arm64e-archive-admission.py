@@ -32,6 +32,41 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(probe.ArchiveProbeError, "wrong ARM64e ABI"):
             probe.exports(data)
 
+    def test_macos_executable_abi1(self):
+        data = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0x81000002,
+                           2, 0, 0, 0, 0)
+        probe.check_macos_executable(data)
+
+    def test_macos_executable_wrong_subtypes(self):
+        for subtype in (0, 2, 0x80000002, 0x82000002, 0xc1000002,
+                        0x8100000c):
+            with self.subTest(subtype=hex(subtype)):
+                data = struct.pack("<8I", 0xfeedfacf, 0x0100000c, subtype,
+                                   2, 0, 0, 0, 0)
+                with self.assertRaisesRegex(probe.ArchiveProbeError,
+                                            f"subtype={subtype:#010x}"):
+                    probe.check_macos_executable(data)
+
+    def test_macos_executable_wrong_type_or_cpu(self):
+        for cpu, kind in ((0x0100000c, 1), (0x0100000c, 6),
+                          (0x01000007, 2)):
+            with self.subTest(cpu=hex(cpu), kind=kind):
+                data = struct.pack("<8I", 0xfeedfacf, cpu, 0x81000002,
+                                   kind, 0, 0, 0, 0)
+                with self.assertRaisesRegex(probe.ArchiveProbeError,
+                                            "wrong linked macOS"):
+                    probe.check_macos_executable(data)
+
+    def test_macos_executable_truncated(self):
+        with self.assertRaisesRegex(probe.ArchiveProbeError, "truncated"):
+            probe.check_macos_executable(bytes(16))
+
+    def test_object_still_rejects_abi1(self):
+        data = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0x81000002,
+                           1, 0, 0, 0, 0)
+        with self.assertRaisesRegex(probe.ArchiveProbeError, "wrong ARM64e ABI"):
+            probe.exports(data)
+
     def test_negative_size(self):
         data = bytearray(b"!<arch>\n" + member("a.o", b""))
         data[56:66] = b"-60       "

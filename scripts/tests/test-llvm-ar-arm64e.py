@@ -14,6 +14,7 @@ import tempfile
 
 CPU_ARM64 = 0x0100000c
 SUBTYPE_ARM64E_ABI0 = 0x80000002
+SUBTYPE_ARM64E_MACOS_EXEC_ABI1 = 0x81000002
 
 
 def run(args):
@@ -37,6 +38,18 @@ def member_matches(actual, expected):
     # Never strip arbitrary bytes from the object or ignore ABI differences.
     padding = (-len(expected)) % 8
     return actual == expected or actual == expected + b"\n" * padding
+
+
+def check_macos_executable(data):
+    # ld64 marks macOS main executables with PAC ABI version 1. This
+    # differs from ABI 0 in relocatable objects, dylibs and bundles.
+    require(len(data) >= 32, "truncated linked Mach-O executable header")
+    magic, cpu, subtype, filetype = struct.unpack_from("<4I", data)
+    require((magic, cpu, subtype, filetype) == (
+        0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_MACOS_EXEC_ABI1, 2
+    ), f"wrong linked macOS ARM64e executable header: magic={magic:#010x} "
+       f"cpu={cpu:#010x} subtype={subtype:#010x} type={filetype:#x}; "
+       f"expected ARM64e MH_EXECUTE subtype {SUBTYPE_ARM64E_MACOS_EXEC_ABI1:#010x}")
 
 
 def exports(data):
@@ -167,11 +180,10 @@ def bootstrap_probe(args):
     """Admit the selected archive pair for ARM64e, not default arm64."""
     if not (args.clang and args.ar and args.ranlib):
         raise ValueError("bootstrap probe requires clang, ar and ranlib")
+    flags = ["-target", "arm64e-apple-macosx" + args.deployment_target]
     if args.sdkroot:
-        flags = ["-arch", "arm64e", "-isysroot", args.sdkroot,
-                 "-mmacosx-version-min=" + args.deployment_target]
-    else:
-        flags = ["-target", "arm64e-apple-macosx" + args.deployment_target]
+        flags += ["-arch", "arm64e", "-isysroot", args.sdkroot,
+                  "-mmacosx-version-min=" + args.deployment_target]
     with tempfile.TemporaryDirectory(prefix="whp-arm64e-bootstrap-ar-") as tmp:
         root = Path(tmp)
         first, second = root / "first.o", root / "second.o"
@@ -209,10 +221,7 @@ def bootstrap_probe(args):
                             "int main(void) { return pointer() + second() + replacement() != 13; }\n")
             exe = root / "probe"
             run([args.clang, *flags, str(main), str(lib), "-o", str(exe)])
-            header = exe.read_bytes()[:16]
-            require(len(header) == 16 and struct.unpack("<4I", header) == (
-                0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0, 2
-            ), "linked executable lost ARM64e subtype or executable file type")
+            check_macos_executable(exe.read_bytes()[:32])
             run([str(exe)])
     print("ARM64e bootstrap archive pair: indexed members and replacement verified" +
           ("; native link/run passed" if args.sdkroot else "; cross objects only"))
@@ -390,9 +399,7 @@ def main():
             table = run([args.objdump, "--syms", str(binary)])
             assert "_whp_ar_first" in table and "_whp_ar_second" in table, (
                 "linker did not extract both indexed archive members")
-            assert struct.unpack_from("<3I", binary.read_bytes()) == (
-                0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0
-            ), "final binary lost ARM64e ABI subtype"
+            check_macos_executable(binary.read_bytes()[:32])
     print("ARM64e llvm-ar: member bytes, Mach-O ABI, ranlib mapping, "
           "incremental replacement, mixed-ABI rejection and corruption "
           "guards passed" + ("; FAT32/FAT64 universal archives" if args.lipo

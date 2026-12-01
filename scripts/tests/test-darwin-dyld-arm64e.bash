@@ -125,10 +125,11 @@ import struct
 import sys
 
 arch, *names = sys.argv[1:]
-expected_subtype = 0x80000002 if arch == "arm64e" else 0
 # MH_DYLIB, MH_DYLIB, MH_BUNDLE, MH_EXECUTE.
 filetypes = (6, 6, 8, 2)
 for name, expected_type in zip(names, filetypes):
+    # ld64 and LLD use PAC ABI 1 only for the macOS main executable.
+    expected_subtype = (0x81000002 if expected_type == 2 else 0x80000002) if arch == "arm64e" else 0
     blob = pathlib.Path(name).read_bytes()
     if len(blob) < 32:
         raise SystemExit(f"short Mach-O header: {name}")

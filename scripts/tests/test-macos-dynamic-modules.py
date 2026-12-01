@@ -87,7 +87,7 @@ for token in (
     '-Wl,-export_dynamic',
     'static int (*volatile whp_dyld_host_callback)(int)',
     'MH_DYLIB, MH_DYLIB, MH_BUNDLE, MH_EXECUTE',
-    'expected_subtype = 0x80000002 if arch == "arm64e" else 0',
+    'expected_subtype = (0x81000002 if expected_type == 2 else 0x80000002) if arch == "arm64e" else 0',
     'incorrect LC_ID_DYLIB for Mach-O type',
 ):
     assert token in dyld_test, f"missing native Mach-O module ABI check: {token}"

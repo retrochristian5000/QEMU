@@ -125,7 +125,7 @@ class DarwinLtoThreadPolicyTests(unittest.TestCase):
         # authenticated-pointer ABI survived the final LTO link.
         self.assertIn('"${WHP_MACOS_ARCH:-auto}" == arm64e', text)
         self.assertIn('*" arm64e "*)', text)
-        self.assertIn('0xfeedfacf, 0x0100000c, 0x80000002', text)
+        self.assertIn('0xfeedfacf, 0x0100000c, 0x81000002, 2', text)
         self.assertIn('LTO output lost the ARM64e Mach-O ABI subtype', text)
         self.assertIn('"${AR_CMD[@]}" rc "$archive_candidate" "$object_a"', text)
         self.assertNotIn('"${AR_CMD[@]}" rcs "$archive_candidate"', text)
