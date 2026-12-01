@@ -12,8 +12,19 @@ compatibility policy.
 A CPU model revision is a compatibility snapshot, not a new physical
 processor. Do not introduce a new revision for implementation fixes that
 leave the guest-visible CPU contract unchanged. Keep genuine hardware
-variants distinct, and retain existing snapshots where changing the
-guest-visible contract would affect compatibility. See the upstream
+variants distinct. Preserve compatibility snapshots unless a deliberate
+fork-specific consolidation is documented.
+
+SierraForest is the first explicit consolidation: only ``SierraForest``
+is registered, pinned internally to the former version 6 definition,
+with family 6, model 175, stepping 3. The former versions 1 through 6
+are not separate QOM CPU types and are no longer accepted as CPU names.
+The unversioned name no longer follows the machine's version policy.
+Existing configurations must be reviewed before switching to the
+canonical name: older CPUID, topology and feature settings are not
+guaranteed equivalent, and saved-state or cross-version migration
+compatibility with former SierraForest names is not provided. Other
+families retain their current compatibility snapshots. See the upstream
 migration compatibility documentation at
 https://www.qemu.org/docs/master/devel/migration/compatibility.html .
 
