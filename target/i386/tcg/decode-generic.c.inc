@@ -1943,7 +1943,7 @@ static const X86OpEntry opcodes_root[256] = {
     [0xCC] = X86_OP_ENTRY0(INT3),
     [0xCD] = X86_OP_ENTRYr(INT, I,b,  chk(vm86_iopl)),
     [0xCE] = X86_OP_ENTRY0(INTO, chk(i64)),
-    [0xCF] = X86_OP_ENTRY0(IRET,      chk(vm86_iopl) svm(IRET)),
+    [0xCF] = X86_OP_ENTRY0(IRET,      svm(IRET)),
 
     /*
      * x87 is nolea because it needs the address without segment base,
