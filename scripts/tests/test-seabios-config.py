@@ -236,6 +236,46 @@ class SeaBiosConfigTests(unittest.TestCase):
             run(11)
             run(11)
 
+    def test_upi41_rom_staging(self):
+        import os
+
+        make = shutil.which('gmake') or shutil.which('make')
+        if not make:
+            self.skipTest('GNU Make required')
+        source = (ROOT / 'roms' / 'Makefile').read_text()
+        start = source.index('SEABIOS_UPI41_OUTPUT_DIR ?=')
+        end = source.index('.PHONY: bios', start)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'Makefile').write_text(source[start:end])
+            image = root / 'local controller.bin'
+            image.write_bytes(bytes(1024))
+            cache = root / 'cache'
+            command = [make, '-C', str(root),
+                       f'SEABIOS_BUILD_ROOT={cache}',
+                       f'UPI41_ROM={image}']
+            for chip in ('8041', '8741'):
+                target = f'seabios-upi41-{chip}'
+                output = cache / 'upi41' / f'{target}.bin'
+                subprocess.run(command + [target], check=True,
+                               capture_output=True)
+                self.assertEqual(output.read_bytes(), image.read_bytes())
+                os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+                subprocess.run(command + [target], check=True,
+                               capture_output=True)
+                self.assertEqual(output.stat().st_mtime_ns, 1_000_000_000)
+                for size in (1023, 1025):
+                    image.write_bytes(bytes(size))
+                    result = subprocess.run(command + [target],
+                                            capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(output.stat().st_size, 1024)
+                    self.assertEqual(output.stat().st_mtime_ns, 1_000_000_000)
+                image.write_bytes(bytes([1]) * 1024)
+                subprocess.run(command + [target], check=True,
+                               capture_output=True)
+                self.assertEqual(output.read_bytes(), image.read_bytes())
+
     def test_bios_publication_preserves_unchanged_outputs(self):
         import os
 
