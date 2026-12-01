@@ -205,29 +205,32 @@ class SeaBiosConfigTests(unittest.TestCase):
                                  result.stdout + result.stderr)
                 return result.stdout
 
-            run(1)
+            self.assertIn('no previous successful cache record', run(1))
             before = [(output / name).stat().st_mtime_ns for name in names]
             self.assertIn('unchanged; reusing', run(1))
+            env['NINJA_STATUS'] = '[%f/%t] '
+            self.assertIn('unchanged; reusing', run(1))
+            del env['NINJA_STATUS']
             self.assertEqual(before, [(output / name).stat().st_mtime_ns
                                       for name in names])
             (output / names[0]).write_text('corrupt')
-            run(2)
+            self.assertIn('ROM output checksum changed', run(2))
             self.assertEqual((output / names[0]).read_text(), 'ROM\n')
             (output / names[1]).unlink()
-            run(3)
+            self.assertIn('missing or unreadable ROM output', run(3))
 
             source.write_text('local edit\n')
-            run(4)
+            self.assertIn('input signature unavailable', run(4))
             run(5)
             subprocess.run(git + ['checkout', '--', 'Makefile'], check=True)
             run(6)
             run(6)
             config.write_text(config.read_text() + '# changed config\n')
-            run(7)
+            self.assertIn('firmware inputs or toolchain changed', run(7))
             maker.write_text(maker.read_text() + '# changed tool\n')
             run(8)
             env['WHP_SEABIOS_FORCE_REBUILD'] = '1'
-            run(9)
+            self.assertIn('forced rebuild', run(9))
             env['WHP_TEST_FAIL'] = '1'
             self.assertNotEqual(subprocess.run(cmd, env=env,
                                               capture_output=True).returncode, 0)

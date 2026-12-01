@@ -65,6 +65,7 @@ def build_signature(source, config, mode, make, cross_prefix, hostcc,
     """Cache only clean Git checkouts with known firmware build inputs."""
     source = Path(source).resolve()
     if not (source / '.git').exists():
+        print('SeaBIOS cache unavailable: source is not a Git checkout', file=sys.stderr)
         return ''
     git_env = {key: value for key, value in os.environ.items()
                if not key.startswith('GIT_')}
@@ -74,9 +75,11 @@ def build_signature(source, config, mode, make, cross_prefix, hostcc,
                                        env=git_env, stderr=subprocess.DEVNULL)
 
     if Path(os.fsdecode(git('rev-parse', '--show-toplevel')).strip()).resolve() != source:
+        print('SeaBIOS cache unavailable: unexpected Git root', file=sys.stderr)
         return ''
     if git('status', '--porcelain', '--untracked-files=all',
            '--ignore-submodules=none'):
+        print('SeaBIOS cache unavailable: source checkout is dirty', file=sys.stderr)
         return ''
 
     roms = Path(__file__).resolve().parent
@@ -96,9 +99,10 @@ def build_signature(source, config, mode, make, cross_prefix, hostcc,
 
     # Keep the source checkout clean: local edits use the normal Make path.
     # Environment overrides can change flags, tools and firmware layout.
+    # Ninja's status format affects display only, not firmware inputs.
     env = {k: v for k, v in os.environ.items()
            if k not in ('SHLVL', '_', 'PWD', 'OLDPWD',
-                        'WHP_SEABIOS_FORCE_REBUILD')}
+                        'WHP_SEABIOS_FORCE_REBUILD', 'NINJA_STATUS')}
     auxiliary = {}
     for tool in (make, 'python3', 'bash', 'nasm', 'iasl'):
         selected = shutil.which(tool)
@@ -125,8 +129,9 @@ if __name__ == '__main__':
     if len(sys.argv) == 10 and sys.argv[1] == '--build-signature':
         try:
             print(build_signature(*sys.argv[2:]))
-        except (OSError, ValueError, subprocess.CalledProcessError):
-            # An unverifiable input is a cache miss, not a build failure.
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            # Report the class only; environment values may be sensitive.
+            print(f'SeaBIOS cache unavailable: {type(exc).__name__}', file=sys.stderr)
             print('')
     elif len(sys.argv) == 3:
         print(fingerprint(sys.argv[1], sys.argv[2]))

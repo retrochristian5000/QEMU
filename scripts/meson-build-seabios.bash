@@ -160,13 +160,23 @@ cache_record()
 
 cache="$SEABIOS_BUILD_ROOT/.whp-$mode-output-cache"
 signature="$(cache_signature)" || signature=
-if [[ -n "$signature" && "${WHP_SEABIOS_FORCE_REBUILD:-0}" == 0 &&
-      -f "$cache" ]] &&
-   record="$(cache_record "$signature")" &&
-   [[ "$(cat "$cache")" == "$record" ]]; then
+if [[ "${WHP_SEABIOS_FORCE_REBUILD:-0}" != 0 ]]; then
+    reason='forced rebuild'
+elif [[ -z "$signature" ]]; then
+    reason='input signature unavailable'
+elif [[ ! -f "$cache" ]]; then
+    reason='no previous successful cache record'
+elif ! record="$(cache_record "$signature")"; then
+    reason='missing or unreadable ROM output'
+elif [[ "$(cat "$cache")" == "$record" ]]; then
     printf 'SeaBIOS %s unchanged; reusing generated ROMs\n' "$mode"
     exit 0
+elif [[ "$(head -n 1 "$cache")" != "INPUT=$signature" ]]; then
+    reason='firmware inputs or toolchain changed'
+else
+    reason='ROM output checksum changed'
 fi
+printf 'SeaBIOS %s: entering Make (%s)\n' "$mode" "$reason"
 
 # Failed or dirty builds must never leave a reusable success record.
 rm -f -- "$cache"
@@ -217,4 +227,6 @@ if [[ -n "$signature" && "$(cache_signature)" == "$signature" ]] &&
     trap 'rm -f -- "$tmp"' EXIT
     printf '%s\n' "$record" > "$tmp"
     mv -f -- "$tmp" "$cache"
+else
+    printf 'SeaBIOS %s: output cache not saved (inputs changed or could not be verified)\n' "$mode" >&2
 fi
