@@ -11,7 +11,7 @@
  * It is not an AT/PS/2 keyboard. Reuse an explicit controller or own
  * a private controller independently of machine defaults. The experimental
  * board register interface is opt-in and never overlays occupied I/O ports.
- * Controller ROM execution and serial timing are not yet implemented.
+ * Optional controller ROM execution is polling-only; serial timing is absent.
  */
 
 #include "qemu/osdep.h"
@@ -57,13 +57,23 @@ static bool att_kbd302_read_byte(void *opaque, uint8_t *value)
 
 /*
  * Provisional byte-level receive path: never remove a keyboard byte
- * until the shared UPI-41 data buffer is free. Host commands are latched
- * but not executed; do not invent 8042 acknowledgements or consume IBF.
+ * until the shared UPI-41 data buffer is free. A loaded ROM instead owns
+ * DBB transfers; never inject scan codes around the interpreter.
  */
 static void att_kbd302_pump(AttKbd302State *s)
 {
     Intel8741Core *core = &s->controller->core;
     uint8_t value;
+
+    if (s->controller->firmware_loaded) {
+        bool had_output = core->status & INTEL_8741_OBF;
+
+        intel_8741_run_firmware(s->controller);
+        if (!had_output && (core->status & INTEL_8741_OBF)) {
+            qemu_irq_raise(s->irq);
+        }
+        return;
+    }
 
     if (!(intel_8741_status(core) & (INTEL_8741_IBF | INTEL_8741_OBF)) &&
         intel_8741_read_keyboard(s->controller, &value)) {
@@ -95,6 +105,9 @@ static uint64_t att_kbd302_read_port(AttKbd302State *s, unsigned int port)
 {
     uint8_t value = 0xff;
 
+    if (s->controller->firmware_loaded) {
+        att_kbd302_pump(s);
+    }
     if (att_kbd302_io_read(&s->controller->core, port, &value) &&
         port == ATT_KBD302_DATA_PORT) {
         /* End this IRQ before raising another for a queued byte. */
@@ -119,7 +132,10 @@ static void att_kbd302_data_write(void *opaque, hwaddr addr,
 {
     AttKbd302State *s = opaque;
 
-    att_kbd302_io_write(&s->controller->core, ATT_KBD302_DATA_PORT, value);
+    if (att_kbd302_io_write(&s->controller->core, ATT_KBD302_DATA_PORT,
+                           value) && s->controller->firmware_loaded) {
+        att_kbd302_pump(s);
+    }
 }
 
 static void att_kbd302_command_write(void *opaque, hwaddr addr,
@@ -127,7 +143,10 @@ static void att_kbd302_command_write(void *opaque, hwaddr addr,
 {
     AttKbd302State *s = opaque;
 
-    att_kbd302_io_write(&s->controller->core, ATT_KBD302_COMMAND_PORT, value);
+    if (att_kbd302_io_write(&s->controller->core, ATT_KBD302_COMMAND_PORT,
+                           value) && s->controller->firmware_loaded) {
+        att_kbd302_pump(s);
+    }
 }
 
 static const MemoryRegionOps att_kbd302_data_ops = {
@@ -225,10 +244,15 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
                                 &s->command_io);
     qdev_connect_gpio_out_named(dev, "irq1", 0,
                                 isa_io_get_irq(get_system_io(), ATT_KBD302_IRQ));
-    s->input = qemu_input_handler_register(dev, &att_kbd302_input_handler);
+    if (s->controller->firmware_loaded) {
+        warn_report("AT&T 302 experimental I/O enabled: polling firmware "
+                    "subset only; keyboard serial input is not implemented");
+    } else {
+        s->input = qemu_input_handler_register(dev, &att_kbd302_input_handler);
+        warn_report("AT&T 302 experimental I/O enabled: no controller ROM; "
+                    "commands are latched but not executed");
+    }
     qemu_register_resettable(OBJECT(dev));
-    warn_report("AT&T 302 experimental I/O enabled: controller command "
-                "execution is incomplete");
     if (!s->irq && !object_dynamic_cast(qdev_get_machine(),
                                         MACHINE_TYPE_NAME("none"))) {
         warn_report("AT&T 302 IRQ1 is not connected to a motherboard "
