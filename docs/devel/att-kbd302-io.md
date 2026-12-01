@@ -26,13 +26,36 @@ Without a ROM, commands are latched, not executed.
 
 ## Optional controller ROM (301 and 302)
 
-An explicitly declared Intel 8041 or 8741 accepts a local, exact 1024-byte
-program image, for example:
+An explicitly declared Intel 8041 or 8741 accepts an exact 1024-byte
+program image, either a local filename or a name in QEMU's firmware
+search path (including `-L`). For example:
 
 ```sh
 -device intel-8041,id=upi,firmware=/path/to/controller.bin \\
 -device att-kbd301,id=kbd,controller-id=upi,io=on
 ```
+
+For a locally obtained controller dump that the user may use, the
+SeaBIOS provider's QEMU-side ROM staging targets are available:
+
+```sh
+make -C roms seabios-upi41-8041 UPI41_ROM=/path/to/controller.bin
+```
+
+Use `seabios-upi41-8741` for the corresponding EPROM variant. The
+output directory defaults to `SEABIOS_BUILD_ROOT/upi41`; the filename
+is `seabios-upi41-8041.bin` or `seabios-upi41-8741.bin`. Pass that
+directory with `-L` and explicitly select the filename with `firmware=`.
+The staging targets validate the exact size and preserve unchanged
+output timestamps. They do not run during normal BIOS builds, download
+firmware, or install a proprietary image automatically.
+
+The Olivetti M24/M21 Theory of Operation, November 1984, pp. 2-54–55,
+distinguishes the 8041's internal 1 KiB ROM from the main x86 BIOS.
+The controller program also needs clock/data pin and timer execution.
+SeaBIOS's host-side i8042 driver and the CT1741's MCS-51 ROM are not
+UPI-41 firmware. A local ROM's size alone does not establish board or
+controller-revision compatibility.
 
 Guest I/O advances the original UPI-41 instruction subset, at most 256
 instructions per execution slice. A blocked DBB transfer preserves PC;
