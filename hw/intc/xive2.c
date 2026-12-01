@@ -1643,7 +1643,9 @@ static void xive2_router_realize(DeviceState *dev, Error **errp)
 {
     Xive2Router *xrtr = XIVE2_ROUTER(dev);
 
-    assert(xrtr->xfb);
+    if (!xrtr->xfb) {
+        error_setg(errp, "XIVE2 router requires an interrupt fabric");
+    }
 }
 
 /*
