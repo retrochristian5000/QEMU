@@ -516,16 +516,16 @@ class WhpConfigTests(unittest.TestCase):
         mod = load_module()
         values = mod.default_values()
         self.assertEqual(values['BUILD_QEMU_IMG'], 'y')
-        self.assertEqual(values['BUILD_QEMU_SYSTEM_I386'], 'y')
-        self.assertEqual(values['BUILD_QEMU_SYSTEM_PPC'], 'y')
+        self.assertEqual(values['BUILD_QEMU_SYSTEM_I386'], 'auto')
+        self.assertEqual(values['BUILD_QEMU_SYSTEM_PPC'], 'auto')
 
         assignments = mod.shell_assignments(
             mod.ConfigState(values),
             {},
         )
         self.assertIn("BUILD_QEMU_IMG='1'", assignments)
-        self.assertIn("BUILD_QEMU_SYSTEM_I386='1'", assignments)
-        self.assertIn("BUILD_QEMU_SYSTEM_PPC='1'", assignments)
+        self.assertIn("BUILD_QEMU_SYSTEM_I386='auto'", assignments)
+        self.assertIn("BUILD_QEMU_SYSTEM_PPC='auto'", assignments)
         self.assertNotIn('QEMU_TARGET_LIST=', assignments)
 
     def test_auto_optional_defaults_are_not_forced_into_shell(self):

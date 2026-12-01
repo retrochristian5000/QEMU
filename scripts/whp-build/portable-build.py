@@ -682,6 +682,7 @@ def write_portable_config(
 
 def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], List[str], List[str]]:
     values = resolved_values()
+    argv = argv or (os.environ.get('BUILD_TARGETS') or 'all').split()
     build_dir = resolve_build_dir()
     prefix = resolve_prefix(build_dir, values['PREFIX'],
                             managed=values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y')
@@ -700,14 +701,17 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
                 )
     selected_targets: List[str] = []
     all_systems = values['BUILD_QEMU_SYSTEM_ALL'] == 'y'
-    if all_systems or values['BUILD_QEMU_SYSTEM_PPC'] == 'y':
-        append_unique(selected_targets, 'ppc-softmmu')
-    if all_systems or values['BUILD_QEMU_SYSTEM_I386'] == 'y':
-        append_unique(selected_targets, 'x86_64-softmmu' if alias_enabled else 'i386-softmmu')
-    # SPARC is normally injected by the portable feature adapter; all-targets
-    # mode must work even when the portable core is invoked directly.
-    if all_systems:
-        append_unique(selected_targets, 'sparc-softmmu')
+    auto_defaults = not argv or 'all' in argv
+    for key, target, default_enabled in (
+        ('BUILD_QEMU_SYSTEM_PPC', 'ppc-softmmu', True),
+        ('BUILD_QEMU_SYSTEM_I386',
+         'x86_64-softmmu' if alias_enabled else 'i386-softmmu', True),
+        ('BUILD_QEMU_SYSTEM_SPARC', 'sparc-softmmu', False),
+    ):
+        policy = values[key]
+        if (all_systems or policy == 'y' or
+                (policy == 'auto' and auto_defaults and default_enabled)):
+            append_unique(selected_targets, target)
     for target in requested_system_targets(argv):
         append_unique(selected_targets,
                       'x86_64-softmmu' if alias_enabled and target == 'i386-softmmu'

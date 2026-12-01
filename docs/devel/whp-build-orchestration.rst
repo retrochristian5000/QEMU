@@ -441,7 +441,15 @@ Disabling ``qemu-img`` passes ``--disable-tools`` to QEMU; enabling it passes
 ``--enable-tools``. The system-emulator selections derive QEMU's internal
 target list, so the menu does not expose a conflicting raw target-list field.
 Disabling every system emulator passes ``--disable-system`` for a tools-only
-build.
+build, unless an explicit emulator request or incremental target is retained.
+
+The individual i386, PowerPC and SPARC selectors accept ``auto``, ``y``
+and ``n``. New configurations default to ``auto``. A general build selects
+i386 and PowerPC automatically; SPARC remains opt-in. A named output
+build selects only its requested targets plus any explicitly enabled
+emulators. Existing saved ``y`` and ``n`` settings are preserved, and a
+named command can still request a target for that run even if disabled in
+the menu. Auto does not infer guest architecture from the host CPU.
 
 Under ``System emulators``, ``BUILD_QEMU_SYSTEM_ALL`` offers an opt-in
 shortcut to build all three WHP menu-supported system emulators: i386,

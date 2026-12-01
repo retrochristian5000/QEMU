@@ -29,11 +29,12 @@ class SparcMenuTargetTests(unittest.TestCase):
         option = mod.OPTION_BY_KEY['BUILD_QEMU_SYSTEM_SPARC']
         self.assertEqual(option.section, 'Build outputs')
         self.assertEqual(option.label, 'qemu-system-sparc')
-        self.assertEqual(option.kind, 'bool')
-        self.assertEqual(option.default, 'n')
+        self.assertEqual(option.kind, 'choice')
+        self.assertEqual(option.default, 'auto')
+        self.assertEqual(option.choices, ('auto', 'y', 'n'))
 
         values = mod.default_values()
-        self.assertEqual(values['BUILD_QEMU_SYSTEM_SPARC'], 'n')
+        self.assertEqual(values['BUILD_QEMU_SYSTEM_SPARC'], 'auto')
         values['BUILD_QEMU_SYSTEM_SPARC'] = 'y'
         assignments = mod.shell_assignments(mod.ConfigState(values), {})
         self.assertIn("BUILD_QEMU_SYSTEM_SPARC='1'", assignments)
@@ -78,18 +79,71 @@ class SparcMenuTargetTests(unittest.TestCase):
         text = BUILDER.read_text(encoding='utf-8')
         prepare = text.index('whp_prepare_build "$@"')
         stage = text.index('source "$BUILD_SYSTEM_DIR/target-policy.bash"')
-        policy = (ROOT / 'scripts/whp-build/target-policy.bash').read_text(encoding='utf-8')
+        source = ROOT / 'scripts/whp-build/prepare-build.bash'
+        policy = source.read_text(encoding='utf-8')
+        defaults = policy.index('whp_prepare_build_defaults()')
         add_sparc = policy.index('whp_qemu_target_list_add sparc-softmmu')
-        refresh_args = policy.index('whp_prepare_configure_args', add_sparc)
-        diagnostics = policy.index('whp_apply_qemu_diagnostics')
         self.assertLess(prepare, stage)
-        self.assertLess(add_sparc, refresh_args)
-        self.assertLess(refresh_args, diagnostics)
-        self.assertIn(
-            'whp_require_boolean_values BUILD_QEMU_SYSTEM_SPARC',
-            policy,
-        )
+        self.assertLess(defaults, add_sparc)
 
+    def test_auto_target_policy_matches_bash_and_portable(self):
+        source = ROOT / 'scripts' / 'whp-build'
+        script = r"""
+set -e
+SOURCE_DIR="$1"
+HOST_OS=Linux
+source "$2/shell-functions.sh"
+source "$2/common.bash"
+source "$2/prepare-build.bash"
+shift 2
+whp_prepare_build_defaults "$@"
+whp_apply_requested_build_targets "$@"
+printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
+"""
+        with tempfile.TemporaryDirectory() as td:
+            env = os.environ.copy()
+            env.update({
+                'BUILD_DIR': td,
+                'WHP_PORTABLE_PROBE_ONLY': '1',
+                'WHP_INCREMENTAL_BUILD': '0',
+                'BUILD_TARGETS': 'all',
+                'BUILD_QEMU_SYSTEM_ALL': '0',
+                'BUILD_QEMU_SYSTEM_I386': 'auto',
+                'BUILD_QEMU_SYSTEM_PPC': 'auto',
+                'BUILD_QEMU_SYSTEM_SPARC': 'auto',
+                'QEMU_X86_FAMILY_LINK': '0',
+                'BUILD_OPENBIOS': '0',
+                'BOOTSTRAP_POWERPC_TOOLCHAIN': '0',
+                'BOOTSTRAP_NATIVE_LLVM': '0',
+                'COMPILER_CACHE': 'auto',
+            })
+            cases = (
+                ([], 'ppc-softmmu,i386-softmmu'),
+                (['all'], 'ppc-softmmu,i386-softmmu'),
+                (['qemu-img'], ''),
+                (['qemu-system-sparc'], 'sparc-softmmu'),
+                (['qemu-system-i386'], 'i386-softmmu'),
+                (['qemu-system-ppc', 'qemu-system-sparc'],
+                 'ppc-softmmu,sparc-softmmu'),
+            )
+            for args, expected in cases:
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        [sys.executable, str(PORTABLE_ENTRY), *args],
+                        text=True, capture_output=True, check=True, env=env,
+                    )
+                    configure = ('--target-list=' + expected if expected
+                                 else '--disable-system')
+                    self.assertIn('CONFIGURE_ARG=' + configure + '\n',
+                                  result.stdout)
+                    if sys.platform != 'win32':
+                        shell = subprocess.run(
+                            ['bash', '-c', script, 'bash', str(ROOT),
+                             str(source), *args],
+                            text=True, capture_output=True, check=True, env=env,
+                        )
+                        self.assertIn('QEMU_TARGET_LIST=' + expected + '\n',
+                                      shell.stdout)
 
     def test_all_selector_preserves_individual_target_configuration(self):
         mod = load_config_module()
@@ -181,7 +235,7 @@ printf 'off=%s\n' "$QEMU_TARGET_LIST"
                 text=True, capture_output=True, check=False,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('all=ppc-softmmu,i386-softmmu', result.stdout)
+        self.assertIn('all=ppc-softmmu,i386-softmmu,sparc-softmmu\n', result.stdout)
         self.assertIn('individual=0:0:0', result.stdout)
         self.assertIn('off=\n', result.stdout)
 

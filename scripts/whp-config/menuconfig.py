@@ -240,6 +240,8 @@ def _run(stdscr, config_path: pathlib.Path, state) -> None:
             choices = ', '.join(option.choices) if option.choices else option.kind
             if option.key == 'QEMU_HOST_PGO':
                 status = 'off: normal build; on: instrument, train if needed, then optimize'
+            elif option.key in whp_config.SYSTEM_EMULATOR_KEYS:
+                status = 'auto: select by build request/defaults; y: enable; n: omit'
             elif option.key == 'QEMU_PGO_TRAIN_SCRIPT':
                 status = 'manual: run workloads yourself; otherwise executable path'
             else:

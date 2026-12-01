@@ -165,9 +165,11 @@ whp_prepare_build_defaults()
     PREFIX="${PREFIX:-$DEFAULT_PREFIX}"
     BUILD_QEMU_IMG="${BUILD_QEMU_IMG:-1}"
     BUILD_QEMU_SYSTEM_ALL="${BUILD_QEMU_SYSTEM_ALL:-0}"
-    BUILD_QEMU_SYSTEM_I386="${BUILD_QEMU_SYSTEM_I386:-1}"
-    BUILD_QEMU_SYSTEM_PPC="${BUILD_QEMU_SYSTEM_PPC:-1}"
-    BUILD_QEMU_SYSTEM_SPARC="${BUILD_QEMU_SYSTEM_SPARC:-0}"
+    BUILD_QEMU_SYSTEM_I386="${BUILD_QEMU_SYSTEM_I386:-auto}"
+    BUILD_QEMU_SYSTEM_PPC="${BUILD_QEMU_SYSTEM_PPC:-auto}"
+    BUILD_QEMU_SYSTEM_SPARC="${BUILD_QEMU_SYSTEM_SPARC:-auto}"
+    whp_require_tristate_values BUILD_QEMU_SYSTEM_I386 \
+        BUILD_QEMU_SYSTEM_PPC BUILD_QEMU_SYSTEM_SPARC || return 1
     case "$BUILD_QEMU_SYSTEM_ALL" in
         0|1) ;;
         *)
@@ -191,16 +193,39 @@ whp_prepare_build_defaults()
             ;;
         *) printf 'error: QEMU_X86_FAMILY_LINK must be 0 or 1\n' >&2; return 1 ;;
     esac
+    # Auto uses the established guest defaults only for a general build.
+    # Named outputs are added separately by whp_apply_requested_build_targets.
+    local auto_defaults=0 target
+    local requested_targets=()
+    if (( $# > 0 )); then
+        requested_targets=("$@")
+    else
+        read -r -a requested_targets <<< "${BUILD_TARGETS:-all}"
+    fi
+    for target in "${requested_targets[@]}"; do
+        if [[ "$target" == all ]]; then
+            auto_defaults=1
+            break
+        fi
+    done
+
     QEMU_TARGET_LIST=
-    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_PPC" == 1 ]]; then
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 ||
+          "$BUILD_QEMU_SYSTEM_PPC" == 1 ||
+          ( "$BUILD_QEMU_SYSTEM_PPC" == auto && "$auto_defaults" == 1 ) ]]; then
         QEMU_TARGET_LIST=ppc-softmmu
     fi
-    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_I386" == 1 ]]; then
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 ||
+          "$BUILD_QEMU_SYSTEM_I386" == 1 ||
+          ( "$BUILD_QEMU_SYSTEM_I386" == auto && "$auto_defaults" == 1 ) ]]; then
         if [[ "$QEMU_X86_FAMILY_LINK" == 1 ]]; then
             QEMU_TARGET_LIST="${QEMU_TARGET_LIST:+$QEMU_TARGET_LIST,}x86_64-softmmu"
         else
             QEMU_TARGET_LIST="${QEMU_TARGET_LIST:+$QEMU_TARGET_LIST,}i386-softmmu"
         fi
+    fi
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_SPARC" == 1 ]]; then
+        whp_qemu_target_list_add sparc-softmmu
     fi
     BUILD_TARGETS="${BUILD_TARGETS:-all}"
     RUN_TESTS="${RUN_TESTS:-1}"
@@ -275,8 +300,7 @@ whp_prepare_build_defaults()
     CONFIG_MAC_OLDWORLD="${CONFIG_MAC_OLDWORLD:-y}"
 
     whp_require_boolean_values \
-        BUILD_QEMU_IMG BUILD_QEMU_SYSTEM_ALL BUILD_QEMU_SYSTEM_I386 \
-        BUILD_QEMU_SYSTEM_PPC BUILD_QEMU_SYSTEM_SPARC \
+        BUILD_QEMU_IMG BUILD_QEMU_SYSTEM_ALL \
         RUN_TESTS INSTALL_AFTER_BUILD INSTALL_RUNTIME_BASH OPENBIOS_FORCE_RECONFIGURE \
         POWERPC_TOOLCHAIN_FORCE_REBUILD WHP_DTC_FETCH_MISSING || exit 1
     whp_require_tristate_values \
@@ -708,7 +732,7 @@ whp_prepare_configure_args()
 whp_prepare_build()
 {
     whp_prepare_host_identity
-    whp_prepare_build_defaults
+    whp_prepare_build_defaults "$@" || return 1
     whp_apply_requested_build_targets "$@"
     whp_prepare_host_tools
     whp_prepare_build_tools

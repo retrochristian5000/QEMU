@@ -89,11 +89,11 @@ OPTIONS = (
            'Build all WHP-supported system emulators (i386, PPC, SPARC)',
            'bool', 'n', group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_I386', 'Build outputs', 'qemu-system-i386',
-           'bool', 'y', group='System emulators'),
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_PPC', 'Build outputs', 'qemu-system-ppc',
-           'bool', 'y', group='System emulators'),
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_SPARC', 'Build outputs', 'qemu-system-sparc',
-           'bool', 'n', group='System emulators'),
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('QEMU_X86_FAMILY_LINK', 'Build outputs',
            'Use x86_64 system binary for i386 alias (POSIX)', 'bool', 'n'),
     Option('QEMU_HOST_LTO', 'Host features', 'Link-time optimization', 'choice', 'auto', ('auto', 'y', 'n')),
@@ -292,7 +292,7 @@ SHELL_TRI_STATE_KEYS = {
 EXPLICIT_AUTO_KEYS = {
     option.key for option in OPTIONS
     if option.key in SHELL_TRI_STATE_KEYS and option.default != 'auto'
-} | {'QEMU_HOST_OPTIMIZATION', 'MACOS_BUILD_POWER'}
+} | set(SYSTEM_EMULATOR_KEYS) | {'QEMU_HOST_OPTIMIZATION', 'MACOS_BUILD_POWER'}
 
 _TARGET_LIST_RE = re.compile(r'^[A-Za-z0-9_.,+:/-]+$')
 _KEY_RE = re.compile(r'[A-Z][A-Z0-9_]*\Z')
