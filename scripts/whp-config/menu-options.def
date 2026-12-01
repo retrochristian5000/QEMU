@@ -42,8 +42,8 @@ BOOTSTRAP_GIT|Host features|Bootstrap/use WHP Git|choice|auto|auto,y,n|
 BOOTSTRAP_NINJA|Host features|Bootstrap/use WHP Ninja|choice|auto|auto,y,n|
 BOOTSTRAP_CMAKE|Host features|Bootstrap/use WHP CMake|choice|auto|auto,y,n|
 BOOTSTRAP_GLIB|Host features|Bootstrap/use WHP GLib (development)|choice|n|auto,y,n|
-BOOTSTRAP_GTK|Host features|Bootstrap managed GTK3 (macOS; requires managed GLib)|bool|n||
-BOOTSTRAP_PULSEAUDIO|Host features|Bootstrap managed PulseAudio client (macOS; requires managed GLib)|bool|n||
+BOOTSTRAP_GTK|Host features|Bootstrap managed GTK3 (macOS; requires managed GLib)|choice|n|auto,y,n|
+BOOTSTRAP_PULSEAUDIO|Host features|Bootstrap managed PulseAudio client (macOS; requires managed GLib)|choice|n|auto,y,n|
 BOOTSTRAP_SDL|Host features|Bootstrap/use WHP SDL3|choice|auto|auto,y,n|
 BOOTSTRAP_JACK|Host features|Bootstrap/use WHP JACK|choice|auto|auto,y,n|
 BOOTSTRAP_ZLIB|Host features|Bootstrap/use WHP zlib|choice|auto|auto,y,n|
