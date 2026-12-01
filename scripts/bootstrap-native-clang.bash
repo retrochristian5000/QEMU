@@ -1995,8 +1995,13 @@ printf 'WHP native LLVM Ninja: %s\n' "$ninja_cmd" >&2
 # prefer a coherent *installed* GNU/LLVM pair for the native compiler family
 # and retain the validated generic pair when specialization is unavailable.
 # Explicit provider selections fail closed instead of silently switching.
+bootstrap_archive_args=("$bootstrap_cc")
+if [[ "$host_os" == macos && "$darwin_cmake_arch" == arm64e ]]; then
+    bootstrap_archive_args+=("$sdkroot" "$deployment_target")
+fi
 bootstrap_archive_pair=$(
-    /bin/sh "$SOURCE_DIR/scripts/whp-build/native-archive-pair.sh" "$bootstrap_cc"
+    PYTHON="${PYTHON:-python3}" /bin/sh \
+        "$SOURCE_DIR/scripts/whp-build/native-archive-pair.sh" "${bootstrap_archive_args[@]}"
 ) || {
     printf '%s\n' 'error: native LLVM requires a coherent native ar/ranlib seed pair' >&2
     exit 1

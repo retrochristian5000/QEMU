@@ -4,11 +4,21 @@
 # Called only after a cached LLVM toolchain misses; never builds LLVM itself.
 set -eu
 
-[ "$#" -eq 1 ] && [ -n "$1" ] || {
-    printf '%s\n' 'usage: native-archive-pair.sh NATIVE_C_COMPILER' >&2
-    exit 2
-}
+case "$#" in
+    1|3) ;;
+    *) printf '%s\n' 'usage: native-archive-pair.sh NATIVE_C_COMPILER [ARM64E_SDKROOT DEPLOYMENT_TARGET]' >&2
+       exit 2 ;;
+esac
 compiler=$1
+[ -n "$compiler" ] || exit 2
+arm64e_sdk=${2:-}
+arm64e_deployment=${3:-}
+if [ "$#" -eq 3 ]; then
+    [ -d "$arm64e_sdk" ] && [ -n "$arm64e_deployment" ] || {
+        printf '%s\n' 'error: ARM64e archive admission requires SDK and deployment target' >&2
+        exit 2
+    }
+fi
 entry=$0
 case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
 depth=0
@@ -138,26 +148,34 @@ select_native_pair()
     family=native
 }
 
+admit_selected_pair()
+{
+    [ -n "$arm64e_sdk" ] || return 0
+    PYTHONOPTIMIZE=0 "${PYTHON:-python3}" "$root/scripts/tests/test-llvm-ar-arm64e.py" \
+        --bootstrap-probe --clang "$compiler" --ar "$ar" --ranlib "$ranlib" \
+        --sdkroot "$arm64e_sdk" --deployment-target "$arm64e_deployment" >&2
+}
+
 case "$selection" in
     gnu)
-        if ! select_gnu_pair; then
+        if ! { select_gnu_pair && admit_selected_pair; }; then
             if [ "$mandatory" = yes ]; then
                 printf '%s\n' 'error: required GNU archive/indexer pair failed admission' >&2
                 exit 1
             fi
             printf '%s\n' 'WHP archive preference: GNU pair unavailable; using native fallback' >&2
-            select_native_pair || exit 1
+            select_native_pair && admit_selected_pair || exit 1
         fi ;;
     llvm)
-        if ! select_llvm_pair; then
+        if ! { select_llvm_pair && admit_selected_pair; }; then
             if [ "$mandatory" = yes ]; then
                 printf '%s\n' 'error: required LLVM archive/indexer pair failed admission' >&2
                 exit 1
             fi
             printf '%s\n' 'WHP archive preference: LLVM pair unavailable; using native fallback' >&2
-            select_native_pair || exit 1
+            select_native_pair && admit_selected_pair || exit 1
         fi ;;
-    native) select_native_pair || exit 1 ;;
+    native) select_native_pair && admit_selected_pair || exit 1 ;;
 esac
 
 case "$ar:$ranlib" in

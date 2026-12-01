@@ -141,6 +141,59 @@ def audit(data, exact_bytes=None, complete_index=True):
     return entries
 
 
+def bootstrap_probe(args):
+    """Admit the selected archive pair for ARM64e, not default arm64."""
+    if not (args.clang and args.ar and args.ranlib):
+        raise ValueError("bootstrap probe requires clang, ar and ranlib")
+    if args.sdkroot:
+        flags = ["-arch", "arm64e", "-isysroot", args.sdkroot,
+                 "-mmacosx-version-min=" + args.deployment_target]
+    else:
+        flags = ["-target", "arm64e-apple-macosx" + args.deployment_target]
+    with tempfile.TemporaryDirectory(prefix="whp-arm64e-bootstrap-ar-") as tmp:
+        root = Path(tmp)
+        first, second = root / "first.o", root / "second.o"
+        src = root / "first.c"
+        src.write_text("int first(void) { return 3; }\n"
+                       "int (*pointer)(void) = first;\n")
+        other = root / "second.c"
+        other.write_text("int second(void) { return 5; }\n")
+        for source, obj in ((src, first), (other, second)):
+            run([args.clang, *flags, "-c", str(source), "-o", str(obj)])
+            exports(obj.read_bytes())
+        lib = root / "libprobe.a"
+        run([args.ar, "rcS", str(lib), str(first), str(second)])
+        assert not any(name.startswith("__.SYMDEF") for _, name, _ in
+                       members(lib.read_bytes())), "rcS did not omit the index"
+        run([args.ranlib, str(lib)])
+        raw = {obj.name: obj.read_bytes() for obj in (first, second)}
+        audit(lib.read_bytes(), raw)
+        src.write_text("int first(void) { return 7; }\n"
+                       "int (*pointer)(void) = first;\n"
+                       "int replacement(void) { return 1; }\n")
+        run([args.clang, *flags, "-c", str(src), "-o", str(first)])
+        run([args.ar, "r", str(lib), str(first)])
+        run([args.ranlib, str(lib)])
+        raw[first.name] = first.read_bytes()
+        audit(lib.read_bytes(), raw)
+        for obj in (first, second):
+            extracted = subprocess.check_output([args.ar, "p", str(lib), obj.name])
+            assert extracted == raw[obj.name], "archive extraction changed member bytes"
+        if args.sdkroot:
+            main = root / "main.c"
+            main.write_text("extern int (*pointer)(void);\n"
+                            "int second(void); int replacement(void);\n"
+                            "int main(void) { return pointer() + second() + replacement() != 13; }\n")
+            exe = root / "probe"
+            run([args.clang, *flags, str(main), str(lib), "-o", str(exe)])
+            assert struct.unpack_from("<3I", exe.read_bytes()) == (
+                0xfeedfacf, CPU_ARM64, SUBTYPE_ARM64E_ABI0
+            ), "linked executable lost ARM64e subtype"
+            run([str(exe)])
+    print("ARM64e bootstrap archive pair: indexed members and replacement verified" +
+          ("; native link/run passed" if args.sdkroot else "; cross objects only"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clang")
@@ -152,7 +205,11 @@ def main():
     ap.add_argument("--sdkroot")
     ap.add_argument("--deployment-target", default="13.0")
     ap.add_argument("--audit-archive", type=Path)
+    ap.add_argument("--bootstrap-probe", action="store_true")
     args = ap.parse_args()
+    if args.bootstrap_probe:
+        bootstrap_probe(args)
+        return
     if args.audit_archive:
         entries = audit(args.audit_archive.read_bytes())
         print(f"ARM64e Darwin archive: {len(entries)-1} Mach-O members indexed")
