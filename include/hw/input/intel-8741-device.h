@@ -31,6 +31,10 @@ struct Intel8741State {
     DeviceState parent_obj;
     Intel8741Core core;
     Intel8741Program program;
+    char *firmware;
+    uint8_t rom[INTEL_8741_PROGRAM_SIZE];
+    bool firmware_loaded;
+    bool firmware_fault;
     Intel8741KeyboardRead keyboard_read;
     void *keyboard_opaque;
 };
@@ -49,5 +53,7 @@ Intel8741State *intel_8741_attach_keyboard(DeviceState *owner,
 void intel_8741_detach_keyboard(DeviceState *owner, Intel8741State *s,
                                void *opaque);
 bool intel_8741_read_keyboard(Intel8741State *s, uint8_t *value);
+/* Advance the polling subset, bounded per guest I/O access. */
+void intel_8741_run_firmware(Intel8741State *s);
 
 #endif
