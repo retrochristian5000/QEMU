@@ -1012,9 +1012,10 @@ def main(argv: List[str]) -> int:
         os.environ['WHP_BOOTSTRAP_RUNTIME_PREFIX'] = '1' if values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y' else '0'
         os.environ['BOOTSTRAP_GLIB'] = {'n': '0', 'y': '1', 'auto': 'auto'}[
             values['BOOTSTRAP_GLIB']]
-        for key in ('BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO',
-                    'WHP_CLANG_VERBOSE'):
-            os.environ[key] = '1' if values[key] == 'y' else '0'
+        for key in ('BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO'):
+            os.environ[key] = {'n': '0', 'y': '1', 'auto': 'auto'}[values[key]]
+        os.environ['WHP_CLANG_VERBOSE'] = (
+            '1' if values['WHP_CLANG_VERBOSE'] == 'y' else '0')
         os.environ['WHP_DTC_FETCH_MISSING'] = (
             '1' if values['WHP_DTC_FETCH_MISSING'] == 'y' else '0'
         )
