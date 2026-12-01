@@ -6265,6 +6265,23 @@ The explicit lane re-enters configure to validate its cached provider;
 matching artifacts may be reused. The audio backend still needs a reachable
 PulseAudio server when actually selected at runtime.
 
+Optional media provider acquisition
+-----------------------------------
+
+Explicit native macOS Cocoa and CoreAudio selections suppress automatic
+SDL3 source acquisition unless SDL display or SDL audio is explicitly
+requested. Explicit CoreAudio likewise suppresses automatic JACK source
+acquisition unless JACK is explicitly requested. If both SDL features
+are disabled, or JACK is disabled, the corresponding automatic bootstrap
+is skipped on any host. A forced bootstrap remains authoritative.
+Installed libraries remain discoverable by Meson; this policy changes
+acquisition, not feature selection, backend priority or runtime fallback.
+Native framework availability is still validated by Meson. When native
+features are only auto-selected, retain the existing acquisition fallback
+rather than assume that the frameworks work. Cocoa's internal surface
+operations can use the minimal Pixman API in ``include/ui/pixman-minimal.h``;
+this does not replace full Pixman for devices and features that need it.
+
 GLib consumer prerequisite barrier
 ----------------------------------
 
