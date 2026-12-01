@@ -66,6 +66,11 @@ int main(void)
         }
     }
 
+    for (uint32_t cr4 = 0; cr4 < 4; cr4++) {
+        assert(vme_iret_allowed(cr4, false) == !!(cr4 & CR4_VME_MASK));
+        assert(!vme_iret_allowed(cr4, true));
+    }
+
     for (unsigned vif = 0; vif < 2; vif++) {
         for (uint32_t image = 0; image <= 0xffff; image++) {
             uint32_t flags = image | (vif ? VIF_MASK : 0);
