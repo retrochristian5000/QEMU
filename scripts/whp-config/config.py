@@ -154,6 +154,21 @@ OPTIONS = (
            'LLVM TSan libffi interception (macOS)', 'bool', 'n',
            group='Native LLVM bootstrap'),
     Option('BOOTSTRAP_PYTHON', 'Host features', 'Bootstrap/use WHP Python', 'choice', 'auto', ('auto', 'y', 'n')),
+    Option('WHP_PYTHON_JOBS', 'Host features',
+           'Python native compile jobs (auto or positive integer)', 'string', 'auto',
+           group='Python bootstrap'),
+    Option('WHP_PYTHON_COMPILEALL_JOBS', 'Host features',
+           'Python bytecode workers (auto or positive integer)', 'string', 'auto',
+           group='Python bootstrap'),
+    Option('WHP_PYTHON_TEST_MODULES', 'Host features',
+           'Build CPython test modules', 'choice', 'auto', ('auto', 'y', 'n'),
+           group='Python bootstrap'),
+    Option('WHP_PYTHON_ALLOCATOR', 'Host features',
+           'Managed Python allocator', 'choice', 'default', ('default', 'mimalloc'),
+           group='Python bootstrap'),
+    Option('WHP_PYTHON_DARWIN_ARCH', 'Host features',
+           'Managed Python executable ABI (macOS)', 'choice', 'native', ('native', 'arm64', 'arm64e'),
+           group='Python bootstrap'),
     Option('BOOTSTRAP_BASH', 'Host features', 'Bootstrap/use WHP Bash', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_AUTOMAKE', 'Host features', 'Bootstrap/use WHP Automake', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_AUTOCONF', 'Host features', 'Bootstrap/use WHP Autoconf', 'choice', 'auto', ('auto', 'y', 'n')),
@@ -316,6 +331,10 @@ def visible_options(values: Dict[str, str]) -> Tuple[Option, ...]:
 
 
 def validate_value(option: Option, value: str) -> None:
+    if option.key in ('WHP_PYTHON_JOBS', 'WHP_PYTHON_COMPILEALL_JOBS'):
+        if value != 'auto' and not re.fullmatch(r'[1-9][0-9]*', value):
+            raise ValueError(f'{option.key} must be auto or a positive integer')
+        return
     if option.key in LLVM_JOB_KEYS:
         # auto inherits bootstrap defaults; TableGen/compile allow 0 to
         # disable their pool limit. Link jobs must always be positive.
