@@ -21,10 +21,37 @@ matching initialized ISA bus is present. Both the 301 and 302 expose a
 read-only `irq1-connected` QOM property for the current output connection.
 An unwired IRQ1 is expected on `-machine none`; other machines report
 an unwired output separately from the firmware execution warning.
-System reset clears the keyboard queue and controller state. Commands are latched, not executed:
-the firmware ROM, clock/data wire timing, full board resources,
-and Windows 9x compatibility remain unimplemented. Migration is blocked
-while experimental I/O is enabled because its state is not serialized.
+System reset clears the keyboard queue and controller execution state.
+Without a ROM, commands are latched, not executed.
+
+## Optional controller ROM (301 and 302)
+
+An explicitly declared Intel 8041 or 8741 accepts a local, exact 1024-byte
+program image, for example:
+
+```sh
+-device intel-8041,id=upi,firmware=/path/to/controller.bin \\
+-device att-kbd301,id=kbd,controller-id=upi,io=on
+```
+
+Guest I/O advances the original UPI-41 instruction subset, at most 256
+instructions per execution slice. A blocked DBB transfer preserves PC;
+unsupported instructions halt execution until reset and report a warning.
+The controller exposes read-only `firmware-loaded` and `firmware-fault`
+properties. No firmware image is bundled. The regression ROM is synthetic
+and does not implement the AT&T command protocol.
+
+ROM mode owns DBB transfers exclusively: the provisional host scan-code
+injection is disabled because serial pins and keyboard timing are not
+implemented. This is not cycle-accurate execution; no independent MCU
+clock, timer, interrupt or full instruction set is implemented. The
+firmware warning remains appropriate. Full board resources and Windows
+9x compatibility are unverified. Migration is blocked while experimental
+I/O is enabled because its state is not serialized.
+
+Instruction reference: Intel MCS-48 and UPI-41 Assembly Language Manual,
+9800255D, December 1978, chapters 3 and 4 (as cited by the existing
+instruction interpreter).
 
 Reference: Olivetti M24/M21 Theory of Operation, November 1984,
 pp. 2-44, 2-53 to 2-55.
