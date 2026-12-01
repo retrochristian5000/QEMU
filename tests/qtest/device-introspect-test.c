@@ -127,8 +127,8 @@ static void test_one_device(QTestState *qts, const char *type,
                             IntrospectTiming *timing)
 {
     QDict *resp;
-    char *help, *escaped;
-    GRegex *comma;
+    char *help;
+    g_autofree char *escaped = NULL;
     gint64 start, qmp_done, hmp_done;
 
     if (g_test_verbose() || qtest_verbose("introspect")) {
@@ -139,16 +139,20 @@ static void test_one_device(QTestState *qts, const char *type,
     resp = qtest_qmp(qts, "{'execute': 'device-list-properties',"
                           " 'arguments': {'typename': %s}}",
                type);
+    if (timing) {
+        g_assert_nonnull(qdict_get_qlist(resp, "return"));
+    }
     qobject_unref(resp);
     qmp_done = g_get_monotonic_time();
 
-    comma = g_regex_new(",", 0, 0, NULL);
-    escaped = g_regex_replace_literal(comma, type, -1, 0, ",,", 0, NULL);
-    g_regex_unref(comma);
+    if (strchr(type, ',')) {
+        g_auto(GStrv) parts = g_strsplit(type, ",", -1);
 
-    help = qtest_hmp(qts, "device_add \"%s,help\"", escaped);
+        escaped = g_strjoinv(",,", parts);
+    }
+
+    help = qtest_hmp(qts, "device_add \"%s,help\"", escaped ?: type);
     g_free(help);
-    g_free(escaped);
     hmp_done = g_get_monotonic_time();
 
     if (timing) {
@@ -1230,7 +1234,9 @@ static void test_device_intro_concrete(const void *args)
     g_autofree char *qtree_start = qtest_hmp(qts, "info qtree");
     g_autofree char *qtree_end = NULL;
 
+    gint64 before_list = g_get_monotonic_time();
     types = device_type_list(qts, false);
+    gint64 listed = g_get_monotonic_time();
 
     QLIST_FOREACH_ENTRY(types, entry) {
         type = qdict_get_try_str(qobject_to(QDict, qlist_entry_obj(entry)),
@@ -1238,6 +1244,8 @@ static void test_device_intro_concrete(const void *args)
         g_assert(type);
         test_one_device(qts, type, &timing);
     }
+
+    gint64 swept = g_get_monotonic_time();
 
     /*
      * Some devices leave dangling pointers in QOM behind.
@@ -1250,14 +1258,23 @@ static void test_device_intro_concrete(const void *args)
     qtree_end = qtest_hmp(qts, "info qtree");
     g_assert_cmpstr(qtree_start, ==, qtree_end);
 
-    g_test_message("Introspection: %u devices; startup %.3f ms; "
-                   "QMP %.3f ms; HMP %.3f ms; slowest %s %.3f ms",
-                   timing.count, (started - start) / 1000.0,
-                   timing.qmp_us / 1000.0, timing.hmp_us / 1000.0,
-                   timing.slowest ? timing.slowest : "none",
-                   timing.max_us / 1000.0);
-    qobject_unref(types);
+    gint64 checked = g_get_monotonic_time();
     qtest_quit(qts);
+    gint64 finished = g_get_monotonic_time();
+
+    g_test_message("Introspection: %u devices; startup %.3f ms; "
+                   "list %.3f ms; trees %.3f ms; sweep %.3f ms; "
+                   "QMP %.3f ms; HMP %.3f ms; shutdown %.3f ms; "
+                   "slowest %s %.3f ms; total %.3f ms",
+                   timing.count, (started - start) / 1000.0,
+                   (listed - before_list) / 1000.0,
+                   (before_list - started + checked - swept) / 1000.0,
+                   (swept - listed) / 1000.0,
+                   timing.qmp_us / 1000.0, timing.hmp_us / 1000.0,
+                   (finished - checked) / 1000.0,
+                   timing.slowest ? timing.slowest : "none",
+                   timing.max_us / 1000.0, (finished - start) / 1000.0);
+    qobject_unref(types);
 }
 
 static void test_abstract_interfaces(void)

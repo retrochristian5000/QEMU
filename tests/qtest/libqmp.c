@@ -92,8 +92,16 @@ QDict *qmp_fd_receive_err(int fd, Error **errp)
         }
 
         while (used < (size_t)len && !qmp.response) {
-            json_message_parser_feed(&qmp.parser, buf + used, 1);
-            used++;
+            /*
+             * QMP replies are JSON objects. Only a closing brace can
+             * complete one; the parser decides whether it is structural
+             * or inside a string. Feed spans rather than individual bytes.
+             */
+            const char *end = memchr(buf + used, '}', len - used);
+            size_t chunk = end ? end - (buf + used) + 1 : len - used;
+
+            json_message_parser_feed(&qmp.parser, buf + used, chunk);
+            used += chunk;
         }
 
         while (consumed < used) {

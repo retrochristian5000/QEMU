@@ -560,19 +560,30 @@ static void test_qmp_stream_eof(void)
     int sv[2];
     Error *err = NULL;
     QDict *response;
-    const char messages[] = "{\"return\":1}\n{\"return\":2}\n{\"return\":";
+    const char messages[] = "{\"return\":{\"text\":\"}\\\"{\",\"n\":1}}"
+                            "{\"event\":\"TEST\"}"
+                            "{\"return\":2}\n{\"return\":";
 
-    /* Two complete replies followed by a truncated response and EOF. */
+    /* Nested reply, event and reply without separators, then truncated EOF. */
     g_assert_cmpint(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), ==, 0);
     g_assert_cmpint(qemu_send_full(sv[0], messages, sizeof(messages) - 1),
                     ==, sizeof(messages) - 1);
     g_assert_cmpint(shutdown(sv[0], SHUT_WR), ==, 0);
 
-    for (int i = 1; i <= 2; i++) {
-        response = qmp_fd_receive_err(sv[1], &error_abort);
-        g_assert_cmpint(qdict_get_int(response, "return"), ==, i);
-        qobject_unref(response);
-    }
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpstr(qdict_get_str(qdict_get_qdict(response, "return"), "text"),
+                    ==, "}\"{");
+    g_assert_cmpint(qdict_get_int(qdict_get_qdict(response, "return"), "n"),
+                    ==, 1);
+    qobject_unref(response);
+
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpstr(qdict_get_str(response, "event"), ==, "TEST");
+    qobject_unref(response);
+
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpint(qdict_get_int(response, "return"), ==, 2);
+    qobject_unref(response);
 
     response = qmp_fd_receive_err(sv[1], &err);
     g_assert_null(response);
