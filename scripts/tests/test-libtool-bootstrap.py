@@ -371,7 +371,11 @@ def main() -> int:
         "STRIP=$(whp_libtool_marker_tool STRIP)",
         "Libtool strip handoff",
     )
-    require(build, "LD=$(whp_libtool_marker_tool LD)", "Libtool linker handoff")
+    require(build, "whp_libtool_ld=$(whp_libtool_marker_tool LD)", "Libtool linker handoff")
+    require(build,
+            'if [ "$BOOTSTRAP_NATIVE_LLVM" != 1 ] || [ "$WHP_HOST_OS" != macos ]; then\n'
+            '            LD=$whp_libtool_ld',
+            "preserve selected native LLVM Darwin linker")
     require(
         build,
         "DSYMUTIL=$(whp_libtool_marker_tool DSYMUTIL)",

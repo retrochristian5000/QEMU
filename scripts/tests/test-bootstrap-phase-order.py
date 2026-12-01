@@ -258,15 +258,44 @@ if not artifact_zlib_hook < sdl_hook:
 
 llvm_hook = build.index('scripts/bootstrap-native-clang.sh')
 deferred_comment = build.index(
-    "These libraries are linked into QEMU itself. Build them only after"
+    "These libraries are linked into QEMU itself. Stage them only after"
 )
 libtool_hook = build.index("scripts/ensure-libtool.py")
 libisofs_hook = build.index("scripts/ensure-libisofs.py")
 
-if not llvm_hook < deferred_comment < libtool_hook < libisofs_hook:
+archive_recheck = build.index('whp_archive_tool_signature_now="$AR|$RANLIB|$NM"')
+tool_handoff = build.index("AR=$(whp_libtool_marker_tool AR)")
+if not llvm_hook < libtool_hook < tool_handoff < archive_recheck < deferred_comment < libisofs_hook:
     raise SystemExit(
-        "error: expected LLVM -> deferred SDL/JACK -> Libtool -> libisofs order"
+        "error: expected LLVM -> Libtool -> archive validation -> zlib/SDL/JACK -> libisofs"
     )
+
+# Execute the actual post-Libtool boundary with stub consumers. A failed
+# replacement archive pair must stop the build before either consumer runs.
+boundary_start = build.rindex('if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then',
+                             0, archive_recheck)
+boundary_end = build.index('BOOTSTRAP_LIBISOFS=', boundary_start)
+boundary = build[boundary_start:boundary_end]
+for changed, valid, expected, success in (
+    (False, True, ["libraries", "libisofs"], True),
+    (True, True, ["validate", "libraries", "libisofs"], True),
+    (True, False, ["validate"], False),
+):
+    script = (
+        'set -eu\nBOOTSTRAP_NATIVE_LLVM=1\nCC=clang\nAR=ar\n'
+        'RANLIB=ranlib\nNM=nm\nBUILD_DIR=/fixture\n'
+        + 'WHP_ARCHIVE_TOOL_SIGNATURE='
+        + ('"old-ar|ranlib|nm"' if changed else '"ar|ranlib|nm"')
+        + '\nwhp_archive_toolchain_smoke() { printf "validate\\n"; return '
+        + ('0' if valid else '1') + '; }\n'
+        + 'whp_prepare_qemu_host_libraries() { printf "libraries\\n"; }\n'
+        + boundary + '\nprintf "libisofs\\n"\n'
+    )
+    result = subprocess.run(["/bin/sh", "-c", script], text=True,
+                            capture_output=True, timeout=10)
+    if result.stdout.splitlines() != expected or (result.returncode == 0) != success:
+        raise SystemExit(f"error: archive validation boundary: {result}")
+
 
 sdl = (ROOT / "scripts/ensure-sdl.py").read_text(encoding="utf-8")
 require(sdl, 'for env_name in ("CC", "CC_FOR_BUILD")', "SDL compiler priority")

@@ -1992,7 +1992,10 @@ check*, not a second compiler ABI probe.
 
 The dependency execution order remains bootstrap zlib and host-tool roots,
 managed host tools and optional compiler cache, Ninja/Bash, native LLVM
-compiler promotion, QEMU-linked libraries, then Libtool/libisofs. Actual
+compiler promotion, Libtool tool handoff and archive revalidation, then
+QEMU-linked zlib/SDL/JACK and libisofs. The non-LLVM portable path retains
+its earlier seed-backed library preparation. Libtool's independent Darwin
+linker choice must not overwrite the selected QEMU LLVM linker. Actual
 compiler/SDK/ARM64e runtime checks still occur in their owning bootstrap
 stages; moving those checks before their tools exist would be unsafe. The
 focused phase-order test exercises the isolated POSIX preflight and asserts
@@ -2702,7 +2705,8 @@ archive/binutils replacements.
 
 **Artifact-library phase:** zlib, SDL, and JACK are linked into QEMU, so in an
 LLVM build their QEMU-facing preparation is deliberately deferred until after
-compiler promotion. Artifact zlib uses ``deps/zlib``, separate from the
+compiler promotion and Libtool's archive-tool handoff/revalidation. Artifact
+zlib uses ``deps/zlib``, separate from the
 pre-Git ``deps/git-zlib`` fallback. In a non-LLVM build the bootstrap zlib
 archive may be reused because no compiler promotion occurred. Libtool stays
 after compiler promotion because its configure/cache records archive and

@@ -1131,12 +1131,6 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     printf 'QEMU host archiver: %s\n' "$AR"
 fi
 
-if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
-    # These libraries are linked into QEMU itself. Build them only after the
-    # requested native LLVM toolchain has become the host artifact compiler.
-    whp_prepare_qemu_host_libraries
-fi
-
 # Publish the canonical configuration shell before Autotools dependencies.
 # This preserves the shell contract while still letting native LLVM come first.
 unset QEMU_CONFIG_SHELL TOOLCHAIN_CONFIG_SHELL
@@ -1197,7 +1191,13 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
         NM=$(whp_libtool_marker_tool NM)
         OBJDUMP=$(whp_libtool_marker_tool OBJDUMP)
         STRIP=$(whp_libtool_marker_tool STRIP)
-        LD=$(whp_libtool_marker_tool LD)
+        # Libtool's private Darwin linker policy can differ from QEMU's
+        # explicit LLD/Apple ld selection. Do not overwrite that selection.
+        whp_libtool_ld=$(whp_libtool_marker_tool LD)
+        if [ "$BOOTSTRAP_NATIVE_LLVM" != 1 ] || [ "$WHP_HOST_OS" != macos ]; then
+            LD=$whp_libtool_ld
+        fi
+        unset whp_libtool_ld
         if grep -q '^ARFLAGS=' "$WHP_LIBTOOL_MARKER"; then
             ARFLAGS=$(whp_libtool_marker_value ARFLAGS)
             AR_FLAGS=$ARFLAGS
@@ -1212,6 +1212,25 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
         fi
         unset WHP_LIBTOOL_ACLOCAL WHP_LIBTOOL_MARKER
     fi
+fi
+
+if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
+    # Libtool may select a different archive family. Before any artifact
+    # library consumer, keep explicit RANLIB/NM wrappers and compatible
+    # alternatives rather than enforcing binary paths,
+    # but require the exact Clang -> AR -> RANLIB -> NM capability chain to
+    # succeed whenever a tool changed. This also rejects wrong-format NM tools.
+    whp_archive_tool_signature_now="$AR|$RANLIB|$NM"
+    if [ "$whp_archive_tool_signature_now" != "$WHP_ARCHIVE_TOOL_SIGNATURE" ]; then
+        whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit 1
+    fi
+    unset whp_archive_tool_signature_now WHP_ARCHIVE_TOOL_SIGNATURE
+fi
+
+if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
+    # These libraries are linked into QEMU itself. Stage them only after
+    # compiler promotion, Libtool's tool handoff and archive revalidation.
+    whp_prepare_qemu_host_libraries
 fi
 
 BOOTSTRAP_LIBISOFS=${BOOTSTRAP_LIBISOFS:-auto}
@@ -1255,19 +1274,6 @@ if [ "$WHP_HOST_OS" = macos ] &&
         unset WHP_LIBISOFS_PC_PATH WHP_LIBISOFS_PC_DIR
     fi
 fi
-
-if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
-    # Libtool may select a different archive family. Keep explicit RANLIB/NM
-    # wrappers and compatible alternatives rather than enforcing binary paths,
-    # but require the exact Clang -> AR -> RANLIB -> NM capability chain to
-    # succeed whenever a tool changed. This also rejects wrong-format NM tools.
-    whp_archive_tool_signature_now="$AR|$RANLIB|$NM"
-    if [ "$whp_archive_tool_signature_now" != "$WHP_ARCHIVE_TOOL_SIGNATURE" ]; then
-        whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit 1
-    fi
-    unset whp_archive_tool_signature_now WHP_ARCHIVE_TOOL_SIGNATURE
-fi
-
 
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" = 1 ]; then
     printf 'WHP orchestration shell: %s\n' "$WHP_BUILD_FRONTEND_KIND"

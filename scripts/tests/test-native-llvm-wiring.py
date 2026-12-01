@@ -60,7 +60,7 @@ capability_index = build.index('whp_archive_tool_signature_now="$AR|$RANLIB|$NM"
 portable_index = build.index('portable_core()')
 libisofs_index = build.index('BOOTSTRAP_LIBISOFS=${BOOTSTRAP_LIBISOFS:-auto}')
 shell_probe_index = build.index('WHP orchestration shell: %s')
-assert portable_index < libisofs_index < capability_index < shell_probe_index
+assert portable_index < capability_index < libisofs_index < shell_probe_index
 assert 'NM="${NM:-$NATIVE_LLVM_DIR/bin/llvm-nm}"' in build
 assert 'OBJCOPY="$NATIVE_LLVM_DIR/bin/llvm-objcopy"' in build
 assert 'OBJDUMP="$NATIVE_LLVM_DIR/bin/llvm-objdump"' in build
