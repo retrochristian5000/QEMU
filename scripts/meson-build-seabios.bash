@@ -138,6 +138,39 @@ if [[ "$mode" == ct1741 ]]; then
     exit 0
 fi
 
+# Ninja enters this wrapper even on unchanged builds. Avoid starting
+# recursive Make (and its compiler probes) when all inputs and ROMs match.
+cache_signature()
+{
+    python3 "$SOURCE_DIR/roms/seabios-toolchain-id.py" --build-signature \
+        "$SEABIOS_DIR" "$config_file" "$mode" "$MAKE_CMD" \
+        "$SEABIOS_CROSS_COMPILE" "${SEABIOS_HOSTCC:-cc}" \
+        "$SEABIOS_BUILD_ROOT" "$output_dir"
+}
+
+cache_record()
+{
+    local signature="$1" name
+    printf 'INPUT=%s\n' "$signature"
+    for name in "${expected[@]}"; do
+        [[ -s "$output_dir/$name" ]] || return 1
+        cksum "$output_dir/$name" || return 1
+    done
+}
+
+cache="$SEABIOS_BUILD_ROOT/.whp-$mode-output-cache"
+signature="$(cache_signature)" || signature=
+if [[ -n "$signature" && "${WHP_SEABIOS_FORCE_REBUILD:-0}" == 0 &&
+      -f "$cache" ]] &&
+   record="$(cache_record "$signature")" &&
+   [[ "$(cat "$cache")" == "$record" ]]; then
+    printf 'SeaBIOS %s unchanged; reusing generated ROMs\n' "$mode"
+    exit 0
+fi
+
+# Failed or dirty builds must never leave a reusable success record.
+rm -f -- "$cache"
+
 make_args=(
     -C "$SOURCE_DIR/roms"
     "SEABIOS_SOURCE_DIR=$SEABIOS_DIR"
@@ -175,3 +208,13 @@ for name in "${expected[@]}"; do
         exit 1
     }
 done
+
+# Do not cache outputs if inputs changed while Make was running.
+if [[ -n "$signature" && "$(cache_signature)" == "$signature" ]] &&
+   record="$(cache_record "$signature")"; then
+    mkdir -p "$SEABIOS_BUILD_ROOT"
+    tmp="$(mktemp "$cache.new.XXXXXX")"
+    trap 'rm -f -- "$tmp"' EXIT
+    printf '%s\n' "$record" > "$tmp"
+    mv -f -- "$tmp" "$cache"
+fi
