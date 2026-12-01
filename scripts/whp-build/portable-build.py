@@ -151,8 +151,29 @@ def host_is_macos() -> bool:
     return canonical_host_os() == 'apple-darwin'
 
 
+def canonical_build_os(value: str) -> str:
+    system = value.lower()
+    if system.startswith('cygwin'):
+        return 'windows-cygwin'
+    if system.startswith(('mingw', 'msys')):
+        return 'windows-' + _safe_tag(system.split('_nt', 1)[0])
+    return canonical_host_os(value)
+
+
 def host_build_tag() -> str:
-    return f'{canonical_host_arch()}-{canonical_host_os()}'
+    kernel = host_kernel()
+    system = canonical_build_os(kernel)
+    if system == 'windows':
+        # A legacy Windows marker cannot establish the build environment.
+        system = 'windows-native'
+    if kernel.lower().startswith(('mingw', 'msys')):
+        environment = os.environ.get('MSYSTEM', '').lower()
+        if environment in (
+            'msys', 'mingw32', 'mingw64', 'ucrt64',
+            'clang64', 'clangarm64', 'clang32',
+        ) and system != 'windows-' + environment:
+            system += '-' + environment
+    return f'{canonical_host_arch()}-{system}'
 
 
 def _source_build_root_writable() -> bool:
@@ -528,7 +549,7 @@ def _recorded_host_tag(data: Dict[str, str], kind: str) -> str:
         for prefix in ('aarch64-', 'arm64-', 'amd64-', 'x86_64-'):
             if tag.startswith(prefix):
                 return (f'{canonical_host_arch(prefix[:-1])}-'
-                        f'{canonical_host_os(tag[len(prefix):])}'
+                        f'{canonical_build_os(tag[len(prefix):])}'
                         if tag[len(prefix):] else tag)
         return tag
 
@@ -542,7 +563,7 @@ def _recorded_host_tag(data: Dict[str, str], kind: str) -> str:
             # In particular, Linux must not claim a macOS ARM64 tree.
             return ''
         system = 'Darwin'
-    return f'{canonical_host_arch(arch)}-{canonical_host_os(system)}'
+    return f'{canonical_host_arch(arch)}-{canonical_build_os(system)}'
 
 
 def _recognized_whp_record(data: Dict[str, str], kind: str) -> bool:
@@ -669,6 +690,7 @@ def write_portable_config(
         handle.write('SCHEMA=2\n')
         handle.write('PORTABLE_CORE=1\n')
         handle.write(f'SOURCE_DIR={ROOT}\n')
+        handle.write(f'HOST_TAG={host_build_tag()}\n')
         handle.write(f'HOST_OS={canonical_host_os()}\n')
         handle.write(f'HOST_ARCH={canonical_host_arch()}\n')
         handle.write(f'PREFIX={prefix}\n')

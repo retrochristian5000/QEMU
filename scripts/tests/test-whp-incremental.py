@@ -164,10 +164,82 @@ class WhpIncrementalTests(unittest.TestCase):
         with temporary_environment({
             'WHP_HOST_KERNEL': 'MSYS_NT-10.0',
             'WHP_HOST_ARCH': 'AMD64',
+            'MSYSTEM': '',
         }):
             with mock.patch.object(mod.platform, 'system', return_value='Darwin'):
-                self.assertEqual(mod.host_build_tag(), 'x86_64-windows')
+                self.assertEqual(mod.host_build_tag(), 'x86_64-windows-msys')
                 self.assertFalse(mod.host_is_macos())
+
+    def test_windows_build_environments_have_distinct_owner_tags(self):
+        mod = load_portable_build()
+        cases = (
+            ('Windows', '', 'windows-native'),
+            ('CYGWIN_NT-10.0', 'MINGW64', 'windows-cygwin'),
+            ('MSYS_NT-10.0', '', 'windows-msys'),
+            ('MSYS_NT-10.0', '../../escape', 'windows-msys'),
+            ('MINGW32_NT-10.0', '', 'windows-mingw32'),
+            ('MINGW64_NT-10.0', 'MINGW64', 'windows-mingw64'),
+            ('MINGW64_NT-10.0', 'UCRT64', 'windows-mingw64-ucrt64'),
+            ('MINGW64_NT-10.0', 'CLANG64', 'windows-mingw64-clang64'),
+        )
+        for kernel, environment, tag in cases:
+            with self.subTest(kernel=kernel, environment=environment), \
+                    temporary_environment({
+                        'WHP_HOST_KERNEL': kernel,
+                        'WHP_HOST_ARCH': 'AMD64',
+                        'MSYSTEM': environment,
+                    }), tempfile.TemporaryDirectory() as td:
+                build = pathlib.Path(td)
+                expected = f'x86_64-{tag}'
+                self.assertEqual(mod.canonical_host_os(), 'windows')
+                self.assertEqual(mod.host_build_tag(), expected)
+                mod.write_build_tree_owner(build)
+                mod.write_portable_config(build, build / 'install', [])
+                mod.validate_build_tree_owner(build)
+                owner = build / '.whp-build-owner'
+                config = build / '.whp-config'
+                original = owner.read_bytes()
+                self.assertIn(f'HOST_TAG={expected}', config.read_text())
+                with temporary_environment({'WHP_HOST_KERNEL': 'Linux'}):
+                    with self.assertRaisesRegex(RuntimeError, 'host ABI'):
+                        mod.validate_build_tree_owner(build)
+                self.assertEqual(owner.read_bytes(), original)
+
+                # A generic legacy Windows record cannot prove compatibility.
+                for record in (owner, config):
+                    record.write_text(
+                        record.read_text().replace(expected, 'x86_64-windows'),
+                        encoding='utf-8',
+                    )
+                with self.assertRaisesRegex(RuntimeError, 'host ABI'):
+                    mod.validate_build_tree_owner(build)
+                self.assertIn('HOST_TAG=x86_64-windows', owner.read_text())
+
+    def test_windows_build_environment_change_preserves_tree(self):
+        mod = load_portable_build()
+        with tempfile.TemporaryDirectory() as td, temporary_environment({
+            'WHP_HOST_KERNEL': 'MINGW64_NT-10.0',
+            'WHP_HOST_ARCH': 'AMD64',
+            'MSYSTEM': 'MINGW64',
+        }):
+            build = pathlib.Path(td)
+            mod.write_build_tree_owner(build)
+            marker = build / '.whp-build-owner'
+            original = marker.read_bytes()
+            for kernel, environment in (
+                ('CYGWIN_NT-10.0', ''),
+                ('MSYS_NT-10.0', 'MSYS'),
+                ('MINGW64_NT-10.0', 'UCRT64'),
+                ('MINGW64_NT-10.0', 'CLANG64'),
+            ):
+                with self.subTest(kernel=kernel, environment=environment), \
+                        temporary_environment({
+                            'WHP_HOST_KERNEL': kernel,
+                            'MSYSTEM': environment,
+                        }):
+                    with self.assertRaisesRegex(RuntimeError, 'host ABI'):
+                        mod.validate_build_tree_owner(build)
+                    self.assertEqual(marker.read_bytes(), original)
 
     def test_portable_explicit_target_overrides_disabled_saved_output_for_run(self):
         mod = load_portable_build()

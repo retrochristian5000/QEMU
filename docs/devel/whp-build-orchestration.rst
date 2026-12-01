@@ -278,6 +278,17 @@ host ABI can be adopted, including an older WHP owner marker or recognizable
 pre-PGO ``.whp-config`` metadata, without deleting prior outputs or
 ``default.profdata`` and ``pgo-raw/``.
 
+Windows build environments also have distinct ownership tags. The broad
+Windows platform classification remains unchanged, but the build-tree tag
+retains Cygwin, MSYS, MinGW and the selected recognized MSYS2 environment.
+A generic legacy ``*-windows`` tag does not establish that environment and
+must not be reused automatically; select a new build directory. This is a
+build-environment check, not proof of compiler ABI compatibility. Cygwin
+and native MinGW runtimes differ, and MSYS2 environments may use different
+C and C++ runtimes. See the
+`Cygwin FAQ <https://cygwin.com/faq.html>`__ and
+`MSYS2 environment documentation <https://www.msys2.org/docs/environments/>`__.
+
 The public ``build.sh`` claims the build tree before dependency bootstraps
 write to it; the Bash configuration stage uses the same ownership policy.
 Conflicting project IDs, unknown build directories, and incompatible host ABI
