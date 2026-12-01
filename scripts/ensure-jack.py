@@ -17,7 +17,8 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import (seed_directory, compiler_target_marker,
+                           darwin_target_flags)
 from bootstrap_env import reconcile_submodule
 SUBMODULE_REL = pathlib.Path("toolchains/jack")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -268,6 +269,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     prefix = build_root / "deps" / "jack"
     sdkroot, arch, deployment = macos_settings()
     marker = marker_text(revision, cc, cxx, sdkroot, arch, deployment)
+    target_flags = darwin_target_flags(sdkroot, arch, deployment)
+    marker += compiler_target_marker("CC", [cc], target_flags)
+    marker += compiler_target_marker("CXX", [cxx], target_flags)
     if cache_valid(prefix, marker):
         return prefix
 

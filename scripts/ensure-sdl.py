@@ -18,7 +18,8 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import (seed_directory, native_cmake_environment,
+                           compiler_target_marker, darwin_target_flags)
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/sdl")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -379,7 +380,7 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
     sdkroot = macos_sdkroot()
     arch = macos_arch()
     deployment = macos_deployment_target(sdkroot)
-    environment = os.environ.copy()
+    environment = native_cmake_environment(os.environ)
     if sdkroot:
         environment["SDKROOT"] = sdkroot
         if deployment:
@@ -402,6 +403,16 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
         arch,
         deployment,
     )
+    # CMake seeds its flags from the child environment on first configure.
+    # Keep those inputs, including the selected triple, in the reuse key.
+    flags = shlex.split(environment.get("CFLAGS", ""))
+    flags += darwin_target_flags(sdkroot, arch, deployment)
+    marker += compiler_target_marker("CC", [cc], flags, env=environment)
+    marker += "".join(
+        f"SDL_ENV_{key}={environment.get(key, '')!r}\n" for key in (
+            "CFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS", "ASMFLAGS",
+            "CPPFLAGS", "LDFLAGS", "CXX", "OBJC", "OBJCXX", "ASM",
+            "AR", "RANLIB", "PKG_CONFIG_SYSROOT_DIR"))
     if shared_prefix:
         if (prefix / ".whp-sdl-bootstrap").is_symlink():
             raise RuntimeError("refusing symlinked SDL bootstrap marker")

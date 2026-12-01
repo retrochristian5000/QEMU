@@ -20,6 +20,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import compiler_target_identity
 MODULES = ("glib-2.0", "gobject-2.0", "gio-2.0", "gio-unix-2.0",
            "gmodule-2.0", "gmodule-export-2.0", "gmodule-no-export-2.0")
 INPUTS = ("libffi >= 3.4.8", "libpcre2-8 >= 10.42", "zlib")
@@ -613,6 +616,10 @@ def bootstrap_with_cache_mode(args, cache_mode):
         "tools": [tool_identity(tool)
                   for tool in (cc, ar, pc, meson, ninja, [sys.executable]) +
                   ((objc,) if objc else ())],
+        "compiler_targets": {
+            "c": compiler_target_identity(cc, cflags),
+            "objc": compiler_target_identity(objc, objc_flags) if objc else None,
+        },
         "objc_flags": objc_flags,
         "python": {"version": sys.version, "base_prefix": sys.base_prefix,
                    "prefix": sys.prefix},

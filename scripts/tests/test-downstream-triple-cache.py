@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check post-LLVM target cache provenance without building dependencies."""
+
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import (compiler_target_identity, compiler_target_marker,
+                           darwin_target_flags, native_cmake_environment)
+
+
+class TripleCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.cc = Path(self.temp.name) / "clang"
+        self.cc.write_text("#!/bin/sh\nexit 0\n")
+        self.cc.chmod(0o755)
+        self.env = {"PATH": self.temp.name}
+
+    def query(self, command, **kwargs):
+        flags = command[1:-1]
+        arch = flags[flags.index("-arch") + 1] if "-arch" in flags else self.default_arch
+        target = arch + "-apple-" + self.os_version
+        return subprocess.CompletedProcess(command, 0, target + "\n", "")
+
+    def test_default_changes_at_same_path(self):
+        self.default_arch, self.os_version = "arm64e", "macosx27.2"
+        with mock.patch("bootstrap_env.subprocess.run", side_effect=self.query):
+            old = compiler_target_marker("CC", [str(self.cc)], env=self.env)
+            self.default_arch = "arm64"
+            new = compiler_target_marker("CC", [str(self.cc)], env=self.env)
+            self.assertNotEqual(old, new)
+
+    def test_effective_arch_and_deployment(self):
+        self.default_arch, self.os_version = "arm64e", "macosx27.2"
+        with mock.patch("bootstrap_env.subprocess.run", side_effect=self.query):
+            flags = darwin_target_flags("/SDK", "arm64", "27.2")
+            info = compiler_target_identity([str(self.cc)], flags, env=self.env)
+            self.assertEqual(info["default"]["triple"], "arm64e-apple-macosx27.2")
+            self.assertEqual(info["selected"]["triple"], "arm64-apple-macosx27.2")
+            self.assertNotEqual(info, compiler_target_identity(
+                [str(self.cc)], darwin_target_flags("/SDK", "arm64", "27.3"),
+                env=self.env))
+            self.os_version = "darwin27.3"
+            self.assertNotEqual(info, compiler_target_identity(
+                [str(self.cc)], flags, env=self.env))
+
+    def test_gcc_fallback(self):
+        def query(command, **kwargs):
+            if command[-1] == "-dumpmachine":
+                return subprocess.CompletedProcess(command, 0, "x86_64-linux-gnu\n", "")
+            return subprocess.CompletedProcess(command, 1, "", "unsupported")
+        with mock.patch("bootstrap_env.subprocess.run", side_effect=query):
+            result = compiler_target_identity([str(self.cc)], env=self.env)
+        self.assertEqual(result["selected"], {
+            "query": "-dumpmachine", "triple": "x86_64-linux-gnu"})
+
+    def test_signal_not_treated_as_unsupported(self):
+        with mock.patch("bootstrap_env.subprocess.run", return_value=
+                        subprocess.CompletedProcess([], -11, "", "")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                compiler_target_identity([str(self.cc)], env=self.env)
+
+    def test_cmake_environment_boundary(self):
+        original = {
+            "CMAKE_TOOLCHAIN_FILE": "/guest.cmake",
+            "CMAKE_C_COMPILER_TARGET": "arm64e-apple-ios27.0",
+            "CMAKE_OSX_ARCHITECTURES": "arm64e",
+            "CCC_OVERRIDE_OPTIONS": "^--target=powerpc-unknown-linux-gnu",
+            "CMAKE_PREFIX_PATH": "/native/deps",
+            "PKG_CONFIG_PATH": "/native/lib/pkgconfig",
+            "SDKROOT": "/native/MacOSX.sdk",
+            "WHP_MACOS_ARCH": "arm64",
+        }
+        cleaned = native_cmake_environment(original)
+        self.assertEqual(cleaned, {key: original[key] for key in (
+            "CMAKE_PREFIX_PATH", "PKG_CONFIG_PATH", "SDKROOT", "WHP_MACOS_ARCH")})
+        self.assertIn("CMAKE_TOOLCHAIN_FILE", original)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import platform
 import subprocess
 import re
 import shlex
+import shutil
 import sys
 import tempfile
 from collections.abc import Mapping
@@ -200,6 +202,86 @@ def clean_host_environment(source: Mapping[str, str]) -> dict[str, str]:
         if key not in DROP and not key.startswith(DROP_PREFIXES)
     }
 
+
+
+# Native artifact builds retain dependency search paths and the selected
+# tools, but must not inherit a foreign CMake toolchain or driver override.
+NATIVE_CMAKE_TARGET_ENV = frozenset("""
+CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_FIND_ROOT_PATH
+CMAKE_C_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET CMAKE_ASM_COMPILER_TARGET
+CMAKE_OBJC_COMPILER_TARGET CMAKE_OBJCXX_COMPILER_TARGET
+CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN
+CMAKE_ASM_COMPILER_EXTERNAL_TOOLCHAIN
+CMAKE_OSX_ARCHITECTURES CMAKE_OSX_SYSROOT CMAKE_OSX_DEPLOYMENT_TARGET
+CMAKE_APPLE_SILICON_PROCESSOR CMAKE_GENERATOR_PLATFORM CMAKE_GENERATOR_TOOLSET
+CMAKE_PROJECT_TOP_LEVEL_INCLUDES CMAKE_PROJECT_INCLUDE CMAKE_PROJECT_INCLUDE_BEFORE
+CCC_OVERRIDE_OPTIONS
+""".split())
+
+
+def native_cmake_environment(source: Mapping[str, str]) -> dict[str, str]:
+    return {key: value for key, value in source.items()
+            if key not in NATIVE_CMAKE_TARGET_ENV}
+
+
+def darwin_target_flags(sdkroot: str, arch: str, deployment: str) -> list[str]:
+    if not sdkroot:
+        return []
+    return ["-arch", arch, "-isysroot", sdkroot,
+            "-mmacosx-version-min=" + deployment]
+
+
+def compiler_target_identity(argv, flags=(), *, env=None):
+    """Cache provenance, not an ABI admission test.
+
+    Record the compiler's reported default and flag-selected triples without
+    collapsing Darwin versions, ARM64e, ARM64EC or ILP32. GCC's -dumpmachine
+    fallback reports its configured target, not necessarily the effective ABI.
+    """
+    env = os.environ.copy() if env is None else env
+    argv, flags = list(argv), list(flags)
+    executable = shutil.which(argv[0], path=env.get("PATH"))
+    if not executable:
+        raise RuntimeError(f"compiler unavailable: {argv[0]}")
+    real = pathlib.Path(executable).resolve()
+    info = real.stat()
+
+    def query(extra):
+        for option in ("-print-effective-triple", "-print-target-triple",
+                       "-dumpmachine"):
+            command = [*argv, *extra, option]
+            try:
+                result = subprocess.run(command, env=env, text=True,
+                                        capture_output=True, timeout=10, check=False)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"compiler target query timed out: {argv[0]}") from exc
+            if result.returncode < 0 or result.returncode == 139:
+                result.check_returncode()
+            target = result.stdout.strip()
+            if result.returncode == 0 and re.fullmatch(
+                    r"[A-Za-z0-9_.+]+(?:-[A-Za-z0-9_.+]+)+", target):
+                return {"query": option, "triple": target}
+        return {"query": "unavailable", "triple": ""}
+
+    default = query([])
+    return {
+        "argv": argv, "realpath": str(real),
+        "file": [info.st_dev, info.st_ino, info.st_size,
+                 info.st_mtime_ns, info.st_ctime_ns],
+        "default": default,
+        "selected": query(flags) if flags else default,
+        "flags": flags,
+        "environment": {key: env.get(key, "") for key in (
+            "PATH", "HOME", "SDKROOT", "DEVELOPER_DIR",
+            "MACOSX_DEPLOYMENT_TARGET", "CCC_OVERRIDE_OPTIONS",
+            "CLANG_CONFIG_FILE_SYSTEM_DIR", "CLANG_CONFIG_FILE_USER_DIR",
+            "COMPILER_PATH", "GCC_EXEC_PREFIX")},
+    }
+
+
+def compiler_target_marker(name, argv, flags=(), *, env=None):
+    return name + "_TARGET_IDENTITY=" + json.dumps(
+        compiler_target_identity(argv, flags, env=env), sort_keys=True) + "\n"
 
 
 # Ordinary CFLAGS remain QEMU-owned. Each managed host bootstrap may opt in to

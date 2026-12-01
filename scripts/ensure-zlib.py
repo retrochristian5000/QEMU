@@ -18,7 +18,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import seed_directory, compiler_target_marker
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -371,6 +371,8 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
         cc, compiler_version(cc), make, make_version(make), shell,
         sdkroot, arch, deployment, cflags, role,
     )
+    workspace_marker += compiler_target_marker(
+        "CC", [cc], zlib_cflags(sdkroot, arch, deployment))
     marker = marker_text(revision, workspace_marker)
     if incremental and cache_valid(prefix, marker):
         return prefix

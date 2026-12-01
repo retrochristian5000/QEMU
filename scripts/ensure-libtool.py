@@ -19,7 +19,8 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import (seed_directory, compiler_target_marker,
+                           darwin_target_flags)
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/libtool")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -904,6 +905,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         tools,
         arflags,
     )
+    marker += compiler_target_marker(
+        "CC", [cc], darwin_target_flags(sdkroot, arch, deployment))
     if cache_valid(prefix, marker):
         return prefix
 
