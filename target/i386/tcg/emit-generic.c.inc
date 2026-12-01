@@ -2293,6 +2293,8 @@ static void gen_INTO(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_IRET(DisasContext *s, X86DecodedInsn *decode)
 {
+    gen_update_cc_op(s);
+    gen_update_eip_cur(s);
     if (!PE(s) || VM86(s)) {
         gen_helper_iret_real(tcg_env, tcg_constant_i32(s->dflag - 1));
     } else {
