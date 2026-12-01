@@ -2042,6 +2042,11 @@ roots, interpreter install health, cache identity, and rollback.
 The bundled Python fork retains its 3.16 development version, updates
 PCbuild OpenSSL source/binary tags to 3.5.9, and avoids compiling the
 deprecated libffi closure call on modern non-Apple-SDK providers.
+The pinned CPython macOS support helpers now prefer subprocess command
+capture when available, reserve a private temporary directory in the early
+bootstrap fallback, retry failed default SDK probes, and recognize terminal
+``-arch`` arguments without requiring trailing whitespace. Legacy bootstrap
+compatibility is retained; no new library is required.
 Its bootstrap checks zlib compression/decompression as well as tomllib
 (which requires Python 3.11 or newer for this bundled-runtime check).
 SDK and developer-root admission precede cache reuse, with SDK, deployment
