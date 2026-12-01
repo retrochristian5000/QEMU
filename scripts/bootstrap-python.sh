@@ -34,6 +34,8 @@ unset CC CXX AR AS LD NM RANLIB STRIP
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS CONFIG_SITE
 unset CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS
 unset PYTHONHOME PYTHONPATH
+# Configure may invoke Make itself; isolate it before any host tool runs.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL
 
 cleanup()
 {
@@ -105,7 +107,7 @@ python_core_usable()
     candidate=$1
     expected_prefix=$2
     [ -n "$candidate" ] || return 1
-    "$candidate" -c '
+    "$candidate" -I -B -c '
 from pathlib import Path
 import ensurepip
 import sys
@@ -122,7 +124,7 @@ if Path(sys.prefix).resolve() != Path(sys.argv[1]).resolve():
     if [ "$python_darwin_arch" != native ]; then
         # Check the executable and installed extension images before reuse.
         # A successful compiler invocation alone does not prove the ABI.
-        "$candidate" -I -c '
+        "$candidate" -I -B -c '
 import ctypes
 import pathlib
 import struct
@@ -146,15 +148,15 @@ if callback(41) != 42:
     fi
     case "$python_readline" in
         readline|editline)
-            "$candidate" -I -c 'import readline, sys; assert readline.backend == sys.argv[1]' \
+            "$candidate" -I -B -c 'import readline, sys; assert readline.backend == sys.argv[1]' \
                 "$python_readline" || return 1 ;;
         no)
-            "$candidate" -I -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
+            "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
                 return 1 ;;
     esac
     if [ "$python_allocator" = mimalloc ]; then
         # Isolated mode verifies the compiled default, not PYTHONMALLOC.
-        allocator_stats=$("$candidate" -I -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
+        allocator_stats=$("$candidate" -I -B -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
         case "$allocator_stats" in
             *'Bytes Committed:'*) ;;
             *) return 1 ;;
@@ -178,7 +180,7 @@ ensure_pip()
 
     printf 'Repairing pip in bundled WHP Python: %s\n' "$candidate" >&2
     pip_scripts_dir=$(
-        "$candidate" -c 'import sysconfig; print(sysconfig.get_path("scripts"))' \
+        "$candidate" -I -B -c 'import sysconfig; print(sysconfig.get_path("scripts"))' \
             2>/dev/null
     ) || return 1
     [ -n "$pip_scripts_dir" ] || return 1
@@ -187,15 +189,7 @@ ensure_pip()
     # when the runtime is actually misconfigured. Put the runtime's own scripts
     # directory on PATH rather than suppressing that warning globally.
     PATH="$pip_scripts_dir${PATH:+:$PATH}" \
-        "$candidate" -m ensurepip --upgrade --default-pip >/dev/null || return 1
-    pip_usable "$candidate"
-}
-
-python_usable()
-{
-    candidate=$1
-    expected_prefix=$2
-    python_core_usable "$candidate" "$expected_prefix" || return 1
+        "$candidate" -I -m ensurepip --upgrade --default-pip >/dev/null || return 1
     pip_usable "$candidate"
 }
 
@@ -530,8 +524,7 @@ cached_python=$(python_from_prefix "$TOOLCHAIN_DIR" 2>/dev/null || true)
 if [ "$python_clean" = 0 ] && [ -f "$marker" ] &&
    [ "$(cat "$marker")" = "$expected_marker" ] &&
    python_core_usable "$cached_python" "$TOOLCHAIN_DIR" &&
-   ensure_pip "$cached_python" &&
-   python_usable "$cached_python" "$TOOLCHAIN_DIR"; then
+   ensure_pip "$cached_python"; then
     printf 'Reused bundled WHP Python: %s\n' "$cached_python" >&2
     printf '%s\n' "$cached_python" >&3
     cleanup_path=
@@ -651,8 +644,6 @@ case "$build_mode" in
             # CPython records these values as CONFIGURE_*FLAGS in Makefile.
             # Leaving them exported would append the same values a second time.
             unset CFLAGS CPPFLAGS LDFLAGS
-            # Do not inherit a parent Make jobserver or command-line overrides.
-            unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES
             set -- "-j$python_jobs"
             # GNU Make's -W handles source changes even with restored mtimes.
             # Use absolute names so VPATH still resolves relative prerequisites.
@@ -732,8 +723,6 @@ if [ "$build_mode" = pcbuild ]; then
         fail 'staged bundled Python cannot satisfy QEMU Python requirements'
     ensure_pip "$staged_python" ||
         fail 'staged bundled Python could not bootstrap pip'
-    python_usable "$staged_python" "$staging_dir" ||
-        fail 'staged bundled Python cannot satisfy QEMU Python requirements'
 fi
 printf '%s\n' "$expected_marker" > "$staging_dir/.whp-python-runtime"
 
@@ -778,11 +767,6 @@ if ! ensure_pip "$installed_python"; then
     rollback_published_runtime ||
         fail 'installed bundled Python could not bootstrap pip and rollback failed'
     fail 'installed bundled Python could not bootstrap pip'
-fi
-if ! python_usable "$installed_python" "$TOOLCHAIN_DIR"; then
-    rollback_published_runtime ||
-        fail 'installed bundled Python failed health check and rollback failed'
-    fail 'installed bundled Python failed its semantic health check'
 fi
 
 rm -rf "$old_dir"
