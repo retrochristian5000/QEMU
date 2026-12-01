@@ -2056,6 +2056,14 @@ invalidates consumers; a failed generator preserves the existing header.
 Make may repeat the generation check if an unchanged header remains older
 than a prerequisite. This does not change the conservative QEMU policy
 for reusing build trees across native-source or build-system revisions.
+CPython separates command-line help text and rendering into
+``Python/config_help.c`` with a private header shared with ``initconfig.c``.
+The native Makefile and PCbuild core and freeze-module projects list the new
+translation unit. This reduces the initialization source by 377 lines and
+isolates future help-text edits from its compilation. No public API or
+library dependency is added. Native build validation and compile-resource
+measurements remain outstanding; generated parser and AST sources are not
+manually split.
 Its bootstrap checks zlib compression/decompression as well as tomllib
 (which requires Python 3.11 or newer for this bundled-runtime check).
 SDK and developer-root admission precede cache reuse, with SDK, deployment
