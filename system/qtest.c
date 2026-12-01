@@ -473,6 +473,19 @@ static bool qtest_qom_expected_set_error(Object *obj, ObjectProperty *prop,
                        "Cannot find character device ''");
     }
 
+    /* The x86 model-expansion base has no vendor until configured. */
+    if (!strcmp(prop->name, "vendor") &&
+        !strcmp(prop->type, "string") &&
+        (!strcmp(object_get_typename(obj), "base-i386-cpu") ||
+         !strcmp(object_get_typename(obj), "base-x86_64-cpu")) &&
+        object_dynamic_cast(obj, TYPE_CPU) &&
+        !qdev_is_realized(DEVICE(obj)) &&
+        str && !*qstring_get_str(str)) {
+        return !strcmp(error_get_pretty(err),
+                       "value of property 'vendor' must consist of"
+                       " exactly 12 characters");
+    }
+
     return !strcmp(prop->name, "bmc") &&
            !strcmp(prop->type, "link<" TYPE_IPMI_BMC ">") &&
            object_dynamic_cast(obj, TYPE_DEVICE) &&
