@@ -1945,6 +1945,40 @@ wrapper. Host-tool preparation selects it only after the dependency provider
 has been chosen, and retains the prior optional fallback when no
 pkg-config implementation is installed.
 
+Build variable ownership
+------------------------
+
+Keep the build-machine tools, QEMU host artifacts and guest firmware
+separate. A QEMU guest target is not the host ABI of the emulator.
+
+* ``BUILD_DIR`` holds generated files and bootstrap work; ``PREFIX`` is
+  the installation destination. ``WHP_RUNTIME_INSTALL_PREFIX`` opts
+  eligible runtime dependencies into that destination.
+* ``CC``, ``CXX`` and ``OBJC`` select artifact compiler commands;
+  ``CC_FOR_BUILD``, ``CXX_FOR_BUILD`` and ``OBJC_FOR_BUILD`` select
+  compilers for programs executed on the build machine.
+* ``CFLAGS``, ``CXXFLAGS`` and ``OBJCFLAGS`` carry language-specific
+  compilation options; ``CPPFLAGS`` carries preprocessor options.
+  ``LDFLAGS`` carries linker options, including driver ABI selectors
+  where required; Autotools uses ``LIBS`` for library names.
+  Do not propagate QEMU-only language standards or LTO into bootstraps.
+* ``PKG_CONFIG`` and ``PKG_CONFIG_PATH`` address host dependency
+  metadata; ``PKG_CONFIG_FOR_BUILD`` and ``PKG_CONFIG_PATH_FOR_BUILD``
+  address build-machine discovery. MacPorts supplies a default native
+  executable without replacing an explicit native override. An explicitly
+  empty native search path is retained. ``PKG_CONFIG_LIBDIR`` replaces
+  default metadata directories and ``PKG_CONFIG_SYSROOT_DIR`` adjusts
+  paths for a sysroot; the QEMU configure fingerprint tracks both.
+* ``CMAKE_PREFIX_PATH`` is a CMake package search input, not a compiler
+  flag or installation destination. ``JOBS`` controls build parallelism;
+  it is not an ABI or a compiler-cache directory setting.
+
+See the upstream `Meson environment-variable reference
+<https://mesonbuild.com/Reference-tables.html#environment-variables-per-machine>`_
+and `GNU Automake manual
+<https://www.gnu.org/software/automake/manual/automake.html>`_
+for the underlying build-system conventions.
+
 Bootstrap phase ordering
 ------------------------
 
