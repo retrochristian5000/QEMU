@@ -52,8 +52,7 @@ Opteron_G5-v1,✅,✅,,
 Penryn-v1,✅,,,
 SandyBridge-v1,✅,✅,,
 SandyBridge-v2,✅,✅,,
-SapphireRapids-v1,✅,✅,✅,✅
-SapphireRapids-v2,✅,✅,✅,✅
+SapphireRapids,✅,✅,✅,✅
 Skylake-Client-v1,✅,✅,✅,
 Skylake-Client-v2,✅,✅,✅,
 Skylake-Client-v3,✅,✅,✅,

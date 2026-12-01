@@ -5440,6 +5440,7 @@ static const X86CPUDefinition builtin_x86_defs[] = {
             MSR_VMX_VMFUNC_EPT_SWITCHING,
         .xlevel = 0x80000008,
         .model_id = "Intel Xeon Processor (SapphireRapids)",
+        .canonical_version = 8,
         .versions = (X86CPUVersionDefinition[]) {
             { .version = 1 },
             {
