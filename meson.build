@@ -1257,15 +1257,19 @@ if not get_option('brlapi').auto() or have_system
   endif
 endif
 
+sdl_video = get_option('sdl') \
+             .disable_auto_if(not have_system) \
+             .require(pixman.found(),
+                      error_message: 'cannot enable SDL video if pixman is not available')
+
 sdl3_video = not_found
-if have_system and get_option('sdl').allowed()
+if have_system and sdl_video.allowed()
   sdl3_video = dependency('sdl3', version: '>=3.2.0', required: false)
 endif
 
 sdl = not_found
-if not get_option('sdl').auto() or have_system
-  sdl = dependency('sdl2', required: get_option('sdl'))
-  sdl_image = not_found
+if sdl_video.allowed()
+  sdl = dependency('sdl2', required: sdl_video)
 endif
 if sdl.found()
   # Some versions of SDL have problems with -Wundef
