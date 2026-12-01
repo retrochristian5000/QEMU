@@ -1033,6 +1033,8 @@ static void test_att_keyboard_firmware(void)
         QTestState *qts;
 
         /* A currently unsupported instruction must stop, not fake success. */
+        g_test_message("Intel 8041 negative ROM test: expect opcode 0x01 "
+                       "warning at PC 0x000");
         rom[0] = 0x01;
         g_assert_true(g_file_set_contents(filename, (const char *)rom,
                                           sizeof(rom), &err));
@@ -1047,6 +1049,7 @@ static void test_att_keyboard_firmware(void)
         qtest_system_reset(qts);
         g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
         qtest_quit(qts);
+        g_test_message("Intel 8041 negative ROM test: fault and reset verified");
     }
 
     g_assert_cmpint(g_unlink(filename), ==, 0);
