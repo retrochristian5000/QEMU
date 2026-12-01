@@ -22,14 +22,33 @@ git -C "$tmp" commit -qam python
 new=$(git -C "$tmp" rev-parse HEAD)
 [ "$(whp_python_incremental_sources git "$tmp" "$old" "$new")" = Lib/example/sample.py ]
 if whp_python_incremental_sources git "$tmp" "$new" "$old"; then exit 1; fi
+# Optional diagnostics and documentation must not discard configured objects.
+mkdir -p "$tmp/Tools/build/fortran" "$tmp/Misc/NEWS.d"
+printf 'end\n' > "$tmp/Tools/build/fortran/reference.f90"
+printf 'news\n' > "$tmp/Misc/NEWS.d/sample.rst"
+git -C "$tmp" rm -q Doc/sample.rst
+git -C "$tmp" add .
+git -C "$tmp" commit -qm diagnostics
+diagnostics=$(git -C "$tmp" rev-parse HEAD)
+changes=$(whp_python_incremental_sources git "$tmp" "$new" "$diagnostics")
+[ -z "$changes" ]
+[ "$(whp_python_incremental_sources git "$tmp" "$old" "$diagnostics")" = Lib/example/sample.py ]
+printf 'local\n' > "$tmp/Modules/sample.c"
+if whp_python_incremental_sources git "$tmp" "$diagnostics" "$diagnostics"; then exit 1; fi
+git -C "$tmp" restore Modules/sample.c
 printf 'new\n' > "$tmp/Modules/sample.c"
 git -C "$tmp" commit -qam native
 native=$(git -C "$tmp" rev-parse HEAD)
-if whp_python_incremental_sources git "$tmp" "$new" "$native"; then exit 1; fi
+if whp_python_incremental_sources git "$tmp" "$diagnostics" "$native"; then exit 1; fi
+printf 'configure\n' > "$tmp/configure"
+git -C "$tmp" add configure
+git -C "$tmp" commit -qm configure
+configured=$(git -C "$tmp" rev-parse HEAD)
+if whp_python_incremental_sources git "$tmp" "$native" "$configured"; then exit 1; fi
 git -C "$tmp" rm -q Lib/example/sample.py
 git -C "$tmp" commit -qm deletion
 deleted=$(git -C "$tmp" rev-parse HEAD)
-if whp_python_incremental_sources git "$tmp" "$native" "$deleted"; then exit 1; fi
+if whp_python_incremental_sources git "$tmp" "$configured" "$deleted"; then exit 1; fi
 # Exercise the real Make VPATH behavior, including restored old timestamps.
 make_cmd=$(command -v gmake || command -v make)
 mkdir -p "$tmp/source/Lib" "$tmp/build"

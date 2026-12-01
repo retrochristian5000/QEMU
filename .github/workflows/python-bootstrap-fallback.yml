@@ -11,6 +11,8 @@ on:
       - '.gitmodules'
       - 'toolchains/python-runtime'
       - 'scripts/bootstrap-python.sh'
+      - 'scripts/whp-build/python-incremental.sh'
+      - 'scripts/tests/test-python-incremental.sh'
       - 'scripts/tests/test-python-bootstrap-fallback.bash'
       - 'scripts/tests/test-python-bootstrap-real.bash'
       - '.github/workflows/python-bootstrap-fallback.yml'
@@ -35,6 +37,10 @@ jobs:
       - name: Verify independent pre-Python seed
         shell: bash
         run: bash scripts/tests/test-python-seed-adapter.bash
+
+      - name: Verify incremental configuration policy
+        shell: bash
+        run: sh scripts/tests/test-python-incremental.sh
 
       - name: Exercise Python fallback boundary
         shell: bash
