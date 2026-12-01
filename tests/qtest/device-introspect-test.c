@@ -867,6 +867,26 @@ static void test_att_keyboard_isa_irq(void)
     }
 }
 
+static void test_articia_isa_serial(void)
+{
+    QTestState *qts;
+    /* AmigaOne maps Articia's PCI I/O aperture at 0xfe000000. */
+    const uint64_t scratch = 0xfe0003ff;
+
+    if (!qtest_has_machine("amigaone")) {
+        g_test_skip("AmigaOne machine unavailable");
+        return;
+    }
+
+    qts = qtest_init("-machine amigaone -nodefaults -serial null");
+    /* The onboard VIA UART must decode COM1 inside the bridge aperture. */
+    qtest_writeb(qts, scratch, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, scratch), ==, 0x5a);
+    qtest_writeb(qts, scratch, 0xa5);
+    g_assert_cmphex(qtest_readb(qts, scratch), ==, 0xa5);
+    qtest_quit(qts);
+}
+
 static void test_pnv_missing_chip(void)
 {
     g_autofree char *binary = g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
@@ -1365,6 +1385,8 @@ int main(int argc, char **argv)
                    test_att_kbd302_io);
     qtest_add_func("device/introspect/att-keyboard-isa-irq",
                    test_att_keyboard_isa_irq);
+    qtest_add_func("device/introspect/articia-isa-serial",
+                   test_articia_isa_serial);
     qtest_add_func("device/introspect/pnv-missing-chip",
                    test_pnv_missing_chip);
     qtest_add_func("device/introspect/att-keyboard-io-collision",

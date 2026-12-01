@@ -169,17 +169,23 @@ bool isa_ioport_range_available(ISADevice *dev, uint32_t start,
     }
 
     /*
-     * The I/O root can itself terminate unassigned accesses. Check each
-     * port so that a root-backed prefix cannot hide an occupied subrange.
-     * This is a check of current decoding, not a permanent reservation.
+     * A bridge can provide fallback accesses through an I/O ancestor.
+     * That is not a peripheral occupying a port in its child aperture.
+     * Check each port so a fallback cannot hide an occupied subrange.
      */
     for (uint32_t offset = 0; offset < size; offset++) {
         MemoryRegionSection section = memory_region_find(io, start + offset, 1);
+        MemoryRegion *ancestor;
 
         if (!section.mr) {
             continue;
         }
-        if (section.mr != io) {
+        for (ancestor = io; ancestor; ancestor = ancestor->container) {
+            if (section.mr == ancestor) {
+                break;
+            }
+        }
+        if (!ancestor) {
             error_setg(errp, "%s: ISA I/O range 0x%x-0x%x overlaps '%s' "
                        "at port 0x%x", name, start, start + size - 1,
                        memory_region_name(section.mr), start + offset);
