@@ -311,6 +311,80 @@ static void test_program_rotate(void)
     }
 }
 
+static void test_program_branches(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        [0x100] = 0xc6, 0x40, /* JZ */
+        0x96, 0x40,           /* JNZ */
+        0xe6, 0x40,           /* JNC */
+        0xf6, 0x40,           /* JC */
+        0xb6, 0x40,           /* JF0 */
+        0x76, 0x40,           /* JF1 */
+        [0x110] = 0x12, 0x40, 0x32, 0x40, 0x52, 0x40, 0x72, 0x40,
+        0x92, 0x40, 0xb2, 0x40, 0xd2, 0x40, 0xf2, 0x40,
+        [0x120] = 0xe8, 0x20, 0xe9, 0x22, 0xea, 0x24, 0xeb, 0x26,
+        0xec, 0x28, 0xed, 0x2a, 0xee, 0x2c, 0xef, 0x2e,
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+
+    for (unsigned int state = 0; state < 2; state++) {
+        for (unsigned int op = 0; op < 6; op++) {
+            uint16_t pc = 0x100 + op * 2;
+            bool taken = op < 4 ? state == (op & 1) : state != 0;
+
+            intel_8741_core_reset(&core);
+            intel_8741_program_reset(&cpu);
+            cpu.pc = pc;
+            cpu.acc = state;
+            cpu.psw = state ? INTEL_8741_PSW_C : 0;
+            intel_8741_mcu_set_f0(&core, state);
+            intel_8741_mcu_set_f1(&core, state);
+            g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                            sizeof(rom)), ==, INTEL_8741_STEP_OK);
+            g_assert_cmpuint(cpu.pc, ==, taken ? 0x140 : pc + 2);
+        }
+    }
+
+    for (unsigned int bit = 0; bit < 8; bit++) {
+        for (unsigned int a = 0; a <= UINT8_MAX; a++) {
+            uint16_t pc = 0x110 + bit * 2;
+
+            intel_8741_core_reset(&core);
+            intel_8741_program_reset(&cpu);
+            cpu.pc = pc;
+            cpu.acc = a;
+            g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                            sizeof(rom)), ==, INTEL_8741_STEP_OK);
+            g_assert_cmpuint(cpu.pc, ==,
+                             a & (1u << bit) ? 0x140 : pc + 2);
+            g_assert_cmphex(cpu.acc, ==, a);
+        }
+    }
+
+    for (unsigned int bank = 0; bank < 2; bank++) {
+        for (unsigned int reg = 0; reg < 8; reg++) {
+            for (unsigned int count = 0; count < 3; count++) {
+                uint16_t pc = 0x120 + reg * 2;
+                unsigned int slot = (bank ? 24 : 0) + reg;
+
+                intel_8741_core_reset(&core);
+                intel_8741_program_reset(&cpu);
+                cpu.pc = pc;
+                cpu.psw = INTEL_8741_PSW_C |
+                          (bank ? INTEL_8741_PSW_BS : 0);
+                cpu.ram[slot] = count;
+                g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                                sizeof(rom)), ==, INTEL_8741_STEP_OK);
+                g_assert_cmphex(cpu.ram[slot], ==, (uint8_t)(count - 1));
+                g_assert_cmpuint(cpu.pc, ==, count == 1 ? pc + 2 : pc);
+                g_assert_cmphex(cpu.psw, ==, INTEL_8741_PSW_C |
+                                (bank ? INTEL_8741_PSW_BS : 0));
+            }
+        }
+    }
+}
+
 static void test_program_ports(void)
 {
     static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
@@ -396,6 +470,7 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-psw", test_program_psw);
     g_test_add_func("/intel-8741/program-add", test_program_add);
     g_test_add_func("/intel-8741/program-rotate", test_program_rotate);
+    g_test_add_func("/intel-8741/program-branches", test_program_branches);
     g_test_add_func("/intel-8741/program-ports", test_program_ports);
     g_test_add_func("/intel-8741/program-test-pins", test_program_test_pins);
     return g_test_run();
