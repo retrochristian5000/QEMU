@@ -73,6 +73,25 @@ The wrapper owns ``-isysroot`` and ``-mmacosx-version-min`` for C, C++,
 Objective-C, and link flags. Do not duplicate those options manually in
 ``CFLAGS``, ``CXXFLAGS``, ``OBJCFLAGS``, ``CPPFLAGS``, or ``LDFLAGS``.
 
+The SDL3 CMake bootstrap passes the selected SDK explicitly as
+``CMAKE_OSX_SYSROOT`` and the resolved deployment target, when present,
+as ``CMAKE_OSX_DEPLOYMENT_TARGET``. Both configure and Ninja install
+receive the canonical ``SDKROOT``. The SDL cache identity includes the
+deployment target and developer root; a changed target invalidates only
+the affected SDL bootstrap. A standalone SDL invocation with no
+deployment target retains the compiler's default. A pinned target
+must not change during the launcher invocation.
+
+The native CMake bootstrap cache also records the launcher-provided
+SDK numeric release, raw release, build identifier and developer root.
+This prevents reuse after a reported SDK build change at an unchanged
+path. Standalone invocations without those exported metadata variables
+do not have the same full SDK identity evidence.
+
+See https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_SYSROOT.html
+and https://cmake.org/cmake/help/latest/variable/CMAKE_OSX_DEPLOYMENT_TARGET.html
+for the distinction between SDK selection and minimum runtime version.
+
 The native LLVM bootstrap allows native seed Clang to report a Darwin kernel
 triple, such as ``aarch64-apple-darwin25``, but **upgrades the configured
 LLVM host/default triples** to versioned macOS product targets using the
