@@ -16,6 +16,11 @@ if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 ]]; then
 fi
 if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 &&
       "${BOOTSTRAP_GTK:-0}" != 1 && "${BOOTSTRAP_GTK:-0}" != y ]]; then
+    # With automatic GTK and a possible private GLib, configure must first
+    # select the provider. Do not require an unrelated system GTK here.
+    case "${BOOTSTRAP_GLIB:-0}:${BOOTSTRAP_GTK:-0}" in
+        1:auto|y:auto|auto:auto) return 0 ;;
+    esac
     source "$SOURCE_DIR/scripts/macos-gtk-environment.bash"
     "$WHP_BUILD_BASH" --noprofile --norc \
         "$SOURCE_DIR/scripts/verify-macos-gtk.sh"
