@@ -305,6 +305,26 @@ class CMakeBootstrapTests(unittest.TestCase):
         self.assertLess(cache_check, pair_probe)
         self.assertLess(pair_probe, source_bootstrap)
 
+    def test_identity_changes_with_sdk_build_at_same_path(self):
+        with mock.patch.object(module, "version", return_value="fixture"):
+            with mock.patch.dict(os.environ, {
+                "DEVELOPER_DIR": "/fixture/Developer",
+                "MACOS_SDK_VERSION": "27.3",
+                "MACOS_SDK_VERSION_RAW": "27.3 beta 1",
+                "MACOS_SDK_BUILD_VERSION": "26C100",
+            }, clear=True):
+                args = ("a" * 40, "/cc", "/cxx", "/make",
+                        "/fixture/MacOSX.sdk", "27.2")
+                first = module.identity(*args)
+                self.assertEqual(first, module.identity(*args))
+                for key, value in (
+                    ("MACOS_SDK_BUILD_VERSION", "26C101"),
+                    ("MACOS_SDK_VERSION_RAW", "27.3 beta 2"),
+                    ("DEVELOPER_DIR", "/other/Developer"),
+                ):
+                    with mock.patch.dict(os.environ, {key: value}):
+                        self.assertNotEqual(first, module.identity(*args))
+
     def test_identity_changes_with_sdk_or_source(self):
         with mock.patch.object(module, "version", return_value="fixture"):
             first = module.identity("a" * 40, "/cc", "/cxx", "/make", "", "")
