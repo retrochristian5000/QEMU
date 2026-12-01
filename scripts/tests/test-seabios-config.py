@@ -151,6 +151,91 @@ class SeaBiosConfigTests(unittest.TestCase):
             self.assertEqual(before,
                              [(output / name).stat().st_mtime_ns for name in names])
 
+    def test_clean_seabios_build_skips_recursive_make(self):
+        import os
+        import shlex
+
+        if not shutil.which('git'):
+            self.skipTest('Git required')
+        with tempfile.TemporaryDirectory(prefix='whp-seabios-cache-') as tmp:
+            root = pathlib.Path(tmp)
+            firmware = root / 'firmware'
+            firmware.mkdir()
+            source = firmware / 'Makefile'
+            source.write_text('initial source\n')
+            subprocess.run(['git', 'init', '-q', str(firmware)], check=True)
+            git = ['git', '-C', str(firmware)]
+            subprocess.run(git + ['add', 'Makefile'], check=True)
+            subprocess.run(git + ['-c', 'user.name=Test',
+                                  '-c', 'user.email=test@example.invalid',
+                                  'commit', '-qm', 'initial'], check=True)
+
+            calls = root / 'calls'
+            maker = root / 'make'
+            maker.write_text(
+                '#!/bin/sh\n'
+                'for arg; do case "$arg" in SEABIOS_OUTPUT_DIR=*) '
+                'out=${arg#*=};; esac; done\n'
+                'printf "build\\n" >> "$WHP_TEST_CALLS"\n'
+                'test "${WHP_TEST_FAIL:-0}" = 0 || exit 1\n'
+                'for name in bios.bin bios-256k.bin bios-microvm.bin '
+                'ide-isa.rom; do printf "ROM\\n" > "$out/$name"; done\n')
+            maker.chmod(0o755)
+            output = root / 'output'
+            config = root / 'firmware.env'
+            settings = {
+                'SEABIOS_DIR': str(firmware),
+                'SEABIOS_BUILD_ROOT': str(root / 'cache'),
+                'SEABIOS_CROSS_COMPILE': 'test-',
+                'MAKE_CMD': str(maker),
+            }
+            config.write_text(''.join(f'{k}={shlex.quote(v)}\n'
+                                      for k, v in settings.items()))
+            names = ('bios.bin', 'bios-256k.bin', 'bios-microvm.bin',
+                     'ide-isa.rom')
+            cmd = ['bash', str(ROOT / 'scripts/meson-build-seabios.bash'),
+                   str(config), *(str(output / name) for name in names)]
+            env = dict(os.environ, WHP_TEST_CALLS=str(calls),
+                       WHP_SEABIOS_FORCE_REBUILD='0')
+
+            def run(count):
+                result = subprocess.run(cmd, env=env, check=True,
+                                        capture_output=True, text=True)
+                self.assertEqual(len(calls.read_text().splitlines()), count,
+                                 result.stdout + result.stderr)
+                return result.stdout
+
+            run(1)
+            before = [(output / name).stat().st_mtime_ns for name in names]
+            self.assertIn('unchanged; reusing', run(1))
+            self.assertEqual(before, [(output / name).stat().st_mtime_ns
+                                      for name in names])
+            (output / names[0]).write_text('corrupt')
+            run(2)
+            self.assertEqual((output / names[0]).read_text(), 'ROM\n')
+            (output / names[1]).unlink()
+            run(3)
+
+            source.write_text('local edit\n')
+            run(4)
+            run(5)
+            subprocess.run(git + ['checkout', '--', 'Makefile'], check=True)
+            run(6)
+            run(6)
+            config.write_text(config.read_text() + '# changed config\n')
+            run(7)
+            maker.write_text(maker.read_text() + '# changed tool\n')
+            run(8)
+            env['WHP_SEABIOS_FORCE_REBUILD'] = '1'
+            run(9)
+            env['WHP_TEST_FAIL'] = '1'
+            self.assertNotEqual(subprocess.run(cmd, env=env,
+                                              capture_output=True).returncode, 0)
+            del env['WHP_TEST_FAIL']
+            env['WHP_SEABIOS_FORCE_REBUILD'] = '0'
+            run(11)
+            run(11)
+
     def test_bios_publication_preserves_unchanged_outputs(self):
         import os
 
