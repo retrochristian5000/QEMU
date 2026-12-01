@@ -19,7 +19,7 @@
 #include "hw/core/boards.h"
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
-#include "hw/input/att-kbd302-io.h"
+#include "hw/input/att-kbd-board.h"
 #include "migration/blocker.h"
 #include "qapi/error.h"
 #include "system/address-spaces.h"
@@ -28,7 +28,6 @@
 #include "ui/input.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/input/att-kbd302.h"
-#include "hw/input/intel-8741-device.h"
 #include "qemu/error-report.h"
 #include "qemu/module.h"
 
@@ -55,35 +54,6 @@ static bool att_kbd302_read_byte(void *opaque, uint8_t *value)
     return att_kbd302_core_read(&s->core, value);
 }
 
-/*
- * Provisional byte-level receive path: never remove a keyboard byte
- * until the shared UPI-41 data buffer is free. A loaded ROM instead owns
- * DBB transfers; never inject scan codes around the interpreter.
- */
-static void att_kbd302_pump(AttKbd302State *s)
-{
-    Intel8741Core *core = &s->controller->core;
-    uint8_t value;
-
-    if (s->controller->firmware_loaded) {
-        bool had_output = core->status & INTEL_8741_OBF;
-
-        intel_8741_run_firmware(s->controller);
-        if (!had_output && (core->status & INTEL_8741_OBF)) {
-            qemu_irq_raise(s->irq);
-        }
-        return;
-    }
-
-    if (!(intel_8741_status(core) & (INTEL_8741_IBF | INTEL_8741_OBF)) &&
-        intel_8741_read_keyboard(s->controller, &value)) {
-        bool accepted = intel_8741_mcu_write(core, value);
-
-        assert(accepted);
-        qemu_irq_raise(s->irq);
-    }
-}
-
 static void att_kbd302_input(DeviceState *dev, QemuConsole *src,
                              QemuInputEvent *evt)
 {
@@ -91,7 +61,7 @@ static void att_kbd302_input(DeviceState *dev, QemuConsole *src,
 
     if (evt->type == INPUT_EVENT_KIND_KEY &&
         att_kbd302_core_linux_key(&s->core, evt->key.key, evt->key.down)) {
-        att_kbd302_pump(s);
+        att_kbd_board_pump(s->controller, s->irq);
     }
 }
 
@@ -101,30 +71,18 @@ static const QemuInputHandler att_kbd302_input_handler = {
     .event = att_kbd302_input,
 };
 
-static uint64_t att_kbd302_read_port(AttKbd302State *s, unsigned int port)
-{
-    uint8_t value = 0xff;
-
-    if (s->controller->firmware_loaded) {
-        att_kbd302_pump(s);
-    }
-    if (att_kbd302_io_read(&s->controller->core, port, &value) &&
-        port == ATT_KBD302_DATA_PORT) {
-        /* End this IRQ before raising another for a queued byte. */
-        qemu_irq_lower(s->irq);
-        att_kbd302_pump(s);
-    }
-    return value;
-}
-
 static uint64_t att_kbd302_data_read(void *opaque, hwaddr addr, unsigned size)
 {
-    return att_kbd302_read_port(opaque, ATT_KBD302_DATA_PORT);
+    AttKbd302State *s = opaque;
+
+    return att_kbd_board_read(s->controller, s->irq, ATT_KBD302_DATA_PORT);
 }
 
 static uint64_t att_kbd302_status_read(void *opaque, hwaddr addr, unsigned size)
 {
-    return att_kbd302_read_port(opaque, ATT_KBD302_COMMAND_PORT);
+    AttKbd302State *s = opaque;
+
+    return att_kbd_board_read(s->controller, s->irq, ATT_KBD302_COMMAND_PORT);
 }
 
 static void att_kbd302_data_write(void *opaque, hwaddr addr,
@@ -132,10 +90,8 @@ static void att_kbd302_data_write(void *opaque, hwaddr addr,
 {
     AttKbd302State *s = opaque;
 
-    if (att_kbd302_io_write(&s->controller->core, ATT_KBD302_DATA_PORT,
-                           value) && s->controller->firmware_loaded) {
-        att_kbd302_pump(s);
-    }
+    att_kbd_board_write(s->controller, s->irq, ATT_KBD302_DATA_PORT,
+                        value);
 }
 
 static void att_kbd302_command_write(void *opaque, hwaddr addr,
@@ -143,10 +99,8 @@ static void att_kbd302_command_write(void *opaque, hwaddr addr,
 {
     AttKbd302State *s = opaque;
 
-    if (att_kbd302_io_write(&s->controller->core, ATT_KBD302_COMMAND_PORT,
-                           value) && s->controller->firmware_loaded) {
-        att_kbd302_pump(s);
-    }
+    att_kbd_board_write(s->controller, s->irq, ATT_KBD302_COMMAND_PORT,
+                        value);
 }
 
 static const MemoryRegionOps att_kbd302_data_ops = {
@@ -164,22 +118,6 @@ static const MemoryRegionOps att_kbd302_command_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 1 },
     .impl = { .min_access_size = 1, .max_access_size = 1 },
 };
-
-static bool att_kbd302_port_available(unsigned int port, Error **errp)
-{
-    MemoryRegion *io = get_system_io();
-    MemoryRegionSection section = memory_region_find(io, port, 1);
-    bool available = !section.mr || section.mr == io;
-
-    if (!available) {
-        error_setg(errp, "AT&T 302 I/O port 0x%02x is already in use by %s",
-                   port, memory_region_name(section.mr));
-    }
-    if (section.mr) {
-        memory_region_unref(section.mr);
-    }
-    return available;
-}
 
 static char *att_kbd302_active_controller(Object *obj, Error **errp)
 {
@@ -207,8 +145,8 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
     AttKbd302State *s = ATT_KBD302(dev);
 
     if (s->io_enabled &&
-        (!att_kbd302_port_available(ATT_KBD302_DATA_PORT, errp) ||
-         !att_kbd302_port_available(ATT_KBD302_COMMAND_PORT, errp))) {
+        (!att_kbd_board_port_available(302, ATT_KBD302_DATA_PORT, errp) ||
+         !att_kbd_board_port_available(302, ATT_KBD302_COMMAND_PORT, errp))) {
         return;
     }
 
