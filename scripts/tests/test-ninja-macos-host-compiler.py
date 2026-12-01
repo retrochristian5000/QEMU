@@ -173,7 +173,8 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
                 subprocess.run([sys.executable, str(configure), '--platform=linux',
                                 '--host=linux'], cwd=tmp, env=env, check=True,
                                capture_output=True, text=True)
-                lines = (pathlib.Path(tmp) / 'build.ninja').read_text().splitlines()
+                manifest = (pathlib.Path(tmp) / 'build.ninja').read_text()
+                lines = manifest.replace('$\n', '').splitlines()
                 compile_flags = next(line for line in lines if line.startswith('cflags = ')).split()
                 link_flags = next(line for line in lines if line.startswith('ldflags = ')).split()
                 self.assertEqual(compile_flags.count('-DWHPCPP'), 1)
