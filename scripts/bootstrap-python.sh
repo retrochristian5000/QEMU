@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=8
+PYTHON_BOOTSTRAP_SCHEMA=9
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -32,6 +32,7 @@ lock_dir=
 # target/guest flags or cross-binutils choices leak into CPython's host build.
 unset CC CXX AR AS LD NM RANLIB STRIP
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS CONFIG_SITE
+unset CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS
 unset PYTHONHOME PYTHONPATH
 
 cleanup()
@@ -520,8 +521,11 @@ case "$build_mode" in
                 export CFLAGS LDFLAGS
             fi
             CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
-            # Do not inherit a parent Make jobserver or an unlimited -j.
-            unset MAKEFLAGS MFLAGS GNUMAKEFLAGS
+            # CPython records these values as CONFIGURE_*FLAGS in Makefile.
+            # Leaving them exported would append the same values a second time.
+            unset CFLAGS CPPFLAGS LDFLAGS
+            # Do not inherit a parent Make jobserver or command-line overrides.
+            unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES
             "$bootstrap_make" "-j$python_jobs"
             # CPython's compileall workers are independent of GNU Make.
             "$bootstrap_make" DESTDIR="$install_root" install \

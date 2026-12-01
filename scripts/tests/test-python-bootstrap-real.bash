@@ -31,8 +31,33 @@ cache_root="${RUNNER_TEMP:-$(mktemp -d)}/whp-python-bootstrap"
 rm -rf "$cache_root"
 
 bootstrap_log="${cache_root}.bootstrap.log"
+# Inspect the actual configure-to-make boundary on a native bootstrap.
+# The wrapper does not change Make's arguments or the generated Makefile.
+real_make=${MAKE_CMD:-${MAKE:-}}
+if [[ -z "$real_make" ]]; then
+    real_make="$(command -v gmake || command -v make)"
+fi
+real_make="$(command -v "$real_make")"
+make_probe_dir="$(mktemp -d)"
+trap 'rm -rf "$make_probe_dir"' EXIT
+cat > "$make_probe_dir/make" <<'EOF'
+#!/bin/sh
+set -eu
+for key in CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS; do
+    eval 'present=${'"$key"'+yes}'
+    if [ "${present:-}" = yes ]; then
+        printf 'unexpected bootstrap flag environment: %s\n' "$key" >&2
+        exit 1
+    fi
+done
+exec "$WHP_TEST_REAL_MAKE" "$@"
+EOF
+chmod +x "$make_probe_dir/make"
 python_path="$(
-    WHP_PYTHON_BOOTSTRAP_DIR="$cache_root" JOBS="${JOBS:-2}" \
+    WHP_TEST_REAL_MAKE="$real_make" MAKE_CMD="$make_probe_dir/make" \
+        CFLAGS=-DWHP_WRONG_TARGET CPPFLAGS=-DWHP_WRONG_HEADER \
+        CFLAGS_NODIST=-DWHP_WRONG_NODIST EXTRA_CFLAGS=-DWHP_WRONG_EXTRA \
+        WHP_PYTHON_BOOTSTRAP_DIR="$cache_root" JOBS="${JOBS:-2}" \
         /bin/sh scripts/bootstrap-python.sh \
         2> >(tee "$bootstrap_log" >&2)
 )"
@@ -90,7 +115,7 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=8' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=9' "$marker"
 grep -Fxq "PYTHON_DARWIN_ARCH=${WHP_PYTHON_DARWIN_ARCH:-native}" "$marker"
 grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
 if [[ "${WHP_PYTHON_ALLOCATOR:-default}" == mimalloc ]]; then

@@ -2042,6 +2042,14 @@ and explicit pkg-config/libffi/zlib inputs recorded in the marker. The
 managed GLib native machine file names the active Python interpreter and
 its cache identity includes Python's executable and runtime version.
 Installed Python seed policy remains separate.
+The managed POSIX Python bootstrap isolates ambient compiler flags, including
+``CFLAGS_NODIST``, ``LDFLAGS_NODIST``, ``EXTRA_CFLAGS``, ``OPT`` and
+``ARCHFLAGS``. After configure records the selected ``CFLAGS``, ``CPPFLAGS``
+and ``LDFLAGS`` in its Makefile, the launcher unsets those environment values
+before compilation and installation to avoid appending them twice. Native
+architecture flags remain separately recorded for compile and link commands;
+ordinary CPython make-time overrides remain supported outside the managed
+bootstrap. Cache schema 9 identifies this corrected handoff.
 When a bundled Python build is needed, the launcher admits and publishes
 its root Git before invoking it, even if source refresh was skipped.
 Host-tool preparation reuses that selection. Installed-Python menuconfig
