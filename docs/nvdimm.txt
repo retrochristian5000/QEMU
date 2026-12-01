@@ -96,7 +96,10 @@ To enable label on vNVDIMM devices, users can simply add
 
 Note:
 
-1. The minimal label size is 128KB.
+1. Omitting label-size or explicitly setting label-size=0 disables
+   namespace labels. A nonzero label size must be at least 128 KiB.
+   PAPR requires a nonzero label size. The label size cannot be changed
+   once the NVDIMM memory region has been prepared.
 
 2. QEMU v2.7.0 and later store labels at the end of backend storage.
    If a memory backend file, which was previously used as the backend
