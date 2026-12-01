@@ -675,6 +675,8 @@ static void test_att_kbd301_io(void)
 
     qts = qtest_init("-machine none -nodefaults "
                      "-device att-kbd301,id=kbd,io=on");
+    g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                      "irq1-connected"));
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
     g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_qmp_assert_success(qts, "{'execute':'cont'}");
@@ -716,6 +718,8 @@ static void test_att_kbd301_io(void)
     qts = qtest_init("-machine none -nodefaults "
                      "-device intel-8041,id=upi "
                      "-device att-kbd301,id=kbd,controller-id=upi,io=on");
+    g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                      "irq1-connected"));
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
     qtest_system_reset(qts);
@@ -775,6 +779,8 @@ static void test_att_kbd302_io(void)
 
     qts = qtest_init("-machine none -nodefaults "
                      "-device att-kbd302,id=kbd,io=on");
+    g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                      "irq1-connected"));
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
     g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0xff);
     qtest_outb(qts, 0x64, 0x37);
@@ -790,6 +796,8 @@ static void test_att_kbd302_io(void)
     qts = qtest_init("-machine none -nodefaults "
                      "-device intel-8041,id=upi "
                      "-device att-kbd302,id=kbd,controller-id=upi,io=on");
+    g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                      "irq1-connected"));
     qtest_outb(qts, 0x60, 0x51);
     g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x02);
     qtest_system_reset(qts);
@@ -818,6 +826,8 @@ static void test_att_keyboard_isa_irq(void)
             qts = qtest_initf("-machine %s,i8042=off,vmport=off "
                               "-nodefaults -device %s,id=kbd,io=on",
                               machines[i], models[j]);
+            g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
+                                             "irq1-connected"));
             qtest_irq_intercept_in(qts, "ioapic");
             g_assert_false(qtest_get_irq(qts, 1));
             qtest_qmp_assert_success(qts, "{'execute':'cont'}");
