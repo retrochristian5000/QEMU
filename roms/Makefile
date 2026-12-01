@@ -100,6 +100,21 @@ default help:
 # Keep ROM timestamps stable when recursive Make produces identical bytes.
 seabios_publish = cmp -s "$(1)" "$(2)" || cp "$(1)" "$(2)"
 
+# Original UPI-41 program ROMs are separate from the x86 BIOS. Import
+# only an explicitly supplied local image; never download or bundle one.
+SEABIOS_UPI41_OUTPUT_DIR ?= $(SEABIOS_BUILD_ROOT)/upi41
+UPI41_ROM ?=
+.PHONY: seabios-upi41-8041 seabios-upi41-8741
+seabios-upi41-8041 seabios-upi41-8741:
+	@set -eu; \
+		test -f "$(UPI41_ROM)" || { echo "Set UPI41_ROM to a local controller ROM" >&2; exit 1; }; \
+		mkdir -p "$(SEABIOS_UPI41_OUTPUT_DIR)"; \
+		out="$(SEABIOS_UPI41_OUTPUT_DIR)/$@.bin"; \
+		tmp=$(mktemp "$out.XXXXXX"); trap 'rm -f "$tmp"' EXIT; \
+		cp "$(UPI41_ROM)" "$tmp"; \
+		test "$(wc -c < "$tmp")" -eq 1024 || { echo "UPI-41 ROM must be exactly 1024 bytes" >&2; exit 1; }; \
+		if ! cmp -s "$tmp" "$out"; then chmod 0644 "$tmp"; mv -f "$tmp" "$out"; fi
+
 .PHONY: bios
 bios: ide-option-rom build-seabios-config-seabios-128k \
 		build-seabios-config-seabios-256k \
