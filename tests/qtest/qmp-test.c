@@ -507,6 +507,54 @@ static void test_qmp_monitor_remove_hmp(void)
 }
 
 #ifndef _WIN32
+static gpointer send_chunked_replies(gpointer opaque)
+{
+    int fd = *(int *)opaque;
+    g_autofree char *payload = g_strnfill(8192, 'x');
+    g_autofree char *message =
+        g_strdup_printf("{\"return\":\"%s\"}\n"
+                        "{\"event\":\"TEST\"}\n{\"return\":2}", payload);
+    size_t len = strlen(message);
+
+    g_assert_cmpint(qemu_send_full(fd, message, 17), ==, 17);
+    g_assert_cmpint(qemu_send_full(fd, message + 17, len - 17), ==,
+                    len - 17);
+    g_assert_cmpint(shutdown(fd, SHUT_WR), ==, 0);
+    return NULL;
+}
+
+static void test_qmp_stream_chunks(void)
+{
+    int sv[2];
+    GThread *writer;
+    QDict *response;
+    Error *err = NULL;
+    g_autofree char *expected = g_strnfill(8192, 'x');
+
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), ==, 0);
+    writer = g_thread_new("qmp-writer", send_chunked_replies, &sv[0]);
+
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpstr(qdict_get_str(response, "return"), ==, expected);
+    qobject_unref(response);
+
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpstr(qdict_get_str(response, "event"), ==, "TEST");
+    qobject_unref(response);
+
+    response = qmp_fd_receive_err(sv[1], &error_abort);
+    g_assert_cmpint(qdict_get_int(response, "return"), ==, 2);
+    qobject_unref(response);
+
+    response = qmp_fd_receive_err(sv[1], &err);
+    g_assert_null(response);
+    g_assert_nonnull(err);
+    error_free(err);
+    g_thread_join(writer);
+    close(sv[0]);
+    close(sv[1]);
+}
+
 static void test_qmp_stream_eof(void)
 {
     int sv[2];
@@ -543,6 +591,7 @@ int main(int argc, char *argv[])
     qtest_add_func("qmp/protocol", test_qmp_protocol);
 #ifndef _WIN32
     qtest_add_func("qmp/stream-eof", test_qmp_stream_eof);
+    qtest_add_func("qmp/stream-chunks", test_qmp_stream_chunks);
     /* This case calls mkfifo() which does not exist on win32 */
     qtest_add_func("qmp/oob", test_qmp_oob);
 #endif
