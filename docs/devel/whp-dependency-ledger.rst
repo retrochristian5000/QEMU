@@ -6277,6 +6277,10 @@ The browse tool itself still requires Python at runtime and supported process
 APIs; core Ninja execution does not. Retain the checked-in lexer and depfile
 parser fallback when re2c is unavailable. GoogleTest and the test-specific
 thread dependency remain separate from the normal binary bootstrap.
+Ninja's optional RPM packaging script still uses sed for spec substitutions
+and changelog formatting. It honors the selected ``SED`` executable, falling
+back to system sed on PATH, and uses portable extended regular expressions
+(``-E``). This is a packaging dependency, not a Ninja runtime or bootstrap edge.
 
 Optional media provider acquisition
 -----------------------------------
