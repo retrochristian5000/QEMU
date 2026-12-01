@@ -139,6 +139,28 @@ QTest, not including test-specific ones:
     ``introspect``
         prints individual device introspection timings.
 
+    ``firmware``
+        streams diagnostic output in boot-serial-test as TAP-safe test
+        messages while polling for the existing boot marker. Serial output
+        is captured on all supported boot-test targets. On x86, if the
+        ISA debug console is available, SeaBIOS port 0x402 output is
+        captured separately. Nonprintable bytes are escaped and each
+        channel is limited to 64 KiB of input per test. The existing serial
+        marker, accelerator selection and timeout remain unchanged.
+
+        For example, from a configured build directory::
+
+            QTEST_LOG=firmware,test meson test qtest-ppc/boot-serial-test --verbose
+
+        Or for x86::
+
+            QTEST_LOG=firmware,test meson test qtest-i386/boot-serial-test --verbose
+
+        The domain does not add firmware devices to general QTests.
+        Most device-only QTests use the qtest accelerator, which does
+        not execute guest BIOS instructions. Firmware must be built
+        with the corresponding serial or debug output enabled.
+
     For example, to enable lifecycle summaries across the i386 QTest
     suite without logging every protocol message, run from the build
     directory:

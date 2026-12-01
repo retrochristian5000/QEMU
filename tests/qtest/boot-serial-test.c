@@ -206,7 +206,67 @@ static const testdef_t tests[] = {
     { NULL }
 };
 
-static bool check_guest_output(QTestState *qts, const testdef_t *test, int fd)
+/* Keep diagnostic output bounded and separate from the raw TAP stream. */
+#define FIRMWARE_LOG_LIMIT (64 * 1024)
+#define FIRMWARE_LOG_LINE 256
+
+typedef struct FirmwareLog {
+    const char *source;
+    GString *line;
+    unsigned int bytes;
+} FirmwareLog;
+
+static void firmware_log_flush(FirmwareLog *log)
+{
+    if (log->line && log->line->len) {
+        g_test_message("firmware [%s]: %s", log->source, log->line->str);
+        g_string_truncate(log->line, 0);
+    }
+}
+
+static void firmware_log_byte(FirmwareLog *log, unsigned char ch)
+{
+    if (!log->line || log->bytes >= FIRMWARE_LOG_LIMIT) {
+        return;
+    }
+
+    log->bytes++;
+    if (ch == '\n') {
+        firmware_log_flush(log);
+    } else if (ch != '\r') {
+        /* Guest bytes may contain terminal escapes or invalid UTF-8. */
+        if (ch >= 0x20 && ch <= 0x7e) {
+            g_string_append_c(log->line, ch);
+        } else {
+            g_string_append_printf(log->line, "\\x%02x", (unsigned int)ch);
+        }
+        if (log->line->len >= FIRMWARE_LOG_LINE) {
+            firmware_log_flush(log);
+        }
+    }
+    if (log->bytes == FIRMWARE_LOG_LIMIT) {
+        firmware_log_flush(log);
+        g_test_message("firmware [%s]: output limit reached (%u bytes)",
+                       log->source, (unsigned int)FIRMWARE_LOG_LIMIT);
+    }
+}
+
+static void firmware_log_drain(FirmwareLog *log, int fd, unsigned int limit)
+{
+    unsigned char ch;
+
+    if (fd < 0 || !log->line) {
+        return;
+    }
+    while (limit-- && log->bytes < FIRMWARE_LOG_LIMIT &&
+           read(fd, &ch, 1) == 1) {
+        firmware_log_byte(log, ch);
+    }
+}
+
+static bool check_guest_output(QTestState *qts, const testdef_t *test, int fd,
+                               FirmwareLog *serial_log,
+                               FirmwareLog *debug_log, int debug_fd)
 {
     int nbr = 0, pos = 0, ccnt;
     time_t now, start = time(NULL);
@@ -214,8 +274,10 @@ static bool check_guest_output(QTestState *qts, const testdef_t *test, int fd)
 
     /* Poll serial output... */
     while (1) {
+        firmware_log_drain(debug_log, debug_fd, 512);
         ccnt = 0;
         while (ccnt++ < 512 && (nbr = read(fd, &ch, 1)) == 1) {
+            firmware_log_byte(serial_log, (unsigned char)ch);
             if (ch == test->expect[pos]) {
                 pos += 1;
                 if (test->expect[pos] == '\0') {
@@ -247,10 +309,37 @@ static void test_machine(const void *data)
     const testdef_t *test = data;
     g_autofree char *serialtmp = NULL;
     g_autofree char *codetmp = NULL;
+    g_autofree char *debugtmp = NULL;
+    g_autofree char *debug_args = NULL;
+    g_autoptr(GString) serial_line = NULL;
+    g_autoptr(GString) debug_line = NULL;
+    bool verbose_firmware = qtest_verbose("firmware");
+    FirmwareLog serial_log = { .source = "serial" };
+    FirmwareLog debug_log = { .source = "debugcon 0x402" };
     const char *codeparam = "";
     const uint8_t *code = NULL;
     QTestState *qts;
-    int ser_fd;
+    int ser_fd, debug_fd = -1;
+
+    if (verbose_firmware) {
+        serial_line = g_string_new(NULL);
+        serial_log.line = serial_line;
+        if ((!strcmp(test->arch, "i386") || !strcmp(test->arch, "x86_64")) &&
+            qtest_has_device("isa-debugcon")) {
+            g_autofree char *backend = NULL;
+            g_autofree char *quoted = NULL;
+
+            debug_fd = g_file_open_tmp("qtest-boot-debug-sXXXXXX",
+                                       &debugtmp, NULL);
+            g_assert_cmpint(debug_fd, >=, 0);
+            backend = g_strdup_printf("file:%s", debugtmp);
+            quoted = g_shell_quote(backend);
+            debug_args = g_strdup_printf(
+                "-debugcon %s -global isa-debugcon.iobase=0x402", quoted);
+            debug_line = g_string_new(NULL);
+            debug_log.line = debug_line;
+        }
+    }
 
     ser_fd = g_file_open_tmp("qtest-boot-serial-sXXXXXX", &serialtmp, NULL);
     g_assert(ser_fd != -1);
@@ -281,30 +370,40 @@ static void test_machine(const void *data)
      */
     qts = qtest_initf("%s %s -M %s -no-shutdown "
                       "-chardev file,id=serial0,path=%s "
-                      "-serial chardev:serial0 -accel tcg -accel kvm %s",
+                      "-serial chardev:serial0 -accel tcg -accel kvm %s %s",
                       codeparam, code ? codetmp : "", test->machine,
-                      serialtmp, test->extra);
+                      serialtmp, test->extra, debug_args ?: "");
     if (code) {
         unlink(codetmp);
     }
 
     ser_fd = open(serialtmp, O_RDONLY);
     g_assert(ser_fd != -1);
-    if (!check_guest_output(qts, test, ser_fd)) {
+    if (!check_guest_output(qts, test, ser_fd, &serial_log,
+                            &debug_log, debug_fd)) {
         g_autofree char *serial_output = NULL;
 
-        if (g_file_get_contents(serialtmp, &serial_output, NULL, NULL)) {
+        if (!verbose_firmware &&
+            g_file_get_contents(serialtmp, &serial_output, NULL, NULL)) {
             g_test_message("Serial output:\n%s", serial_output);
         }
         g_test_message("Failed to find expected string '%s' in '%s'",
                        test->expect, serialtmp);
         g_test_fail();
     }
-    unlink(serialtmp);
-
     qtest_quit(qts);
 
+    /* Collect remaining available diagnostics after the child has exited. */
+    firmware_log_drain(&serial_log, ser_fd, FIRMWARE_LOG_LIMIT);
+    firmware_log_drain(&debug_log, debug_fd, FIRMWARE_LOG_LIMIT);
+    firmware_log_flush(&serial_log);
+    firmware_log_flush(&debug_log);
     close(ser_fd);
+    unlink(serialtmp);
+    if (debug_fd >= 0) {
+        close(debug_fd);
+        unlink(debugtmp);
+    }
 }
 
 int main(int argc, char *argv[])
