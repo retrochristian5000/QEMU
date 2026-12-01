@@ -966,6 +966,62 @@ static void test_att_keyboard_io_collision(void)
     }
 }
 
+static void test_att_keyboard_required_firmware(void)
+{
+    static const struct {
+        const char *model;
+        const char *controller;
+        const char *diagnostic;
+    } cases[] = {
+        { "att-kbd301", NULL, "AT&T 301 requires a controller ROM" },
+        { "att-kbd302", NULL, "AT&T 302 requires a controller ROM" },
+        { "att-kbd302", "intel-8741,id=upi",
+          "AT&T 302 requires a controller ROM" },
+    };
+    bool found = false;
+
+    for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+        g_autofree char *binary =
+            g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
+        g_autofree char *model = g_strdup_printf(
+            "%s,id=kbd,io=on,require-controller-firmware=on%s",
+            cases[i].model, cases[i].controller ? ",controller-id=upi" : "");
+        g_autofree char *stderr_text = NULL;
+        g_autoptr(GError) err = NULL;
+        char *args[16] = {
+            binary, "-machine", "none", "-nodefaults", "-display", "none",
+            "-accel", "qtest",
+        };
+        int status;
+        size_t n = 8;
+
+        if (!qtest_has_device(cases[i].model) ||
+            (cases[i].controller && !qtest_has_device("intel-8741"))) {
+            continue;
+        }
+        found = true;
+        if (cases[i].controller) {
+            args[n++] = "-device";
+            args[n++] = (char *)cases[i].controller;
+        }
+        args[n++] = "-device";
+        args[n++] = model;
+        /* Ensure the process exits even if the required check regresses. */
+        args[n++] = "-device";
+        args[n++] = "nonexistent-att-keyboard-test";
+        args[n] = NULL;
+        g_assert_true(g_spawn_sync(NULL, args, NULL, G_SPAWN_SEARCH_PATH,
+                                   NULL, NULL, NULL, &stderr_text,
+                                   &status, &err));
+        g_assert_no_error(err);
+        g_assert_false(g_spawn_check_wait_status(status, &err));
+        g_assert_nonnull(strstr(stderr_text, cases[i].diagnostic));
+    }
+    if (!found) {
+        g_test_skip("AT&T UPI-41 keyboard models unavailable");
+    }
+}
+
 static void test_att_keyboard_firmware(void)
 {
     static const struct {
@@ -1011,7 +1067,8 @@ static void test_att_keyboard_firmware(void)
         }
         found = true;
         qts = qtest_initf("%s -L %s -device %s,id=upi,firmware=%s "
-                          "-device %s,id=kbd,controller-id=upi,io=on",
+                          "-device %s,id=kbd,controller-id=upi,io=on,"
+                          "require-controller-firmware=on",
                           common_args, quoted_dir, cases[i].controller,
                           i == 0 ? quoted : quoted_name, cases[i].keyboard);
         g_assert_true(qtest_qom_get_bool(qts, path, "firmware-loaded"));
@@ -1035,6 +1092,7 @@ static void test_att_keyboard_firmware(void)
         qtest_quit(qts);
 
         qts = qtest_initf("%s -L %s -device %s,id=kbd,io=on,"
+                          "require-controller-firmware=on,"
                           "controller-firmware=%s",
                           common_args, quoted_dir, cases[i].keyboard,
                           i == 0 ? quoted : quoted_name);
@@ -1423,6 +1481,8 @@ int main(int argc, char **argv)
                    test_pnv_missing_chip);
     qtest_add_func("device/introspect/att-keyboard-io-collision",
                    test_att_keyboard_io_collision);
+    qtest_add_func("device/introspect/att-keyboard-required-firmware",
+                   test_att_keyboard_required_firmware);
     qtest_add_func("device/introspect/att-keyboard-firmware",
                    test_att_keyboard_firmware);
     qtest_add_func("device/introspect/att-keyboard-firmware-fault",

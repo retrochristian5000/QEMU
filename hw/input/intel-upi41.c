@@ -213,7 +213,11 @@ static void intel_8741_realize(DeviceState *dev, Error **errp)
 {
     Intel8741State *s = INTEL_UPI41(dev);
 
-    if (s->firmware && *s->firmware) {
+    if (s->firmware && !*s->firmware) {
+        error_setg(errp, "Intel UPI-41 firmware must not be empty");
+        return;
+    }
+    if (s->firmware) {
         uint8_t image[INTEL_8741_PROGRAM_SIZE + 1];
         g_autofree char *filename =
             qemu_find_file(QEMU_FILE_TYPE_BIOS, s->firmware);

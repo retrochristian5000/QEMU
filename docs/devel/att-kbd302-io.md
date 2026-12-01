@@ -45,8 +45,14 @@ This explicitly creates a private Intel 8741 controller, preserving the
 existing implicit controller type. It accepts a local path or firmware
 search name. It cannot be combined with `controller-id`; set
 `firmware=` on an explicit controller to select the Intel 8041 variant.
-An empty, missing or incorrectly sized image is an error, not a silent
-fallback. This option does not implement serial timing or bundle a ROM.
+An explicitly supplied empty, missing or incorrectly sized image is an
+error, not a silent fallback. Both keyboard profiles also accept
+`require-controller-firmware=on`. This rejects realization when the
+selected controller has no loaded ROM, including an explicitly attached
+controller. Use it for guest runs that require command execution rather
+than the default provisional byte-level tests. The default remains off.
+The check only establishes ROM presence, not hardware compatibility or
+serial timing support. No ROM is bundled.
 
 For a locally obtained controller dump that the user may use, the
 SeaBIOS provider's QEMU-side ROM staging targets are available:

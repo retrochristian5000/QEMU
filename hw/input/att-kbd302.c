@@ -41,6 +41,7 @@ struct AttKbd302State {
     char *controller_id;
     char *controller_firmware;
     bool io_enabled;
+    bool require_controller_firmware;
     MemoryRegion data_io;
     MemoryRegion command_io;
     qemu_irq irq;
@@ -164,6 +165,14 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
         return;
     }
 
+    if (s->require_controller_firmware && !s->controller->firmware_loaded) {
+        error_setg(errp, "AT&T 302 requires a controller ROM; "
+                   "set controller-firmware or attach a controller with firmware");
+        intel_8741_detach_keyboard(dev, s->controller, s);
+        s->controller = NULL;
+        return;
+    }
+
     att_kbd302_reset(dev);
     device_cold_reset(DEVICE(s->controller));
     if (!s->io_enabled) {
@@ -235,6 +244,8 @@ static const Property att_kbd302_properties[] = {
     DEFINE_PROP_STRING("controller-firmware", AttKbd302State,
                        controller_firmware),
     DEFINE_PROP_BOOL("io", AttKbd302State, io_enabled, false),
+    DEFINE_PROP_BOOL("require-controller-firmware", AttKbd302State,
+                     require_controller_firmware, false),
 };
 
 static void att_kbd302_class_init(ObjectClass *klass, const void *data)
@@ -251,6 +262,8 @@ static void att_kbd302_class_init(ObjectClass *klass, const void *data)
         "1024-byte ROM for a private UPI-41 controller");
     object_class_property_set_description(klass, "io",
         "Enable experimental guest I/O; otherwise attach only");
+    object_class_property_set_description(klass, "require-controller-firmware",
+        "Reject realization without a loaded controller ROM");
     object_class_property_add_str(klass, "active-controller",
                                   att_kbd302_active_controller, NULL);
     object_class_property_add_bool(klass, "host-input-enabled",
