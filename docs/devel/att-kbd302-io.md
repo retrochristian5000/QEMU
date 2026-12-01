@@ -89,9 +89,45 @@ The interpreter supports RL, RLC, RR and RRC, including carry handling,
 as prerequisites for assembling serial bytes. The 8041 generates the
 keyboard clock; the keyboard changes transmitted data on falling edges
 and the 8041 samples it on rising edges (Olivetti manual, pp. 2-54–55).
-The pin connection and clock scheduling remain to be implemented. Full board resources and Windows
-9x compatibility are unverified. Migration is blocked while experimental
-I/O is enabled because its state is not serialized.
+The pin connection and clock scheduling remain to be implemented.
+Full board resources and Windows 9x compatibility are unverified.
+Migration is blocked while experimental I/O is enabled because its
+state is not serialized.
+
+## Serial receive implementation order
+
+The shared interpreter now also supports JB, DJNZ, JZ/JNZ, JC/JNC and
+JF0/JF1 (Intel manual, Appendix A, pp. A-6–A-7 and opcode table).
+These allow firmware to test individual bits and execute counted loops.
+Tests cover both register banks, counter wraparound and branch decisions.
+
+The Olivetti manual, pp. 2-54–55, specifies a 2 ms polling interval,
+a direction handshake followed by eight data clocks, and a keyboard
+reset when KBCLOCK is held low for at least 50 ms. The controller
+generates KBCLOCK in both directions; KBDATA is bidirectional.
+Controller-to-keyboard transfers change data on rising edges and
+sample it on falling edges. Keyboard-to-controller transfers use
+the opposite edge convention. Do not substitute PS/2 framing.
+
+Remaining implementation dependencies, in order:
+
+1. Verify the exact controller variant, ROM identity and schematic
+   pin assignments before wiring P1/P2 or T0/T1.
+2. Account for individual MCU instruction cycles, implement the timer
+   and counter, stack and interrupt entry/return, and schedule bounded
+   execution on virtual time, independently of host register polling.
+3. Implement keyboard-side serial direction arbitration, bit order,
+   clock edges and reset. Keep the 301 and 302 scan maps distinct.
+4. Test an isolated synthetic firmware transaction with virtual clock
+   advancement, no guest I/O during reception, and IRQ1 assertion only
+   when the ROM produces output. Test reset, consecutive keys and both
+   transfer directions before testing a matching physical ROM.
+
+The current interpreter stops on empty IN DBB or full OUT DBB and the
+board pump stops while OBF is set. These are polling-subset shortcuts,
+not evidence of hardware stalls. Review them against the Intel manual
+before enabling independently scheduled execution. Retain the warning
+and migration blocker until the corresponding gaps are resolved.
 
 Instruction reference: Intel MCS-48 and UPI-41 Assembly Language Manual,
 9800255D, December 1978, chapters 3 and 4 (as cited by the existing
