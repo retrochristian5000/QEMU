@@ -168,8 +168,18 @@ void intel_8741_run_firmware(Intel8741State *s)
         }
         if (result != INTEL_8741_STEP_OK) {
             s->firmware_fault = true;
-            warn_report("Intel UPI-41 firmware stopped at PC 0x%03x "
-                        "(instruction result %d)", s->program.pc, result);
+            if (result == INTEL_8741_STEP_UNSUPPORTED &&
+                s->program.pc < sizeof(s->rom)) {
+                warn_report("%s firmware stopped at PC 0x%03x: "
+                            "unsupported opcode 0x%02x",
+                            object_get_typename(OBJECT(s)), s->program.pc,
+                            s->rom[s->program.pc]);
+            } else {
+                warn_report("%s firmware stopped at PC 0x%03x "
+                            "(instruction result %d)",
+                            object_get_typename(OBJECT(s)),
+                            s->program.pc, result);
+            }
             return;
         }
     }
