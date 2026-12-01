@@ -288,6 +288,15 @@ validate_saved_configuration()
             return 1
         fi
     fi
+    for job_key in WHP_PYTHON_JOBS WHP_PYTHON_COMPILEALL_JOBS; do
+        job_value=$(menu_value_or_default "$job_key" auto)
+        case "$job_value" in
+            auto) ;;
+            0*|*[!0-9]*|'')
+                printf 'Cannot save: %s must be auto or a positive integer\n' "$job_key" >&2
+                return 1 ;;
+        esac
+    done
     for job_key in NATIVE_LLVM_LINK_JOBS NATIVE_LLVM_COMPILE_JOBS NATIVE_LLVM_TABLEGEN_JOBS; do
         job_value=$(menu_value_or_default "$job_key" auto)
         case "$job_value" in
