@@ -68,10 +68,16 @@ QDict *qmp_fd_receive_err(int fd, Error **errp)
     qmp.response = NULL;
     json_message_parser_init(&qmp.parser, qmp_response, &qmp, NULL);
     while (!qmp.response) {
+        char buf[4096];
         ssize_t len;
-        char c;
+        size_t used = 0, consumed = 0;
 
-        len = recv(fd, &c, 1, 0);
+        /*
+         * Peek in chunks, then consume only through the first JSON response.
+         * The next response (or event) must remain in the socket because
+         * callers may use this API without a persistent receive buffer.
+         */
+        len = recv(fd, buf, sizeof(buf), MSG_PEEK);
         if (len == -1 && errno == EINTR) {
             continue;
         }
@@ -85,11 +91,33 @@ QDict *qmp_fd_receive_err(int fd, Error **errp)
             break;
         }
 
-        if (log) {
-            fputc(c, stderr);
+        while (used < (size_t)len && !qmp.response) {
+            json_message_parser_feed(&qmp.parser, buf + used, 1);
+            used++;
         }
-        json_message_parser_feed(&qmp.parser, &c, 1);
+
+        while (consumed < used) {
+            len = recv(fd, buf, used - consumed, 0);
+            if (len < 0 && errno == EINTR) {
+                continue;
+            }
+            if (len <= 0) {
+                if (len < 0) {
+                    error_setg_errno(errp, errno, "QMP receive failed");
+                } else {
+                    error_setg(errp, "QMP connection closed before a complete response");
+                }
+                qobject_unref(qmp.response);
+                qmp.response = NULL;
+                goto out;
+            }
+            if (log) {
+                fwrite(buf, 1, len, stderr);
+            }
+            consumed += len;
+        }
     }
+out:
     if (log) {
         fputc('\n', stderr);
     }
