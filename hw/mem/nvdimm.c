@@ -55,7 +55,8 @@ static void nvdimm_set_label_size(Object *obj, Visitor *v, const char *name,
     if (!visit_type_size(v, name, &value, errp)) {
         return;
     }
-    if (value < MIN_NAMESPACE_LABEL_SIZE) {
+    /* Zero disables optional namespace labels. */
+    if (value && value < MIN_NAMESPACE_LABEL_SIZE) {
         error_setg(errp, "Property '%s.%s' (0x%" PRIx64 ") is required"
                    " at least 0x%lx", object_get_typename(obj), name, value,
                    MIN_NAMESPACE_LABEL_SIZE);
@@ -131,11 +132,10 @@ static void nvdimm_prepare_memory_region(NVDIMMDevice *nvdimm, Error **errp)
     align = memory_region_get_alignment(mr);
     size = memory_region_size(mr);
 
-    pmem_size = size - nvdimm->label_size;
-    nvdimm->label_data = memory_region_get_ram_ptr(mr) + pmem_size;
-    pmem_size = QEMU_ALIGN_DOWN(pmem_size, align);
+    pmem_size = size > nvdimm->label_size ?
+                QEMU_ALIGN_DOWN(size - nvdimm->label_size, align) : 0;
 
-    if (size <= nvdimm->label_size || !pmem_size) {
+    if (!pmem_size) {
         HostMemoryBackend *hostmem = dimm->hostmem;
 
         error_setg(errp, "the size of memdev %s (0x%" PRIx64 ") is too "
@@ -157,6 +157,9 @@ static void nvdimm_prepare_memory_region(NVDIMMDevice *nvdimm, Error **errp)
     if (memory_region_is_rom(mr)) {
         nvdimm->readonly = true;
     }
+
+    nvdimm->label_data = nvdimm->label_size ?
+        memory_region_get_ram_ptr(mr) + (size - nvdimm->label_size) : NULL;
 
     nvdimm->nvdimm_mr = g_new(MemoryRegion, 1);
     memory_region_init_alias(nvdimm->nvdimm_mr, OBJECT(dimm),
