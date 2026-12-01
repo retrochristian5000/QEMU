@@ -1486,6 +1486,29 @@ static void test_pc_fdc_auto_drive(void)
     qtest_quit(qts);
 }
 
+static void test_i440fx_machine_names(void)
+{
+    static const char *const removed[] = {
+        "pc-i440fx-11.1", "pc-i440fx-11.0",
+        "pc-i440fx-10.2", "pc-i440fx-10.1", "pc-i440fx-10.0",
+        "pc-i440fx-9.2", "pc-i440fx-9.1", "pc-i440fx-9.0",
+        "pc-i440fx-8.2", "pc-i440fx-8.1", "pc-i440fx-8.0",
+        "pc-i440fx-7.2", "pc-i440fx-7.1", "pc-i440fx-7.0",
+        "pc-i440fx-6.2", "pc-i440fx-6.1", "pc-i440fx-6.0",
+        "pc-i440fx-5.2", "pc-i440fx-5.1", "pc-i440fx-5.0",
+        "pc-i440fx-4.2", "pc-i440fx-4.1",
+    };
+
+    g_assert_true(qtest_has_machine("pc"));
+    g_assert_true(qtest_has_machine("pc-hardware"));
+    g_assert_true(qtest_has_machine("generic-pc"));
+    g_assert_true(qtest_has_machine("pc-generic"));
+    g_assert_true(qtest_has_machine("laptop-pc"));
+    for (size_t i = 0; i < ARRAY_SIZE(removed); i++) {
+        g_assert_false(qtest_has_machine(removed[i]));
+    }
+}
+
 int main(int argc, char **argv)
 {
     TestData data;
@@ -1496,7 +1519,7 @@ int main(int argc, char **argv)
         { "-M pc", true },
         { "-M laptop-pc", true },
         { "-M generic-pc", false },
-        { "-M pc-i440fx-11.1", false },
+        { "-M pc-generic", false },
         { "-M pc -global i440FX.strict-timing-config=off "
           "-global i440FX.strict-reserved-config=off", false },
     };
@@ -1504,7 +1527,7 @@ int main(int argc, char **argv)
     static const PCControllerProfileTest profiles[] = {
         { "pc", true },
         { "generic-pc", false },
-        { "pc-i440fx-11.1", false },
+        { "pc-generic", false },
         { "pc,chipset-controllers=off", false },
         { "generic-pc,chipset-controllers=on", true },
         { "pc,chipset-controllers-mode=auto", true },
@@ -1516,7 +1539,7 @@ int main(int argc, char **argv)
     static const PCPeripheralProfileTest peripherals[] = {
         { "pc", "ns16550a", "\"intellimouse\"", "" },
         { "generic-pc", "isa-serial", "\"\"", "" },
-        { "pc-i440fx-11.1", "isa-serial", "\"\"", "" },
+        { "pc-generic", "isa-serial", "\"\"", "" },
         { "pc", "ns16550a", "\"generic\"",
           "-global i8042.mouse-model=generic" },
     };
@@ -1524,7 +1547,7 @@ int main(int argc, char **argv)
     static const PCDisplayProfileTest displays[] = {
         { "-M pc", "gd5446-pci", 0x00b81013 },
         { "-M generic-pc", "VGA", 0x11111234 },
-        { "-M pc-i440fx-11.1", "VGA", 0x11111234 },
+        { "-M pc-generic", "VGA", 0x11111234 },
         { "-M pc -vga std", "VGA", 0x11111234 },
         { "-M pc -vga cirrus", "cirrus-vga-generic", 0x00b81013 },
         { "-M generic-pc -vga gd5446-pci", "gd5446-pci", 0x00b81013 },
@@ -1539,7 +1562,7 @@ int main(int argc, char **argv)
     static const PCOptionalHardwareTest optional[] = {
         { "-M pc -nodefaults -net nic", "i82078", "am79c970a-pci" },
         { "-M generic-pc -nodefaults -net nic", "isa-fdc", "e1000" },
-        { "-M pc-i440fx-11.1 -nodefaults -net nic", "isa-fdc", "e1000" },
+        { "-M pc-generic -nodefaults -net nic", "isa-fdc", "e1000" },
         { "-M pc,fdc=off -nodefaults -nic none", NULL, NULL },
         { "-M pc,fdc=on -nodefaults -nic none", "i82078", NULL },
         { "-M pc,fdc=off -nodefaults -nic none -device isa-fdc",
@@ -1621,6 +1644,7 @@ int main(int argc, char **argv)
         qtest_add_data_func(path, &profiles[i], test_pc_controller_profile);
     }
 
+    qtest_add_func("i440fx/machine-names", test_i440fx_machine_names);
     qtest_add_data_func("i440fx/defaults", &data, test_i440fx_defaults);
     qtest_add_data_func("i440fx/pam", &data, test_i440fx_pam);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
