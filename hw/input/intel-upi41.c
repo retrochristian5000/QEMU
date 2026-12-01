@@ -10,6 +10,7 @@
 #include "qapi/error.h"
 #include "hw/core/loader.h"
 #include "hw/core/qdev-properties.h"
+#include "qemu/datadir.h"
 #include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "system/reset.h"
@@ -190,8 +191,16 @@ static void intel_8741_realize(DeviceState *dev, Error **errp)
 
     if (s->firmware && *s->firmware) {
         uint8_t image[INTEL_8741_PROGRAM_SIZE + 1];
-        ssize_t size = load_image_size(s->firmware, image, sizeof(image));
+        g_autofree char *filename =
+            qemu_find_file(QEMU_FILE_TYPE_BIOS, s->firmware);
+        ssize_t size;
 
+        if (!filename) {
+            error_setg(errp, "Intel UPI-41 firmware '%s' not found",
+                       s->firmware);
+            return;
+        }
+        size = load_image_size(filename, image, sizeof(image));
         if (size != INTEL_8741_PROGRAM_SIZE) {
             error_setg(errp, "Intel UPI-41 firmware '%s' must be a readable "
                        "1024-byte ROM", s->firmware);
@@ -226,6 +235,8 @@ static void intel_upi41_class_init(ObjectClass *klass, const void *data)
     object_class_property_add_bool(klass, "keyboard-attached",
                                    intel_8741_keyboard_attached, NULL);
     device_class_set_props(dc, intel_upi41_properties);
+    object_class_property_set_description(klass, "firmware",
+        "1024-byte UPI-41 ROM path or firmware search name");
     object_class_property_add_bool(klass, "firmware-loaded",
                                    intel_8741_firmware_loaded, NULL);
     object_class_property_add_bool(klass, "firmware-fault",
