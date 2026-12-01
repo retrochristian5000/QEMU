@@ -2049,7 +2049,14 @@ and ``LDFLAGS`` in its Makefile, the launcher unsets those environment values
 before compilation and installation to avoid appending them twice. Native
 architecture flags remain separately recorded for compile and link commands;
 ordinary CPython make-time overrides remain supported outside the managed
-bootstrap. Cache schema 9 identifies this corrected handoff.
+bootstrap. Cache schema 9 identifies this corrected handoff. Schema 10
+also records explicit pkg-config, compiler search-path and standard-library
+provider overrides (SQLite, compression, libffi, readline/editline, curses,
+Tcl/Tk and others), distinguishing unset from explicitly empty values.
+Changing one of these inputs invalidates reuse without forcing optional
+libraries to be installed. This is input identity, not a content hash of
+system libraries or pkg-config metadata; in-place provider upgrades may
+still require a rebuild.
 When a bundled Python build is needed, the launcher admits and publishes
 its root Git before invoking it, even if source refresh was skipped.
 Host-tool preparation reuses that selection. Installed-Python menuconfig
