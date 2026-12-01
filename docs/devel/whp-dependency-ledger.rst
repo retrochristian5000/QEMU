@@ -618,6 +618,13 @@ by the WHP account.
      - ``Python``
      - yes
      - Python >= 3.9 fallback; POSIX bootstrap requires a host C compiler and GNU Make. The independent ``seeds/python.sh`` selects installed Python before source or managed Python exists; it never bootstraps itself.
+   * - ``toolchains/readline``
+     - ``readline``
+     - yes
+     - Optional GNU Readline 8.3 source (GPLv3), pinned independently.
+       Managed POSIX Python can select an installed shared Readline prefix
+       or its existing system Readline/libedit provider; no automatic source
+       build or mandatory QEMU runtime linkage.
    * - ``toolchains/pkgconf``
      - ``PKGCONF``
      - yes
@@ -2057,6 +2064,33 @@ Changing one of these inputs invalidates reuse without forcing optional
 libraries to be installed. This is input identity, not a content hash of
 system libraries or pkg-config metadata; in-place provider upgrades may
 still require a rebuild.
+
+Python line editing is optional. Schema 11 records the selected
+``WHP_PYTHON_READLINE`` backend (default, readline, editline, no) and
+``WHP_PYTHON_READLINE_PREFIX``. The default preserves CPython's native
+discovery; explicit selections must pass a runtime backend check.
+For a local GNU Readline provider, initialize the pinned source and build
+it separately with the native compiler and a suitable terminal library::
+
+    git submodule update --init toolchains/readline
+    mkdir -p build/readline-native
+    cd build/readline-native
+    ../../toolchains/readline/configure --prefix="$PREFIX" --enable-shared \
+        --disable-static --with-curses --with-shared-termcap-library
+    make -j2
+    make install
+
+Set ``PREFIX`` to an absolute writable native prefix before configuring.
+From the QEMU root, select it with
+``BOOTSTRAP_PYTHON=1 WHP_PYTHON_READLINE=readline WHP_PYTHON_READLINE_PREFIX="$PREFIX" ./build.sh``.
+The explicit prefix must contain headers and a shared library in lib;
+the bootstrap passes provider-specific include/link flags and a runtime
+search path only to CPython. Do not combine it with explicit LIBREADLINE
+flags. The source remains separately licensed; GPLv3 obligations for
+distribution of linked binaries require separate review. The installed
+library's in-place upgrades still require a rebuild; the registered pin
+does not prove the identity of an independently installed library.
+
 When a bundled Python build is needed, the launcher admits and publishes
 its root Git before invoking it, even if source refresh was skipped.
 Host-tool preparation reuses that selection. Installed-Python menuconfig

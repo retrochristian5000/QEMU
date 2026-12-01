@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=10
+PYTHON_BOOTSTRAP_SCHEMA=11
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -144,6 +144,14 @@ if callback(41) != 42:
     raise SystemExit("ctypes callback ABI check failed")
 ' "$python_darwin_arch" || return 1
     fi
+    case "$python_readline" in
+        readline|editline)
+            "$candidate" -I -c 'import readline, sys; assert readline.backend == sys.argv[1]' \
+                "$python_readline" || return 1 ;;
+        no)
+            "$candidate" -I -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
+                return 1 ;;
+    esac
     if [ "$python_allocator" = mimalloc ]; then
         # Isolated mode verifies the compiled default, not PYTHONMALLOC.
         allocator_stats=$("$candidate" -I -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
@@ -396,6 +404,57 @@ if [ "$build_mode" != posix ] && [ "$python_test_modules" = 0 ]; then
     fail 'WHP_PYTHON_TEST_MODULES=0 is supported only by the POSIX bootstrap'
 fi
 
+# An explicit installed Readline prefix belongs to the host interpreter only.
+# Do not modify global pkg-config or linker search paths.
+python_readline=${WHP_PYTHON_READLINE:-default}
+python_readline_prefix=${WHP_PYTHON_READLINE_PREFIX:-}
+case "$python_readline" in
+    default|readline|editline|no) ;;
+    *) fail 'WHP_PYTHON_READLINE must be default, readline, editline, or no' ;;
+esac
+if [ "$build_mode" != posix ] && { [ "$python_readline" != default ] ||
+    [ -n "$python_readline_prefix" ]; }; then
+    fail 'explicit Readline selection requires the POSIX Python bootstrap'
+fi
+if [ -n "$python_readline_prefix" ]; then
+    case "$python_readline" in
+        default|readline) python_readline=readline ;;
+        *) fail 'a Readline prefix requires the readline provider' ;;
+    esac
+    case "$host_kernel" in
+        Darwin|Linux) ;;
+        *) fail 'explicit Readline prefix is supported on Darwin and Linux' ;;
+    esac
+    # Autoconf expands these flag lists as shell words, not argv arrays.
+    case "$python_readline_prefix" in
+        /*) ;;
+        *) fail 'WHP_PYTHON_READLINE_PREFIX must be absolute' ;;
+    esac
+    case "$python_readline_prefix" in
+        *[!a-zA-Z0-9_./+-]*) fail 'Readline prefix contains unsupported flag characters' ;;
+    esac
+    python_readline_prefix=$(CDPATH= cd -- "$python_readline_prefix" && pwd -P) ||
+        fail 'Readline prefix does not exist'
+    case "$python_readline_prefix" in
+        *[!a-zA-Z0-9_./+-]*) fail 'resolved Readline prefix contains unsupported flag characters' ;;
+    esac
+    [ -r "$python_readline_prefix/include/readline/readline.h" ] &&
+        [ -r "$python_readline_prefix/include/readline/history.h" ] ||
+        fail 'Readline prefix lacks installed headers'
+    case "$host_kernel" in
+        Darwin) readline_shared=libreadline.dylib ;;
+        Linux) readline_shared=libreadline.so ;;
+    esac
+    [ -f "$python_readline_prefix/lib/$readline_shared" ] ||
+        fail 'Readline prefix lacks the shared library'
+    if [ "${LIBREADLINE_CFLAGS+x}" = x ] || [ "${LIBREADLINE_LIBS+x}" = x ]; then
+        fail 'select a Readline prefix or LIBREADLINE_CFLAGS/LIBREADLINE_LIBS, not both'
+    fi
+    LIBREADLINE_CFLAGS="-I$python_readline_prefix/include"
+    LIBREADLINE_LIBS="-L$python_readline_prefix/lib -lreadline -Wl,-rpath,$python_readline_prefix/lib"
+    export LIBREADLINE_CFLAGS LIBREADLINE_LIBS
+fi
+
 # Record explicit native library-provider inputs without probing or downloading
 # optional libraries. Preserve the distinction between unset and empty values.
 python_library_inputs()
@@ -424,6 +483,8 @@ HOST_ARCH=$host_arch
 BUILD_MODE=$build_mode
 PYTHON_TEST_MODULES=$python_test_modules
 PYTHON_ALLOCATOR=$python_allocator
+PYTHON_READLINE=$python_readline
+PYTHON_READLINE_PREFIX=$python_readline_prefix
 PYTHON_DARWIN_ARCH=$python_darwin_arch
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
@@ -520,6 +581,9 @@ case "$build_mode" in
             RANLIB=$bootstrap_ranlib
             export AR RANLIB
             set -- --prefix="$TOOLCHAIN_DIR" --with-ensurepip=no
+            if [ "$python_readline" != default ]; then
+                set -- "$@" "--with-readline=$python_readline"
+            fi
             if [ "$python_test_modules" = 0 ]; then
                 set -- "$@" --disable-test-modules
             fi

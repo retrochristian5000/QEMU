@@ -115,9 +115,14 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=10' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=11' "$marker"
 grep -Fxq "PYTHON_DARWIN_ARCH=${WHP_PYTHON_DARWIN_ARCH:-native}" "$marker"
 grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
+if [[ -n "${WHP_PYTHON_READLINE_PREFIX:-}" ]]; then
+    grep -Fxq "PYTHON_READLINE=readline" "$marker"
+else
+    grep -Fxq "PYTHON_READLINE=${WHP_PYTHON_READLINE:-default}" "$marker"
+fi
 if [[ "${WHP_PYTHON_ALLOCATOR:-default}" == mimalloc ]]; then
     PYTHONMALLOC=malloc "$python_path" -I -c 'import sys; sys._debugmallocstats()' \
         2>"$cache_root.allocator-stats"

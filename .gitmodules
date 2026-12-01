@@ -89,6 +89,11 @@
 	url = https://github.com/retrochristian5000/Python.git
 	branch = main
 	shallow = true
+[submodule "toolchains/readline"]
+	path = toolchains/readline
+	url = https://github.com/retrochristian5000/readline.git
+	branch = master
+	shallow = true
 [submodule "toolchains/sdl"]
 	path = toolchains/sdl
 	url = https://github.com/retrochristian5000/SDLosaurus.git
