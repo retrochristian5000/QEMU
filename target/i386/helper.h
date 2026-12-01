@@ -8,6 +8,9 @@ DEF_HELPER_2(vme_set_if, void, env, int)
 DEF_HELPER_1(vme_check, void, env)
 DEF_HELPER_1(vme_read_flags, tl, env)
 DEF_HELPER_2(vme_write_flags, void, env, tl)
+#ifndef CONFIG_USER_ONLY
+DEF_HELPER_3(vme_int, void, env, int, int)
+#endif
 DEF_HELPER_2(divb_AL, void, env, tl)
 DEF_HELPER_2(idivb_AL, void, env, tl)
 DEF_HELPER_2(divw_AX, void, env, tl)

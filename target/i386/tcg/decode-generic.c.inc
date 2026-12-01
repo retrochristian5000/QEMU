@@ -1941,7 +1941,11 @@ static const X86OpEntry opcodes_root[256] = {
     [0xCA] = X86_OP_ENTRYr(RETF,  I,w),
     [0xCB] = X86_OP_ENTRY0(RETF),
     [0xCC] = X86_OP_ENTRY0(INT3),
+#ifdef CONFIG_USER_ONLY
     [0xCD] = X86_OP_ENTRYr(INT, I,b,  chk(vm86_iopl)),
+#else
+    [0xCD] = X86_OP_ENTRYr(INT, I,b),
+#endif
     [0xCE] = X86_OP_ENTRY0(INTO, chk(i64)),
     [0xCF] = X86_OP_ENTRY0(IRET,      svm(IRET)),
 

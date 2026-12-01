@@ -2268,6 +2268,16 @@ static void gen_INSERTQ_r(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_INT(DisasContext *s, X86DecodedInsn *decode)
 {
+#ifndef CONFIG_USER_ONLY
+    if (VM86(s)) {
+        gen_update_cc_op(s);
+        gen_update_eip_cur(s);
+        gen_helper_vme_int(tcg_env, tcg_constant_i32(decode->immediate),
+                           cur_insn_len_i32(s));
+        s->base.is_jmp = DISAS_EOB_RECHECK_TF;
+        return;
+    }
+#endif
     gen_interrupt(s, decode->immediate);
 }
 

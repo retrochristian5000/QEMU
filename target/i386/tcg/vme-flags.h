@@ -42,4 +42,28 @@ static inline bool vme_flags_restore(uint32_t flags, uint32_t image,
     return true;
 }
 
+/* The interrupt redirection bitmap immediately precedes the I/O map. */
+static inline bool vme_bitmap_offset(uint32_t limit, uint16_t io_base,
+                                     uint8_t vector, uint32_t *offset)
+{
+    uint32_t byte = vector >> 3;
+
+    if (io_base < 32 || limit < 103 || io_base - 32u + byte > limit) {
+        return false;
+    }
+    *offset = io_base - 32u + byte;
+    return true;
+}
+
+static inline uint32_t vme_int_clear_mask(uint32_t flags)
+{
+    return TF_MASK | RF_MASK |
+           ((flags & IOPL_MASK) == IOPL_MASK ? IF_MASK : VIF_MASK);
+}
+
+static inline uint16_t vme_int_flags_image(uint32_t flags)
+{
+    return (flags & IOPL_MASK) == IOPL_MASK ? flags : vme_flags_image(flags);
+}
+
 #endif

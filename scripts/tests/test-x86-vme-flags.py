@@ -20,6 +20,7 @@ SOURCE = r"""
 #define IF_MASK 0x200u
 #define IOPL_MASK 0x3000u
 #define NT_MASK 0x4000u
+#define RF_MASK 0x10000u
 #define VM_MASK 0x20000u
 #define VIF_MASK 0x80000u
 #define VIP_MASK 0x100000u
@@ -103,6 +104,36 @@ int main(void)
             } else {
                 assert(value == 0xdeadbeefu);
             }
+        }
+    }
+    for (unsigned vector = 0; vector < 256; vector++) {
+        uint32_t byte = 0x68 + (vector >> 3);
+        uint32_t offset = 0xdeadbeefu;
+        assert(vme_bitmap_offset(byte, 0x88, vector, &offset));
+        assert(offset == byte);
+        assert(!vme_bitmap_offset(byte - 1, 0x88, vector, &offset));
+        assert(offset == byte);
+        assert(!vme_bitmap_offset(102, 0x88, vector, &offset));
+        assert(!vme_bitmap_offset(0xffff, 31, vector, &offset));
+    }
+    for (unsigned iopl = 0; iopl < 4; iopl++) {
+        for (unsigned bits = 0; bits < 8; bits++) {
+            uint32_t flags = VM_MASK | TF_MASK | RF_MASK | (iopl << 12) |
+                             (bits & 1 ? IF_MASK : 0) |
+                             (bits & 2 ? VIF_MASK : 0) |
+                             (bits & 4 ? VIP_MASK : 0);
+            uint32_t image = vme_int_flags_image(flags);
+            uint32_t result = flags & ~vme_int_clear_mask(flags);
+
+            assert((image & IOPL_MASK) == IOPL_MASK);
+            assert(!!(image & IF_MASK) ==
+                   !!(flags & (iopl == 3 ? IF_MASK : VIF_MASK)));
+            assert(!(result & (TF_MASK | RF_MASK)));
+            assert(!(result & (iopl == 3 ? IF_MASK : VIF_MASK)));
+            assert((result & (iopl == 3 ? VIF_MASK : IF_MASK)) ==
+                   (flags & (iopl == 3 ? VIF_MASK : IF_MASK)));
+            assert((result & (VM_MASK | VIP_MASK | IOPL_MASK)) ==
+                   (flags & (VM_MASK | VIP_MASK | IOPL_MASK)));
         }
     }
     return 0;

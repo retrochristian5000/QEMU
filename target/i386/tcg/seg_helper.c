@@ -685,6 +685,78 @@ int exception_has_error_code(int intno)
     return 0;
 }
 
+#ifndef CONFIG_USER_ONLY
+/*
+ * INT imm8 in VM86: consult the current 32-bit TSS before the IOPL
+ * check. INT3, INTO, faults and hardware interrupts do not use this path.
+ * Intel SDM Vol. 3, 16.3.3, methods 1-6 (2005 edition).
+ */
+void helper_vme_int(CPUX86State *env, int vector, int next_eip_addend)
+{
+    uintptr_t ra = GETPC();
+    uint32_t flags = cpu_compute_eflags(env);
+    uint32_t offset;
+    uint16_t io_base, ip, cs;
+    int type = (env->tr.flags >> DESC_TYPE_SHIFT) & 0xf;
+    StackAccess sa;
+
+    assert(flags & VM_MASK);
+    assert(vector >= 0 && vector <= 255);
+
+    if (env->cr[4] & CR4_VME_MASK) {
+        if (!(env->tr.flags & DESC_P_MASK) ||
+            (env->tr.flags & DESC_S_MASK) ||
+            (type != 9 && type != 11) || env->tr.limit < 103) {
+            goto gp;
+        }
+        io_base = cpu_lduw_kernel_ra(env, env->tr.base + 0x66, ra);
+        if (!vme_bitmap_offset(env->tr.limit, io_base, vector, &offset)) {
+            goto gp;
+        }
+        if (!(cpu_ldub_mmuidx_ra(env, env->tr.base + offset,
+                                cpu_mmu_index_kernel(env), ra) &
+              (1u << (vector & 7)))) {
+            cpu_svm_check_intercept_param(env, SVM_EXIT_SWINT, 0, ra);
+
+            /* VM86 uses the IVT at linear zero, not the protected IDT. */
+            ip = cpu_lduw_kernel_ra(env, vector * 4, ra);
+            cs = cpu_lduw_kernel_ra(env, vector * 4 + 2, ra);
+
+            sa = (StackAccess) {
+                .env = env,
+                .ra = ra,
+                .ss_base = env->segs[R_SS].base,
+                .sp = env->regs[R_ESP],
+                .sp_mask = 0xffff,
+                .mmu_index = x86_mmu_index_pl(env, 3),
+            };
+            /* A word spanning the end of the segment faults. */
+            for (unsigned int i = 2; i <= 6; i += 2) {
+                if (((sa.sp - i) & 0xffff) == 0xffff) {
+                    raise_exception_err_ra(env, EXCP0C_STACK, 0, ra);
+                }
+            }
+            pushw(&sa, vme_int_flags_image(flags));
+            pushw(&sa, env->segs[R_CS].selector);
+            pushw(&sa, env->eip + next_eip_addend);
+
+            SET_ESP(sa.sp, sa.sp_mask);
+            env->eflags &= ~vme_int_clear_mask(flags);
+            env->segs[R_CS].selector = cs;
+            env->segs[R_CS].base = (target_ulong)cs << 4;
+            env->eip = ip;
+            return;
+        }
+    }
+
+    if ((flags & IOPL_MASK) == IOPL_MASK) {
+        raise_interrupt(env, vector, next_eip_addend);
+    }
+gp:
+    raise_exception_err_ra(env, EXCP0D_GPF, 0, ra);
+}
+#endif
+
 /* protected mode interrupt */
 static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
                                    int error_code, unsigned int next_eip,

@@ -81,10 +81,21 @@ restricted CPL 3 CLI/STI using CR4.VME or CR4.PVI, and 16-bit virtual-8086
 PUSHF/POPF using CR4.VME. Physical IF and IOPL remain unchanged on these
 virtual paths. Pending virtual interrupts and disallowed operand sizes
 retain their architectural faults. A restricted 16-bit virtual-8086
-IRET path is present, but still needs guest-level validation. Software
-interrupt redirection via the TSS bitmap remains unimplemented. The
-generic decoder still rejects restricted INT n before bitmap lookup.
-The original 16-bit x86 translator is not a VME target.
+IRET path is present, but still needs guest-level validation.
+The generic system translator now routes INT imm8 through the current
+32-bit TSS interrupt redirection bitmap when CR4.VME is set. A clear bit
+selects the VM86 interrupt vector table at linear zero; a set bit selects
+the normal protected-mode handler at IOPL 3, or #GP(0) below IOPL 3.
+The redirected word frame copies VIF into the saved IF at restricted
+IOPL and clears VIF instead of physical IF. INT3, INTO, hardware
+interrupts and user-mode emulation retain their separate paths.
+The original 16-bit x86 translator is not a VME target. CPUID.VME
+remains filtered pending system guest tests of redirection, page/stack
+faults, task switching and IRET.
+
+Reference: Intel IA-32 Architecture Software Developer's Manual,
+Volume 3, section 16.3.3 and table 16-2 (2005 edition):
+https://www.scs.stanford.edu/05au-cs240c/lab/ia32/IA32-3.pdf
 
 The CPU feature tests distinguish requested VME in filtered-features
 from available VME in feature-words. A reserved-bit MOV to CR4 now
