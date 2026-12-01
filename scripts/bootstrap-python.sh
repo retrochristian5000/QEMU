@@ -655,10 +655,10 @@ case "$build_mode" in
             unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES
             set -- "-j$python_jobs"
             # GNU Make's -W handles source changes even with restored mtimes.
-            # CPython uses both source-relative and absolute prerequisites.
+            # Use absolute names so VPATH still resolves relative prerequisites.
             while IFS= read -r changed_source; do
                 [ -n "$changed_source" ] || continue
-                set -- "$@" -W "$changed_source" -W "$PYTHON_SOURCE_DIR/$changed_source"
+                set -- "$@" -W "$PYTHON_SOURCE_DIR/$changed_source"
             done <<EOF
 $python_changed_sources
 EOF

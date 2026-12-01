@@ -30,4 +30,15 @@ git -C "$tmp" rm -q Lib/example/sample.py
 git -C "$tmp" commit -qm deletion
 deleted=$(git -C "$tmp" rev-parse HEAD)
 if whp_python_incremental_sources git "$tmp" "$native" "$deleted"; then exit 1; fi
-printf 'Python incremental source policy: passed\n'
+# Exercise the real Make VPATH behavior, including restored old timestamps.
+make_cmd=$(command -v gmake || command -v make)
+mkdir -p "$tmp/source/Lib" "$tmp/build"
+printf 'old' > "$tmp/source/Lib/sample.py"
+printf 'VPATH := %s\nall: frozen\nfrozen: Lib/sample.py\n\tcat $< > $@\n' \
+    "$tmp/source" > "$tmp/build/Makefile"
+"$make_cmd" -s -C "$tmp/build"
+printf 'new' > "$tmp/source/Lib/sample.py"
+touch -t 200001010000 "$tmp/source/Lib/sample.py"
+"$make_cmd" -s -C "$tmp/build" -W "$tmp/source/Lib/sample.py"
+[ "$(cat "$tmp/build/frozen")" = new ]
+printf 'Python incremental source policy and Make VPATH: passed\n'
