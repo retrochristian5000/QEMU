@@ -16,6 +16,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/core/qdev.h"
+#include "hw/core/boards.h"
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
 #include "hw/input/att-kbd302-io.h"
@@ -169,6 +170,11 @@ static char *att_kbd302_active_controller(Object *obj, Error **errp)
                          : g_strdup("");
 }
 
+static bool att_kbd302_irq_connected(Object *obj, Error **errp)
+{
+    return ATT_KBD302(obj)->irq != NULL;
+}
+
 static void att_kbd302_reset(DeviceState *dev)
 {
     AttKbd302State *s = ATT_KBD302(dev);
@@ -222,8 +228,12 @@ static void att_kbd302_realize(DeviceState *dev, Error **errp)
     s->input = qemu_input_handler_register(dev, &att_kbd302_input_handler);
     qemu_register_resettable(OBJECT(dev));
     warn_report("AT&T 302 experimental I/O enabled: controller command "
-                "execution is incomplete%s",
-                s->irq ? "" : "; motherboard IRQ1 is not connected");
+                "execution is incomplete");
+    if (!s->irq && !object_dynamic_cast(qdev_get_machine(),
+                                        MACHINE_TYPE_NAME("none"))) {
+        warn_report("AT&T 302 IRQ1 is not connected to a motherboard "
+                    "interrupt input");
+    }
 }
 
 static void att_kbd302_unrealize(DeviceState *dev)
@@ -269,6 +279,10 @@ static void att_kbd302_class_init(ObjectClass *klass, const void *data)
         "Enable experimental guest I/O; otherwise attach only");
     object_class_property_add_str(klass, "active-controller",
                                   att_kbd302_active_controller, NULL);
+    object_class_property_add_bool(klass, "irq1-connected",
+                                   att_kbd302_irq_connected, NULL);
+    object_class_property_set_description(klass, "irq1-connected",
+        "Whether the keyboard IRQ1 output has a connected input");
     set_bit(DEVICE_CATEGORY_INPUT, dc->categories);
 }
 
