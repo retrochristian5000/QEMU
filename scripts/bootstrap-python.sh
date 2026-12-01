@@ -227,6 +227,33 @@ case "$host_kernel" in
     *) build_mode=posix ;;
 esac
 
+# Limit bootstrap work independently of the main QEMU build. Auto is
+# conservative: preserve serial operation without JOBS, otherwise cap at 2.
+resolve_python_jobs()
+{
+    case "$1" in
+        auto) printf '%s\n' "$2" ;;
+        0*|*[!0-9]*|'') fail "$3 must be auto or a positive integer" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+if [ "$build_mode" = posix ]; then
+    case "$JOBS" in
+        ''|1) python_auto_jobs=1 ;;
+        0*|*[!0-9]*) fail "JOBS must be a positive integer when set: $JOBS" ;;
+        *) python_auto_jobs=2 ;;
+    esac
+    python_jobs=$(resolve_python_jobs "${WHP_PYTHON_JOBS:-auto}" \
+        "$python_auto_jobs" WHP_PYTHON_JOBS) || exit 1
+    python_compileall_jobs=$(resolve_python_jobs "${WHP_PYTHON_COMPILEALL_JOBS:-auto}" \
+        "$python_jobs" WHP_PYTHON_COMPILEALL_JOBS) || exit 1
+else
+    [ "${WHP_PYTHON_JOBS:-auto}" = auto ] &&
+    [ "${WHP_PYTHON_COMPILEALL_JOBS:-auto}" = auto ] ||
+        fail 'Explicit Python job limits currently require the POSIX bootstrap'
+fi
+
 # Do not infer the pointer-authentication ABI from the CPU family.
 python_darwin_arch=${WHP_PYTHON_DARWIN_ARCH:-native}
 case "$python_darwin_arch" in
@@ -359,6 +386,8 @@ case "$python_test_modules" in
           else
               python_test_modules=1
           fi ;;
+    y) python_test_modules=1 ;;
+    n) python_test_modules=0 ;;
     0|1) ;;
     *) fail 'WHP_PYTHON_TEST_MODULES must be auto, 0, or 1' ;;
 esac
@@ -450,14 +479,8 @@ mkdir -p "$WORK_DIR"
 case "$build_mode" in
     posix)
         bootstrap_make=$(resolve_bootstrap_make)
-        if [ -n "$JOBS" ]; then
-            case "$JOBS" in
-                0|*[!0-9]*) fail "JOBS must be a positive integer when set: $JOBS" ;;
-            esac
-            make_jobs="-j$JOBS"
-        else
-            make_jobs=
-        fi
+        printf 'WHP Python resource limits: native jobs=%s; bytecode jobs=%s\n' \
+            "$python_jobs" "$python_compileall_jobs" >&2
 
         # Configure CPython for its final prefix and stage installation with
         # DESTDIR. Moving an interpreter configured for a temporary prefix can
@@ -497,19 +520,12 @@ case "$build_mode" in
                 export CFLAGS LDFLAGS
             fi
             CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
-            if [ -n "$make_jobs" ]; then
-                "$bootstrap_make" "$make_jobs"
-            else
-                "$bootstrap_make"
-            fi
-            if [ "$host_kernel" = Darwin ]; then
-                # CPython defaults COMPILEALL_OPTS to -j0 (all CPUs), even
-                # when the native bootstrap is explicitly limited to JOBS.
-                "$bootstrap_make" DESTDIR="$install_root" \
-                    "COMPILEALL_OPTS=-j${JOBS:-1}" install
-            else
-                "$bootstrap_make" DESTDIR="$install_root" install
-            fi
+            # Do not inherit a parent Make jobserver or an unlimited -j.
+            unset MAKEFLAGS MFLAGS GNUMAKEFLAGS
+            "$bootstrap_make" "-j$python_jobs"
+            # CPython's compileall workers are independent of GNU Make.
+            "$bootstrap_make" DESTDIR="$install_root" install \
+                -j1 "COMPILEALL_OPTS=-j$python_compileall_jobs"
         )
         ;;
 
