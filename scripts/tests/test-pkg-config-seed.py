@@ -104,6 +104,46 @@ class PkgConfigSeedTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("metadata probe passed", result.stdout)
 
+    def test_macports_preserves_native_override_and_empty_path(self):
+        prefix = self.bin / "macports"
+        bindir = prefix / "bin"
+        bindir.mkdir(parents=True)
+        for name in ("port", "pkg-config"):
+            tool = bindir / name
+            tool.write_bytes(self.pkgconfig.read_bytes())
+            tool.chmod(0o755)
+        env = {
+            "PATH": os.defpath, "HOME": self.temp.name,
+            "SOURCE_DIR": str(ROOT), "HOST_OS": "Darwin",
+            "DEVELOPER_DIR": "/fixture", "SDKROOT": "/fixture/sdk",
+            "MACOS_SDK_VERSION": "1", "MACOS_ARCH_FLAGS": "0",
+            "CC": "cc", "CXX": "c++", "OBJC": "cc",
+            "CC_FOR_BUILD": "cc", "CXX_FOR_BUILD": "c++",
+            "OBJC_FOR_BUILD": "cc", "STRIP_FOR_BUILD": "strip",
+            "WHP_MACOS_DEPENDENCY_PROVIDER": "macports",
+            "MACPORTS_PREFIX": str(prefix),
+            "PKG_CONFIG_FOR_BUILD": str(self.pkgconf),
+            "PKG_CONFIG_PATH_FOR_BUILD": "",
+        }
+        result = subprocess.run(
+            ["/bin/bash", "-c",
+             'source "$SOURCE_DIR/scripts/whp-build/prepare-build.bash" && '
+             'whp_prepare_host_tools && '
+             'printf "%s\\n" "$PKG_CONFIG" "$PKG_CONFIG_FOR_BUILD" '
+             '"path=$PKG_CONFIG_PATH_FOR_BUILD"'],
+            env=env, text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            str(bindir / "pkg-config"), str(self.pkgconf), "path=",
+        ])
+
+    def test_configure_fingerprints_metadata_environment(self):
+        source = (PREPARE.parent / "configure.bash").read_text(encoding="utf-8")
+        for variable in ("PKG_CONFIG_SYSROOT_DIR", "PKG_CONFIG_LIBDIR",
+                         "PKG_CONFIG_PATH_FOR_BUILD"):
+            self.assertIn('"${' + variable + '-<unset>}"', source)
+
     def test_provider_selection_precedes_host_seed(self):
         source = PREPARE.read_text(encoding="utf-8")
         self.assertIn('seeds/pkg-config.sh', source)
