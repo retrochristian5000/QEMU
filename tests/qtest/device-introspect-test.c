@@ -988,9 +988,17 @@ static void test_att_keyboard_required_firmware(void)
             cases[i].model, cases[i].controller ? ",controller-id=upi" : "");
         g_autofree char *stderr_text = NULL;
         g_autoptr(GError) err = NULL;
+        g_autofree char *controller = g_strdup(cases[i].controller);
+        char machine[] = "-machine";
+        char none[] = "none";
+        char nodefaults[] = "-nodefaults";
+        char display[] = "-display";
+        char accel[] = "-accel";
+        char qtest[] = "qtest";
+        char device[] = "-device";
+        char invalid[] = "nonexistent-att-keyboard-test";
         char *args[16] = {
-            binary, "-machine", "none", "-nodefaults", "-display", "none",
-            "-accel", "qtest",
+            binary, machine, none, nodefaults, display, none, accel, qtest,
         };
         int status;
         size_t n = 8;
@@ -1000,15 +1008,15 @@ static void test_att_keyboard_required_firmware(void)
             continue;
         }
         found = true;
-        if (cases[i].controller) {
-            args[n++] = "-device";
-            args[n++] = (char *)cases[i].controller;
+        if (controller) {
+            args[n++] = device;
+            args[n++] = controller;
         }
-        args[n++] = "-device";
+        args[n++] = device;
         args[n++] = model;
         /* Ensure the process exits even if the required check regresses. */
-        args[n++] = "-device";
-        args[n++] = "nonexistent-att-keyboard-test";
+        args[n++] = device;
+        args[n++] = invalid;
         args[n] = NULL;
         g_assert_true(g_spawn_sync(NULL, args, NULL, G_SPAWN_SEARCH_PATH,
                                    NULL, NULL, NULL, &stderr_text,
