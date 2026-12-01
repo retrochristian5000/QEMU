@@ -17,6 +17,7 @@
  */
 
 #include "qemu/osdep.h"
+#include <glib/gstdio.h>
 #include "qobject/qstring.h"
 #include "qobject/qdict.h"
 #include "qobject/qlist.h"
@@ -933,6 +934,91 @@ static void test_att_keyboard_io_collision(void)
     }
 }
 
+static void test_att_keyboard_firmware(void)
+{
+    static const struct {
+        const char *controller;
+        const char *keyboard;
+    } cases[] = {
+        { "intel-8041", "att-kbd301" },
+        { "intel-8741", "att-kbd302" },
+    };
+    /* IN A,DBB; INC A; CLR F1; OUT DBB,A; JMP 0. */
+    uint8_t rom[1024] = { 0x22, 0x17, 0xa5, 0x02, 0x04, 0x00 };
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    g_autoptr(GError) err = NULL;
+    const char *path = "/machine/peripheral/upi";
+    int fd;
+    bool found = false;
+
+    fd = g_file_open_tmp("qtest-upi41-XXXXXX", &filename, &err);
+    g_assert_no_error(err);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(filename, (const char *)rom,
+                                      sizeof(rom), &err));
+    g_assert_no_error(err);
+    quoted = g_shell_quote(filename);
+
+    for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+        QTestState *qts;
+
+        if (!qtest_has_device(cases[i].keyboard) ||
+            !qtest_has_device(cases[i].controller)) {
+            continue;
+        }
+        found = true;
+        qts = qtest_initf("%s -device %s,id=upi,firmware=%s "
+                          "-device %s,id=kbd,controller-id=upi,io=on",
+                          common_args, cases[i].controller, quoted,
+                          cases[i].keyboard);
+        g_assert_true(qtest_qom_get_bool(qts, path, "firmware-loaded"));
+        g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+        qtest_outb(qts, 0x64, 0x37);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 1);
+        g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x38);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+        qtest_outb(qts, 0x60, 0xff);
+        g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0);
+        qtest_outb(qts, 0x64, 0x20);
+        qtest_system_reset(qts);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+        g_assert_true(qtest_qom_get_bool(qts, path, "firmware-loaded"));
+        qtest_outb(qts, 0x64, 0x41);
+        g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x42);
+        g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        qtest_quit(qts);
+    }
+
+    if (found && qtest_has_device("intel-8041") &&
+        qtest_has_device("att-kbd301")) {
+        QTestState *qts;
+
+        /* A currently unsupported instruction must stop, not fake success. */
+        rom[0] = 0x01;
+        g_assert_true(g_file_set_contents(filename, (const char *)rom,
+                                          sizeof(rom), &err));
+        g_assert_no_error(err);
+        qts = qtest_initf("%s -device intel-8041,id=upi,firmware=%s "
+                          "-device att-kbd301,id=kbd,controller-id=upi,io=on",
+                          common_args, quoted);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+        g_assert_true(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        qtest_outb(qts, 0x64, 0x37);
+        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x0a);
+        qtest_system_reset(qts);
+        g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        qtest_quit(qts);
+    }
+
+    g_assert_cmpint(g_unlink(filename), ==, 0);
+    if (!found) {
+        g_test_skip("AT&T UPI-41 keyboard models unavailable");
+    }
+}
+
 static void test_att_keyboard_explicit_controller(void)
 {
     static const char *const args[] = {
@@ -1231,6 +1317,8 @@ int main(int argc, char **argv)
                    test_pnv_missing_chip);
     qtest_add_func("device/introspect/att-keyboard-io-collision",
                    test_att_keyboard_io_collision);
+    qtest_add_func("device/introspect/att-keyboard-firmware",
+                   test_att_keyboard_firmware);
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
                    test_att_keyboard_explicit_controller);
     qtest_add_func("device/introspect/list-fields", test_qom_list_fields);
