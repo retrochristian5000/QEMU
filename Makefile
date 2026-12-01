@@ -101,9 +101,9 @@ ninja-cmd-goals =
 ifneq ($(NINJA),)
 Makefile.ninja: build.ninja
 	$(quiet-@){ \
-	  echo 'ninja-targets = \'; \
-	  $(NINJA) -t targets all | sed 's/:.*//; $$!s/$$/ \\/'; \
-	  echo 'build-files = \'; \
+	  echo 'ninja-targets = \' && \
+	  $(NINJA) -t targets all | sed 's/:.*//; $$!s/$$/ \\/' && \
+	  echo 'build-files = \' && \
 	  $(NINJA) -t query build.ninja | sed -n '1,/^  input:/d; /^  outputs:/q; s/$$/ \\/p'; \
 	} > $@.tmp && mv $@.tmp $@
 -include Makefile.ninja
@@ -125,7 +125,7 @@ build.ninja.stamp: meson.stamp $(build-files)
 	fi && echo "$(MESON)" > $@
 
 Makefile.mtest: build.ninja scripts/mtest2make.py
-	$(MESON) introspect --targets --tests --benchmarks | $(PYTHON) scripts/mtest2make.py > $@
+	$(MESON) introspect --targets --tests --benchmarks | $(PYTHON) scripts/mtest2make.py > $@.tmp && mv $@.tmp $@
 -include Makefile.mtest
 
 .PHONY: update-buildoptions

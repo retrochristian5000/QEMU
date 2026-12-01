@@ -55,6 +55,75 @@ def configured_target_value(configure_args):
 
 
 class WhpIncrementalTests(unittest.TestCase):
+    def test_makefile_bridge_preserves_previous_includes_on_failure(self):
+        source = (ROOT / 'Makefile').read_text(encoding='utf-8')
+        rules = []
+        for name in ('Makefile.ninja', 'Makefile.mtest'):
+            start = source.index(f'{name}: build.ninja')
+            rules.append(source[start:source.index(f'-include {name}', start)])
+        with tempfile.TemporaryDirectory() as td:
+            build = pathlib.Path(td)
+            (build / 'Makefile').write_text(
+                'SHELL = bash -o pipefail\nquiet-@ = @\n'
+                'NINJA = sh ./ninja\nMESON = sh ./meson\n'
+                'PYTHON = python3\n' + '\n'.join(rules))
+            (build / 'scripts').mkdir()
+            (build / 'scripts/mtest2make.py').write_text(
+                'import sys\nprint(sys.stdin.read())\n')
+            (build / 'build.ninja').touch()
+            (build / 'ninja').write_text(
+                'case "$2" in\n'
+                'targets) echo partial; exit 7;;\n'
+                'query) printf "build.ninja:\\n  input:\\n'
+                '    meson.build\\n  outputs:\\n";;\nesac\n')
+            (build / 'meson').write_text('echo partial; exit 7\n')
+            for name in ('Makefile.ninja', 'Makefile.mtest'):
+                path = build / name
+                path.write_text('previous valid include\n')
+                result = subprocess.run(['make', '-B', name], cwd=td,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(path.read_text(), 'previous valid include\n')
+            (build / 'ninja').write_text(
+                (build / 'ninja').read_text().replace(
+                    'echo partial; exit 7', 'echo "all: phony"'))
+            (build / 'meson').write_text('echo complete\n')
+            subprocess.run(['make', '-B', 'Makefile.ninja', 'Makefile.mtest'],
+                           cwd=td, check=True, capture_output=True)
+            self.assertIn('all', (build / 'Makefile.ninja').read_text())
+            self.assertIn('complete', (build / 'Makefile.mtest').read_text())
+
+    def test_optionrom_rebuilds_for_linker_and_checksum_scripts(self):
+        source = (ROOT / 'pc-bios/optionrom/Makefile').read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory() as td:
+            build = pathlib.Path(td)
+            rom = build / 'pc-bios/optionrom'
+            rom.mkdir(parents=True)
+            (build / 'scripts').mkdir()
+            (rom / 'Makefile').write_text(source)
+            (rom / 'config.mak').write_text(
+                f'TOPSRC_DIR = {build}\n'
+                'CC = fake-cc\nOBJCOPY = fake-objcopy\nPYTHON = python3\n')
+            (rom / 'config-cc.mak').touch()
+            (build / 'scripts/signrom.py').touch()
+            for name in ('pvh.o', 'pvh_main.o', 'flat.lds',
+                         'pvh.img', 'pvh.raw', 'pvh.bin'):
+                (rom / name).touch()
+            result = subprocess.check_output(
+                ['make', '-n', 'V=1', '-W', str(rom / 'flat.lds'), 'pvh.bin'],
+                cwd=rom, text=True)
+            link = next(line for line in result.splitlines()
+                        if 'fake-cc' in line and '-o pvh.img' in line)
+            self.assertIn('pvh.o', link)
+            self.assertIn('pvh_main.o', link)
+            self.assertEqual(link.count('flat.lds'), 1)
+            self.assertIn('signrom.py pvh.raw pvh.bin', result)
+            result = subprocess.check_output(
+                ['make', '-n', 'V=1', '-W', str(build / 'scripts/signrom.py'),
+                 'pvh.bin'], cwd=rom, text=True)
+            self.assertIn('signrom.py pvh.raw pvh.bin', result)
+            self.assertNotIn('fake-cc', result)
+
     def test_configure_cppflags_reach_probes_and_meson_compile_args(self):
         source = (ROOT / 'configure').read_text(encoding='utf-8')
         start = source.index('compile_object() {')

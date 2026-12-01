@@ -608,3 +608,10 @@ Built by Makefile:
   meson.build.  The rules are produced from Meson's JSON description of
   tests (obtained with "meson introspect --tests") through the script
   scripts/mtest2make.py.
+
+Both generated includes are published only after their producing commands
+succeed. A failed Ninja query or Meson introspection leaves the previous
+include intact rather than installing a partial result.
+
+The x86 option-ROM rules track the linker script and checksum generator as
+prerequisites so changes rebuild the affected firmware images and checksums.

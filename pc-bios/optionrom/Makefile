@@ -46,13 +46,13 @@ pvh.img: pvh.o pvh_main.o
 %.o: %.c
 	$(call quiet-command,$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@,Compiling)
 
-%.img: %.o
-	$(call quiet-command,$(CC) $(CFLAGS) $(LDFLAGS) -s -o $@ $^,Linking)
+%.img: %.o $(SRC_DIR)/flat.lds
+	$(call quiet-command,$(CC) $(CFLAGS) $(LDFLAGS) -s -o $@ $(filter %.o,$^),Linking)
 
 %.raw: %.img
 	$(call quiet-command,$(OBJCOPY) -O binary -j .text $< $@,Extracting raw object)
 
-%.bin: %.raw
+%.bin: %.raw $(TOPSRC_DIR)/scripts/signrom.py
 	$(call quiet-command,$(PYTHON) $(TOPSRC_DIR)/scripts/signrom.py $< $@,Computing checksum into)
 
 include $(wildcard *.d)
