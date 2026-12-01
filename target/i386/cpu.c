@@ -2333,6 +2333,8 @@ typedef struct X86CPUDefinition {
      * If NULL, version 1 will be registered automatically.
      */
     const X86CPUVersionDefinition *versions;
+    /* Fixed internal snapshot; register only the hardware model name. */
+    X86CPUVersion canonical_version;
     const char *deprecation_note;
 } X86CPUDefinition;
 
@@ -6031,6 +6033,7 @@ static const X86CPUDefinition builtin_x86_defs[] = {
             MSR_VMX_VMFUNC_EPT_SWITCHING,
         .xlevel = 0x80000008,
         .model_id = "Intel Xeon Processor (SierraForest)",
+        .canonical_version = 6,
         .versions = (X86CPUVersionDefinition[]) {
             { .version = 1 },
             {
@@ -8679,6 +8682,11 @@ static void x86_register_cpudef_types(const X86CPUDefinition *def)
     /* Unversioned model: */
     m = g_new0(X86CPUModel, 1);
     m->cpudef = def;
+    if (def->canonical_version) {
+        m->version = def->canonical_version;
+        x86_register_cpu_model_type(def->name, m);
+        return;
+    }
     /*
      * Keep the historical Pentium v1 and v2 identities. The unversioned
      * Pentium selects P54C, while the independent P55C profile selects
