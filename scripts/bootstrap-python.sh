@@ -301,6 +301,17 @@ case "$TOOLCHAIN_DIR" in
     *) fail "bundled Python cache path must be absolute: $TOOLCHAIN_DIR" ;;
 esac
 WORK_DIR=${WHP_PYTHON_BOOTSTRAP_WORK_DIR:-"${TOOLCHAIN_DIR}.work"}
+# Custom work directories retain their existing one-shot behavior. The
+# default directory is protected by the same lock as its installed prefix.
+python_retain_build=0
+if [ "$build_mode" = posix ] && [ -z "${WHP_PYTHON_BOOTSTRAP_WORK_DIR:-}" ]; then
+    python_retain_build=1
+fi
+python_clean=${WHP_PYTHON_BOOTSTRAP_CLEAN:-0}
+case "$python_clean" in
+    0|1) ;;
+    *) fail 'WHP_PYTHON_BOOTSTRAP_CLEAN must be 0 or 1' ;;
+esac
 marker="$TOOLCHAIN_DIR/.whp-python-runtime"
 
 # The QEMU gitlink is the ancestry baseline. `branch = main` in .gitmodules
@@ -475,9 +486,7 @@ python_library_inputs()
     done
 }
 
-expected_marker=$(cat <<EOF
-PYTHON_BOOTSTRAP_SCHEMA=$PYTHON_BOOTSTRAP_SCHEMA
-PYTHON_GIT_COMMIT=$python_revision
+expected_config=$(cat <<EOF
 HOST_KERNEL=$host_kernel
 HOST_ARCH=$host_arch
 BUILD_MODE=$build_mode
@@ -497,6 +506,10 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 $(python_library_inputs)
 EOF
 )
+# Preserve installed marker format: a launcher-only edit is not a reason
+# to rebuild an otherwise healthy interpreter.
+expected_marker=$(printf 'PYTHON_BOOTSTRAP_SCHEMA=%s\nPYTHON_GIT_COMMIT=%s\n%s\n' \
+    "$PYTHON_BOOTSTRAP_SCHEMA" "$python_revision" "$expected_config")
 
 # The prefix, work tree and rollback directory are shared across invocations.
 # Fail closed on contention instead of deleting another bootstrap's staging
@@ -514,7 +527,7 @@ lock_dir=$lock_candidate
 unset lock_candidate
 
 cached_python=$(python_from_prefix "$TOOLCHAIN_DIR" 2>/dev/null || true)
-if [ -f "$marker" ] &&
+if [ "$python_clean" = 0 ] && [ -f "$marker" ] &&
    [ "$(cat "$marker")" = "$expected_marker" ] &&
    python_core_usable "$cached_python" "$TOOLCHAIN_DIR" &&
    ensure_pip "$cached_python" &&
@@ -549,8 +562,39 @@ actual_revision=$("$bootstrap_git" -C "$PYTHON_SOURCE_DIR" rev-parse HEAD) ||
 [ "$actual_revision" = "$python_revision" ] ||
     fail "Python submodule revision mismatch: ${actual_revision:-<missing>} != $python_revision"
 
-rm -rf "$WORK_DIR"
+# A configured build tree is distinct from the published runtime. Reuse only
+# a previously successful tree with the same native configuration and paths.
+# Unrecognized source changes or missing Git history require a clean build.
+python_reuse_build=0
+python_changed_sources=
+python_old_revision=
+if [ "$python_retain_build" = 1 ]; then
+    . "$SOURCE_DIR/scripts/whp-build/python-incremental.sh"
+    expected_build_identity=$(printf '%s\n' 'PYTHON_BUILD_TREE_SCHEMA=1' \
+        "PYTHON_BOOTSTRAP_SCHEMA=$PYTHON_BOOTSTRAP_SCHEMA" "$expected_config" \
+        "SOURCE=$PYTHON_SOURCE_DIR" "PREFIX=$TOOLCHAIN_DIR" \
+        "AR=$bootstrap_ar" "RANLIB=$bootstrap_ranlib")
+    if [ "$python_clean" = 0 ] && [ ! -L "$WORK_DIR" ] &&
+       [ ! -L "$WORK_DIR/build" ] && [ -f "$WORK_DIR/build/Makefile" ] &&
+       [ -f "$WORK_DIR/build/config.status" ] &&
+       [ -f "$WORK_DIR/.whp-build-identity" ] &&
+       [ -f "$WORK_DIR/.whp-build-revision" ] &&
+       [ "$(cat "$WORK_DIR/.whp-build-identity")" = "$expected_build_identity" ]; then
+        python_old_revision=$(cat "$WORK_DIR/.whp-build-revision")
+        if python_changed_sources=$(whp_python_incremental_sources "$bootstrap_git" \
+            "$PYTHON_SOURCE_DIR" "$python_old_revision" "$python_revision"); then
+            python_reuse_build=1
+        fi
+    fi
+fi
+if [ "$python_reuse_build" = 0 ]; then
+    rm -rf "$WORK_DIR"
+else
+    printf 'Reusing configured WHP Python build tree: %s\n' "$WORK_DIR/build" >&2
+fi
 mkdir -p "$WORK_DIR"
+# Never trust a tree left by an interrupted or unsuccessful rebuild.
+rm -f "$WORK_DIR/.whp-build-identity" "$WORK_DIR/.whp-build-revision"
 
 case "$build_mode" in
     posix)
@@ -598,17 +642,35 @@ case "$build_mode" in
                 unset ARCHFLAGS
                 export CFLAGS LDFLAGS
             fi
-            CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
+            if [ "$python_reuse_build" = 0 ]; then
+                CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
+            elif [ "$python_old_revision" != "$python_revision" ]; then
+                # Refresh CPython's embedded Git version even for Python-only edits.
+                rm -f Modules/getbuildinfo.o
+            fi
             # CPython records these values as CONFIGURE_*FLAGS in Makefile.
             # Leaving them exported would append the same values a second time.
             unset CFLAGS CPPFLAGS LDFLAGS
             # Do not inherit a parent Make jobserver or command-line overrides.
             unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES
-            "$bootstrap_make" "-j$python_jobs"
+            set -- "-j$python_jobs"
+            # GNU Make's -W handles source changes even with restored mtimes.
+            # CPython uses both source-relative and absolute prerequisites.
+            while IFS= read -r changed_source; do
+                [ -n "$changed_source" ] || continue
+                set -- "$@" -W "$changed_source" -W "$PYTHON_SOURCE_DIR/$changed_source"
+            done <<EOF
+$python_changed_sources
+EOF
+            "$bootstrap_make" "$@"
             # CPython's compileall workers are independent of GNU Make.
             "$bootstrap_make" DESTDIR="$install_root" install \
                 -j1 "COMPILEALL_OPTS=-j$python_compileall_jobs"
         )
+        if [ "$python_retain_build" = 1 ]; then
+            printf '%s\n' "$expected_build_identity" > "$WORK_DIR/.whp-build-identity"
+            printf '%s\n' "$python_revision" > "$WORK_DIR/.whp-build-revision"
+        fi
         ;;
 
     pcbuild)
@@ -684,6 +746,10 @@ if ! mv "$staging_dir" "$TOOLCHAIN_DIR"; then
     [ ! -e "$old_dir" ] || mv "$old_dir" "$TOOLCHAIN_DIR"
     exit 1
 fi
+# The staged prefix has moved; remove the remaining DESTDIR scaffolding.
+if [ "$build_mode" = posix ]; then
+    rm -rf "$install_root"
+fi
 cleanup_path=
 
 rollback_published_runtime()
@@ -719,6 +785,9 @@ if ! python_usable "$installed_python" "$TOOLCHAIN_DIR"; then
     fail 'installed bundled Python failed its semantic health check'
 fi
 
-rm -rf "$old_dir" "$WORK_DIR"
+rm -rf "$old_dir"
+if [ "$python_retain_build" = 0 ]; then
+    rm -rf "$WORK_DIR"
+fi
 printf 'WHP bundled Python ready: %s\n' "$installed_python" >&2
 printf '%s\n' "$installed_python" >&3

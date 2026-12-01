@@ -2091,6 +2091,22 @@ distribution of linked binaries require separate review. The installed
 library's in-place upgrades still require a rebuild; the registered pin
 does not prove the identity of an independently installed library.
 
+The installed runtime marker and the retained POSIX build-tree identity are
+separate. A healthy runtime is reused even after unrelated launcher edits.
+On a runtime cache miss, the default prefix's sibling ``.work/build`` can
+reuse its successful configuration and native object files when the host,
+compiler, SDK, library inputs, archive tools, source path and install prefix
+match. Forward revisions containing only modifications to ``Lib/*.py``
+(including subdirectories) or documentation may reuse the tree; Make is
+told about changed Python sources explicitly, and CPython's Git build-info
+object is refreshed. Native, configuration, generated-file, addition or
+deletion changes, unavailable history and failed builds take the clean path.
+Installation remains staged and health-checked, with rollback on failure.
+The persistent tree consumes additional disk space. Custom work directories
+and Windows PCbuild retain their one-shot behavior. Set
+``WHP_PYTHON_BOOTSTRAP_CLEAN=1`` to bypass both caches (for example after
+a library is replaced in place). The installed marker format is unchanged.
+
 When a bundled Python build is needed, the launcher admits and publishes
 its root Git before invoking it, even if source refresh was skipped.
 Host-tool preparation reuses that selection. Installed-Python menuconfig
