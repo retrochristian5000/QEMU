@@ -953,6 +953,7 @@ static void test_att_keyboard_firmware(void)
     g_autofree char *quoted_name = NULL;
     g_autoptr(GError) err = NULL;
     const char *path = "/machine/peripheral/upi";
+    const char *private_path = "/machine/peripheral/kbd/controller";
     int fd;
     bool found = false;
 
@@ -997,6 +998,17 @@ static void test_att_keyboard_firmware(void)
         qtest_outb(qts, 0x64, 0x41);
         g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x42);
         g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+        qtest_quit(qts);
+
+        qts = qtest_initf("%s -L %s -device %s,id=kbd,io=on,"
+                          "controller-firmware=%s",
+                          common_args, quoted_dir, cases[i].keyboard,
+                          i == 0 ? quoted : quoted_name);
+        g_assert_true(qtest_qom_get_bool(qts, private_path, "firmware-loaded"));
+        qtest_outb(qts, 0x64, 0x37);
+        g_assert_cmphex(qtest_inb(qts, 0x60), ==, 0x38);
+        qtest_system_reset(qts);
+        g_assert_false(qtest_qom_get_bool(qts, private_path, "firmware-fault"));
         qtest_quit(qts);
     }
 

@@ -35,6 +35,19 @@ search path (including `-L`). For example:
 -device att-kbd301,id=kbd,controller-id=upi,io=on
 ```
 
+Alternatively, specify the ROM on either keyboard directly:
+
+```sh
+-device att-kbd302,id=kbd,io=on,controller-firmware=/path/to/controller.bin
+```
+
+This explicitly creates a private Intel 8741 controller, preserving the
+existing implicit controller type. It accepts a local path or firmware
+search name. It cannot be combined with `controller-id`; set
+`firmware=` on an explicit controller to select the Intel 8041 variant.
+An empty, missing or incorrectly sized image is an error, not a silent
+fallback. This option does not implement serial timing or bundle a ROM.
+
 For a locally obtained controller dump that the user may use, the
 SeaBIOS provider's QEMU-side ROM staging targets are available:
 

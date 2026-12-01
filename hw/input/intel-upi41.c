@@ -49,12 +49,23 @@ static int intel_8741_find_controller(Object *obj, void *opaque)
 
 Intel8741State *intel_8741_attach_keyboard(DeviceState *owner,
                                           const char *controller_id,
+                                          const char *controller_firmware,
                                           Intel8741KeyboardRead read_byte,
                                           void *opaque, Error **errp)
 {
-    Intel8741State *s;
+    Intel8741State *s = NULL;
     Intel8741Search search = { 0 };
     Object *obj;
+
+    if (controller_firmware && controller_id) {
+        error_setg(errp, "controller-firmware cannot be combined with controller-id; "
+                   "set firmware on the explicit controller instead");
+        return NULL;
+    }
+    if (controller_firmware && !*controller_firmware) {
+        error_setg(errp, "controller-firmware must not be empty");
+        return NULL;
+    }
 
     if (controller_id) {
         obj = object_resolve_path_component(
@@ -71,7 +82,7 @@ Intel8741State *intel_8741_attach_keyboard(DeviceState *owner,
                        controller_id);
             return NULL;
         }
-    } else {
+    } else if (!controller_firmware) {
         object_child_foreach(machine_get_container("peripheral"),
                              intel_8741_find_controller, &search);
         object_child_foreach(machine_get_container("peripheral-anon"),
@@ -97,6 +108,9 @@ Intel8741State *intel_8741_attach_keyboard(DeviceState *owner,
 
     /* Keep the existing QOM child path for an implicit controller. */
     s = INTEL_8741(qdev_new(TYPE_INTEL_8741));
+    if (controller_firmware) {
+        qdev_prop_set_string(DEVICE(s), "firmware", controller_firmware);
+    }
     object_property_add_child(OBJECT(owner), "controller", OBJECT(s));
     intel_8741_connect_keyboard(s, read_byte, opaque);
     if (!qdev_realize(DEVICE(s), NULL, errp)) {

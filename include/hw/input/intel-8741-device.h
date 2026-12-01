@@ -44,10 +44,13 @@ void intel_8741_connect_keyboard(Intel8741State *s,
                                  void *opaque);
 /*
  * Resolve either original UPI-41 variant by ID or unique availability,
- * otherwise create a private child. Returns an owned reference on success.
+ * otherwise create a private child. A firmware path explicitly selects a
+ * private child and is mutually exclusive with controller_id.
+ * Returns an owned reference on success.
  */
 Intel8741State *intel_8741_attach_keyboard(DeviceState *owner,
                                           const char *controller_id,
+                                          const char *controller_firmware,
                                           Intel8741KeyboardRead read_byte,
                                           void *opaque, Error **errp);
 void intel_8741_detach_keyboard(DeviceState *owner, Intel8741State *s,

@@ -41,6 +41,7 @@ struct AttKbd301State {
     AttKbd301Core core;
     Intel8741State *controller;
     char *controller_id;
+    char *controller_firmware;
     bool io_enabled;
     MemoryRegion data_io;
     MemoryRegion command_io;
@@ -153,6 +154,7 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
     }
 
     s->controller = intel_8741_attach_keyboard(dev, s->controller_id,
+                                               s->controller_firmware,
                                                att_kbd301_read_byte,
                                                s, errp);
     if (!s->controller) {
@@ -190,7 +192,8 @@ static void att_kbd301_realize(DeviceState *dev, Error **errp)
     } else {
         s->input = qemu_input_handler_register(dev, &att_kbd301_input_handler);
         warn_report("AT&T 301 experimental I/O enabled: no controller ROM; "
-                    "commands are latched but not executed");
+                    "commands are latched but not executed; "
+                    "set controller-firmware or attach a controller with firmware");
     }
     qemu_register_resettable(OBJECT(dev));
     if (!s->irq && !object_dynamic_cast(qdev_get_machine(),
@@ -226,6 +229,8 @@ static void att_kbd301_init(Object *obj)
 
 static const Property att_kbd301_properties[] = {
     DEFINE_PROP_STRING("controller-id", AttKbd301State, controller_id),
+    DEFINE_PROP_STRING("controller-firmware", AttKbd301State,
+                       controller_firmware),
     DEFINE_PROP_BOOL("io", AttKbd301State, io_enabled, false),
 };
 
@@ -239,6 +244,8 @@ static void att_kbd301_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, att_kbd301_reset);
     dc->hotpluggable = false;
     device_class_set_props(dc, att_kbd301_properties);
+    object_class_property_set_description(klass, "controller-firmware",
+        "1024-byte ROM for a private UPI-41 controller");
     object_class_property_set_description(klass, "io",
         "Enable experimental guest I/O; otherwise attach only");
     object_class_property_add_str(klass, "active-controller",
