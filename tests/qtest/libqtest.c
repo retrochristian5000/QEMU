@@ -311,18 +311,29 @@ void qtest_wait_qemu(QTestState *s)
     if (s->qemu_pid != -1) {
 #ifndef _WIN32
         pid_t pid;
-        uint64_t end;
+        gint64 end = g_get_monotonic_time() +
+                     WAITPID_TIMEOUT * G_TIME_SPAN_SECOND;
+        gulong delay_us = 1000;
 
-        /* poll for a while until sending SIGKILL */
-        end = g_get_monotonic_time() + WAITPID_TIMEOUT * G_TIME_SPAN_SECOND;
+        /* Reap fast exits promptly, backing off for slower shutdowns. */
+        for (;;) {
+            gint64 remaining;
 
-        do {
             pid = RETRY_ON_EINTR(waitpid(s->qemu_pid, &s->wstatus, WNOHANG));
+            if (pid < 0) {
+                g_error("waitpid for QEMU child %ld failed: %s",
+                        (long)s->qemu_pid, strerror(errno));
+            }
             if (pid != 0) {
                 break;
             }
-            g_usleep(100 * 1000);
-        } while (g_get_monotonic_time() < end);
+            remaining = end - g_get_monotonic_time();
+            if (remaining <= 0) {
+                break;
+            }
+            g_usleep(MIN((gint64)delay_us, remaining));
+            delay_us = MIN(delay_us * 2, 100000UL);
+        }
 
         if (pid == 0) {
             fprintf(stderr, "QEMU child %ld did not exit within %d seconds; forcing shutdown\n",
