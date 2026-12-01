@@ -63,7 +63,13 @@ def main() -> int:
     require(helper, '"-DSDL_SHARED=ON"', "dynamic SDL3 bootstrap")
     require(helper, '"-DSDL_STATIC=OFF"', "disable static SDL3 archives")
     require(helper, '"-DCMAKE_INSTALL_LIBDIR=lib"', "shared SDL3 lib location")
-    require(helper, 'SDL_BOOTSTRAP_SCHEMA = "3"', "SDL ObjC compatibility cache invalidation")
+    require(helper, 'SDL_BOOTSTRAP_SCHEMA = "4"', "SDL SDK cache invalidation")
+    require(helper, 'f"-DCMAKE_OSX_SYSROOT={sdkroot}"', "explicit SDL SDK")
+    require(helper, 'f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}"',
+            "explicit SDL deployment target")
+    require(helper, 'run_logged(command, env=environment)', "canonical SDL SDK environment")
+    require(helper, 'run_logged([ninja, "-C", str(work_dir), "install"], env=environment)',
+            "same SDK environment for SDL install")
     require(helper, '"-DSDL_OBJC_NO_CLASS_SELECTOR_STUBS=ON"',
             "SDL source-specific class-stub fallback option")
     if "-DCMAKE_OBJC_FLAGS=-fno-objc-msgsend-class-selector-stubs" in helper:
@@ -114,6 +120,42 @@ def main() -> int:
         raise SystemExit("error: cannot load SDL bootstrap helper")
     helper_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper_module)
+
+    sdk = "/fixture/MacOSX.sdk"
+    with mock.patch.dict(helper_module.os.environ, {
+        "MACOSX_DEPLOYMENT_TARGET": "27.2",
+        "WHP_PINNED_MACOS_DEPLOYMENT_TARGET": "27.2",
+    }, clear=True):
+        assert helper_module.macos_deployment_target(sdk) == "27.2"
+        assert helper_module.macos_deployment_target("") == ""
+        old_marker = helper_module.marker_text(
+            "revision", "cmake", "cmake-version", "ninja",
+            "ninja-version", "cc", "cc-version", sdk, "arm64", "27.2",
+        )
+        new_marker = helper_module.marker_text(
+            "revision", "cmake", "cmake-version", "ninja",
+            "ninja-version", "cc", "cc-version", sdk, "arm64", "27.3",
+        )
+        assert old_marker != new_marker
+        assert "MACOSX_DEPLOYMENT_TARGET=27.2\n" in old_marker
+        with mock.patch.dict(helper_module.os.environ, {
+            "MACOSX_DEPLOYMENT_TARGET": "27.3",
+        }):
+            try:
+                helper_module.macos_deployment_target(sdk)
+            except RuntimeError as exc:
+                assert "pinned" in str(exc)
+            else:
+                raise AssertionError("SDL accepted deployment drift")
+    with mock.patch.dict(helper_module.os.environ, {
+        "MACOSX_DEPLOYMENT_TARGET": "27.3beta2",
+    }, clear=True):
+        try:
+            helper_module.macos_deployment_target(sdk)
+        except RuntimeError as exc:
+            assert "invalid" in str(exc)
+        else:
+            raise AssertionError("SDL accepted a nonnumeric deployment target")
 
     # Apple's ld handles new class-message stubs. Only the selected managed
     # Mach-O LLD currently needs the narrowly scoped SDL Objective-C fallback.
