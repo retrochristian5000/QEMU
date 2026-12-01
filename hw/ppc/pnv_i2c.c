@@ -9,6 +9,7 @@
 #include "qemu/osdep.h"
 #include "qemu/module.h"
 #include "qemu/log.h"
+#include "qapi/error.h"
 #include "system/reset.h"
 
 #include "hw/core/irq.h"
@@ -519,9 +520,12 @@ static void pnv_i2c_realize(DeviceState *dev, Error **errp)
     PnvI2C *i2c = PNV_I2C(dev);
     int i;
 
-    assert(i2c->chip);
+    if (!i2c->chip) {
+        error_setg(errp, "PowerNV I2C requires a chip link");
+        return;
+    }
 
-    if (i2c->num_busses > PNV_I2C_MAX_BUSSES) {
+    if (!i2c->num_busses || i2c->num_busses > PNV_I2C_MAX_BUSSES) {
         error_setg(errp, "Invalid number of busses: %u", i2c->num_busses);
         return;
     }
