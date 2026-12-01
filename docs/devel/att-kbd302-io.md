@@ -81,7 +81,15 @@ ROM mode owns DBB transfers exclusively: the provisional host scan-code
 injection is disabled because serial pins and keyboard timing are not
 implemented. This is not cycle-accurate execution; no independent MCU
 clock, timer, interrupt or full instruction set is implemented. The
-firmware warning remains appropriate. Full board resources and Windows
+firmware warning remains appropriate. Both keyboard models expose a
+read-only `host-input-enabled` property, true only when the host input
+handler is registered. The synthetic ROM test checks this is false;
+its successful DBB exchange does not establish keyboard input support.
+The interpreter supports RL, RLC, RR and RRC, including carry handling,
+as prerequisites for assembling serial bytes. The 8041 generates the
+keyboard clock; the keyboard changes transmitted data on falling edges
+and the 8041 samples it on rising edges (Olivetti manual, pp. 2-54–55).
+The pin connection and clock scheduling remain to be implemented. Full board resources and Windows
 9x compatibility are unverified. Migration is blocked while experimental
 I/O is enabled because its state is not serialized.
 
