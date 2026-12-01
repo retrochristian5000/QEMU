@@ -332,6 +332,49 @@ static void test_ipmi_bmc_link(void)
     qtest_quit(qts);
 }
 
+static void test_host_memory_size(void)
+{
+    const char *types[] = { "memory-backend-ram", "memory-backend-file" };
+    QTestState *qts = qtest_init("-machine none");
+    QDict *reply;
+
+    for (size_t i = 0; i < ARRAY_SIZE(types); i++) {
+        g_autofree char *expected = g_strdup_printf(
+            "property 'size' of %s doesn't take value '0'", types[i]);
+
+        if (i == 1) {
+            reply = qtest_qmp_assert_failure_ref(qts,
+                "{'execute':'object-add','arguments':"
+                "{'qom-type':%s,'id':'size-test','size':0,"
+                "'mem-path':'unused-zero-size-test'}}", types[i]);
+        } else {
+            reply = qtest_qmp_assert_failure_ref(qts,
+                "{'execute':'object-add','arguments':"
+                "{'qom-type':%s,'id':'size-test','size':0}}", types[i]);
+        }
+        g_assert_cmpstr(qdict_get_str(qdict_get_qdict(reply, "error"), "desc"),
+                        ==, expected);
+        qobject_unref(reply);
+    }
+
+    qtest_qmp_assert_success(qts, "{'execute':'object-add','arguments':"
+                            "{'qom-type':'memory-backend-ram',"
+                            "'id':'size-test','size':65536}}");
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':'/objects/size-test','property':'size'}}");
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 65536);
+    qobject_unref(reply);
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'qom-set','arguments':"
+        "{'path':'/objects/size-test','property':'size','value':0}}");
+    qobject_unref(reply);
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':'/objects/size-test','property':'size'}}");
+    g_assert_cmpint(qdict_get_int(reply, "return"), ==, 65536);
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
 static void test_host_numa_defaults(void)
 {
     const char *path = "/objects/numa-test";
@@ -629,6 +672,7 @@ int main(int argc, char **argv)
     qtest_add_func("qom/cxl-bus-uids", test_cxl_bus_uids);
     qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
+    qtest_add_func("qom/host-memory-size", test_host_memory_size);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
     qtest_add_data_func("qom/pci-host-aperture/q35", "q35",

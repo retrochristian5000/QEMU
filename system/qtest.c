@@ -18,6 +18,7 @@
 #include "chardev/char-fe.h"
 #include "system/ioport.h"
 #include "system/memory.h"
+#include "system/hostmem.h"
 #include "exec/tswap.h"
 #include "hw/core/qdev.h"
 #include "hw/pci/pci_device.h"
@@ -39,6 +40,7 @@
 #include "qom/object_interfaces.h"
 #include "qom/qom-qobject.h"
 #include "qobject/qobject.h"
+#include "qobject/qnum.h"
 #include "qobject/qstring.h"
 
 #define MAX_IRQ 256
@@ -429,11 +431,26 @@ static bool qtest_qom_expected_get_error(Object *obj, ObjectProperty *prop,
     return false;
 }
 
-/* Mandatory links may reject their initial, unset value. */
+/* Mandatory properties may reject their initial, unset value. */
 static bool qtest_qom_expected_set_error(Object *obj, ObjectProperty *prop,
                                         QObject *value, Error *err)
 {
     QString *str = qobject_to(QString, value);
+    QNum *num = qobject_to(QNum, value);
+    uint64_t size;
+
+    if (!strcmp(prop->name, "size") &&
+        !strcmp(prop->type, "int") &&
+        object_dynamic_cast(obj, TYPE_MEMORY_BACKEND) &&
+        num && qnum_get_try_uint(num, &size) && size == 0) {
+        HostMemoryBackend *backend = MEMORY_BACKEND(obj);
+        g_autofree char *expected = g_strdup_printf(
+            "property 'size' of %s doesn't take value '0'",
+            object_get_typename(obj));
+
+        return !backend->size && !host_memory_backend_mr_inited(backend) &&
+               !strcmp(error_get_pretty(err), expected);
+    }
 
     return !strcmp(prop->name, "bmc") &&
            !strcmp(prop->type, "link<" TYPE_IPMI_BMC ">") &&
