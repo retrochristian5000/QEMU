@@ -203,6 +203,22 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0xa7: /* CPL C */
         s->psw ^= INTEL_8741_PSW_C;
         break;
+    case 0x67: /* RRC A */
+        value = s->acc & 1;
+        s->acc = (s->acc >> 1) | (s->psw & INTEL_8741_PSW_C);
+        s->psw = (s->psw & ~INTEL_8741_PSW_C) | (value << 7);
+        break;
+    case 0x77: /* RR A */
+        s->acc = (s->acc >> 1) | (s->acc << 7);
+        break;
+    case 0xe7: /* RL A */
+        s->acc = (s->acc << 1) | (s->acc >> 7);
+        break;
+    case 0xf7: /* RLC A */
+        value = s->acc & 0x80;
+        s->acc = (s->acc << 1) | !!(s->psw & INTEL_8741_PSW_C);
+        s->psw = (s->psw & ~INTEL_8741_PSW_C) | value;
+        break;
     case 0x17: /* INC A */
         s->acc++;
         break;
