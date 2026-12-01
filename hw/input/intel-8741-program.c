@@ -90,6 +90,9 @@ static void intel_8741_timer_increment(Intel8741Program *s)
 {
     if (++s->timer == 0) {
         s->timer_flag = true;
+        if (s->timer_irq_enabled) {
+            s->timer_irq_pending = true;
+        }
     }
 }
 
@@ -137,11 +140,47 @@ static unsigned int intel_8741_instruction_cycles(uint8_t op)
     case 0x46: case 0x56: case 0x86: case 0xd6: /* Conditional jumps */
     case 0x14: case 0x34: case 0x54: case 0x74: /* CALL */
     case 0x04: case 0x24: case 0x44: case 0x64: /* JMP */
-    case 0x83:                        /* RET */
+    case 0x83: case 0x93:             /* RET/RETR */
         return 2;
     default:
         return 1;
     }
+}
+
+static void intel_8741_push_pc(Intel8741Program *s, Intel8741Core *core,
+                               uint16_t pc)
+{
+    unsigned int sp = s->psw & INTEL_8741_PSW_SP;
+
+    s->ram[8 + 2 * sp] = pc;
+    s->ram[9 + 2 * sp] = (pc >> 8) |
+                         (intel_8741_program_psw(s, core) & 0xf0);
+    s->psw = (s->psw & ~INTEL_8741_PSW_SP) | ((sp + 1) & 7);
+}
+
+/* Original UPI-41 write interrupt uses IBF, not an external INT pin. */
+static bool intel_8741_interrupt(Intel8741Program *s, Intel8741Core *core)
+{
+    unsigned int vector;
+
+    if (s->irq_active) {
+        return false;
+    }
+    if (s->write_irq_enabled && (core->status & INTEL_8741_IBF)) {
+        vector = 3;
+    } else if (s->timer_irq_enabled && s->timer_irq_pending) {
+        vector = 7;
+        s->timer_irq_pending = false;
+    } else {
+        return false;
+    }
+
+    intel_8741_push_pc(s, core, s->pc);
+    s->irq_active = true;
+    s->pc = vector;
+    intel_8741_timer_advance(s, 2);
+    s->cycles += 2;
+    return true;
 }
 
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
@@ -158,6 +197,10 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     if (!rom || rom_size != INTEL_8741_PROGRAM_SIZE ||
         s->pc >= INTEL_8741_PROGRAM_SIZE) {
         return INTEL_8741_STEP_INVALID;
+    }
+
+    if (intel_8741_interrupt(s, core)) {
+        return INTEL_8741_STEP_OK;
     }
 
     op = rom[s->pc];
@@ -337,6 +380,10 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0x71: /* ADDC A,@R1 */
         intel_8741_add(s, *intel_8741_indirect(s, op & 1), (op & 0x10) != 0);
         break;
+    case 0x05: /* EN I: enable host write interrupt */
+    case 0x15: /* DIS I */
+    case 0x25: /* EN TCNTI */
+    case 0x35: /* DIS TCNTI */
     case 0x42: /* MOV A,T */
     case 0x62: /* MOV T,A */
     case 0x45: /* STRT CNT */
@@ -383,21 +430,22 @@ branch:
     case 0x34: /* CALL page 1 */
     case 0x54: /* CALL page 2 */
     case 0x74: /* CALL page 3 */
-        /* The eight return slots occupy RAM 8 through 23. */
-        sp = s->psw & INTEL_8741_PSW_SP;
         value = rom[next];
         next = (next + 1) & PROGRAM_MASK;
-        s->ram[8 + 2 * sp] = next;
-        s->ram[9 + 2 * sp] = (next >> 8) |
-                             (intel_8741_program_psw(s, core) & 0xf0);
-        s->psw = (s->psw & ~INTEL_8741_PSW_SP) | ((sp + 1) & 7);
+        intel_8741_push_pc(s, core, next);
         next = ((op & 0x60) << 3) | value;
         break;
-    case 0x83: /* RET: do not restore the saved PSW high nibble */
+    case 0x83: /* RET */
+    case 0x93: /* RETR */
         sp = (s->psw - 1) & INTEL_8741_PSW_SP;
         s->psw = (s->psw & ~INTEL_8741_PSW_SP) | sp;
         next = (s->ram[8 + 2 * sp] |
                 (s->ram[9 + 2 * sp] << 8)) & PROGRAM_MASK;
+        if (op == 0x93) {
+            intel_8741_write_psw(s, core,
+                                 (s->ram[9 + 2 * sp] & 0xf0) | sp);
+            s->irq_active = false;
+        }
         break;
     case 0x04: /* JMP page 0 */
     case 0x24: /* JMP page 1 */
@@ -415,6 +463,19 @@ complete:
     }
 
     switch (op) {
+    case 0x05:
+        s->write_irq_enabled = true;
+        break;
+    case 0x15:
+        s->write_irq_enabled = false;
+        break;
+    case 0x25:
+        s->timer_irq_enabled = true;
+        break;
+    case 0x35:
+        s->timer_irq_enabled = false;
+        s->timer_irq_pending = false;
+        break;
     case 0x42:
         s->acc = s->timer;
         break;
