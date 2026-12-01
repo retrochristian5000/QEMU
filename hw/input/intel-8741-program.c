@@ -17,6 +17,32 @@ void intel_8741_program_reset(Intel8741Program *s)
 {
     /* Deterministic initialization for the experimental core. */
     memset(s, 0, sizeof(*s));
+    /* Quasi-bidirectional ports reset to released (high) outputs. */
+    memset(s->port_latch, 0xff, sizeof(s->port_latch));
+    memset(s->port_input, 0xff, sizeof(s->port_input));
+    s->test_input[0] = true;
+    s->test_input[1] = true;
+}
+
+void intel_8741_program_set_port_input(Intel8741Program *s,
+                                       unsigned int port, uint8_t levels)
+{
+    assert(port == 1 || port == 2);
+    s->port_input[port - 1] = levels;
+}
+
+uint8_t intel_8741_program_get_port_latch(const Intel8741Program *s,
+                                          unsigned int port)
+{
+    assert(port == 1 || port == 2);
+    return s->port_latch[port - 1];
+}
+
+void intel_8741_program_set_test_input(Intel8741Program *s,
+                                       unsigned int pin, bool level)
+{
+    assert(pin < 2);
+    s->test_input[pin] = level;
 }
 
 uint8_t intel_8741_program_psw(const Intel8741Program *s,
@@ -124,6 +150,25 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
             return INTEL_8741_STEP_HANDSHAKE;
         }
         break;
+    case 0x09: /* IN A,P1 */
+    case 0x0a: /* IN A,P2 */
+        value = (op & 3) - 1;
+        s->acc = s->port_latch[value] & s->port_input[value];
+        break;
+    case 0x39: /* OUTL P1,A */
+    case 0x3a: /* OUTL P2,A */
+        s->port_latch[(op & 3) - 1] = s->acc;
+        break;
+    case 0x89: /* ORL P1,#data */
+    case 0x8a: /* ORL P2,#data */
+        s->port_latch[(op & 3) - 1] |= rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        break;
+    case 0x99: /* ANL P1,#data */
+    case 0x9a: /* ANL P2,#data */
+        s->port_latch[(op & 3) - 1] &= rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        break;
     case 0x23: /* MOV A,#data */
         s->acc = rom[next];
         next = (next + 1) & PROGRAM_MASK;
@@ -199,10 +244,17 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0x71: /* ADDC A,@R1 */
         intel_8741_add(s, *intel_8741_indirect(s, op & 1), (op & 0x10) != 0);
         break;
+    case 0x26: /* JNT0 */
+    case 0x36: /* JT0 */
+    case 0x46: /* JNT1 */
+    case 0x56: /* JT1 */
+        taken = s->test_input[(op >> 6) & 1] == !!(op & 0x10);
+        goto branch;
     case 0x86: /* JOBF */
     case 0xd6: /* JNIBF */
         taken = op == 0x86 ? !!(core->status & INTEL_8741_OBF) :
                              !(core->status & INTEL_8741_IBF);
+branch:
         if (taken) {
             next = (next & 0x300) | rom[next];
         } else {

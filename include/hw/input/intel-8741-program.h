@@ -22,6 +22,9 @@ typedef struct Intel8741Program {
     /* F0 is owned by Intel8741Core; bit 3 is synthesized on reads. */
     uint8_t psw;
     uint8_t ram[INTEL_8741_RAM_SIZE];
+    uint8_t port_latch[2];
+    uint8_t port_input[2];
+    bool test_input[2];
 } Intel8741Program;
 
 typedef enum Intel8741StepResult {
@@ -32,14 +35,21 @@ typedef enum Intel8741StepResult {
 } Intel8741StepResult;
 
 void intel_8741_program_reset(Intel8741Program *s);
+/* Ports are numbered 1 and 2; test pins are numbered 0 and 1. */
+void intel_8741_program_set_port_input(Intel8741Program *s,
+                                       unsigned int port, uint8_t levels);
+uint8_t intel_8741_program_get_port_latch(const Intel8741Program *s,
+                                          unsigned int port);
+void intel_8741_program_set_test_input(Intel8741Program *s,
+                                       unsigned int pin, bool level);
 uint8_t intel_8741_program_psw(const Intel8741Program *s,
                                const Intel8741Core *core);
 
 /*
  * Execute at most one instruction from a complete 1 KiB ROM.
  * A failed step does not advance PC or modify accumulator or DBB.
- * This subset has no timer, interrupt, stack instructions or port execution
- * yet. The register banks and stack area share internal RAM.
+ * P1/P2 and T0/T1 model static pin levels, not serial timing. Timer,
+ * interrupt, stack and expander instructions remain unimplemented.
  */
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
                                            Intel8741Core *core,
