@@ -1468,6 +1468,11 @@ at their owning consumer boundary.
      - QEMU Meson feature checks
      - Auto-probes may disable a feature; explicit feature enablement
        must fail clearly.  No universal pixman or gmodule seed.
+       SDL2 display and the experimental SDL3 video core both require
+       Pixman (``ui/meson.build``); ``meson.build`` gates both probes
+       accordingly. SDL3 audio remains independent of Pixman.
+       SDL2_image is conditional on the SDL2 display backend; SDL3
+       does not replace SDL2 for the registered display frontend.
    * - GIO code generator
      - ``gio-2.0`` may activate ``gdbus-codegen`` and
        ``gio-unix-2.0`` discovery.  The code generator is a distinct
@@ -5430,6 +5435,12 @@ dependency installation or changes to the default guest device set.
        CFI requires libslirp >= 4.7. Existing slirp.wrap pins
        dd76415fce457e319d665eb8210d05c5731360ba and applies two
        local proxy patches; do not create a parallel provider.
+       The first patch adds a required libcurl >= 7.45.0 edge to the
+       wrapped libslirp build and propagates its link dependencies.
+       This is separate from QEMU's optional curl block backend
+       (libcurl >= 7.29.0); disabling that backend does not remove
+       the wrapped libslirp requirement. A system libslirp provider
+       is governed by its own metadata and capabilities.
    * - libbpf >= 1.1.0 and libxdp >= 1.4.0
      - bpf/af_xdp options; net/af-xdp.c requires both dependencies
      - Linux AF_XDP networking; Meson checks BPF_F_MMAPABLE and
