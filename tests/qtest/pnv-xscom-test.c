@@ -9,6 +9,7 @@
 #include "qemu/osdep.h"
 
 #include "libqtest.h"
+#include "qobject/qdict.h"
 
 #include "pnv-xscom.h"
 
@@ -25,6 +26,47 @@ static void test_xscom_cfam_id(QTestState *qts, const PnvChip *chip)
     g_assert_cmphex(f000f, ==, chip->cfam_id);
 }
 
+static void test_chip_device_links(QTestState *qts, const PnvChip *chip)
+{
+    static const unsigned int p9_ports[] = { 2, 13, 2, 2 };
+    static const unsigned int p10_ports[] = { 14, 14, 2, 16 };
+    const char *chip_path = "/machine/chip[0]";
+    const char *xive_path = "/machine/chip[0]/xive";
+    const unsigned int *ports;
+    QDict *reply;
+
+    if (chip->chip_type == PNV_CHIP_POWER8) {
+        return;
+    }
+
+    g_assert_true(qtest_qom_get_bool(qts, xive_path, "realized"));
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'chip'}}", xive_path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, chip_path);
+    qobject_unref(reply);
+
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                      "{'path':%s,'property':'xive-fabric'}}", xive_path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "/machine");
+    qobject_unref(reply);
+
+    ports = chip->chip_type == PNV_CHIP_POWER9 ? p9_ports : p10_ports;
+    for (unsigned int i = 0; i < ARRAY_SIZE(p9_ports); i++) {
+        g_autofree char *path = g_strdup_printf("%s/i2c[%u]", chip_path, i);
+
+        g_assert_true(qtest_qom_get_bool(qts, path, "realized"));
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                          "{'path':%s,'property':'chip'}}", path);
+        g_assert_cmpstr(qdict_get_str(reply, "return"), ==, chip_path);
+        qobject_unref(reply);
+
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                          "{'path':%s,'property':'num-busses'}}", path);
+        g_assert_cmpuint(qdict_get_int(reply, "return"), ==, ports[i]);
+        qobject_unref(reply);
+    }
+}
+
 static void test_cfam_id(const void *data)
 {
     const PnvChip *chip = data;
@@ -34,6 +76,7 @@ static void test_cfam_id(const void *data)
     qts = qtest_initf("-M %s -accel tcg -cpu %s",
                       machine, chip->cpu_model);
     test_xscom_cfam_id(qts, chip);
+    test_chip_device_links(qts, chip);
     qtest_quit(qts);
 }
 
