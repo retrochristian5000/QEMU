@@ -86,6 +86,35 @@ static void intel_8741_add(Intel8741Program *s, uint8_t value, bool with_carry)
     s->acc = sum;
 }
 
+/*
+ * Machine cycles for the implemented original UPI-41 subset.
+ * Intel manual 9800255D, Appendix A, instruction summary.
+ */
+static unsigned int intel_8741_instruction_cycles(uint8_t op)
+{
+    if ((op & 0xf8) == 0xb8 || (op & 0xf8) == 0xe8 ||
+        (op & 0x1f) == 0x12) {
+        return 2; /* MOV Rn,#data; DJNZ; JB */
+    }
+
+    switch (op) {
+    case 0x03: case 0x13: case 0x23: /* Immediate accumulator operands */
+    case 0xb0: case 0xb1:             /* MOV @Rn,#data */
+    case 0x09: case 0x0a:             /* IN A,Pp */
+    case 0x39: case 0x3a:             /* OUTL Pp,A */
+    case 0x89: case 0x8a: case 0x99: case 0x9a: /* Port masks */
+    case 0xc6: case 0x96: case 0xe6: case 0xf6:
+    case 0xb6: case 0x76: case 0x26: case 0x36:
+    case 0x46: case 0x56: case 0x86: case 0xd6: /* Conditional jumps */
+    case 0x14: case 0x34: case 0x54: case 0x74: /* CALL */
+    case 0x04: case 0x24: case 0x44: case 0x64: /* JMP */
+    case 0x83:                        /* RET */
+        return 2;
+    default:
+        return 1;
+    }
+}
+
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
                                            Intel8741Core *core,
                                            const uint8_t *rom,
@@ -340,5 +369,6 @@ branch:
 
 complete:
     s->pc = next;
+    s->cycles += intel_8741_instruction_cycles(op);
     return INTEL_8741_STEP_OK;
 }

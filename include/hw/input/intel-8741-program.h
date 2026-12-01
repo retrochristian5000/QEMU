@@ -19,6 +19,8 @@
 typedef struct Intel8741Program {
     uint16_t pc;
     uint8_t acc;
+    /* Completed instruction machine cycles, not elapsed virtual time. */
+    uint64_t cycles;
     /* F0 is owned by Intel8741Core; bit 3 is synthesized on reads. */
     uint8_t psw;
     uint8_t ram[INTEL_8741_RAM_SIZE];
@@ -47,7 +49,8 @@ uint8_t intel_8741_program_psw(const Intel8741Program *s,
 
 /*
  * Execute at most one instruction from a complete 1 KiB ROM.
- * A failed step does not advance PC or modify accumulator or DBB.
+ * A failed or handshake-blocked step does not advance PC or cycles,
+ * or modify accumulator or DBB.
  * P1/P2 and T0/T1 model static pin levels, not serial timing. CALL
  * and RET use the RAM-backed stack. Timer, interrupt (including RETR)
  * and expander instructions remain unimplemented.
