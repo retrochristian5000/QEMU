@@ -170,6 +170,27 @@ static void test_feature_flag(const void *data)
     g_free(cmdline);
 }
 
+static void test_vme_filtered(const void *data)
+{
+    const char *model = data;
+    g_autofree char *cmdline = g_strdup_printf("-cpu %s", model);
+    g_autofree char *path = NULL;
+    QList *present, *filtered;
+
+    qtest_start(cmdline);
+    path = get_cpu0_qom_path();
+    present = qobject_to(QList, qom_get(path, "feature-words"));
+    filtered = qobject_to(QList, qom_get(path, "filtered-features"));
+
+    /* Requested VME must not be confused with supported VME. */
+    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") & 2, ==, 0);
+    g_assert_cmphex(get_feature_word(filtered, 1, 0, "EDX") & 2, ==, 2);
+
+    qobject_unref(present);
+    qobject_unref(filtered);
+    qtest_end();
+}
+
 static void test_plus_minus_subprocess(void)
 {
     char *path;
@@ -516,6 +537,14 @@ int main(int argc, char **argv)
                 "/x86/cpuid/%s/reserved-ebx", p55c_models[i]);
             qtest_add_data_func(name, p55c_models[i],
                                 test_p55c_reserved_ebx_property);
+        }
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(p55c_models); i++) {
+        if (qtest_has_cpu_model(p55c_models[i])) {
+            g_autofree char *name = g_strdup_printf(
+                "/x86/cpuid/%s/vme-filtered", p55c_models[i]);
+            qtest_add_data_func(name, p55c_models[i], test_vme_filtered);
         }
     }
 
