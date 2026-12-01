@@ -112,10 +112,10 @@ seabios-upi41-8041 seabios-upi41-8741:
 		test -f "$(UPI41_ROM)" || { echo "Set UPI41_ROM to a local controller ROM" >&2; exit 1; }; \
 		mkdir -p "$(SEABIOS_UPI41_OUTPUT_DIR)"; \
 		out="$(SEABIOS_UPI41_OUTPUT_DIR)/$@.bin"; \
-		tmp=$(mktemp "$out.XXXXXX"); trap 'rm -f "$tmp"' EXIT; \
-		cp "$(UPI41_ROM)" "$tmp"; \
-		test "$(wc -c < "$tmp")" -eq 1024 || { echo "UPI-41 ROM must be exactly 1024 bytes" >&2; exit 1; }; \
-		if ! cmp -s "$tmp" "$out"; then chmod 0644 "$tmp"; mv -f "$tmp" "$out"; fi
+		tmp=$$(mktemp "$$out.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+		cp "$(UPI41_ROM)" "$$tmp"; \
+		test "$$(wc -c < "$$tmp")" -eq 1024 || { echo "UPI-41 ROM must be exactly 1024 bytes" >&2; exit 1; }; \
+		if ! cmp -s "$$tmp" "$$out"; then chmod 0644 "$$tmp"; mv -f "$$tmp" "$$out"; fi
 
 .PHONY: bios
 bios: ide-option-rom build-seabios-config-seabios-128k \
