@@ -130,6 +130,11 @@ static char *att_kbd301_active_controller(Object *obj, Error **errp)
                          : g_strdup("");
 }
 
+static bool att_kbd301_host_input_enabled(Object *obj, Error **errp)
+{
+    return ATT_KBD301(obj)->input != NULL;
+}
+
 static bool att_kbd301_irq_connected(Object *obj, Error **errp)
 {
     return ATT_KBD301(obj)->irq != NULL;
@@ -250,6 +255,10 @@ static void att_kbd301_class_init(ObjectClass *klass, const void *data)
         "Enable experimental guest I/O; otherwise attach only");
     object_class_property_add_str(klass, "active-controller",
                                   att_kbd301_active_controller, NULL);
+    object_class_property_add_bool(klass, "host-input-enabled",
+                                   att_kbd301_host_input_enabled, NULL);
+    object_class_property_set_description(klass, "host-input-enabled",
+        "Whether host keyboard events are registered");
     object_class_property_add_bool(klass, "irq1-connected",
                                    att_kbd301_irq_connected, NULL);
     object_class_property_set_description(klass, "irq1-connected",
