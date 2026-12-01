@@ -447,7 +447,7 @@ whp_prepare_host_tools()
                 homebrew_pc="$HOMEBREW_PREFIX/lib/pkgconfig:$HOMEBREW_PREFIX/share/pkgconfig"
                 PKG_CONFIG_PATH="$(whp_append_dependency_paths "${PKG_CONFIG_PATH:-}" "$homebrew_pc")" || return 1
                 export PKG_CONFIG_PATH
-                export PKG_CONFIG_PATH_FOR_BUILD="${PKG_CONFIG_PATH_FOR_BUILD:-$PKG_CONFIG_PATH}"
+                export PKG_CONFIG_PATH_FOR_BUILD="${PKG_CONFIG_PATH_FOR_BUILD-$PKG_CONFIG_PATH}"
                 CMAKE_PREFIX_PATH="$(whp_append_dependency_paths "${CMAKE_PREFIX_PATH:-}" "$HOMEBREW_PREFIX")" || return 1
                 export CMAKE_PREFIX_PATH
                 ;;
@@ -472,12 +472,13 @@ whp_prepare_host_tools()
                 # Prevent fallback to another manager's built-in pkg-config
                 # directories while allowing deliberate custom overlays.
                 export PKG_CONFIG="$macports_pc_tool"
-                export PKG_CONFIG_FOR_BUILD="$macports_pc_tool"
+                # A caller-selected build-machine tool is independent of the host provider.
+                export PKG_CONFIG_FOR_BUILD="${PKG_CONFIG_FOR_BUILD:-$macports_pc_tool}"
                 macports_pc="$MACPORTS_PREFIX/lib/pkgconfig:$MACPORTS_PREFIX/share/pkgconfig"
                 export PKG_CONFIG_LIBDIR="${PKG_CONFIG_LIBDIR:-$macports_pc}"
                 PKG_CONFIG_PATH="$(whp_append_dependency_paths "${PKG_CONFIG_PATH:-}" "$macports_pc")" || return 1
                 export PKG_CONFIG_PATH
-                export PKG_CONFIG_PATH_FOR_BUILD="${PKG_CONFIG_PATH_FOR_BUILD:-$PKG_CONFIG_PATH}"
+                export PKG_CONFIG_PATH_FOR_BUILD="${PKG_CONFIG_PATH_FOR_BUILD-$PKG_CONFIG_PATH}"
                 CMAKE_PREFIX_PATH="$(whp_append_dependency_paths "${CMAKE_PREFIX_PATH:-}" "$MACPORTS_PREFIX")" || return 1
                 export CMAKE_PREFIX_PATH
                 ;;
