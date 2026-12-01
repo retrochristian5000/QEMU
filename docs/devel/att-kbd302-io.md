@@ -69,6 +69,24 @@ The staging targets validate the exact size and preserve unchanged
 output timestamps. They do not run during normal BIOS builds, download
 firmware, or install a proprietary image automatically.
 
+OpenBIOS has independent staging targets for the same controller ROM:
+```sh
+make -C roms openbios-upi41-8041 UPI41_ROM=/path/to/controller.bin
+```
+Use `openbios-upi41-8741` for the EPROM variant. These stage files in
+`build/firmware/openbios/upi41` (override `OPENBIOS_UPI41_OUTPUT_DIR`),
+without modifying the motherboard firmware binary. Supply the staged
+ROM to QEMU with `-L` and the controller's firmware property.
+
+The OpenBIOS fork also offers an experimental, build-wide
+`CONFIG_DRIVER_ATT_KBD` option, disabled by default. It avoids i8042
+initialization and LED commands, and polls the data/status registers.
+It uses the provisional PC scan-byte translation, not the full AT&T
+protocol. It requires a board that exposes the UPI-41 at those ports;
+the current keyboard devices map global system I/O, so a PowerPC
+board's specific PCI/ISA aperture wiring still needs verification.
+This host-side driver cannot enable missing serial input in ROM mode.
+
 The Olivetti M24/M21 Theory of Operation, November 1984, pp. 2-54–55,
 distinguishes the 8041's internal 1 KiB ROM from the main x86 BIOS.
 The controller program also needs clock/data pin and timer execution.

@@ -78,6 +78,8 @@ default help:
 	@echo "  seabios-grub       -- build GRUB Multiboot SeaBIOS payload"
 	@echo "  seabios-upi41-8041 -- stage local 1 KiB 8041 ROM (UPI41_ROM=path)"
 	@echo "  seabios-upi41-8741 -- stage local 1 KiB 8741 ROM (UPI41_ROM=path)"
+	@echo "  openbios-upi41-8041 -- stage local 1 KiB 8041 ROM (UPI41_ROM=path)"
+	@echo "  openbios-upi41-8741 -- stage local 1 KiB 8741 ROM (UPI41_ROM=path)"
 	@echo "  seabios-external-ide -- build experimental 128 KiB core without ATA"
 	@echo "  ide-option-rom     -- build experimental read-only ISA IDE expansion ROM"
 	@echo "  vgabios            -- update vgabios binaries (seabios)"
@@ -102,16 +104,20 @@ default help:
 # Keep ROM timestamps stable when recursive Make produces identical bytes.
 seabios_publish = cmp -s "$(1)" "$(2)" || cp "$(1)" "$(2)"
 
-# Original UPI-41 program ROMs are separate from the x86 BIOS. Import
-# only an explicitly supplied local image; never download or bundle one.
+# Original UPI-41 program ROMs are independent of motherboard firmware.
+# Import only an explicitly supplied local image; never download or bundle one.
 SEABIOS_UPI41_OUTPUT_DIR ?= $(SEABIOS_BUILD_ROOT)/upi41
+OPENBIOS_UPI41_OUTPUT_DIR ?= $(abspath ../build/firmware/openbios/upi41)
 UPI41_ROM ?=
 .PHONY: seabios-upi41-8041 seabios-upi41-8741
-seabios-upi41-8041 seabios-upi41-8741:
+.PHONY: openbios-upi41-8041 openbios-upi41-8741
+seabios-upi41-8041 seabios-upi41-8741: UPI41_STAGE_DIR = $(SEABIOS_UPI41_OUTPUT_DIR)
+openbios-upi41-8041 openbios-upi41-8741: UPI41_STAGE_DIR = $(OPENBIOS_UPI41_OUTPUT_DIR)
+seabios-upi41-8041 seabios-upi41-8741 openbios-upi41-8041 openbios-upi41-8741:
 	@set -eu; \
 		test -f "$(UPI41_ROM)" || { echo "Set UPI41_ROM to a local controller ROM" >&2; exit 1; }; \
-		mkdir -p "$(SEABIOS_UPI41_OUTPUT_DIR)"; \
-		out="$(SEABIOS_UPI41_OUTPUT_DIR)/$@.bin"; \
+		mkdir -p "$(UPI41_STAGE_DIR)"; \
+		out="$(UPI41_STAGE_DIR)/$@.bin"; \
 		tmp=$$(mktemp "$$out.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
 		cp "$(UPI41_ROM)" "$$tmp"; \
 		test "$$(wc -c < "$$tmp")" -eq 1024 || { echo "UPI-41 ROM must be exactly 1024 bytes" >&2; exit 1; }; \
