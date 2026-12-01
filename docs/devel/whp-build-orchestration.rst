@@ -668,3 +668,15 @@ overrides remain supported. Without managed LLVM, the launcher resolves the
 C++ seed before host libraries and uses the automatically selected pair as
 native artifact defaults on Linux/BSD/Solaris only if no compiler overrides
 were provided. This is a frontend selection policy, not a complete ABI proof.
+
+
+Native linker admission
+-----------------------
+
+The generic linker seed uses the SDK-aware C adapter to compile two native
+objects, checks a relocatable link, then links and runs the combined object
+through the compiler driver. A nonempty file alone is not proof of a working
+linker. Direct adapter calls also require admission; normal bootstrap builds
+use the absolute executable returned by ``--print-ld`` and do not repeat the
+probe for every link. This tests native relocatable object compatibility, not
+final-link, LTO, sanitizer, or arm64e ABI compatibility.

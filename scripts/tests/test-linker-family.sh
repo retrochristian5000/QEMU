@@ -61,7 +61,7 @@ case "${1:-}" in
         esac
         exit 0 ;;
 esac
-if [ -n "${WHP_TEST_LD_CAPTURE:-}" ]; then
+if [ -n "${WHP_TEST_LD_CAPTURE:-}" ] && [ "${1:-}" != -r ]; then
     printf '%s\n' "$@" > "$WHP_TEST_LD_CAPTURE"
     exit 0
 fi
@@ -125,5 +125,34 @@ for name in fake-llvm-supported fake-gnu-bfd; do
         exit 1
     }
 done
+
+# A successful exit or a copied object is not a relocatable link.
+cat > "$tmp/copy-only" <<'EOF'
+#!/bin/sh
+case "${1:-}" in
+    -r) cp "$4" "$3" ;;
+    --whp-ld-adapter-probe) exit 1 ;;
+    *) printf '%s\n' forwarded > "$WHP_TEST_LD_CAPTURE" ;;
+esac
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$tmp/noop"
+chmod +x "$tmp/copy-only" "$tmp/noop"
+for broken in copy-only noop; do
+    rm -f "$tmp/invalid-forward"
+    for arg in --print-ld --check --version; do
+        if WHP_LD_SEED="$tmp/$broken" WHP_TEST_LD_CAPTURE="$tmp/invalid-forward" \
+            /bin/sh "$seed" "$arg" > "$tmp/invalid.out" 2> "$tmp/invalid.err"; then
+            printf 'error: invalid linker accepted: %s %s\n' "$broken" "$arg" >&2
+            exit 1
+        fi
+        [ ! -s "$tmp/invalid.out" ]
+        [ ! -e "$tmp/invalid-forward" ]
+    done
+done
+
+# Relative requests must return a stable absolute driver path.
+(cd "$tmp" &&
+    [ "$(WHP_LD_SEED=./fake-gnu-bfd /bin/sh "$seed" --print-ld)" = \
+      "$(pwd -P)/fake-gnu-bfd" ])
 
 printf '%s\n' 'WHP GNU/LLVM/Apple native linker family diagnostics: verified'

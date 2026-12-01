@@ -57,7 +57,12 @@ resolve_executable()
         esac
         candidate=$(command -v "$value" 2>/dev/null || true)
     fi
-    [ -n "$candidate" ] && [ -x "$candidate" ] || return 1
+    [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ] || return 1
+    # Keep argv[0] (LLD flavor), but make the directory stable across chdir.
+    case "$candidate" in
+        */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || return 1 ;;
+        *) candidate=$(pwd -P)/$candidate ;;
+    esac
     is_self "$candidate" && return 3
     printf '%s\n' "$candidate"
 }
@@ -118,40 +123,33 @@ whp_ld_check_plugin_contract()
     esac
 )
 
-# A relocatable native link exercises object-format compatibility without
-# forcing crt objects, system libraries, an SDK deployment target, or QEMU
-# artifact flags into this pre-LLVM dependency. This is deliberately not a
-# test of final executable, ASan, LTO, or ARM64e linking.
+# Exercise a cross-object relocation and consume the resulting object
+# through the admitted native compiler. This is not a direct final-link,
+# ASan, LTO, or ARM64e ABI test of the selected linker.
 linker_links_native_object()
 (
     candidate=$1
-    if [ -x "$whp_ld_root/seeds/cc.sh" ]; then
-        compiler=$("$whp_ld_root/seeds/cc.sh" --print-cc 2>/dev/null) || exit 1
-    elif [ -n "${CC_FOR_BUILD:-}" ]; then
-        compiler=$CC_FOR_BUILD
-    else
-        # A standalone adapter can still use a native CC, but never QEMU's
-        # target compiler. Symlinks into this checkout resolve above.
-        compiler=$(command -v cc 2>/dev/null || true)
-    fi
-    [ -n "$compiler" ] || exit 1
-    tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/whp-ld-seed.XXXXXX") || exit 1
+    compiler_seed=$whp_ld_root/seeds/cc.sh
+    [ -f "$compiler_seed" ] || exit 1
+    tmp_dir=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/whp-ld-seed.XXXXXX") || exit 1
     trap 'rm -rf -- "$tmp_dir"' 0
-    printf '%s\n' 'int whp_ld_seed_probe(void) { return 0; }' > "$tmp_dir/probe.c"
-    "$compiler" -c "$tmp_dir/probe.c" -o "$tmp_dir/probe.o" \
-        >/dev/null 2>&1 || exit 1
-    "$candidate" -r -o "$tmp_dir/reloc.o" "$tmp_dir/probe.o" \
-        >/dev/null 2>&1 || exit 1
-    [ -s "$tmp_dir/reloc.o" ]
+    trap 'exit 1' HUP INT TERM
+    printf '%s\n' 'int whp_ld_seed_value(void) { return 7; }' > "$tmp_dir/value.c" || exit 1
+    printf '%s\n' 'int whp_ld_seed_value(void); int whp_ld_seed_probe(void) { return whp_ld_seed_value(); }' > "$tmp_dir/probe.c" || exit 1
+    printf '%s\n' 'int whp_ld_seed_probe(void); int main(void) { return whp_ld_seed_probe() != 7; }' > "$tmp_dir/main.c" || exit 1
+    /bin/sh "$compiler_seed" -c "$tmp_dir/value.c" -o "$tmp_dir/value.o" >/dev/null 2>&1 || exit 1
+    /bin/sh "$compiler_seed" -c "$tmp_dir/probe.c" -o "$tmp_dir/probe.o" >/dev/null 2>&1 || exit 1
+    "$candidate" -r -o "$tmp_dir/reloc.o" "$tmp_dir/probe.o" "$tmp_dir/value.o" >/dev/null 2>&1 || exit 1
+    [ -s "$tmp_dir/reloc.o" ] || exit 1
+    /bin/sh "$compiler_seed" "$tmp_dir/main.c" "$tmp_dir/reloc.o" -o "$tmp_dir/probe" >/dev/null 2>&1 || exit 1
+    "$tmp_dir/probe" >/dev/null 2>&1
 )
 
 try_candidate()
 {
     value=$1
     candidate=$(resolve_executable "$value") || return $?
-    if [ "$probe_required" = yes ]; then
-        linker_links_native_object "$candidate" || return 1
-    fi
+    linker_links_native_object "$candidate" || return 1
     printf '%s\n' "$candidate"
 }
 
@@ -194,7 +192,7 @@ select_seed()
         printf 'error: selected Apple linker cannot link native objects: %s\n' "$value" >&2
         return 1
     else
-        candidates='ld ld.lld /usr/bin/ld'
+        candidates='/usr/bin/ld ld ld.lld'
     fi
     for value in $candidates; do
         if seed=$(try_candidate "$value"); then
@@ -208,18 +206,16 @@ select_seed()
 
 case "${1:-}" in
     --print-ld|--print-seed)
-        probe_required=yes
         select_seed
         ;;
     --check)
-        probe_required=yes
         seed=$(select_seed)
         printf 'WHP native linker seed: %s (family: %s)\n' \
             "$seed" "$(whp_ld_family "$seed")"
         ;;
     *)
-        # Do not compile a fresh probe for each link invocation.
-        probe_required=no
+        # Direct adapter calls have no prior admission guarantee. Normal
+        # bootstrap builds use the validated executable returned by --print-ld.
         seed=$(select_seed) || exit 1
         whp_ld_check_plugin_contract "$seed" "$@" || exit $?
         exec "$seed" "$@"
