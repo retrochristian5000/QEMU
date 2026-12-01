@@ -1,4 +1,4 @@
-i440fx PC (``pc-i440fx``, ``pc``)
+i440FX PC (``pc``, ``generic-pc``)
 =================================
 
 PC machine profiles
@@ -109,11 +109,17 @@ To override the mouse or re-enable VMware integration, use e.g.::
 
 Use ``vmport=on`` only when the configured build supports VMware integration.
 
-The ``pc`` alias previously selected ``pc-i440fx-11.1``. Existing saved
-states or migration configurations should use their original explicit
-versioned machine type and matching device options. All versioned i440FX
-machine defaults remain unchanged. Treat the three unversioned profiles
-as evolving configurations, not cross-version migration ABIs.
+The numbered ``pc-i440fx-*`` machine types (4.1 through 11.1) are
+no longer registered in this fork. They were QEMU compatibility snapshots,
+not separate physical chipset models. For new guests use ``pc`` or
+``generic-pc`` (canonical type ``pc-generic``), depending on the hardware
+defaults required. ``pc-generic`` retains the former 11.1 generic defaults;
+this does not guarantee saved-state or migration compatibility.
+Existing saved states and migration configurations using a removed name
+require a QEMU build that still provides that exact machine type. Do not
+silently substitute a different machine during restoration. Treat the three
+unversioned profiles as evolving configurations, not cross-version migration
+ABIs. The distinct 440BX and Xen profiles and Q35 machine family are unchanged.
 
 Laptop PC profile (``laptop-pc``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -767,7 +773,7 @@ the PIC profiles currently share the same behavior. It is incompatible
 with Xen and enabled in-kernel PIC/PIT emulation.
 
 The default is on for ``pc`` when userspace PIC/PIT emulation is
-available, and off for ``generic-pc`` and the versioned i440FX machines.
+available, and off for ``generic-pc``.
 When Xen or an enabled in-kernel PIC/PIT is in use, the implicit
 hardware-profile default falls back to the compatible controller set;
 explicitly requesting ``chipset-controllers=on`` still reports an error.
