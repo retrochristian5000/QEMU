@@ -947,6 +947,10 @@ static void test_att_keyboard_firmware(void)
     uint8_t rom[1024] = { 0x22, 0x17, 0xa5, 0x02, 0x04, 0x00 };
     g_autofree char *filename = NULL;
     g_autofree char *quoted = NULL;
+    g_autofree char *dirname = NULL;
+    g_autofree char *basename = NULL;
+    g_autofree char *quoted_dir = NULL;
+    g_autofree char *quoted_name = NULL;
     g_autoptr(GError) err = NULL;
     const char *path = "/machine/peripheral/upi";
     int fd;
@@ -960,6 +964,10 @@ static void test_att_keyboard_firmware(void)
                                       sizeof(rom), &err));
     g_assert_no_error(err);
     quoted = g_shell_quote(filename);
+    dirname = g_path_get_dirname(filename);
+    basename = g_path_get_basename(filename);
+    quoted_dir = g_shell_quote(dirname);
+    quoted_name = g_shell_quote(basename);
 
     for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
         QTestState *qts;
@@ -969,10 +977,10 @@ static void test_att_keyboard_firmware(void)
             continue;
         }
         found = true;
-        qts = qtest_initf("%s -device %s,id=upi,firmware=%s "
+        qts = qtest_initf("%s -L %s -device %s,id=upi,firmware=%s "
                           "-device %s,id=kbd,controller-id=upi,io=on",
-                          common_args, cases[i].controller, quoted,
-                          cases[i].keyboard);
+                          common_args, quoted_dir, cases[i].controller,
+                          i == 0 ? quoted : quoted_name, cases[i].keyboard);
         g_assert_true(qtest_qom_get_bool(qts, path, "firmware-loaded"));
         g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
         g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
