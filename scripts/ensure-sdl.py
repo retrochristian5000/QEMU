@@ -8,6 +8,7 @@ import hashlib
 import os
 import pathlib
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -21,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/sdl")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-SDL_BOOTSTRAP_SCHEMA = "3"
+SDL_BOOTSTRAP_SCHEMA = "4"
 SDL_MIN_VERSION = (3, 2, 0)
 
 
@@ -43,10 +44,12 @@ def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
     return completed.stdout.strip()
 
 
-def run_logged(command: List[str], cwd: pathlib.Path | None = None) -> None:
+def run_logged(command: List[str], cwd: pathlib.Path | None = None,
+               env: dict[str, str] | None = None) -> None:
     completed = subprocess.run(
         command,
         cwd=cwd,
+        env=env,
         stdout=sys.stderr,
         stderr=sys.stderr,
         check=False,
@@ -189,6 +192,18 @@ def macos_sdkroot() -> str:
     return select_native_sdk(ROOT)
 
 
+def macos_deployment_target(sdkroot: str) -> str:
+    if not sdkroot:
+        return ""
+    target = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "")
+    pinned = os.environ.get("WHP_PINNED_MACOS_DEPLOYMENT_TARGET", "")
+    if pinned and target != pinned:
+        raise RuntimeError("SDL3 deployment target differs from the pinned macOS target")
+    if target and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", target):
+        raise RuntimeError(f"invalid SDL3 macOS deployment target: {target}")
+    return target
+
+
 def macos_arch() -> str:
     if platform.system() != "Darwin":
         return ""
@@ -302,6 +317,7 @@ def marker_text(
     cc_id: str,
     sdkroot: str,
     arch: str,
+    deployment: str = "",
 ) -> str:
     return (
         f"SDL_BOOTSTRAP_SCHEMA={SDL_BOOTSTRAP_SCHEMA}\n"
@@ -319,6 +335,8 @@ def marker_text(
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
         f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}\n"
         f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}\n"
+        f"DEVELOPER_DIR={os.environ.get('DEVELOPER_DIR', '') if sdkroot else ''}\n"
+        f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
         f"SDL_MACOS_ARCH={arch}\n"
         f"SDL_LINKER={os.environ.get('LD', '')}\n"
         f"SDL_OBJC_CLASS_STUB_FALLBACK={int(needs_objc_class_stub_fallback())}\n"
@@ -360,6 +378,12 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
     cc = select_c_compiler()
     sdkroot = macos_sdkroot()
     arch = macos_arch()
+    deployment = macos_deployment_target(sdkroot)
+    environment = os.environ.copy()
+    if sdkroot:
+        environment["SDKROOT"] = sdkroot
+        if deployment:
+            environment["MACOSX_DEPLOYMENT_TARGET"] = deployment
 
     cmake_id = cmake_version(cmake)
     ninja_id = ninja_version(ninja)
@@ -376,6 +400,7 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
         cc_id,
         sdkroot,
         arch,
+        deployment,
     )
     if shared_prefix:
         if (prefix / ".whp-sdl-bootstrap").is_symlink():
@@ -412,6 +437,8 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
     ]
     if sdkroot:
         command.append(f"-DCMAKE_OSX_SYSROOT={sdkroot}")
+        if deployment:
+            command.append(f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}")
     if arch:
         command.append(f"-DCMAKE_OSX_ARCHITECTURES={arch}")
         # Force a relocatable dylib install name so @loader_path-backed
@@ -434,10 +461,10 @@ def build_sdl(build_root: pathlib.Path, prefix: pathlib.Path, shared_prefix: boo
             )
 
     print(f"WHP SDL3 bootstrap: {revision} -> {prefix}", file=sys.stderr)
-    run_logged(command)
+    run_logged(command, env=environment)
     if shared_prefix:
         (prefix / ".whp-sdl-bootstrap").unlink(missing_ok=True)
-    run_logged([ninja, "-C", str(work_dir), "install"])
+    run_logged([ninja, "-C", str(work_dir), "install"], env=environment)
 
     pc_file = find_pkgconfig_file(prefix)
     if pc_file is None:
