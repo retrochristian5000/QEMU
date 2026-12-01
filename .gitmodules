@@ -223,3 +223,9 @@
 	url = https://github.com/retrochristian5000/PKGCONF.git
 	branch = main
 	shallow = true
+
+[submodule "toolchains/gcc"]
+	path = toolchains/gcc
+	url = https://github.com/retrochristian5000/GCC.git
+	branch = master
+	shallow = true

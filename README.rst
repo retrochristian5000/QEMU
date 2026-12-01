@@ -253,3 +253,38 @@ Information on additional methods of contacting the community can be
 found online via the QEMU website:
 
 * `<https://wiki.qemu.org/Contribute/StartHere>`_
+
+Optional GCC toolchain
+----------------------
+
+LLVM/Clang remains the default WHP compiler policy. The separate
+``toolchains/gcc`` gitlink pins the GCC fork for explicit GNU compiler
+work. It does not replace LLVM, enable automatic GCC builds or add GCC
+as a requirement for ordinary QEMU builds.
+
+Initialize the source when needed::
+
+  git submodule update --init -- toolchains/gcc
+
+GCC must be built out of tree, with its own installation prefix and a
+working native C/C++ seed, GMP, MPFR and MPC. Use a modest explicit job
+limit; GCC's full multistage bootstrap is not required for an initial
+compiler comparison. Do not mix target firmware objects with native
+host tools. Darwin SDK, linker and executable ABI compatibility must
+be tested before selecting a GCC build as a host provider.
+
+An already installed, validated native GCC/G++ pair can be selected
+for host tools without changing the default guest toolchains::
+
+  WHP_CC_SEED=/path/to/gcc WHP_CXX_SEED=/path/to/g++ ./build.sh
+
+For a narrower CPython bootstrap experiment, leave the other compiler
+choices unchanged::
+
+  BOOTSTRAP_PYTHON=1 WHP_PYTHON_BOOTSTRAP_CC=/path/to/gcc ./build.sh
+
+The existing seed probes must accept the chosen native compilers.
+An explicit GCC failure is a build error, not authorization to retry
+a failed compilation silently with Clang. The GCC source pin is not
+itself a built or validated compiler.
+
