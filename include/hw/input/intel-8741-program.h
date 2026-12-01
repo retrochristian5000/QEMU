@@ -38,6 +38,10 @@ typedef struct Intel8741Program {
     uint8_t timer_prescaler;
     bool timer_flag;
     bool counter_t1;
+    bool write_irq_enabled;
+    bool timer_irq_enabled;
+    bool timer_irq_pending;
+    bool irq_active;
 } Intel8741Program;
 
 typedef enum Intel8741StepResult {
@@ -59,13 +63,14 @@ uint8_t intel_8741_program_psw(const Intel8741Program *s,
                                const Intel8741Core *core);
 
 /*
- * Execute at most one instruction from a complete 1 KiB ROM.
+ * Execute one instruction or one interrupt entry from a complete 1 KiB ROM.
  * A failed or handshake-blocked step does not advance PC or cycles,
  * or modify accumulator or DBB.
  * P1/P2 and T0/T1 model static pin levels, not serial timing. The timer
  * advances on completed instruction cycles; the counter samples T1 at
  * instruction boundaries. CALL and RET use the RAM-backed stack.
- * Interrupt (including RETR) and expander instructions remain unimplemented.
+ * Interrupt entry is instruction-boundary only; expander instructions and
+ * independent virtual-time scheduling remain unimplemented.
  */
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
                                            Intel8741Core *core,
