@@ -20,6 +20,12 @@ static inline bool vme_if_allowed(uint32_t cr4, uint32_t flags,
     return (cr4 & required) && (!set || !(flags & VIP_MASK));
 }
 
+/* Restricted VM86 IRET is available only with VME and a word frame. */
+static inline bool vme_iret_allowed(uint32_t cr4, bool wide)
+{
+    return (cr4 & CR4_VME_MASK) && !wide;
+}
+
 static inline uint32_t vme_flags_image(uint32_t flags)
 {
     return ((flags & ~IF_MASK) | IOPL_MASK |
