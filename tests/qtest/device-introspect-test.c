@@ -1048,34 +1048,66 @@ static void test_att_keyboard_firmware(void)
         qtest_quit(qts);
     }
 
-    if (found && qtest_has_device("intel-8041") &&
-        qtest_has_device("att-kbd301")) {
-        QTestState *qts;
-
-        /* A currently unsupported instruction must stop, not fake success. */
-        g_test_message("Intel 8041 negative ROM test: expect opcode 0x01 "
-                       "warning at PC 0x000");
-        rom[0] = 0x01;
-        g_assert_true(g_file_set_contents(filename, (const char *)rom,
-                                          sizeof(rom), &err));
-        g_assert_no_error(err);
-        qts = qtest_initf("%s -device intel-8041,id=upi,firmware=%s "
-                          "-device att-kbd301,id=kbd,controller-id=upi,io=on",
-                          common_args, quoted);
-        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
-        g_assert_true(qtest_qom_get_bool(qts, path, "firmware-fault"));
-        qtest_outb(qts, 0x64, 0x37);
-        g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x0a);
-        qtest_system_reset(qts);
-        g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
-        qtest_quit(qts);
-        g_test_message("Intel 8041 negative ROM test: fault and reset verified");
-    }
-
     g_assert_cmpint(g_unlink(filename), ==, 0);
     if (!found) {
         g_test_skip("AT&T UPI-41 keyboard models unavailable");
     }
+}
+
+/*
+ * Intel manual 9800255D, Appendix A: opcode 01h is undefined on the
+ * original UPI-41. Verify the fault and reset independently of valid ROMs.
+ */
+static void test_att_keyboard_firmware_fault(void)
+{
+    uint8_t rom[1024] = { 0x01 };
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    g_autoptr(GError) err = NULL;
+    const char *path = "/machine/peripheral/upi";
+    QTestState *qts;
+    int fd;
+
+    if (!g_test_subprocess()) {
+        if (!qtest_has_device("intel-8041") ||
+            !qtest_has_device("att-kbd301")) {
+            g_test_skip("AT&T 301 UPI-41 models unavailable");
+            return;
+        }
+#ifndef _WIN32
+        /* Capture the intentional warning; preserve stderr on failure. */
+        g_test_trap_subprocess(NULL, 60 * G_TIME_SPAN_SECOND, 0);
+        g_test_trap_assert_passed();
+        g_test_trap_assert_stderr("*intel-8041 firmware stopped at PC 0x000: "
+                                  "unsupported opcode 0x01*");
+        g_test_message("Intel 8041 undefined-opcode fault and reset verified");
+        return;
+#else
+        /* The Windows qtest launcher does not inherit redirected handles. */
+        g_test_message("Intel 8041 negative ROM test: expect opcode 0x01 "
+                       "warning at PC 0x000");
+#endif
+    }
+
+    fd = g_file_open_tmp("qtest-upi41-fault-XXXXXX", &filename, &err);
+    g_assert_no_error(err);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(filename, (const char *)rom,
+                                      sizeof(rom), &err));
+    g_assert_no_error(err);
+    quoted = g_shell_quote(filename);
+    qts = qtest_initf("%s -device intel-8041,id=upi,firmware=%s "
+                      "-device att-kbd301,id=kbd,controller-id=upi,io=on",
+                      common_args, quoted);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0);
+    g_assert_true(qtest_qom_get_bool(qts, path, "firmware-fault"));
+    qtest_outb(qts, 0x64, 0x37);
+    g_assert_cmphex(qtest_inb(qts, 0x64), ==, 0x0a);
+    qtest_system_reset(qts);
+    g_assert_false(qtest_qom_get_bool(qts, path, "firmware-fault"));
+    qtest_quit(qts);
+    g_assert_cmpint(g_unlink(filename), ==, 0);
 }
 
 static void test_att_keyboard_explicit_controller(void)
@@ -1393,6 +1425,8 @@ int main(int argc, char **argv)
                    test_att_keyboard_io_collision);
     qtest_add_func("device/introspect/att-keyboard-firmware",
                    test_att_keyboard_firmware);
+    qtest_add_func("device/introspect/att-keyboard-firmware-fault",
+                   test_att_keyboard_firmware_fault);
     qtest_add_func("device/introspect/att-keyboard-explicit-controller",
                    test_att_keyboard_explicit_controller);
     qtest_add_func("device/introspect/list-fields", test_qom_list_fields);
