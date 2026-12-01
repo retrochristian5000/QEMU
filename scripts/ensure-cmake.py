@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 
 SUBMODULE = Path("toolchains/cmake")
-SCHEMA = "1"
+SCHEMA = "2"
 MINIMUM = (3, 20)
 
 
@@ -84,7 +84,11 @@ def identity(revision: str, cc: str, cxx: str, make: str,
              sdk: str, deployment: str) -> str:
     evidence = (SCHEMA, revision, platform.system(), platform.machine(),
                 cc, version(cc), cxx, version(cxx), make, version(make),
-                sdk, deployment)
+                sdk, deployment,
+                tuple(os.environ.get(key, "") for key in (
+                    "DEVELOPER_DIR", "MACOS_SDK_VERSION",
+                    "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION",
+                )) if sdk else ())
     return hashlib.sha256(
         json.dumps(evidence).encode("utf-8")
     ).hexdigest()
