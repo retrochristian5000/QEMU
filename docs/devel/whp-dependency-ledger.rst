@@ -2064,6 +2064,14 @@ isolates future help-text edits from its compilation. No public API or
 library dependency is added. Native build validation and compile-resource
 measurements remain outstanding; generated parser and AST sources are not
 manually split.
+CPython's M4 configuration helpers now isolate nested compiler and linker
+probe flags using expansion-scoped save prefixes. The curses wide-character
+probe uses the common helper, and Zstandard's fallback no longer injects
+its compiler flags twice. Autoconf 2.72/GNU M4 1.4.19 passed the isolated
+scope test; the checked-in configure was synchronized by targeted edits,
+not a complete autoreconf run. Full regeneration and native builds remain
+unverified. GNU M4 is a maintainer-time tool, not a new Python runtime
+dependency.
 Its bootstrap checks zlib compression/decompression as well as tomllib
 (which requires Python 3.11 or newer for this bundled-runtime check).
 SDK and developer-root admission precede cache reuse, with SDK, deployment
