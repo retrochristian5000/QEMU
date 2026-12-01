@@ -9,6 +9,9 @@ local build_runner=()
 local -x NINJA_STATUS_INTERVAL_MS="${NINJA_STATUS_INTERVAL_MS:-500}"
 local target
 local index
+# A firmware custom target occupies one outer executor slot. Only a sole
+# OpenBIOS target owns the full live budget; never inherit an old override.
+local -x WHP_OPENBIOS_EDGE_JOBS=1
 local run_qemu_tests=0
 local test_plan=
 local test_source_dir="${SOURCE_DIR:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -88,7 +91,14 @@ else
     return 1
 fi
 
+if (( ${#build_target_list[@]} == 1 )) &&
+   [[ "${build_target_list[0]}" == whp-openbios-ppc ]]; then
+    WHP_OPENBIOS_EDGE_JOBS="$JOBS"
+fi
+
 "${build_runner[@]}" "${build_target_list[@]}" || return 1
+# A subsequent install may traverse the whole graph.
+WHP_OPENBIOS_EDGE_JOBS=1
 
 # Publish the explicitly requested i386 alias only after its backend built
 # successfully. The alias utility validates and atomically replaces a stale

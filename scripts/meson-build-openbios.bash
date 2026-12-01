@@ -30,6 +30,26 @@ esac
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
 
+# The configured JOBS value predates the outer executor invocation. Ninja
+# cannot account for nested Make/CMake workers inside this single edge.
+# Use the live edge allocation, defaulting to one for direct Ninja/Make.
+JOBS="${WHP_OPENBIOS_EDGE_JOBS:-1}"
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'error: WHP_OPENBIOS_EDGE_JOBS must be a positive integer: %s\n' "$JOBS" >&2
+    exit 1
+fi
+export JOBS
+POWERPC_LLVM_LINK_JOBS="${POWERPC_LLVM_LINK_JOBS:-2}"
+if [[ ! "$POWERPC_LLVM_LINK_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'error: POWERPC_LLVM_LINK_JOBS must be a positive integer: %s\n' \
+        "$POWERPC_LLVM_LINK_JOBS" >&2
+    exit 1
+fi
+if [[ "$POWERPC_LLVM_LINK_JOBS" -gt "$JOBS" ]]; then
+    POWERPC_LLVM_LINK_JOBS="$JOBS"
+fi
+export POWERPC_LLVM_LINK_JOBS
+
 : "${OPENBIOS_BUILD_DIR:?OPENBIOS_BUILD_DIR is required}"
 : "${OPENBIOS_TOOLS_DIR:?OPENBIOS_TOOLS_DIR is required}"
 : "${OPENBIOS_HOSTCC:?OPENBIOS_HOSTCC is required}"
@@ -266,6 +286,9 @@ if whp_openbios_cache_is_fresh \
     printf 'OpenBIOS unchanged; reusing %s\n' "$OUTPUT"
     exit 0
 fi
+
+printf 'OpenBIOS nested job budget: %s (LLVM link jobs: %s)\n' \
+    "$JOBS" "$POWERPC_LLVM_LINK_JOBS"
 
 cross_prefix="${OPENBIOS_CROSS_COMPILE:-}"
 if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then

@@ -891,6 +891,15 @@ def portable_pgo_stage(build_dir: pathlib.Path) -> str:
     return stage
 
 
+def openbios_edge_environment(targets: List[str], jobs: str) -> Dict[str, str]:
+    """Allocate one nested firmware worker unless the edge is the whole build."""
+    env = os.environ.copy()
+    env["WHP_OPENBIOS_EDGE_JOBS"] = (
+        jobs if targets == ["whp-openbios-ppc"] else "1"
+    )
+    return env
+
+
 def portable_pgo_generate(
     build_dir: pathlib.Path, prefix: pathlib.Path, configure_args: List[str],
     requested_targets: List[str], runner: List[str], jobs: str,
@@ -926,7 +935,8 @@ def portable_pgo_generate(
         if runner_name.startswith('ninja')
         else [*runner, '-C', str(build_dir), f'-j{jobs}', *requested_targets]
     )
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True,
+                   env=openbios_edge_environment(requested_targets, jobs))
 
     raw_dir = build_dir / 'pgo-raw'
     raw_dir.mkdir(exist_ok=True)
@@ -1057,7 +1067,8 @@ def main(argv: List[str]) -> int:
             build_command = [*runner, '-C', str(build_dir), '-j', jobs, *build_targets]
         else:
             build_command = [*runner, '-C', str(build_dir), f'-j{jobs}', *build_targets]
-        subprocess.run(build_command, check=True)
+        subprocess.run(build_command, check=True,
+                       env=openbios_edge_environment(build_targets, jobs))
 
         x86_alias = (
             values['QEMU_X86_FAMILY_LINK'] == 'y'
@@ -1081,7 +1092,11 @@ def main(argv: List[str]) -> int:
             ]
             if values['INSTALL_RUNTIME_BASH'] == 'y':
                 subprocess.run([*runtime_bash_args, '--check'], check=True)
-            subprocess.run([*runner, '-C', str(build_dir), 'install'], check=True)
+            install_command = ([*runner, '-C', str(build_dir), '-j', jobs, 'install']
+                               if runner_name.startswith('ninja') else
+                               [*runner, '-C', str(build_dir), f'-j{jobs}', 'install'])
+            subprocess.run(install_command, check=True,
+                           env=openbios_edge_environment(['install'], jobs))
             if x86_alias:
                 subprocess.run([
                     sys.executable, str(ROOT / 'scripts' / 'whp-build' / 'x86-family-alias.py'),

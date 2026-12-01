@@ -23,7 +23,6 @@ toolchain_root="$(dirname "$toolchain_dir")"
 toolchain_work_dir="$toolchain_root/toolchain-work/powerpc-elf"
 toolchain_download_dir="$toolchain_root/toolchain-downloads"
 make_cmd="${MAKE_CMD:-${MAKE:-make}}"
-jobs="${JOBS:-}"
 
 cleanup()
 {
@@ -62,16 +61,6 @@ if [[ "$openbios_build_dir" == "$build_root" ]]; then
         'error: OPENBIOS_BUILD_DIR cannot be the QEMU build root itself.' \
         "QEMU build: $build_root" >&2
     exit 1
-fi
-
-if [[ -z "$jobs" ]]; then
-    if command -v nproc >/dev/null 2>&1; then
-        jobs="$(nproc)"
-    elif command -v sysctl >/dev/null 2>&1; then
-        jobs="$(sysctl -n hw.ncpu 2>/dev/null || printf '1')"
-    else
-        jobs=1
-    fi
 fi
 
 umask 077
@@ -119,7 +108,6 @@ umask 077
     printf 'PKG_CONFIG_FOR_BUILD=%q\n' \
         "${PKG_CONFIG_FOR_BUILD:-${PKG_CONFIG:-pkg-config}}"
     printf 'MAKE_CMD=%q\n' "$make_cmd"
-    printf 'JOBS=%q\n' "$jobs"
 } > "$temporary"
 if [[ -f "$config" ]] && cmp -s "$temporary" "$config"; then
     rm -f "$temporary"

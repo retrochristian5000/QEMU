@@ -35,6 +35,24 @@ stamps to avoid expensive work when nothing changed.  This also means changes
 to the generated configuration file are consumed without requiring a Meson
 reconfiguration.
 
+Nested build memory budget
+--------------------------
+
+Ninja counts the OpenBIOS adapter as one job even when it starts another
+Make or CMake/Ninja build.  For mixed emulator and firmware targets, including
+``all`` and combined i386/PowerPC builds, the adapter now uses one nested
+worker.  The PowerPC LLVM link pool is capped to the same allocation.  This
+also applies to direct Ninja and Make invocations unless explicitly given an
+edge allocation by an outer scheduler.  The live ``JOBS`` setting is passed
+through by the WHP launchers only for an isolated ``whp-openbios-ppc`` target;
+installation and PGO builds with multiple targets retain the one-worker cap.
+The generated firmware configuration no longer records a stale job count.
+
+These are scheduling limits, not a hard bound on process RSS or internal
+compiler/linker threads.  SeaBIOS already invokes fresh serial Make builds;
+macOS QEMU links already share a one-link Meson pool.  An independent LLVM
+bootstrap still has a substantial memory footprint even with one worker.
+
 Host tools and portability
 --------------------------
 
