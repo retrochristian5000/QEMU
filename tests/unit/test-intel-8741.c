@@ -274,6 +274,43 @@ static void test_program_add(void)
     }
 }
 
+static void test_program_rotate(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        0x67, 0x77, 0xe7, 0xf7,
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+
+    intel_8741_core_reset(&core);
+    for (unsigned int a = 0; a <= UINT8_MAX; a++) {
+        for (unsigned int c = 0; c < 2; c++) {
+            const uint8_t expected[] = {
+                (a >> 1) | (c << 7),
+                (a >> 1) | ((a & 1) << 7),
+                (a << 1) | (a >> 7),
+                (a << 1) | c,
+            };
+            const bool carry[] = { a & 1, c, c, a >> 7 };
+
+            for (unsigned int op = 0; op < ARRAY_SIZE(expected); op++) {
+                intel_8741_program_reset(&cpu);
+                cpu.pc = op;
+                cpu.acc = a;
+                cpu.psw = INTEL_8741_PSW_AC | INTEL_8741_PSW_BS | 3 |
+                          (c ? INTEL_8741_PSW_C : 0);
+                g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom,
+                                sizeof(rom)), ==, INTEL_8741_STEP_OK);
+                g_assert_cmphex(cpu.acc, ==, expected[op]);
+                g_assert_cmphex(cpu.psw, ==,
+                    INTEL_8741_PSW_AC | INTEL_8741_PSW_BS | 3 |
+                    (carry[op] ? INTEL_8741_PSW_C : 0));
+                g_assert_cmpuint(cpu.pc, ==, op + 1);
+            }
+        }
+    }
+}
+
 static void test_program_ports(void)
 {
     static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
@@ -358,6 +395,7 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-registers", test_program_registers);
     g_test_add_func("/intel-8741/program-psw", test_program_psw);
     g_test_add_func("/intel-8741/program-add", test_program_add);
+    g_test_add_func("/intel-8741/program-rotate", test_program_rotate);
     g_test_add_func("/intel-8741/program-ports", test_program_ports);
     g_test_add_func("/intel-8741/program-test-pins", test_program_test_pins);
     return g_test_run();
