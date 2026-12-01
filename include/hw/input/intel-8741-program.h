@@ -48,8 +48,9 @@ uint8_t intel_8741_program_psw(const Intel8741Program *s,
 /*
  * Execute at most one instruction from a complete 1 KiB ROM.
  * A failed step does not advance PC or modify accumulator or DBB.
- * P1/P2 and T0/T1 model static pin levels, not serial timing. Timer,
- * interrupt, stack and expander instructions remain unimplemented.
+ * P1/P2 and T0/T1 model static pin levels, not serial timing. CALL
+ * and RET use the RAM-backed stack. Timer, interrupt (including RETR)
+ * and expander instructions remain unimplemented.
  */
 Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
                                            Intel8741Core *core,
