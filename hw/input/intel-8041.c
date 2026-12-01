@@ -4,8 +4,8 @@
  *
  * Intel MCS-48 and UPI-41 Assembly Language Reference Manual, 9800255D,
  * December 1978, p. 1-1: 1 KiB mask ROM, 64 bytes RAM.
- * Program memory technology is descriptive; programming and firmware
- * loading are not implemented by this profile.
+ * Program memory technology is descriptive; optional ROM images are
+ * loaded by the shared UPI-41 device. In-circuit programming is absent.
  */
 
 #include "qemu/osdep.h"
@@ -20,7 +20,7 @@ static void intel_8041_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
-    dc->desc = "Intel 8041 UPI-41 controller (keyboard link; guest I/O pending)";
+    dc->desc = "Intel 8041 UPI-41 controller (experimental polling ROM)";
     object_class_property_add_str(klass, "program-memory-type",
                                   intel_8041_memory_type, NULL);
 }
