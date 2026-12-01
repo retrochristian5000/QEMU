@@ -56,7 +56,7 @@ select_cc()
         return 1
     fi
 
-    for value in cc clang gcc; do
+    for value in $(whp_native_c_candidates "$(uname -s 2>/dev/null || true)"); do
         if compiler=$(try_compiler c "$value"); then
             printf '%s\n' "$compiler"
             return 0

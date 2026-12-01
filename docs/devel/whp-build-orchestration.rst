@@ -649,3 +649,22 @@ existing ``whp-memory-report`` option measures footprint, whereas
 ``whp-extended-post`` performs actual bounded reads and writes.
 The two switches are independent. See the pinned firmware's
 ``docs/Debugging.md`` for firmware-side details.
+
+
+System compiler seeds
+---------------------
+
+When no build-machine override is supplied, the generic C seed prefers the
+system compiler on Linux and BSD-family systems over unrelated PATH entries.
+The FreeBSD base compiler is Clang exposed as ``cc`` (see the
+`FreeBSD Developer's Handbook <https://docs.freebsd.org/en/books/developers-handbook/tools/>`__).
+Other BSD platforms keep their own base compiler choice rather than assuming
+the FreeBSD toolchain. Darwin retains the selected Xcode/CLT resolver.
+Windows retains the separate PCbuild discovery path.
+
+Automatic C++ pairing rejects known incompatible frontend signatures and
+requires a native C++17 standard-library link/run probe. Explicit compiler
+overrides remain supported. Without managed LLVM, the launcher resolves the
+C++ seed before host libraries and uses the automatically selected pair as
+native artifact defaults on Linux/BSD/Solaris only if no compiler overrides
+were provided. This is a frontend selection policy, not a complete ABI proof.

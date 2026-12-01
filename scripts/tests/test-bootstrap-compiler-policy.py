@@ -21,6 +21,9 @@ def main() -> int:
     cxx_adapter = (ROOT / "seeds" / "cxx.sh").read_text(encoding="utf-8")
     shared = (ROOT / "scripts/whp-build/compiler-seed-common.sh").read_text(encoding="utf-8")
     require(shared, "compiler_runs_native", "native execution probe")
+    require(shared, "whp_native_c_candidates", "OS-native compiler priority")
+    require(shared, "#include <string>", "native C++ standard-library probe")
+    require(cxx_adapter, "paired_cxx", "automatic frontend pairing")
     require(shared, 'whp_apple_select_sdk', "native Apple SDK seed lookup")
     require(shared, 'whp_native_sdkroot()', "shared Apple SDK identity")
     # whp_native_sdkroot delegates to whp_apple_select_sdk, which validates
@@ -206,6 +209,7 @@ def main() -> int:
         )
         (fixture / "seeds" / "cc.sh").chmod(0o755)
         (shared_dir / "compiler-seed-common.sh").write_text(
+            'whp_native_compiler_identity() { printf "%s\\n" clang; }\n'
             'try_compiler() {\n'
             '  case "$2" in\n'
             '    /mock/custom/clang++) return 1 ;;\n'
@@ -237,6 +241,38 @@ def main() -> int:
                 capture_output=True, text=True)
             assert explicit.returncode != 0, (key, explicit.stdout)
             assert "no usable paired C++17 compiler" in explicit.stderr
+
+    # Evaluate the actual candidate-order helper without needing each OS.
+    for kernel, first, second in (
+        ("Linux", "/usr/bin/cc", "/usr/bin/gcc"),
+        ("FreeBSD", "/usr/bin/cc", "/usr/bin/clang"),
+        ("OpenBSD", "/usr/bin/cc", "/usr/bin/clang"),
+        ("NetBSD", "/usr/bin/cc", "cc"),
+        ("DragonFly", "/usr/bin/cc", "cc"),
+        ("SunOS", "/usr/bin/cc", "cc"),
+        ("MINGW64_NT", "cc", "clang"),
+    ):
+        result = subprocess.check_output(
+            ["sh", "-c", '. "$1"; whp_native_c_candidates "$2"', "sh",
+             str(ROOT / "scripts/whp-build/compiler-seed-common.sh"), kernel],
+            text=True,
+        ).splitlines()
+        assert result[:2] == [first, second], (kernel, result)
+    start = cxx_adapter.index("paired_cxx()\n(")
+    end = cxx_adapter.index("\n)\n", start) + 3
+    pair = cxx_adapter[start:end]
+    for c, cxx, status in (
+        ("clang", "clang", 0), ("gnu-compatible", "clang", 1),
+        ("clang", "gnu-compatible", 1), ("unknown", "clang", 0),
+    ):
+        result = subprocess.run(
+            ["sh", "-c", 'try_compiler() { printf "%s\\n" "$2"; }\n'
+             'whp_native_compiler_identity() { printf "%s\\n" "$CXX_ID"; }\n'
+             + pair + '\ncc_identity=$C_ID; paired_cxx /mock/c++'],
+            env=dict(os.environ, C_ID=c, CXX_ID=cxx),
+            text=True, capture_output=True,
+        )
+        assert result.returncode == status, (c, cxx, result.stderr)
 
     print("WHP bootstrap compiler policy: verified")
     return 0

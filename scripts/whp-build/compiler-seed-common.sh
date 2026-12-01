@@ -87,6 +87,18 @@ $macros
     esac
 )
 
+# Prefer the OS-provided compiler before unrelated PATH installations.
+# Explicit seed overrides and Darwin's developer-tool lookup are separate.
+whp_native_c_candidates()
+{
+    case "$1" in
+        Linux) printf '%s\n' /usr/bin/cc /usr/bin/gcc cc gcc clang ;;
+        FreeBSD|OpenBSD) printf '%s\n' /usr/bin/cc /usr/bin/clang cc clang gcc ;;
+        NetBSD|DragonFly|SunOS) printf '%s\n' /usr/bin/cc cc gcc clang ;;
+        *) printf '%s\n' cc clang gcc ;;
+    esac
+}
+
 # Report genuine compiler failures only for explicit choices or selected
 # Apple defaults; keep exploratory PATH discovery quiet.
 resolve_executable()
@@ -200,8 +212,12 @@ compiler_runs_native()
             printf '%s\n' \
                 '#include <cstddef>' \
                 '#include <cstdlib>' \
+                '#include <string>' \
                 '#include <unistd.h>' \
-                'int main() { return access(".", F_OK) != 0; }' > "$src" || exit 1
+                'int main(int argc, char **argv) {' \
+                '    const std::string name(argv[0]);' \
+                '    return argc < 1 || name.empty() || access(".", F_OK) != 0;' \
+                '}' > "$src" || exit 1
             ;;
         *)
             [ "$report" = report ] &&

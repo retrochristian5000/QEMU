@@ -37,6 +37,23 @@ derived_cxx_candidates()
     esac
 }
 
+# Reject a known frontend mismatch in automatic pairing. Unknown signatures
+# still require the native C++ link/run probe; explicit CXX wins.
+paired_cxx()
+(
+    candidate=$(try_compiler c++ "$1" "${2:-quiet}") || exit 1
+    identity=$(whp_native_compiler_identity "$candidate" c++)
+    if [ "$cc_identity" != unknown ] && [ "$identity" != unknown ] &&
+       [ "$cc_identity" != "$identity" ]; then
+        if [ "${2:-quiet}" = report ]; then
+            printf 'error: automatic C++ seed frontend differs from C: %s (%s vs %s)\n' \
+                "$candidate" "$identity" "$cc_identity" >&2
+        fi
+        exit 1
+    fi
+    printf '%s\n' "$candidate"
+)
+
 select_cxx()
 {
     for value in "${WHP_CXX_SEED:-}" "${CXX_FOR_BUILD:-}"; do
@@ -54,10 +71,24 @@ select_cxx()
     # LLVM Clang C seed with an unrelated Apple Clang++ and even hide an invalid
     # explicit C seed from --print-cxx.
     cc=$("$seed_root/seeds/cc.sh" --print-cc) || return 1
+    cc_identity=$(whp_native_compiler_identity "$cc" c)
     value=$(derived_cxx_candidates "$cc" 2>/dev/null || true)
-    if [ -n "$value" ] && compiler=$(try_compiler c++ "$value"); then
+    if [ -n "$value" ] && compiler=$(paired_cxx "$value"); then
         printf '%s\n' "$compiler"
         return 0
+    fi
+    # A system cc alias may have a different default from c++. Try the
+    # matching named driver in the same installation before giving up.
+    if [ "${cc##*/}" = cc ]; then
+        case "$cc_identity" in
+            clang) value="${cc%/*}/clang++" ;;
+            gnu-compatible) value="${cc%/*}/g++" ;;
+            *) value= ;;
+        esac
+        if [ -n "$value" ] && compiler=$(paired_cxx "$value"); then
+            printf '%s\n' "$compiler"
+            return 0
+        fi
     fi
     # An explicitly selected native C compiler is a toolchain contract.
     # Do not silently substitute Apple Clang++ when its sibling is missing
@@ -70,7 +101,7 @@ select_cxx()
     if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
         . "$seed_root/scripts/whp-build/macos-developer-tools.sh"
         value=$(whp_apple_find_tool clang++) || return 1
-        if compiler=$(try_compiler c++ "$value" report); then
+        if compiler=$(paired_cxx "$value" report); then
             printf '%s\n' "$compiler"
             return 0
         fi
@@ -78,8 +109,13 @@ select_cxx()
         return 1
     fi
 
-    for value in c++ clang++ g++; do
-        if compiler=$(try_compiler c++ "$value"); then
+    case "$cc_identity" in
+        clang) candidates='clang++ c++ g++' ;;
+        gnu-compatible) candidates='g++ c++ clang++' ;;
+        *) candidates='c++ clang++ g++' ;;
+    esac
+    for value in $candidates; do
+        if compiler=$(paired_cxx "$value"); then
             printf '%s\n' "$compiler"
             return 0
         fi

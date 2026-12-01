@@ -631,6 +631,34 @@ export WHP_RUNTIME_INSTALL_PREFIX
 # been merged with explicit environment overrides at this point.
 BOOTSTRAP_NATIVE_LLVM=$(whp_require_binary_switch BOOTSTRAP_NATIVE_LLVM "${BOOTSTRAP_NATIVE_LLVM:-0}") || exit 1
 export BOOTSTRAP_NATIVE_LLVM
+# Resolve the C++ seed before optional host libraries and caches consume it.
+# Keep Windows PCbuild and the managed LLVM toolchain paths independent.
+if [ "$BOOTSTRAP_NATIVE_LLVM" = 0 ] &&
+   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ]; then
+    case "$WHP_HOST_OS" in
+        windows) ;;
+        *)
+            whp_auto_seed_pair=0
+            if [ -z "${WHP_CC_SEED:-}${WHP_CLANG_SEED:-}${WHP_CXX_SEED:-}${CXX_FOR_BUILD:-}${CC:-}${CXX:-}" ]; then
+                whp_auto_seed_pair=1
+            fi
+            CXX_FOR_BUILD=$("$SEEDS_DIR/cxx.sh" --print-cxx) || exit 1
+            export CXX_FOR_BUILD
+            printf 'QEMU seed cxx: %s\n' "$CXX_FOR_BUILD" >&2
+            # Only publish automatic defaults, never an explicit build-only
+            # override or an artifact compiler selected by the caller.
+            case "$WHP_HOST_OS:$whp_auto_seed_pair" in
+                linux:1|freebsd:1|openbsd:1|netbsd:1|dragonfly:1|solaris:1)
+                    CC=$CC_FOR_BUILD
+                    CXX=$CXX_FOR_BUILD
+                    export CC CXX
+                    ;;
+            esac
+            unset whp_auto_seed_pair
+            ;;
+    esac
+fi
 if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     # Validate the LLD opt-in before starting an expensive LLVM bootstrap,
     # while preserving the independent QEMU and LLVM host ABI selections.
