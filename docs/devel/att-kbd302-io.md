@@ -100,6 +100,13 @@ The shared interpreter now also supports JB, DJNZ, JZ/JNZ, JC/JNC and
 JF0/JF1 (Intel manual, Appendix A, pp. A-6–A-7 and opcode table).
 These allow firmware to test individual bits and execute counted loops.
 Tests cover both register banks, counter wraparound and branch decisions.
+The interpreter also supports CLR A, CPL A, SWAP A and ordinary CALL/RET
+using the eight RAM-backed stack slots (Intel manual, Appendix A).
+RET preserves the current upper PSW bits; interrupt return (RETR) is
+not implemented. Unsupported instructions report the controller type,
+program counter and opcode byte. The negative firmware test intentionally
+executes unsupported opcode 0x01 at reset, so a fault warning from that
+case is expected; it is not evidence of a physical ROM failure.
 
 The Olivetti manual, pp. 2-54–55, specifies a 2 ms polling interval,
 a direction handshake followed by eight data clocks, and a keyboard
