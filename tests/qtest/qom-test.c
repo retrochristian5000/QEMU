@@ -379,6 +379,78 @@ static void test_pc_dimm_size(void)
     qtest_quit(qts);
 }
 
+static void test_nvdimm_label_size(void)
+{
+    static const struct {
+        const char *option;
+        uint64_t label_size;
+    } cases[] = {
+        { "", 0 },
+        { ",label-size=0", 0 },
+        { ",label-size=128K", 128 * KiB },
+    };
+    const char *path = "/machine/peripheral/nvdimm0";
+    QTestState *qts;
+    QDict *reply;
+
+    if (!qtest_has_machine("q35") || !qtest_has_device("nvdimm")) {
+        g_test_skip("NVDIMM on Q35 is unavailable");
+        return;
+    }
+
+    for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+        qts = qtest_initf("-machine q35,nvdimm=on -nodefaults "
+                          "-m 128M,slots=2,maxmem=512M "
+                          "-object memory-backend-ram,id=mem0,size=128M "
+                          "-device nvdimm,id=nvdimm0,memdev=mem0%s",
+                          cases[i].option);
+        g_assert_true(qtest_qom_get_bool(qts, path, "realized"));
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                          "{'path':%s,'property':'label-size'}}", path);
+        g_assert_cmpuint(qdict_get_int(reply, "return"), ==,
+                         cases[i].label_size);
+        qobject_unref(reply);
+
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                          "{'path':%s,'property':'size'}}", path);
+        if (!cases[i].label_size) {
+            g_assert_cmpuint(qdict_get_int(reply, "return"), ==, 128 * MiB);
+        } else {
+            g_assert_cmpuint(qdict_get_int(reply, "return"), >, 0);
+            g_assert_cmpuint(qdict_get_int(reply, "return"), <=,
+                             128 * MiB - cases[i].label_size);
+        }
+        qobject_unref(reply);
+
+        /* Realized devices must not change their backing layout. */
+        reply = qtest_qmp_assert_failure_ref(qts,
+            "{'execute':'qom-set','arguments':"
+            "{'path':%s,'property':'label-size','value':0}}", path);
+        qobject_unref(reply);
+        qtest_quit(qts);
+    }
+
+    qts = qtest_init("-machine q35,nvdimm=on -nodefaults "
+                     "-m 128M,slots=2,maxmem=512M "
+                     "-object memory-backend-ram,id=mem0,size=128M");
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'device_add','arguments':"
+        "{'driver':'nvdimm','id':'invalid','memdev':'mem0','label-size':1}}");
+    g_assert_nonnull(strstr(qdict_get_str(qdict_get_qdict(reply, "error"),
+                                         "desc"), "label-size"));
+    qobject_unref(reply);
+
+    /* The label cannot consume more bytes than the backend contains. */
+    reply = qtest_qmp_assert_failure_ref(qts,
+        "{'execute':'device_add','arguments':"
+        "{'driver':'nvdimm','id':'invalid','memdev':'mem0',"
+        "'label-size':268435456}}");
+    g_assert_nonnull(strstr(qdict_get_str(qdict_get_qdict(reply, "error"),
+                                         "desc"), "too small"));
+    qobject_unref(reply);
+    qtest_quit(qts);
+}
+
 static void test_host_memory_size(void)
 {
     const char *types[] = { "memory-backend-ram", "memory-backend-file" };
@@ -765,6 +837,7 @@ int main(int argc, char **argv)
     qtest_add_func("qom/thread-context-lifecycle", test_thread_context_lifecycle);
     qtest_add_func("qom/colo-compare-defaults", test_colo_compare_defaults);
     qtest_add_func("qom/pc-dimm-size", test_pc_dimm_size);
+    qtest_add_func("qom/nvdimm-label-size", test_nvdimm_label_size);
     qtest_add_func("qom/host-memory-size", test_host_memory_size);
     qtest_add_func("qom/host-numa-defaults", test_host_numa_defaults);
     qtest_add_func("qom/ipmi-bmc-link", test_ipmi_bmc_link);
