@@ -90,9 +90,11 @@ across all desired hosts.
 ``ClearwaterForest``
     Intel Xeon Processor (ClearwaterForest, 2025)
 
-``SierraForest``, ``SierraForest-v2``
-    Intel Xeon Processor (SierraForest, 2024), SierraForest-v2 mitigates
-    the GDS and RFDS vulnerabilities with stepping 3.
+``SierraForest``
+    Intel Xeon Processor (SierraForest, 2024), family 6, model 175,
+    stepping 3. The fork registers one canonical model with the
+    accumulated cache, CPUID and feature settings of former version 6.
+    Numbered SierraForest CPU names are no longer registered.
 
 ``GraniteRapids``, ``GraniteRapids-v2``
     Intel Xeon Processor (GraniteRapids, 2024)
