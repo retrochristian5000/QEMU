@@ -1197,4 +1197,7 @@ bool mkimg(const char *file, const char *fmt, unsigned size_mb);
  */
 bool qtest_verbose(const char *domain);
 
+/* Evaluate a QTEST_LOG value without changing the process environment. */
+bool qtest_log_domain_enabled(const char *log, const char *domain);
+
 #endif

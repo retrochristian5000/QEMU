@@ -91,6 +91,10 @@ struct QTestState
     char *test_path;
     const char *phase;
     char last_request[192];
+    bool log_lifecycle;
+    gint64 lifecycle_start;
+    guint64 qmp_sends;
+    guint64 qtest_sends;
     bool big_endian;
     bool irq_level[MAX_IRQ];
     GString *rx;
@@ -243,6 +247,14 @@ static void qtest_record_request(QTestState *s, const char *protocol,
                                  const char *request)
 {
     size_t len = sizeof(s->last_request) - strlen(protocol) - 3;
+
+    if (s->log_lifecycle) {
+        if (!strcmp(protocol, "qtest")) {
+            s->qtest_sends++;
+        } else {
+            s->qmp_sends++;
+        }
+    }
 
     snprintf(s->last_request, sizeof(s->last_request), "%s: %.*s",
              protocol, (int)len, request ?: "(none)");
@@ -524,7 +536,7 @@ static QTestState *qtest_spawn_qemu(const char *qemu_bin, const char *args,
 
     g_string_printf(command, CMD_EXEC "%s %s", qemu_bin, args);
 
-    if (g_test_verbose() || qtest_verbose("spawn")) {
+    if (g_test_verbose() || qtest_verbose("spawn") || qtest_verbose("test")) {
         g_test_message("starting QEMU: %s", command->str);
     }
 
@@ -594,6 +606,8 @@ static QTestState *qtest_init_internal(const char *qemu_bin,
 {
     QTestState *s;
     int sock, qmpsock, i;
+    bool log_lifecycle = g_test_verbose() || qtest_verbose("test");
+    gint64 start = log_lifecycle ? g_get_monotonic_time() : 0;
     g_autofree gchar *socket_path = qtest_socket_path("sock");
     g_autofree gchar *qmp_socket_path = qtest_socket_path("qmp");
     g_autofree gchar *args = qtest_qemu_args(extra_args);
@@ -612,6 +626,8 @@ static QTestState *qtest_init_internal(const char *qemu_bin,
     qmpsock = init_socket(qmp_socket_path);
 
     s = spawn(qemu_bin, args, opaque);
+    s->log_lifecycle = log_lifecycle;
+    s->lifecycle_start = start;
 
     qtest_client_set_rx_handler(s, qtest_client_socket_recv_line);
     qtest_client_set_tx_handler(s, qtest_client_socket_send);
@@ -675,6 +691,11 @@ void qtest_connect(QTestState *s)
     s->phase = "querying target endianness";
     s->big_endian = qtest_query_target_endianness(s);
     s->phase = "connected; QMP handshake pending";
+    if (s->log_lifecycle) {
+        g_test_message("QTest %s: connected after %.3f ms",
+                       s->test_path ?: "(setup)",
+                       (g_get_monotonic_time() - s->lifecycle_start) / 1000.0);
+    }
 }
 
 QTestState *qtest_init_without_qmp_handshake(const char *extra_args)
@@ -702,6 +723,11 @@ void qtest_qmp_handshake(QTestState *s, QList *capabilities)
         qtest_qmp_assert_success(s, "{ 'execute': 'qmp_capabilities' }");
     }
     s->phase = "test running";
+    if (s->log_lifecycle) {
+        g_test_message("QTest %s: QMP ready after %.3f ms",
+                       s->test_path ?: "(setup)",
+                       (g_get_monotonic_time() - s->lifecycle_start) / 1000.0);
+    }
 }
 
 QTestState *qtest_init_ext(const char *var, const char *extra_args,
@@ -801,6 +827,8 @@ QTestState *qtest_init_with_serial(const char *extra_args, int *sock_fd)
 
 void qtest_quit(QTestState *s)
 {
+    gint64 shutdown_start = s->log_lifecycle ? g_get_monotonic_time() : 0;
+
     qtest_remove_abrt_handler(s);
 
     qtest_kill_qemu(s);
@@ -813,6 +841,17 @@ void qtest_quit(QTestState *s)
     }
 
     g_list_free(s->pending_events);
+    if (s->log_lifecycle) {
+        gint64 finished = g_get_monotonic_time();
+
+        g_test_message("QTest %s: session %.3f ms, shutdown %.3f ms, "
+                       "%" G_GUINT64_FORMAT " QMP sends, "
+                       "%" G_GUINT64_FORMAT " qtest sends",
+                       s->test_path ?: "(setup)",
+                       (finished - s->lifecycle_start) / 1000.0,
+                       (finished - shutdown_start) / 1000.0,
+                       s->qmp_sends, s->qtest_sends);
+    }
     g_free(s->launch_command);
     g_free(s->test_path);
 
@@ -2299,56 +2338,54 @@ bool mkimg(const char *file, const char *fmt, unsigned size_mb)
     return ret && !err;
 }
 
-bool qtest_verbose(const char *domain)
+bool qtest_log_domain_enabled(const char *log, const char *domain)
 {
-    const char *log = getenv("QTEST_LOG");
-    const char *found;
+    const char *p;
+    bool exclude = false;
+    bool matched = false;
+    bool enabled = false;
+    size_t domain_len;
 
-    assert(domain);
-
-    if (log) {
-        /*
-         * verbose=true for all domains if:
-         *  QTEST_LOG=
-         *  QTEST_LOG=1
-         *  other one-character variations
-         */
-        if (log[0] == '\0' || log[1] == '\0') {
-            return true;
-        }
-
-        /*
-         * verbose=true for specified domains if:
-         *  QTEST_LOG=<domain>
-         *  QTEST_LOG=<domain1>,<domain2>
-         *  allows other separators, except - and +
-         *
-         * verbose=false for specified domains if:
-         *  QTEST_LOG=-<domain>
-         *  QTEST_LOG=<domain1>,-<domain2> (only false for domain2)
-         *  allows other separators, except - and +
-         */
-        found = strstr(log, domain);
-
-        if (found) {
-            /* reject options given twice */
-            assert(!strstr(found + strlen(domain), domain));
-
-            if (found > log) {
-                ptrdiff_t i = found - log - 1;
-                if (log[i] == '-') {
-                    return false;
-                }
-            }
-            return true;
-        } else {
-            /*
-             * If filtering out a specific domain, all others are
-             * enabled.
-             */
-            return !!strstr(log, "-");
-        }
+    assert(domain && *domain);
+    if (!log) {
+        return false;
+    }
+    /* Preserve the historical empty/one-character all-domains shorthand. */
+    if (!log[0] || !log[1]) {
+        return true;
     }
 
-    return false;
+    domain_len = strlen(domain);
+    for (p = log; *p; ) {
+        const char *start;
+        bool negative;
+        size_t len;
+
+        p += strspn(p, ",;: \t\r\n");
+        if (!*p) {
+            break;
+        }
+        negative = *p == '-';
+        if (negative || *p == '+') {
+            p++;
+        }
+        start = p;
+        len = strcspn(start, ",;: \t\r\n");
+        p += len;
+        if (!len) {
+            continue;
+        }
+        exclude |= negative;
+        if (len == domain_len && !strncmp(start, domain, len)) {
+            assert(!matched);
+            matched = true;
+            enabled = !negative;
+        }
+    }
+    return matched ? enabled : exclude;
+}
+
+bool qtest_verbose(const char *domain)
+{
+    return qtest_log_domain_enabled(getenv("QTEST_LOG"), domain);
 }

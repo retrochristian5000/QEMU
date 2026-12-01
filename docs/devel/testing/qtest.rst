@@ -130,7 +130,26 @@ QTest, not including test-specific ones:
         controls verbose output of QTest operations.
 
     ``test``
-        controls verbose output of tests.
+        controls verbose output of tests, including shared libqtest
+        connection, handshake and shutdown timings and protocol send counts.
+
+    ``spawn``
+        prints QEMU launch commands.
+
+    ``introspect``
+        prints individual device introspection timings.
+
+    For example, to enable lifecycle summaries across the i386 QTest
+    suite without logging every protocol message, run from the build
+    directory:
+
+    .. code:: sh
+
+        QTEST_LOG=test meson test --suite qtest-i386 --verbose
+
+    Lifecycle timings describe individual external QEMU sessions, not
+    the complete test case. Tests that do not launch a QEMU session
+    have only the normal test-runner output.
 
     A dash ``-`` used in front of a log domain name has the effect
     of enabling verbose logging for all other domains while

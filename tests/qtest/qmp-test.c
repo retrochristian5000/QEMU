@@ -595,11 +595,29 @@ static void test_qmp_stream_eof(void)
 }
 #endif
 
+static void test_qtest_log_domains(void)
+{
+    g_assert_false(qtest_log_domain_enabled(NULL, "test"));
+    g_assert_true(qtest_log_domain_enabled("", "test"));
+    g_assert_true(qtest_log_domain_enabled("1", "qmp"));
+    g_assert_true(qtest_log_domain_enabled("qtest", "qtest"));
+    g_assert_false(qtest_log_domain_enabled("qtest", "test"));
+    g_assert_true(qtest_log_domain_enabled("test", "test"));
+    g_assert_false(qtest_log_domain_enabled("test", "qtest"));
+    g_assert_true(qtest_log_domain_enabled("test,spawn", "spawn"));
+    g_assert_false(qtest_log_domain_enabled("test,spawn", "qmp"));
+    g_assert_false(qtest_log_domain_enabled("-qtest", "qtest"));
+    g_assert_true(qtest_log_domain_enabled("-qtest", "test"));
+    g_assert_false(qtest_log_domain_enabled("test,-qmp", "qmp"));
+    g_assert_true(qtest_log_domain_enabled("test,-qmp", "spawn"));
+}
+
 int main(int argc, char *argv[])
 {
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("qmp/protocol", test_qmp_protocol);
+    qtest_add_func("qmp/log-domains", test_qtest_log_domains);
 #ifndef _WIN32
     qtest_add_func("qmp/stream-eof", test_qmp_stream_eof);
     qtest_add_func("qmp/stream-chunks", test_qmp_stream_chunks);
