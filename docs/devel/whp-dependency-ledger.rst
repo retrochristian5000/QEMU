@@ -6281,6 +6281,10 @@ Ninja's optional RPM packaging script still uses sed for spec substitutions
 and changelog formatting. It honors the selected ``SED`` executable, falling
 back to system sed on PATH, and uses portable extended regular expressions
 (``-E``). This is a packaging dependency, not a Ninja runtime or bootstrap edge.
+The Ninja README also documents optional read-only ``od`` inspection of
+binary ``.ninja_deps`` headers and initial records before Ninja's recovery
+can remove or truncate malformed logs. This uses an available host utility
+and introduces no automatic bootstrap or runtime dependency.
 
 Optional media provider acquisition
 -----------------------------------
