@@ -128,12 +128,20 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0xf8: /* MOV A,Rn */
         s->acc = *intel_8741_reg(s, op & 7);
         goto complete;
+    case 0xe8: /* DJNZ Rn,addr */
+        taken = --*intel_8741_reg(s, op & 7) != 0;
+        goto branch;
     case 0x68: /* ADD A,Rn */
     case 0x78: /* ADDC A,Rn */
         intel_8741_add(s, *intel_8741_reg(s, op & 7), (op & 0x10) != 0);
         goto complete;
     default:
         break;
+    }
+
+    if ((op & 0x1f) == 0x12) { /* JB bit,addr */
+        taken = (s->acc & (1u << (op >> 5))) != 0;
+        goto branch;
     }
 
     switch (op) {
@@ -260,6 +268,19 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0x71: /* ADDC A,@R1 */
         intel_8741_add(s, *intel_8741_indirect(s, op & 1), (op & 0x10) != 0);
         break;
+    case 0xc6: /* JZ */
+    case 0x96: /* JNZ */
+        taken = (s->acc == 0) == (op == 0xc6);
+        goto branch;
+    case 0xe6: /* JNC */
+    case 0xf6: /* JC */
+        taken = !!(s->psw & INTEL_8741_PSW_C) == (op == 0xf6);
+        goto branch;
+    case 0xb6: /* JF0 */
+    case 0x76: /* JF1 */
+        taken = !!(core->status & (op == 0xb6 ?
+                                  INTEL_8741_F0 : INTEL_8741_F1));
+        goto branch;
     case 0x26: /* JNT0 */
     case 0x36: /* JT0 */
     case 0x46: /* JNT1 */
