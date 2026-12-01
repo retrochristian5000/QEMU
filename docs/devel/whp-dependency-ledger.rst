@@ -2047,6 +2047,15 @@ capture when available, reserve a private temporary directory in the early
 bootstrap fallback, retry failed default SDK probes, and recognize terminal
 ``-arch`` arguments without requiring trailing whitespace. Legacy bootstrap
 compatibility is retained; no new library is required.
+CPython's 25 frozen-header rules (including getpath) now generate to a
+sibling temporary file and compare contents with POSIX ``cmp`` before
+replacing the header. Identical output retains its timestamp, avoiding
+unnecessary downstream recompilation after freeze-tool relinks. The
+Makefile rule generator emits the same recipes. Changed content still
+invalidates consumers; a failed generator preserves the existing header.
+Make may repeat the generation check if an unchanged header remains older
+than a prerequisite. This does not change the conservative QEMU policy
+for reusing build trees across native-source or build-system revisions.
 Its bootstrap checks zlib compression/decompression as well as tomllib
 (which requires Python 3.11 or newer for this bundled-runtime check).
 SDK and developer-root admission precede cache reuse, with SDK, deployment
