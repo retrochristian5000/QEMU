@@ -130,6 +130,8 @@ static unsigned int intel_8741_instruction_cycles(uint8_t op)
 
     switch (op) {
     case 0x03: case 0x13: case 0x23: /* Immediate accumulator operands */
+    case 0x43: case 0x53: case 0xd3: /* Logical immediate operands */
+    case 0xa3: case 0xb3: case 0xe3: /* Program memory lookups */
     case 0xb0: case 0xb1:             /* MOV @Rn,#data */
     case 0x09: case 0x0a:             /* IN A,Pp */
     case 0x39: case 0x3a:             /* OUTL Pp,A */
@@ -234,6 +236,15 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
     case 0xe8: /* DJNZ Rn,addr */
         taken = --*intel_8741_reg(s, op & 7) != 0;
         goto branch;
+    case 0x48: /* ORL A,Rn */
+        s->acc |= *intel_8741_reg(s, op & 7);
+        goto complete;
+    case 0x58: /* ANL A,Rn */
+        s->acc &= *intel_8741_reg(s, op & 7);
+        goto complete;
+    case 0xd8: /* XRL A,Rn */
+        s->acc ^= *intel_8741_reg(s, op & 7);
+        goto complete;
     case 0x68: /* ADD A,Rn */
     case 0x78: /* ADDC A,Rn */
         intel_8741_add(s, *intel_8741_reg(s, op & 7), (op & 0x10) != 0);
@@ -368,6 +379,46 @@ Intel8741StepResult intel_8741_program_step(Intel8741Program *s,
         value = *reg;
         *reg = s->acc;
         s->acc = value;
+        break;
+    case 0x30: /* XCHD A,@R0 */
+    case 0x31: /* XCHD A,@R1 */
+        reg = intel_8741_indirect(s, op & 1);
+        value = *reg;
+        *reg = (value & 0xf0) | (s->acc & 0x0f);
+        s->acc = (s->acc & 0xf0) | (value & 0x0f);
+        break;
+    case 0x40: /* ORL A,@R0 */
+    case 0x41: /* ORL A,@R1 */
+        s->acc |= *intel_8741_indirect(s, op & 1);
+        break;
+    case 0x50: /* ANL A,@R0 */
+    case 0x51: /* ANL A,@R1 */
+        s->acc &= *intel_8741_indirect(s, op & 1);
+        break;
+    case 0xd0: /* XRL A,@R0 */
+    case 0xd1: /* XRL A,@R1 */
+        s->acc ^= *intel_8741_indirect(s, op & 1);
+        break;
+    case 0x43: /* ORL A,#data */
+        s->acc |= rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        break;
+    case 0x53: /* ANL A,#data */
+        s->acc &= rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        break;
+    case 0xd3: /* XRL A,#data */
+        s->acc ^= rom[next];
+        next = (next + 1) & PROGRAM_MASK;
+        break;
+    case 0xa3: /* MOVP A,@A */
+        s->acc = rom[(next & 0x300) | s->acc];
+        break;
+    case 0xe3: /* MOVP3 A,@A */
+        s->acc = rom[0x300 | s->acc];
+        break;
+    case 0xb3: /* JMPP @A */
+        next = (next & 0x300) | rom[(next & 0x300) | s->acc];
         break;
     case 0x03: /* ADD A,#data */
     case 0x13: /* ADDC A,#data */

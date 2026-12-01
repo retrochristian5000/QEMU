@@ -140,6 +140,19 @@ Controller-to-keyboard transfers change data on rising edges and
 sample it on falling edges. Keyboard-to-controller transfers use
 the opposite edge convention. Do not substitute PS/2 framing.
 
+The original UPI-41 interpreter also executes ORL, ANL and XRL with
+register, indirect RAM and immediate operands, XCHD nibble exchange,
+MOVP/MOVP3 table reads and JMPP indirect dispatch. These instructions
+support serial-byte masking and ROM command-table decoding. MOVP and
+JMPP use the page of the incremented PC, including wrap at 1 KiB;
+table operations and immediate logical operands consume two machine
+cycles. Tests cover both register banks, page boundaries and carry/PSW
+preservation. No 8041A-only instructions were enabled.
+
+Reference: Intel MCS-48 and UPI-41 Assembly Language Manual (1978),
+pp. 3-8, 3-10, 3-14–18, 3-40 and Appendix A.
+https://mark-ogden.uk/files/intel/publications/9800255C%20MCS-48%20and%20UPI-41%20Assembly%20Language%20Manual-1978.pdf
+
 The polling interpreter now counts completed machine cycles and implements
 MOV A,T, MOV T,A, STRT T, STRT CNT, STOP TCNT and JTF. The internal
 8-bit timer advances every 32 completed cycles; the event counter samples

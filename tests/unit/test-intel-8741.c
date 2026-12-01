@@ -720,6 +720,123 @@ static void test_program_interrupts(void)
     g_assert_false(cpu.timer_irq_pending);
 }
 
+static void test_program_logic(void)
+{
+    static const struct {
+        uint8_t reg_op, indirect_op, immediate_op, expected;
+    } cases[] = {
+        { 0x48, 0x40, 0x43, 0xff },
+        { 0x58, 0x50, 0x53, 0x00 },
+        { 0xd8, 0xd0, 0xd3, 0xff },
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+    uint8_t rom[INTEL_8741_PROGRAM_SIZE] = { 0 };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        for (unsigned int bank = 0; bank < 2; bank++) {
+            for (unsigned int form = 0; form < 3; form++) {
+                unsigned int base = bank ? 24 : 0;
+                unsigned int count = form == 0 ? 8 : form == 1 ? 2 : 1;
+
+                for (unsigned int reg = 0; reg < count; reg++) {
+                    uint8_t psw;
+
+                    intel_8741_program_reset(&cpu);
+                    intel_8741_core_reset(&core);
+                    cpu.acc = 0xa5;
+                    cpu.psw = INTEL_8741_PSW_C | INTEL_8741_PSW_AC |
+                              (bank ? INTEL_8741_PSW_BS : 0);
+                    intel_8741_mcu_set_f0(&core, true);
+                    if (form == 0) {
+                        rom[0] = cases[i].reg_op + reg;
+                        cpu.ram[base + reg] = 0x5a;
+                    } else if (form == 1) {
+                        rom[0] = cases[i].indirect_op + reg;
+                        cpu.ram[base + reg] = 0x70;
+                        cpu.ram[0x30] = 0x5a;
+                    } else {
+                        rom[0] = cases[i].immediate_op;
+                        rom[1] = 0x5a;
+                    }
+                    psw = intel_8741_program_psw(&cpu, &core);
+                    g_assert_cmpint(intel_8741_program_step(
+                        &cpu, &core, rom, sizeof(rom)), ==, INTEL_8741_STEP_OK);
+                    g_assert_cmphex(cpu.acc, ==, cases[i].expected);
+                    g_assert_cmpuint(cpu.pc, ==, form == 2 ? 2 : 1);
+                    g_assert_cmpuint(cpu.cycles, ==, form == 2 ? 2 : 1);
+                    g_assert_cmphex(intel_8741_program_psw(&cpu, &core), ==, psw);
+                    g_assert_cmphex(core.status, ==, INTEL_8741_F0);
+                }
+            }
+        }
+    }
+}
+
+static void test_program_lookup(void)
+{
+    static const struct {
+        uint16_t pc;
+        uint8_t opcode;
+        uint16_t table;
+        uint16_t expected_pc;
+        uint8_t expected_acc;
+    } cases[] = {
+        { 0x150, 0xa3, 0x17e, 0x151, 0x42 },
+        { 0x1ff, 0xa3, 0x27e, 0x200, 0x42 },
+        { 0x3ff, 0xa3, 0x07e, 0x000, 0x42 },
+        { 0x150, 0xe3, 0x37e, 0x151, 0x42 },
+        { 0x150, 0xb3, 0x17e, 0x142, 0x7e },
+        { 0x1ff, 0xb3, 0x27e, 0x242, 0x7e },
+        { 0x3ff, 0xb3, 0x07e, 0x042, 0x7e },
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+    uint8_t rom[INTEL_8741_PROGRAM_SIZE];
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        memset(rom, 0, sizeof(rom));
+        intel_8741_program_reset(&cpu);
+        intel_8741_core_reset(&core);
+        cpu.pc = cases[i].pc;
+        cpu.acc = 0x7e;
+        rom[cpu.pc] = cases[i].opcode;
+        rom[cases[i].table] = 0x42;
+        g_assert_cmpint(intel_8741_program_step(
+            &cpu, &core, rom, sizeof(rom)), ==, INTEL_8741_STEP_OK);
+        g_assert_cmphex(cpu.pc, ==, cases[i].expected_pc);
+        g_assert_cmphex(cpu.acc, ==, cases[i].expected_acc);
+        g_assert_cmpuint(cpu.cycles, ==, 2);
+    }
+}
+
+static void test_program_xchd(void)
+{
+    Intel8741Core core;
+    Intel8741Program cpu;
+    uint8_t rom[INTEL_8741_PROGRAM_SIZE] = { 0x30, 0x31 };
+
+    for (unsigned int bank = 0; bank < 2; bank++) {
+        intel_8741_program_reset(&cpu);
+        intel_8741_core_reset(&core);
+        cpu.psw = bank ? INTEL_8741_PSW_BS : 0;
+        cpu.ram[(bank ? 24 : 0)] = 0x70;
+        cpu.ram[(bank ? 24 : 0) + 1] = 0x71;
+        cpu.ram[0x30] = 0xc6;
+        cpu.ram[0x31] = 0xd3;
+        cpu.acc = 0xa5;
+        g_assert_cmpint(intel_8741_program_step(
+            &cpu, &core, rom, sizeof(rom)), ==, INTEL_8741_STEP_OK);
+        g_assert_cmphex(cpu.acc, ==, 0xa6);
+        g_assert_cmphex(cpu.ram[0x30], ==, 0xc5);
+        g_assert_cmpint(intel_8741_program_step(
+            &cpu, &core, rom, sizeof(rom)), ==, INTEL_8741_STEP_OK);
+        g_assert_cmphex(cpu.acc, ==, 0xa3);
+        g_assert_cmphex(cpu.ram[0x31], ==, 0xd6);
+        g_assert_cmpuint(cpu.cycles, ==, 2);
+    }
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -731,6 +848,9 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-registers", test_program_registers);
     g_test_add_func("/intel-8741/program-psw", test_program_psw);
     g_test_add_func("/intel-8741/program-add", test_program_add);
+    g_test_add_func("/intel-8741/program-logic", test_program_logic);
+    g_test_add_func("/intel-8741/program-lookup", test_program_lookup);
+    g_test_add_func("/intel-8741/program-xchd", test_program_xchd);
     g_test_add_func("/intel-8741/program-startup", test_program_startup);
     g_test_add_func("/intel-8741/program-rotate", test_program_rotate);
     g_test_add_func("/intel-8741/program-branches", test_program_branches);
