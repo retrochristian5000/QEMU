@@ -24,6 +24,7 @@ class VmStateTest(QemuSystemTest):
             'm68k': 'virt-7.2',
             'ppc64': 'pseries-7.2',
             's390x': 's390-ccw-virtio-7.2',
+            # Historical Q35 fixture: set_machine skips if unavailable.
             'x86_64': 'pc-q35-7.2',
         }
         self.set_machine(target_machine[self.arch])

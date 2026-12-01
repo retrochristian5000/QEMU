@@ -63,6 +63,10 @@ SRST
     and "pc-q35-2.8" machines too. To allow users live migrating VMs to
     skip multiple intermediate releases when upgrading, new releases of
     QEMU will support machine types from many previous versions.
+    In this fork, numbered i440FX and Q35 PC machine types have been
+    consolidated into unversioned profiles. These profiles do not promise
+    cross-version migration compatibility; use a build that retains the
+    original machine type to restore or migrate older guests.
 
     Supported machine properties are:
 

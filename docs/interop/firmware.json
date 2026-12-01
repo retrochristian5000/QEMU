@@ -109,7 +109,7 @@
 #     Elements of @machines are supposed to be concrete machine types,
 #     not aliases.  Glob patterns are understood, which is especially
 #     useful for versioned machine types.  (For example, the glob
-#     pattern "pc-i440fx-*" matches "pc-i440fx-2.12".) On the QEMU
+#     pattern "virt-*" matches "virt-7.2".) On the QEMU
 #     command line, "-machine type=..." specifies the requested
 #     machine type (but that option does not accept glob patterns).
 #
@@ -126,19 +126,19 @@
 # requirements that firmware may present.
 #
 # @acpi-s3: The firmware supports S3 sleep (suspend to RAM), as
-#     defined in the ACPI specification.  On the "pc-i440fx-*" machine
+#     defined in the ACPI specification.  On the "pc-generic" machine
 #     types of the @i386 and @x86_64 emulation targets, S3 can be
 #     enabled with "-global PIIX4_PM.disable_s3=0" and disabled with
-#     "-global PIIX4_PM.disable_s3=1".  On the "pc-q35-*" machine
+#     "-global PIIX4_PM.disable_s3=1".  On the "pc-q35" machine
 #     types of the @i386 and @x86_64 emulation targets, S3 can be
 #     enabled with "-global ICH9-LPC.disable_s3=0" and disabled with
 #     "-global ICH9-LPC.disable_s3=1".
 #
 # @acpi-s4: The firmware supports S4 hibernation (suspend to disk), as
-#     defined in the ACPI specification.  On the "pc-i440fx-*" machine
+#     defined in the ACPI specification.  On the "pc-generic" machine
 #     types of the @i386 and @x86_64 emulation targets, S4 can be
 #     enabled with "-global PIIX4_PM.disable_s4=0" and disabled with
-#     "-global PIIX4_PM.disable_s4=1".  On the "pc-q35-*" machine
+#     "-global PIIX4_PM.disable_s4=1".  On the "pc-q35" machine
 #     types of the @i386 and @x86_64 emulation targets, S4 can be
 #     enabled with "-global ICH9-LPC.disable_s4=0" and disabled with
 #     "-global ICH9-LPC.disable_s4=1".
@@ -171,10 +171,10 @@
 # @requires-smm: The firmware requires the platform to emulate SMM
 #     (System Management Mode), as defined in the AMD64 Architecture
 #     Programmer's Manual, and in the Intel(R)64 and IA-32
-#     Architectures Software Developer's Manual.  On the "pc-q35-*"
+#     Architectures Software Developer's Manual.  On the "pc-q35"
 #     machine types of the @i386 and @x86_64 emulation targets, SMM
 #     emulation can be enabled with "-machine smm=on".  (On the
-#     "pc-q35-*" machine types of the @i386 emulation target,
+#     "pc-q35" machine types of the @i386 emulation target,
 #     @requires-smm presents further CPU requirements; one combination
 #     known to work is "-cpu coreduo,nx=off".) If the firmware is
 #     marked as both @secure-boot and @requires-smm, then write
@@ -185,7 +185,7 @@
 #     large guest-physical address space (comprising guest RAM, memory
 #     hotplug range, and 64-bit PCI MMIO aperture), and/or a high VCPU
 #     count, may present high SMRAM requirements from the firmware.
-#     On the "pc-q35-*" machine types of the @i386 and @x86_64
+#     On the "pc-q35" machine types of the @i386 and @x86_64
 #     emulation targets, the SMRAM size may be increased above the
 #     default 16MB with the "-global mch.extended-tseg-mbytes=uint16"
 #     option.  As a rule of thumb, the default 16MB size suffices for
@@ -202,7 +202,7 @@
 # @verbose-dynamic: When firmware log capture is enabled, the firmware
 #     logs a large amount of debug messages, which may impact boot
 #     performance.  With log capture disabled, there is no boot
-#     performance impact.  On the "pc-i440fx-*" and "pc-q35-*" machine
+#     performance impact.  On the "pc-generic" and "pc-q35" machine
 #     types of the @i386 and @x86_64 emulation targets, firmware log
 #     capture can be enabled with the QEMU command line options
 #     "-chardev file,id=fwdebug,path=LOGFILEPATH -device
@@ -568,15 +568,15 @@
 #             {
 #                 "architecture": "i386",
 #                 "machines": [
-#                     "pc-i440fx-*",
-#                     "pc-q35-*"
+#                     "pc-generic",
+#                     "pc-q35"
 #                 ]
 #             },
 #             {
 #                 "architecture": "x86_64",
 #                 "machines": [
-#                     "pc-i440fx-*",
-#                     "pc-q35-*"
+#                     "pc-generic",
+#                     "pc-q35"
 #                 ]
 #             }
 #         ],
@@ -611,7 +611,7 @@
 #             {
 #                 "architecture": "x86_64",
 #                 "machines": [
-#                     "pc-q35-*"
+#                     "pc-q35"
 #                 ]
 #             }
 #         ],
@@ -654,7 +654,7 @@
 #             {
 #                 "architecture": "x86_64",
 #                 "machines": [
-#                     "pc-q35-*"
+#                     "pc-q35"
 #                 ]
 #             }
 #         ],
@@ -698,7 +698,7 @@
 #             {
 #                 "architecture": "x86_64",
 #                 "machines": [
-#                     "pc-q35-*"
+#                     "pc-q35"
 #                 ]
 #             }
 #         ],

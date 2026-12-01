@@ -19,8 +19,8 @@ static void test_mmio_oob_from_memory_region_cache(void)
 {
     QTestState *s;
 
-    s = qtest_init("-M pc-q35-5.2 -m 512M "
-                   "-device virtio-scsi,num_queues=8,addr=03.0 ");
+    s = qtest_init("-M q35 -m 512M "
+                   "-device virtio-scsi,num_queues=8,addr=03.0,disable-legacy=off ");
 
     qtest_outl(s, 0xcf8, 0x80001811);
     qtest_outb(s, 0xcfc, 0x6e);

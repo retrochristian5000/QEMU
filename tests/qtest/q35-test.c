@@ -240,10 +240,35 @@ static void test_smram_smbase_lock(void)
     qtest_quit(qts);
 }
 
+static void test_q35_machine_names(void)
+{
+    static const char *const removed[] = {
+        "pc-q35-11.1", "pc-q35-11.0",
+        "pc-q35-10.2", "pc-q35-10.1", "pc-q35-10.0",
+        "pc-q35-9.2", "pc-q35-9.1", "pc-q35-9.0",
+        "pc-q35-8.2", "pc-q35-8.1", "pc-q35-8.0",
+        "pc-q35-7.2", "pc-q35-7.1", "pc-q35-7.0",
+        "pc-q35-6.2", "pc-q35-6.1", "pc-q35-6.0",
+        "pc-q35-5.2", "pc-q35-5.1", "pc-q35-5.0",
+        "pc-q35-4.2", "pc-q35-4.1",
+    };
+    QTestState *qts;
+
+    g_assert_true(qtest_has_machine("pc-q35"));
+    g_assert_true(qtest_has_machine("q35"));
+    for (size_t i = 0; i < ARRAY_SIZE(removed); i++) {
+        g_assert_false(qtest_has_machine(removed[i]));
+    }
+
+    qts = qtest_init("-M pc-q35");
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
 
+    qtest_add_func("/q35/machine-names", test_q35_machine_names);
     qtest_add_func("/q35/smram/lock", test_smram_lock);
 
     qtest_add_data_func("/q35/tseg-size/1mb", &tseg_1mb, test_tseg_size);

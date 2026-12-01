@@ -18,7 +18,7 @@
         {
             "architecture": "i386",
             "machines": [
-                "pc-q35-*"
+                "pc-q35"
             ]
         }
     ],

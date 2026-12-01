@@ -19,7 +19,7 @@
             "architecture": "i386",
             "machines": [
                 "pc-generic",
-                "pc-q35-*"
+                "pc-q35"
             ]
         }
     ],

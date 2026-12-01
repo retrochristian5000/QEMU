@@ -42,9 +42,9 @@ static void test_issue542_ich6(void)
 {
     QTestState *s;
 
-    s = qtest_init("-nographic -nodefaults -M pc-q35-6.2 "
+    s = qtest_init("-nographic -nodefaults -M q35 "
                    AUDIODEV
-                   "-device intel-hda,id=" HDA_ID CODEC_DEVICES);
+                   "-device intel-hda,addr=01.0,id=" HDA_ID CODEC_DEVICES);
 
     qtest_outl(s, 0xcf8, 0x80000804);
     qtest_outw(s, 0xcfc, 0x06);

@@ -19,7 +19,7 @@
             "architecture": "x86_64",
             "machines": [
                 "pc-generic",
-                "pc-q35-*"
+                "pc-q35"
             ]
         }
     ],

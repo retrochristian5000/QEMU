@@ -176,6 +176,7 @@ class MemAddrCheck(QemuSystemTest):
         make QEMU fail with the error message.
         """
         self.ensure_64bit_binary()
+        # Requires the historical profile without AMD HT-hole enforcement.
         self.set_machine('pc-q35-7.0')
         self.vm.add_args('-S', '-m', '512,slots=1,maxmem=988G',
                          '-display', 'none',
@@ -197,7 +198,7 @@ class MemAddrCheck(QemuSystemTest):
         than 988 GiB).
         """
         self.ensure_64bit_binary()
-        self.set_machine('pc-q35-7.1')
+        self.set_machine('q35')
         self.vm.add_args('-S', '-m', '512,slots=1,maxmem=976G',
                          '-display', 'none',
                          '-object', 'memory-backend-ram,id=mem1,size=1G',
@@ -214,6 +215,7 @@ class MemAddrCheck(QemuSystemTest):
         successfully start when maxmem is < 988G.
         """
         self.ensure_64bit_binary()
+        # Requires the historical profile without AMD HT-hole enforcement.
         self.set_machine('pc-q35-7.0')
         self.vm.add_args('-S', '-m', '512,slots=1,maxmem=987.5G',
                          '-display', 'none',
@@ -231,7 +233,7 @@ class MemAddrCheck(QemuSystemTest):
         successfully start when maxmem is < 976G.
         """
         self.ensure_64bit_binary()
-        self.set_machine('pc-q35-7.1')
+        self.set_machine('q35')
         self.vm.add_args('-S', '-m', '512,slots=1,maxmem=975.5G',
                          '-display', 'none',
                          '-object', 'memory-backend-ram,id=mem1,size=1G',
@@ -249,7 +251,7 @@ class MemAddrCheck(QemuSystemTest):
         "above_4G" memory starts at 4G.
         """
         self.ensure_64bit_binary()
-        self.set_machine('pc-q35-7.1')
+        self.set_machine('q35')
         self.vm.add_args('-S', '-cpu', 'Skylake-Server',
                          '-m', '512,slots=1,maxmem=976G',
                          '-display', 'none',
@@ -274,7 +276,7 @@ class MemAddrCheck(QemuSystemTest):
         fail to start.
         """
         self.ensure_64bit_binary()
-        self.set_machine('pc-q35-7.1')
+        self.set_machine('q35')
         self.vm.add_args('-S', '-cpu', 'EPYC-v4,phys-bits=41',
                          '-m', '512,slots=1,maxmem=992G',
                          '-display', 'none',
@@ -293,7 +295,7 @@ class MemAddrCheck(QemuSystemTest):
         QEMU should start fine.
         """
         self.ensure_64bit_binary()
-        self.set_machine('pc-q35-7.1')
+        self.set_machine('q35')
         self.vm.add_args('-S', '-cpu', 'EPYC-v4,phys-bits=41',
                          '-m', '512,slots=1,maxmem=990G',
                          '-display', 'none',

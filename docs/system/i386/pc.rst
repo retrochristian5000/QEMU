@@ -119,7 +119,19 @@ Existing saved states and migration configurations using a removed name
 require a QEMU build that still provides that exact machine type. Do not
 silently substitute a different machine during restoration. Treat the three
 unversioned profiles as evolving configurations, not cross-version migration
-ABIs. The distinct 440BX and Xen profiles and Q35 machine family are unchanged.
+ABIs. The distinct 440BX and Xen profiles are unchanged.
+
+Q35 PC profile (``pc-q35``, ``q35``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The numbered ``pc-q35-*`` machine types (4.1 through 11.1) are no longer
+registered in this fork. Use ``pc-q35`` (alias ``q35``) for new Q35/ICH9
+systems. It retains the former 11.1 defaults, including the PCI Express
+root bus, ICH9 SATA, standard VGA and e1000e NIC. This is an evolving
+machine profile, not a cross-version migration ABI. Saved states and
+migration configurations that name a removed type require a build that
+still registers that exact type; do not silently substitute ``q35``.
+The i440FX, 440BX and Xen profiles remain distinct.
 
 Laptop PC profile (``laptop-pc``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
