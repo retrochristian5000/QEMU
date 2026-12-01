@@ -17,6 +17,7 @@
 #include "io/channel-socket.h"
 #include "libqtest-single.h"
 #include "qemu/module.h"
+#include "qobject/qdict.h"
 #include "tpm-emu.h"
 
 #define TPM_CMD "\x80\x01\x00\x00\x00\x0c\x00\x00\x01\x44\x00\x00"
@@ -137,6 +138,27 @@ static void tpm_crb_test(const void *data)
 
 }
 
+static void tpm_crb_backend_property_test(void)
+{
+    const char *path = "/machine/peripheral/crb";
+    QDict *reply;
+
+    reply = qmp("{'execute':'qom-get','arguments':"
+                "{'path':%s,'property':'tpmdev'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "dev");
+    qobject_unref(reply);
+
+    reply = qtest_qmp_assert_failure_ref(global_qtest,
+        "{'execute':'qom-set','arguments':"
+        "{'path':%s,'property':'tpmdev','value':''}}", path);
+    qobject_unref(reply);
+
+    reply = qmp("{'execute':'qom-get','arguments':"
+                "{'path':%s,'property':'tpmdev'}}", path);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "dev");
+    qobject_unref(reply);
+}
+
 int main(int argc, char **argv)
 {
     int ret;
@@ -161,10 +183,11 @@ int main(int argc, char **argv)
     args = g_strdup_printf(
         "-chardev socket,id=chr,path=%s "
         "-tpmdev emulator,id=dev,chardev=chr "
-        "-device tpm-crb,tpmdev=dev",
+        "-device tpm-crb,id=crb,tpmdev=dev",
         test.addr->u.q_unix.path);
     qtest_start(args);
 
+    qtest_add_func("/tpm-crb/backend-property", tpm_crb_backend_property_test);
     qtest_add_data_func("/tpm-crb/test", &test, tpm_crb_test);
     ret = g_test_run();
 
