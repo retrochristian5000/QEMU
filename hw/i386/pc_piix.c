@@ -516,9 +516,6 @@ static void pc_i440fx_init(MachineState *machine)
     pc_init1(machine, TYPE_I440FX_PCI_HOST_BRIDGE, TYPE_I440FX_PCI_DEVICE);
 }
 
-#define DEFINE_I440FX_MACHINE(major, minor) \
-    DEFINE_PC_VER_MACHINE(pc_i440fx, "pc-i440fx", pc_i440fx_init, false, NULL, major, minor);
-
 static void pc_i440fx_machine_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
@@ -566,16 +563,8 @@ static void pc_i440fx_machine_options(MachineClass *m)
                      pc_piix_compat_defaults, pc_piix_compat_defaults_len);
 }
 
-static void pc_i440fx_machine_11_1_options(MachineClass *m)
-{
-    pc_i440fx_machine_options(m);
-}
-
-DEFINE_I440FX_MACHINE(11, 1);
-
 /*
- * Keep the versioned i440FX machine ABI separate from the evolving
- * hardware-oriented and generic defaults.
+ * Keep the hardware-oriented and generic defaults separate.
  */
 static GlobalProperty pc_hardware_defaults[] = {
     { TYPE_I8042, "mouse-model", "intellimouse" },
@@ -588,7 +577,7 @@ static void pc_hardware_common_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
 
-    pc_i440fx_machine_11_1_options(m);
+    pc_i440fx_machine_options(m);
     pcmc->default_chipset_controllers = true;
     pcmc->default_serial_type = TYPE_NS16550A;
     pcmc->default_fdc_type = TYPE_I82078;
@@ -696,7 +685,7 @@ DEFINE_PC_MACHINE(laptop, "laptop-pc", pc_i440fx_init,
 
 static void pc_generic_machine_options(MachineClass *m)
 {
-    pc_i440fx_machine_11_1_options(m);
+    pc_i440fx_machine_options(m);
     m->desc = "Generic PC (i440FX + PIIX, compatible controllers)";
     m->alias = "generic-pc";
 }
@@ -794,14 +783,14 @@ DEFINE_PC_MACHINE(monorail_pc133, "monorail-pc133",
                   pc_monorail_pc133_machine_options);
 // WHP_MONORAIL_PC133_END
 
+#ifdef CONFIG_XEN
+/* Retain the old compatibility chain only for xenfv-4.2. */
 static void pc_i440fx_machine_11_0_options(MachineClass *m)
 {
-    pc_i440fx_machine_11_1_options(m);
+    pc_i440fx_machine_options(m);
     compat_props_add(m->compat_props, hw_compat_11_0, hw_compat_11_0_len);
     compat_props_add(m->compat_props, pc_compat_11_0, pc_compat_11_0_len);
 }
-
-DEFINE_I440FX_MACHINE(11, 0);
 
 static void pc_i440fx_machine_10_2_options(MachineClass *m)
 {
@@ -809,8 +798,6 @@ static void pc_i440fx_machine_10_2_options(MachineClass *m)
     compat_props_add(m->compat_props, hw_compat_10_2, hw_compat_10_2_len);
     compat_props_add(m->compat_props, pc_compat_10_2, pc_compat_10_2_len);
 }
-
-DEFINE_I440FX_MACHINE(10, 2);
 
 static void pc_i440fx_machine_10_1_options(MachineClass *m)
 {
@@ -820,16 +807,12 @@ static void pc_i440fx_machine_10_1_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_10_1, pc_compat_10_1_len);
 }
 
-DEFINE_I440FX_MACHINE(10, 1);
-
 static void pc_i440fx_machine_10_0_options(MachineClass *m)
 {
     pc_i440fx_machine_10_1_options(m);
     compat_props_add(m->compat_props, hw_compat_10_0, hw_compat_10_0_len);
     compat_props_add(m->compat_props, pc_compat_10_0, pc_compat_10_0_len);
 }
-
-DEFINE_I440FX_MACHINE(10, 0);
 
 static void pc_i440fx_machine_9_2_options(MachineClass *m)
 {
@@ -838,16 +821,12 @@ static void pc_i440fx_machine_9_2_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_9_2, pc_compat_9_2_len);
 }
 
-DEFINE_I440FX_MACHINE(9, 2);
-
 static void pc_i440fx_machine_9_1_options(MachineClass *m)
 {
     pc_i440fx_machine_9_2_options(m);
     compat_props_add(m->compat_props, hw_compat_9_1, hw_compat_9_1_len);
     compat_props_add(m->compat_props, pc_compat_9_1, pc_compat_9_1_len);
 }
-
-DEFINE_I440FX_MACHINE(9, 1);
 
 static void pc_i440fx_machine_9_0_options(MachineClass *m)
 {
@@ -861,8 +840,6 @@ static void pc_i440fx_machine_9_0_options(MachineClass *m)
     pcmc->isa_bios_alias = false;
 }
 
-DEFINE_I440FX_MACHINE(9, 0);
-
 static void pc_i440fx_machine_8_2_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
@@ -875,8 +852,6 @@ static void pc_i440fx_machine_8_2_options(MachineClass *m)
     pcmc->default_smbios_ep_type = SMBIOS_ENTRY_POINT_TYPE_64;
 }
 
-DEFINE_I440FX_MACHINE(8, 2);
-
 static void pc_i440fx_machine_8_1_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
@@ -887,8 +862,6 @@ static void pc_i440fx_machine_8_1_options(MachineClass *m)
     compat_props_add(m->compat_props, hw_compat_8_1, hw_compat_8_1_len);
     compat_props_add(m->compat_props, pc_compat_8_1, pc_compat_8_1_len);
 }
-
-DEFINE_I440FX_MACHINE(8, 1);
 
 static void pc_i440fx_machine_8_0_options(MachineClass *m)
 {
@@ -902,8 +875,6 @@ static void pc_i440fx_machine_8_0_options(MachineClass *m)
     pcmc->default_smbios_ep_type = SMBIOS_ENTRY_POINT_TYPE_32;
 }
 
-DEFINE_I440FX_MACHINE(8, 0);
-
 static void pc_i440fx_machine_7_2_options(MachineClass *m)
 {
     pc_i440fx_machine_8_0_options(m);
@@ -911,16 +882,12 @@ static void pc_i440fx_machine_7_2_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_7_2, pc_compat_7_2_len);
 }
 
-DEFINE_I440FX_MACHINE(7, 2)
-
 static void pc_i440fx_machine_7_1_options(MachineClass *m)
 {
     pc_i440fx_machine_7_2_options(m);
     compat_props_add(m->compat_props, hw_compat_7_1, hw_compat_7_1_len);
     compat_props_add(m->compat_props, pc_compat_7_1, pc_compat_7_1_len);
 }
-
-DEFINE_I440FX_MACHINE(7, 1);
 
 static void pc_i440fx_machine_7_0_options(MachineClass *m)
 {
@@ -931,16 +898,12 @@ static void pc_i440fx_machine_7_0_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_7_0, pc_compat_7_0_len);
 }
 
-DEFINE_I440FX_MACHINE(7, 0);
-
 static void pc_i440fx_machine_6_2_options(MachineClass *m)
 {
     pc_i440fx_machine_7_0_options(m);
     compat_props_add(m->compat_props, hw_compat_6_2, hw_compat_6_2_len);
     compat_props_add(m->compat_props, pc_compat_6_2, pc_compat_6_2_len);
 }
-
-DEFINE_I440FX_MACHINE(6, 2);
 
 static void pc_i440fx_machine_6_1_options(MachineClass *m)
 {
@@ -950,8 +913,6 @@ static void pc_i440fx_machine_6_1_options(MachineClass *m)
     m->smp_props.prefer_sockets = true;
 }
 
-DEFINE_I440FX_MACHINE(6, 1);
-
 static void pc_i440fx_machine_6_0_options(MachineClass *m)
 {
     pc_i440fx_machine_6_1_options(m);
@@ -959,16 +920,12 @@ static void pc_i440fx_machine_6_0_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_6_0, pc_compat_6_0_len);
 }
 
-DEFINE_I440FX_MACHINE(6, 0);
-
 static void pc_i440fx_machine_5_2_options(MachineClass *m)
 {
     pc_i440fx_machine_6_0_options(m);
     compat_props_add(m->compat_props, hw_compat_5_2, hw_compat_5_2_len);
     compat_props_add(m->compat_props, pc_compat_5_2, pc_compat_5_2_len);
 }
-
-DEFINE_I440FX_MACHINE(5, 2);
 
 static void pc_i440fx_machine_5_1_options(MachineClass *m)
 {
@@ -981,8 +938,6 @@ static void pc_i440fx_machine_5_1_options(MachineClass *m)
     pcmc->pci_root_uid = 1;
 }
 
-DEFINE_I440FX_MACHINE(5, 1);
-
 static void pc_i440fx_machine_5_0_options(MachineClass *m)
 {
     pc_i440fx_machine_5_1_options(m);
@@ -992,8 +947,6 @@ static void pc_i440fx_machine_5_0_options(MachineClass *m)
     m->auto_enable_numa_with_memdev = false;
 }
 
-DEFINE_I440FX_MACHINE(5, 0);
-
 static void pc_i440fx_machine_4_2_options(MachineClass *m)
 {
     pc_i440fx_machine_5_0_options(m);
@@ -1001,18 +954,6 @@ static void pc_i440fx_machine_4_2_options(MachineClass *m)
     compat_props_add(m->compat_props, pc_compat_4_2, pc_compat_4_2_len);
 }
 
-DEFINE_I440FX_MACHINE(4, 2);
-
-static void pc_i440fx_machine_4_1_options(MachineClass *m)
-{
-    pc_i440fx_machine_4_2_options(m);
-    compat_props_add(m->compat_props, hw_compat_4_1, hw_compat_4_1_len);
-    compat_props_add(m->compat_props, pc_compat_4_1, pc_compat_4_1_len);
-}
-
-DEFINE_I440FX_MACHINE(4, 1);
-
-#ifdef CONFIG_XEN
 static void xenfv_machine_4_2_options(MachineClass *m)
 {
     pc_i440fx_machine_4_2_options(m);
