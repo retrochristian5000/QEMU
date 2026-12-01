@@ -2072,6 +2072,17 @@ scope test; the checked-in configure was synchronized by targeted edits,
 not a complete autoreconf run. Full regeneration and native builds remain
 unverified. GNU M4 is a maintainer-time tool, not a new Python runtime
 dependency.
+CPython uses the canonical host OS to skip 19 Linux kernel UAPI header
+checks and five associated direct feature probes on Apple targets, including
+CAN constants, AF_ALG, PR_SET_VMA_ANON_NAME and the Linux getrandom syscall.
+Linux, Android and other non-Apple systems retain the existing capability
+probes; FreeBSD netlink, NetBSD CAN and portable socket/event headers remain
+independently checked. This also avoids defining Linux UAPI features from
+stray include paths or affirmative cached results on Apple hosts. The
+isolated Autoconf 2.72 header policy test passed for eight simulated targets
+under POSIX sh and Bash. The regenerated header sections match the checked-in
+sections after whitespace normalization. Full autoreconf, native compilation
+and elapsed-time measurements remain outstanding.
 Its bootstrap checks zlib compression/decompression as well as tomllib
 (which requires Python 3.11 or newer for this bundled-runtime check).
 SDK and developer-root admission precede cache reuse, with SDK, deployment
