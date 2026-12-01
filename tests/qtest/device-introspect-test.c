@@ -114,20 +114,32 @@ static bool property_list_has_name(QList *props, const char *name)
     return false;
 }
 
-static void test_one_device(QTestState *qts, const char *type)
+typedef struct IntrospectTiming {
+    gint64 qmp_us;
+    gint64 hmp_us;
+    gint64 max_us;
+    const char *slowest;
+    unsigned int count;
+} IntrospectTiming;
+
+static void test_one_device(QTestState *qts, const char *type,
+                            IntrospectTiming *timing)
 {
     QDict *resp;
     char *help, *escaped;
     GRegex *comma;
+    gint64 start, qmp_done, hmp_done;
 
     if (g_test_verbose() || qtest_verbose("introspect")) {
         g_test_message("Testing device '%s'", type);
     }
 
+    start = g_get_monotonic_time();
     resp = qtest_qmp(qts, "{'execute': 'device-list-properties',"
                           " 'arguments': {'typename': %s}}",
                type);
     qobject_unref(resp);
+    qmp_done = g_get_monotonic_time();
 
     comma = g_regex_new(",", 0, 0, NULL);
     escaped = g_regex_replace_literal(comma, type, -1, 0, ",,", 0, NULL);
@@ -136,6 +148,24 @@ static void test_one_device(QTestState *qts, const char *type)
     help = qtest_hmp(qts, "device_add \"%s,help\"", escaped);
     g_free(help);
     g_free(escaped);
+    hmp_done = g_get_monotonic_time();
+
+    if (timing) {
+        gint64 elapsed = hmp_done - start;
+
+        timing->count++;
+        timing->qmp_us += qmp_done - start;
+        timing->hmp_us += hmp_done - qmp_done;
+        if (elapsed > timing->max_us) {
+            timing->max_us = elapsed;
+            timing->slowest = type;
+        }
+        if (qtest_verbose("introspect")) {
+            g_test_message("%s: QMP %.3f ms, HMP %.3f ms", type,
+                           (qmp_done - start) / 1000.0,
+                           (hmp_done - qmp_done) / 1000.0);
+        }
+    }
 }
 
 static void test_device_intro_settable_only(void)
@@ -1028,7 +1058,7 @@ static void test_device_intro_none(void)
     g_autofree char *qtree_start = qtest_hmp(qts, "info qtree");
     g_autofree char *qtree_end = NULL;
 
-    test_one_device(qts, "nonexistent");
+    test_one_device(qts, "nonexistent", NULL);
 
     /* Make sure that really nothing changed in the trees */
     qom_tree_end = qtest_hmp(qts, "info qom-tree");
@@ -1047,7 +1077,7 @@ static void test_device_intro_abstract(void)
     g_autofree char *qtree_start = qtest_hmp(qts, "info qtree");
     g_autofree char *qtree_end = NULL;
 
-    test_one_device(qts, "device");
+    test_one_device(qts, "device", NULL);
 
     /* Make sure that really nothing changed in the trees */
     qom_tree_end = qtest_hmp(qts, "info qom-tree");
@@ -1063,7 +1093,10 @@ static void test_device_intro_concrete(const void *args)
     QList *types;
     QListEntry *entry;
     const char *type;
+    IntrospectTiming timing = { 0 };
+    gint64 start = g_get_monotonic_time();
     QTestState *qts = qtest_init(args);
+    gint64 started = g_get_monotonic_time();
     g_autofree char *qom_tree_start = qtest_hmp(qts, "info qom-tree");
     g_autofree char *qom_tree_end = NULL;
     g_autofree char *qtree_start = qtest_hmp(qts, "info qtree");
@@ -1075,7 +1108,7 @@ static void test_device_intro_concrete(const void *args)
         type = qdict_get_try_str(qobject_to(QDict, qlist_entry_obj(entry)),
                                  "name");
         g_assert(type);
-        test_one_device(qts, type);
+        test_one_device(qts, type, &timing);
     }
 
     /*
@@ -1089,6 +1122,12 @@ static void test_device_intro_concrete(const void *args)
     qtree_end = qtest_hmp(qts, "info qtree");
     g_assert_cmpstr(qtree_start, ==, qtree_end);
 
+    g_test_message("Introspection: %u devices; startup %.3f ms; "
+                   "QMP %.3f ms; HMP %.3f ms; slowest %s %.3f ms",
+                   timing.count, (started - start) / 1000.0,
+                   timing.qmp_us / 1000.0, timing.hmp_us / 1000.0,
+                   timing.slowest ? timing.slowest : "none",
+                   timing.max_us / 1000.0);
     qobject_unref(types);
     qtest_quit(qts);
 }
