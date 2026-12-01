@@ -520,9 +520,55 @@ static const FeatureTestArgs feature_tests[] = {
     },
 };
 
+static void test_sierraforest_canonical(void)
+{
+    QDict *reply;
+    const QListEntry *entry;
+    unsigned int seen = 0;
+    g_autofree char *path = NULL;
+    QNum *value;
+    int64_t stepping;
+
+    qtest_start("-cpu SierraForest");
+    path = get_cpu0_qom_path();
+    value = qobject_to(QNum, qom_get(path, "stepping"));
+    g_assert_true(qnum_get_try_int(value, &stepping));
+    g_assert_cmpint(stepping, ==, 3);
+    qobject_unref(value);
+
+    reply = qmp("{'execute':'query-cpu-definitions'}");
+    QLIST_FOREACH_ENTRY(qdict_get_qlist(reply, "return"), entry) {
+        QDict *cpu = qobject_to(QDict, qlist_entry_obj(entry));
+        const char *name = qdict_get_str(cpu, "name");
+
+        g_assert_false(g_str_has_prefix(name, "SierraForest-v"));
+        if (!strcmp(name, "SierraForest")) {
+            seen++;
+            g_assert_false(qdict_haskey(cpu, "alias-of"));
+        }
+    }
+    g_assert_cmpuint(seen, ==, 1);
+    qobject_unref(reply);
+
+    reply = qmp("{'execute':'qom-list-types'}");
+    QLIST_FOREACH_ENTRY(qdict_get_qlist(reply, "return"), entry) {
+        QDict *type = qobject_to(QDict, qlist_entry_obj(entry));
+
+        g_assert_false(g_str_has_prefix(qdict_get_str(type, "name"),
+                                       "SierraForest-v"));
+    }
+    qobject_unref(reply);
+    qtest_end();
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+
+    if (qtest_has_cpu_model("SierraForest")) {
+        g_test_add_func("/x86/cpuid/sierraforest/canonical",
+                        test_sierraforest_canonical);
+    }
 
     g_test_add_func("/x86/cpuid/parsing-plus-minus/subprocess",
                     test_plus_minus_subprocess);
