@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 import sys
 
 
@@ -59,7 +60,75 @@ def fingerprint(cross_prefix, hostcc):
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
+def build_signature(source, config, mode, make, cross_prefix, hostcc,
+                    build_root, output_dir):
+    """Cache only clean Git checkouts with known firmware build inputs."""
+    source = Path(source).resolve()
+    if not (source / '.git').exists():
+        return ''
+    git_env = {key: value for key, value in os.environ.items()
+               if not key.startswith('GIT_')}
+
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(source), *args],
+                                       env=git_env, stderr=subprocess.DEVNULL)
+
+    if Path(os.fsdecode(git('rev-parse', '--show-toplevel')).strip()).resolve() != source:
+        return ''
+    if git('status', '--porcelain', '--untracked-files=all',
+           '--ignore-submodules=none'):
+        return ''
+
+    roms = Path(__file__).resolve().parent
+    root = roms.parent
+    inputs = [Path(config), roms / 'Makefile', Path(__file__),
+              root / 'scripts/meson-build-seabios.bash']
+    if mode == 'bios':
+        inputs.extend(roms.glob('config.seabios-*'))
+        inputs.extend(p for p in (roms / 'ide-optionrom').rglob('*')
+                      if p.is_file())
+    elif mode == 'vgabios':
+        inputs.extend(roms.glob('config.vga-*'))
+    elif mode == 'grub':
+        inputs.append(roms / 'config.seabios-grub')
+    else:
+        return ''
+
+    # Keep the source checkout clean: local edits use the normal Make path.
+    # Environment overrides can change flags, tools and firmware layout.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ('SHLVL', '_', 'PWD', 'OLDPWD',
+                        'WHP_SEABIOS_FORCE_REBUILD')}
+    auxiliary = {}
+    for tool in (make, 'python3', 'bash', 'nasm', 'iasl'):
+        selected = shutil.which(tool)
+        auxiliary[tool] = identify_file(Path(selected)) if selected else None
+
+    data = {
+        'source': str(source),
+        'revision': git('rev-parse', '--verify', 'HEAD').decode().strip(),
+        'version_file': ((source / '.version').read_bytes().hex()
+                         if (source / '.version').is_file() else None),
+        'mode': mode,
+        'build_root': str(Path(build_root).resolve()),
+        'output_dir': str(Path(output_dir).resolve()),
+        'files': {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in sorted(set(inputs))},
+        'toolchain': fingerprint(cross_prefix, hostcc),
+        'auxiliary_tools': auxiliary,
+        'environment': env,
+    }
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
+    if len(sys.argv) == 10 and sys.argv[1] == '--build-signature':
+        try:
+            print(build_signature(*sys.argv[2:]))
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            # An unverifiable input is a cache miss, not a build failure.
+            print('')
+    elif len(sys.argv) == 3:
+        print(fingerprint(sys.argv[1], sys.argv[2]))
+    else:
         sys.exit('usage: seabios-toolchain-id.py CROSS_PREFIX HOSTCC')
-    print(fingerprint(sys.argv[1], sys.argv[2]))
