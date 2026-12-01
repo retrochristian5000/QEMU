@@ -98,6 +98,25 @@ as the default for a POSIX host-tool runtime, run::
 
   BOOTSTRAP_PYTHON=1 WHP_PYTHON_ALLOCATOR=mimalloc ./build.sh
 
+The Python bootstrap group in menuconfig exposes the allocator, macOS
+executable ABI, test-module inclusion and two independent worker counts.
+``WHP_PYTHON_JOBS=auto`` uses one native compilation worker when JOBS is
+unset or one, otherwise at most two. ``WHP_PYTHON_COMPILEALL_JOBS=auto``
+follows the selected Python job count. Explicit positive integers override
+these defaults; zero (unlimited workers) is not accepted. The POSIX install
+stage is serial except for the explicitly bounded bytecode workers. For a
+low-resource bootstrap, for example::
+
+  BOOTSTRAP_PYTHON=1 WHP_PYTHON_JOBS=1 WHP_PYTHON_COMPILEALL_JOBS=1 ./build.sh
+
+The early launcher reads these menu values before selecting managed Python;
+explicit environment settings take precedence. Changing worker counts alone
+does not invalidate a usable interpreter. ``WHP_PYTHON_TEST_MODULES=auto``
+keeps the existing Darwin/other-host policy. These controls affect the
+managed bootstrap, not arbitrary Python programs or QEMU's test workers.
+Explicit job limits are currently supported only by the POSIX bootstrap;
+Windows PCbuild retains its own policy.
+
 The profile is part of the Python bootstrap cache identity and does not
 change the system Python, the guest ABI, or QEMU's own allocator. Set
 ``WHP_PYTHON_ALLOCATOR=default`` to restore CPython's ordinary build
