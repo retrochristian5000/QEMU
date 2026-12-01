@@ -2445,13 +2445,16 @@ static void pnv_xive2_realize(DeviceState *dev, Error **errp)
     Error *local_err = NULL;
     int i;
 
+    if (!xive->chip) {
+        error_setg(errp, "PowerNV XIVE2 requires a chip link");
+        return;
+    }
+
     pxc->parent_realize(dev, &local_err);
     if (local_err) {
         error_propagate(errp, local_err);
         return;
     }
-
-    assert(xive->chip);
 
     /*
      * The XiveSource and Xive2EndSource objects are realized with the
