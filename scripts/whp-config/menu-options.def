@@ -31,6 +31,11 @@ NATIVE_LLVM_TSAN_OBJC|Host features|LLVM TSan Objective-C interception (macOS)|b
 NATIVE_LLVM_TSAN_OBJCXX|Host features|LLVM TSan Objective-C++ interception (macOS)|bool|n||Native LLVM bootstrap
 NATIVE_LLVM_TSAN_LIBFFI|Host features|LLVM TSan libffi interception (macOS)|bool|n||Native LLVM bootstrap
 BOOTSTRAP_PYTHON|Host features|Bootstrap/use WHP Python|choice|auto|auto,y,n|
+WHP_PYTHON_JOBS|Host features|Python native compile jobs (auto or positive integer)|string|auto||Python bootstrap
+WHP_PYTHON_COMPILEALL_JOBS|Host features|Python bytecode workers (auto or positive integer)|string|auto||Python bootstrap
+WHP_PYTHON_TEST_MODULES|Host features|Build CPython test modules|choice|auto|auto,y,n|Python bootstrap
+WHP_PYTHON_ALLOCATOR|Host features|Managed Python allocator|choice|default|default,mimalloc|Python bootstrap
+WHP_PYTHON_DARWIN_ARCH|Host features|Managed Python executable ABI (macOS)|choice|native|native,arm64,arm64e|Python bootstrap
 BOOTSTRAP_BASH|Host features|Bootstrap/use WHP Bash|choice|auto|auto,y,n|
 BOOTSTRAP_AUTOMAKE|Host features|Bootstrap/use WHP Automake|choice|auto|auto,y,n|
 BOOTSTRAP_AUTOCONF|Host features|Bootstrap/use WHP Autoconf|choice|auto|auto,y,n|
