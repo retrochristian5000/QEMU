@@ -656,6 +656,70 @@ static void test_program_test_pins(void)
     }
 }
 
+static void test_program_interrupts(void)
+{
+    static const uint8_t rom[INTEL_8741_PROGRAM_SIZE] = {
+        0x05, 0x25, 0x00, /* EN I; EN TCNTI; NOP */
+        0x22, 0x97, 0x85, 0x93, /* write ISR: IN DBB; CLR C/F0; RETR */
+        0x93,             /* timer ISR: RETR */
+        [0x20] = 0x00, 0x35, 0x15, /* NOP; DIS TCNTI; DIS I */
+    };
+    Intel8741Core core;
+    Intel8741Program cpu;
+
+    intel_8741_core_reset(&core);
+    intel_8741_program_reset(&cpu);
+    g_assert_false(cpu.write_irq_enabled);
+    g_assert_false(cpu.timer_irq_enabled);
+    for (unsigned int i = 0; i < 2; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    cpu.pc = 0x20;
+    cpu.psw = INTEL_8741_PSW_C | INTEL_8741_PSW_BS;
+    intel_8741_mcu_set_f0(&core, true);
+    cpu.timer_mode = INTEL_8741_TIMER_RUNNING;
+    cpu.timer = 0xff;
+    cpu.timer_prescaler = 31;
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_true(cpu.timer_irq_pending);
+    g_assert_true(cpu.timer_flag);
+    g_assert_true(intel_8741_host_write(&core, 0x5a, true));
+    /* Host write wins; timer remains pending throughout the write ISR. */
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.pc, ==, 3);
+    g_assert_true(cpu.irq_active);
+    g_assert_cmpuint(cpu.cycles, ==, 5);
+    for (unsigned int i = 0; i < 4; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    g_assert_cmphex(cpu.pc, ==, 0x21);
+    g_assert_cmphex(cpu.acc, ==, 0x5a);
+    g_assert_cmphex(intel_8741_program_psw(&cpu, &core), ==, 0xb8);
+    g_assert_false(cpu.irq_active);
+    g_assert_true(cpu.timer_irq_pending);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.pc, ==, 7);
+    g_assert_false(cpu.timer_irq_pending);
+    g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                    ==, INTEL_8741_STEP_OK);
+    g_assert_cmphex(cpu.pc, ==, 0x21);
+    for (unsigned int i = 0; i < 2; i++) {
+        g_assert_cmpint(intel_8741_program_step(&cpu, &core, rom, sizeof(rom)),
+                        ==, INTEL_8741_STEP_OK);
+    }
+    g_assert_false(cpu.timer_irq_enabled);
+    g_assert_false(cpu.write_irq_enabled);
+    g_assert_true(cpu.timer_flag);
+    intel_8741_program_reset(&cpu);
+    g_assert_false(cpu.irq_active);
+    g_assert_false(cpu.timer_irq_pending);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -675,5 +739,6 @@ int main(int argc, char **argv)
     g_test_add_func("/intel-8741/program-cycles", test_program_cycles);
     g_test_add_func("/intel-8741/program-timer", test_program_timer);
     g_test_add_func("/intel-8741/program-counter", test_program_counter);
+    g_test_add_func("/intel-8741/program-interrupts", test_program_interrupts);
     return g_test_run();
 }
