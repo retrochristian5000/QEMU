@@ -6180,6 +6180,12 @@ GTK-port gtk-3-24; main remains independent. Native macOS opt-in::
 
   BOOTSTRAP_GLIB=1 BOOTSTRAP_GTK=1 MACOS_ENABLE_GTK=1 ./build.sh
 
+Both managed consumer options accept ``auto`` (default remains ``n``).
+On macOS, auto builds the consumer only when its QEMU feature is explicitly
+enabled and GLib resolved to the private provider, including GLib's auto
+fallback. Otherwise normal Meson discovery applies. Auto does not force
+an optional QEMU feature or silently ignore a failed managed build.
+
 GTK Quartz is built after private GLib validation. Installed Cairo, Pango,
 GdkPixbuf, ATK, libepoxy and other prerequisites must be compatible; this
 lane does not fetch fallback libraries. The runtime probe rejects foreign
