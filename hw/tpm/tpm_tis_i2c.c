@@ -501,15 +501,18 @@ static void tpm_tis_i2c_realizefn(DeviceState *dev, Error **errp)
         return;
     }
 
-    /*
-     * Get the backend pointer. It is not initialized properly during
-     * device_class_set_props
-     */
-    s->be_driver = qemu_find_tpm_be("tpm0");
-
+    /* Preserve the explicitly selected backend. */
     if (!s->be_driver) {
-        error_setg(errp, "'tpmdev' property is required");
-        return;
+        TPMBackend *be = qemu_find_tpm_be("tpm0");
+
+        if (!be) {
+            error_setg(errp, "'tpmdev' property is required");
+            return;
+        }
+        if (tpm_backend_init(be, TPM_IF(dev), errp) < 0) {
+            return;
+        }
+        s->be_driver = be;
     }
 }
 
