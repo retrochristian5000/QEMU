@@ -951,22 +951,24 @@ static void test_att_keyboard_explicit_controller(void)
         "-device intel-8041,id=upi -device att-kbd301,id=kbd,io=off",
         "-device intel-8041,id=upi -device att-kbd302,id=kbd,io=off",
     };
-    QTestState *qts = qtest_init(common_args);
-    QList *types = device_type_list(qts, false);
-    bool supported = type_list_find(types, "att-kbd302") != NULL;
+    gint64 discovery_start = g_get_monotonic_time();
+    gint64 discovery_us, startup_us = 0, checks_us = 0, shutdown_us = 0;
+    QTestState *qts;
 
-    qobject_unref(types);
-    qtest_quit(qts);
-    if (!supported) {
+    if (!qtest_has_device("att-kbd302")) {
         g_test_skip("AT&T keyboards are not built for this target");
         return;
     }
 
+    discovery_us = g_get_monotonic_time() - discovery_start;
     for (unsigned int i = 0; i < ARRAY_SIZE(args); i++) {
         g_autofree char *cmd = g_strdup_printf("%s %s", common_args, args[i]);
         QDict *reply;
+        gint64 start = g_get_monotonic_time();
+        gint64 started, checked;
 
         qts = qtest_init(cmd);
+        started = g_get_monotonic_time();
         g_assert_true(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
                                         "realized"));
         g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/kbd",
@@ -1000,8 +1002,18 @@ static void test_att_keyboard_explicit_controller(void)
             g_assert_false(qtest_qom_get_bool(qts, "/machine/peripheral/other",
                                              "keyboard-attached"));
         }
+        checked = g_get_monotonic_time();
         qtest_quit(qts);
+        startup_us += started - start;
+        checks_us += checked - started;
+        shutdown_us += g_get_monotonic_time() - checked;
     }
+
+    g_test_message("Explicit controllers: %zu cases; discovery %.3f ms; "
+                   "startup %.3f ms; checks %.3f ms; shutdown %.3f ms",
+                   ARRAY_SIZE(args), discovery_us / 1000.0,
+                   startup_us / 1000.0, checks_us / 1000.0,
+                   shutdown_us / 1000.0);
 }
 
 /*
