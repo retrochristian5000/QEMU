@@ -1970,12 +1970,18 @@ void helper_lcall_protected(CPUX86State *env, int new_cs, target_ulong new_eip,
 void helper_iret_real(CPUX86State *env, int shift)
 {
     uint32_t new_cs, new_eip, new_eflags;
+    bool vm86 = env->eflags & VM_MASK;
+    bool virtual_if = vm86 && (env->eflags & IOPL_MASK) != IOPL_MASK;
     int eflags_mask;
     StackAccess sa;
 
+    if (virtual_if && !vme_iret_allowed(env->cr[4], shift != 0)) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    }
+
     sa.env = env;
     sa.ra = GETPC();
-    sa.mmu_index = x86_mmu_index_pl(env, 0);
+    sa.mmu_index = x86_mmu_index_pl(env, vm86 ? 3 : 0);
     sa.sp_mask = get_sp_mask(env->segs[R_SS].flags);
     sa.sp = env->regs[R_ESP];
     sa.ss_base = env->segs[R_SS].base;
@@ -1991,18 +1997,29 @@ void helper_iret_real(CPUX86State *env, int shift)
         new_cs = popw(&sa);
         new_eflags = popw(&sa);
     }
+    if (virtual_if) {
+        uint32_t value;
+
+        if (!vme_flags_restore(env->eflags, new_eflags, &value)) {
+            raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+        }
+        new_eflags = value;
+    }
+
     SET_ESP(sa.sp, sa.sp_mask);
     env->segs[R_CS].selector = new_cs;
     env->segs[R_CS].base = (new_cs << 4);
     env->eip = new_eip;
-    if (env->eflags & VM_MASK) {
+    if (virtual_if) {
+        eflags_mask = TF_MASK | NT_MASK | VIF_MASK;
+    } else if (vm86) {
         eflags_mask = TF_MASK | AC_MASK | ID_MASK | IF_MASK | RF_MASK |
             NT_MASK;
     } else {
         eflags_mask = TF_MASK | AC_MASK | ID_MASK | IF_MASK | IOPL_MASK |
             RF_MASK | NT_MASK;
     }
-    if (shift == 0) {
+    if (shift == 0 && !virtual_if) {
         eflags_mask &= 0xffff;
     }
     cpu_load_eflags(env, new_eflags, eflags_mask);
