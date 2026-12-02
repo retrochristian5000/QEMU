@@ -40,7 +40,8 @@ typedef struct PITChannelState {
     uint8_t write_latch;
     uint8_t rw_mode;
     uint8_t mode; /* Raw control-word mode bits for status read-back. */
-    uint8_t bcd; /* not supported */
+    uint8_t bcd; /* Programmed control-word bit. */
+    bool bcd_active; /* Loaded count uses packed decimal. */
     uint8_t gate; /* timer start */
     int64_t count_load_time;
     int64_t gate_stop_time;
@@ -77,6 +78,7 @@ static inline uint8_t pit_effective_mode(const PITChannelState *s)
     return s->mode >= 6 ? s->mode - 4 : s->mode;
 }
 
+unsigned pit_bcd_decode(unsigned raw);
 int pit_get_count_at(PITChannelState *s, int64_t current_time, bool is_8253);
 int pit_get_out(PITChannelState *s, int64_t current_time);
 void pit_get_irq_timing(PITChannelState *s, int64_t current_time,
