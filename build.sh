@@ -548,6 +548,8 @@ WHP_PYTHON_READLINE="${WHP_PYTHON_READLINE-$(whp_config_python_setting WHP_PYTHO
 export WHP_PYTHON_READLINE
 WHP_PYTHON_DBM="${WHP_PYTHON_DBM-$(whp_config_python_setting WHP_PYTHON_DBM || printf 'auto\n')}"
 export WHP_PYTHON_DBM
+WHP_PYTHON_ZSTD="${WHP_PYTHON_ZSTD-$(whp_config_python_setting WHP_PYTHON_ZSTD || printf 'auto\n')}"
+export WHP_PYTHON_ZSTD
 WHP_PYTHON_HOMEBREW_MPDEC="${WHP_PYTHON_HOMEBREW_MPDEC-$(whp_config_python_setting WHP_PYTHON_HOMEBREW_MPDEC || printf 'n\n')}"
 export WHP_PYTHON_HOMEBREW_MPDEC
 
