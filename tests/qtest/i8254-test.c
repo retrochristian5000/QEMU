@@ -496,6 +496,61 @@ static void test_pc_periodic_cadence(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static uint16_t read_channel2_count(QTestState *s)
+{
+    uint16_t count;
+
+    qtest_outb(s, PIT_CONTROL, 0x80);
+    count = qtest_inb(s, 0x42);
+    count |= (uint16_t)qtest_inb(s, 0x42) << 8;
+    return count;
+}
+
+static void test_level_gate(gconstpointer opaque)
+{
+    unsigned mode = GPOINTER_TO_UINT(opaque);
+    bool strobe = mode == 4;
+    QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
+
+    /* A count loaded with GATE low must not run. */
+    qtest_outb(s, 0x61, 0);
+    qtest_outb(s, PIT_CONTROL, 0xb0 | (mode << 1));
+    qtest_outb(s, 0x42, 5);
+    qtest_outb(s, 0x42, 0);
+    qtest_clock_step(s, 100000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 5);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, strobe);
+
+    qtest_outb(s, 0x61, 1);
+    qtest_clock_step(s, 2000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 3);
+    qtest_outb(s, 0x61, 0);
+    qtest_clock_step(s, 100000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 3);
+    g_assert_cmpint(!!(read_status(s, 2) & PIT_OUT), ==, strobe);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, strobe);
+
+    qtest_outb(s, 0x61, 1);
+    qtest_clock_step(s, 2000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 1);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, strobe);
+    qtest_clock_step(s, 1000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 0);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, !strobe);
+    qtest_clock_step(s, 1000);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, true);
+
+    /* Reprogramming a paused channel must discard the old pause. */
+    qtest_outb(s, 0x61, 0);
+    qtest_outb(s, PIT_CONTROL, 0xb6);
+    qtest_outb(s, 0x42, 6);
+    qtest_outb(s, 0x42, 0);
+    qtest_outb(s, 0x61, 1);
+    qtest_clock_step(s, 3000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x20, ==, 0);
+    qtest_quit(s);
+}
+
 static void test_reset_latches(void)
 {
     QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
@@ -529,6 +584,10 @@ int main(int argc, char **argv)
     qtest_add_func("/i8254/reset/latches", test_reset_latches);
     qtest_add_func("/i8254/mode3/constant-output", test_constant_periodic_output);
     qtest_add_func("/i8254/mode4/strobe", test_mode4_strobe);
+    qtest_add_data_func("/i8254/mode0/gate", GUINT_TO_POINTER(0),
+                        test_level_gate);
+    qtest_add_data_func("/i8254/mode4/gate", GUINT_TO_POINTER(4),
+                        test_level_gate);
     qtest_add_data_func("/i8254/speaker/compat", GINT_TO_POINTER(0),
                         test_pcspk_port61);
     qtest_add_data_func("/i8254/speaker/chipset", GINT_TO_POINTER(1),
