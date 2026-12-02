@@ -279,7 +279,7 @@ OPTIONS = (
            'choice', 'toolchain', ('toolchain', 'lld', 'gnu')),
     Option('BUILD_SEABIOS_GRUB', 'Firmware', 'Build GRUB-loadable SeaBIOS', 'bool', 'n'),
     Option('BUILD_SEABIOS_HYBRID_ISO', 'Firmware', 'Build hybrid x86 UEFI SeaBIOS ISO', 'bool', 'n'),
-    Option('BOOTSTRAP_I386_TOOLCHAIN', 'Firmware', 'Bootstrap i386 LLVM toolchain', 'choice', 'auto', ('auto', 'y', 'n')),
+    Option('BOOTSTRAP_I386_TOOLCHAIN', 'Firmware', 'SeaBIOS LLVM bootstrap (auto uses GNU)', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_WIN9X_TOOLCHAIN', 'Windows 9x cross-tools', 'Bootstrap i386-pc-win9x LLVM toolchain', 'bool', 'n'),
     Option('PREFIX', 'Build behavior', 'Install prefix', 'string', 'auto'),
     Option('WHP_INCREMENTAL_BUILD', 'Build behavior', 'Incremental builds', 'bool', 'y'),

@@ -42,15 +42,19 @@ powerpc_cross_prefix := $(call find-cross-prefix,powerpc)
 x86_64_cross_prefix := $(call find-cross-prefix,x86_64)
 riscv32_cross_prefix := $(call find-cross-prefix,riscv32)
 riscv64_cross_prefix := $(call find-cross-prefix,riscv64)
-# Prefer the bare-metal i386 suite for direct Make invocations as well as
-# the WHP bootstrap. A partial suite must not hide a complete one later
-# on PATH. Keep explicit prefixes (including an empty native prefix).
+# Prefer a verified GNU ELF suite for direct Make and managed builds.
+# Keep explicit prefixes (including an empty native prefix) as overrides.
 seabios_tools := gcc cpp as ld objcopy objdump strip
 seabios_complete_prefix = $(if $(shell for tool in $(seabios_tools); do \
     tool_path=$$(command -v "$(1)$$tool") && test -x "$$tool_path" || exit 1; \
     done; printf yes),$(1))
 ifeq ($(origin SEABIOS_CROSS_PREFIX),undefined)
-SEABIOS_CROSS_PREFIX := $(or $(firstword $(foreach cc,$(wildcard $(addsuffix /i386-none-elf-gcc,$(path))),$(call seabios_complete_prefix,$(patsubst %gcc,%,$(cc))))),$(x86_64_cross_prefix))
+SEABIOS_CROSS_PREFIX := $(shell bash "$(dir $(lastword $(MAKEFILE_LIST)))../scripts/whp-build/find-seabios-gnu.bash" 2>/dev/null)
+ifeq ($(SEABIOS_CROSS_PREFIX),)
+ifneq ($(filter bios vgabios seavgabios% seabios-% build-seabios-config-% ide-option-rom,$(MAKECMDGOALS)),)
+$(error No GNU ELF32/i386 toolchain found; install GCC/binutils or set SEABIOS_CROSS_PREFIX)
+endif
+endif
 endif
 SEABIOS_SOURCE_DIR ?= $(abspath seabios)
 SEABIOS_HOSTCC ?= cc
@@ -242,7 +246,7 @@ endif
 seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
     EXTRAVERSION="$(FIRMWARE_EXTRAVERSION)" \
     CROSS_PREFIX="$(SEABIOS_BUILD_CROSS_PREFIX)" \
-    CC="$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,cc)" HOSTCC="$(SEABIOS_HOSTCC)" \
+    CC="$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" HOSTCC="$(SEABIOS_HOSTCC)" \
     "CPP=$(SEABIOS_BUILD_CROSS_PREFIX)cpp" \
     AS="$(SEABIOS_BUILD_CROSS_PREFIX)as" LD="$(SEABIOS_BUILD_LD)" \
     OBJCOPY="$(SEABIOS_BUILD_CROSS_PREFIX)objcopy" \
@@ -267,7 +271,7 @@ build-seabios-config-%: config.%
 		if printf '%s\n' \
 			"$$source_dir $$revision" \
 			"cross_prefix=$(SEABIOS_BUILD_CROSS_PREFIX)" \
-			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,cc)" \
+			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" \
 			"host_cc=$(SEABIOS_HOSTCC)" \
 			"toolchain_id=$$toolchain_id" \
 			"extra_version=$(FIRMWARE_EXTRAVERSION)" \
@@ -294,7 +298,7 @@ build-seabios-config-%: config.%
 		printf '%s\n' \
 			"$$source_dir $$revision" \
 			"cross_prefix=$(SEABIOS_BUILD_CROSS_PREFIX)" \
-			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,cc)" \
+			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" \
 			"host_cc=$(SEABIOS_HOSTCC)" \
 			"toolchain_id=$$toolchain_id" \
 			"extra_version=$(FIRMWARE_EXTRAVERSION)" \

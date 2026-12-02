@@ -33,6 +33,9 @@ class SeaBiosConfigTests(unittest.TestCase):
         self.assertEqual(bootstrap.kind, 'choice')
         self.assertEqual(bootstrap.default, 'auto')
         self.assertEqual(bootstrap.choices, ('auto', 'y', 'n'))
+        self.assertIn('auto uses GNU', bootstrap.label)
+        prepare = (ROOT / 'scripts/whp-build/prepare-sources.bash').read_text()
+        self.assertIn('auto) BOOTSTRAP_I386_TOOLCHAIN=0 ;;', prepare)
 
     def test_firmware_assembler_and_linker_menu(self):
         mod = load_module()
@@ -556,7 +559,13 @@ class SeaBiosConfigTests(unittest.TestCase):
             def install(directory, prefix, names):
                 for name in names:
                     path = directory / (prefix + name)
-                    path.write_text('#!/bin/sh\nexit 0\n')
+                    # Simulate the compiler identity and ELF probe, not a real ROM.
+                    path.write_text('#!/bin/sh\n'
+                                    'case "$*" in\n'
+                                    '  --version) echo GNU tool ;;\n'
+                                    '  *-dM*) printf "#define __GNUC__ 14\\n#define __i386__ 1\\n" ;;\n'
+                                    '  -f*) echo elf32-i386 ;;\n'
+                                    'esac\nexit 0\n')
                     path.chmod(0o755)
 
             install(partial, 'i386-none-elf-', ('gcc',))

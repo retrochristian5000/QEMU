@@ -47,7 +47,7 @@ esac
 
 case "$BOOTSTRAP_I386_TOOLCHAIN" in
     auto)
-        [[ -n "${SEABIOS_CROSS_COMPILE:-}" ]] && BOOTSTRAP_I386_TOOLCHAIN=0 || BOOTSTRAP_I386_TOOLCHAIN=1
+        BOOTSTRAP_I386_TOOLCHAIN=0
         ;;
     0|1) ;;
     *) printf 'error: BOOTSTRAP_I386_TOOLCHAIN must be auto, 0, or 1\n' >&2; exit 1 ;;
@@ -83,11 +83,14 @@ if [[ "$BOOTSTRAP_I386_TOOLCHAIN" == 1 ]]; then
     fi
 
     SEABIOS_CROSS_COMPILE="$I386_TOOLCHAIN_DIR/bin/i386-none-elf-"
+elif [[ -z "${SEABIOS_CROSS_COMPILE:-}" ]]; then
+    SEABIOS_CROSS_COMPILE="$(bash "$SOURCE_DIR/scripts/whp-build/find-seabios-gnu.bash")"
 fi
+printf 'SeaBIOS firmware toolchain: %s\n' "$SEABIOS_CROSS_COMPILE" >&2
 
-: "${SEABIOS_CROSS_COMPILE:?SeaBIOS needs SEABIOS_CROSS_COMPILE or BOOTSTRAP_I386_TOOLCHAIN=1}"
+: "${SEABIOS_CROSS_COMPILE:?SeaBIOS needs a GNU ELF suite or explicit LLVM bootstrap}"
 for tool in gcc cpp as ld objcopy objdump strip; do
-    [[ -x "${SEABIOS_CROSS_COMPILE}${tool}" ]] || {
+    tool_path="$(command -v "${SEABIOS_CROSS_COMPILE}${tool}")" && [[ -x "$tool_path" ]] || {
         printf 'error: SeaBIOS cross tool is missing: %s%s\n' "$SEABIOS_CROSS_COMPILE" "$tool" >&2
         exit 1
     }

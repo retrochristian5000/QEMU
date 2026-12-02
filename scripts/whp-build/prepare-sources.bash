@@ -60,7 +60,8 @@ whp_prepare_sources()
     # the shipped ROM when preparing a selected SeaBIOS build fails.
     if [[ "$BUILD_SEABIOS" == 1 &&
           ( "${BIOS_IRQ_ASM:-gas}" != gas ||
-            "${SEABIOS_LINKER:-toolchain}" != toolchain ) ]]; then
+            "${SEABIOS_LINKER:-toolchain}" != toolchain ||
+            "$i386_bootstrap_mode" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ) ]]; then
         seabios_auto=0
     fi
 
@@ -109,13 +110,7 @@ whp_prepare_sources()
 
     if [[ "$BUILD_SEABIOS" == 1 ]]; then
         case "$i386_bootstrap_mode" in
-            auto)
-                if [[ -n "${SEABIOS_CROSS_COMPILE:-}" ]]; then
-                    BOOTSTRAP_I386_TOOLCHAIN=0
-                else
-                    BOOTSTRAP_I386_TOOLCHAIN=1
-                fi
-                ;;
+            auto) BOOTSTRAP_I386_TOOLCHAIN=0 ;;
             0|1) BOOTSTRAP_I386_TOOLCHAIN="$i386_bootstrap_mode" ;;
             *)
                 printf 'error: BOOTSTRAP_I386_TOOLCHAIN must be auto, 0, or 1\n' >&2
