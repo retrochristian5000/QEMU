@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Resolve only optional POSIX host-tool features; keep PCbuild unchanged.
+whp_python_optional_policy()
+{
+    python_readline=${WHP_PYTHON_READLINE:-auto}
+    python_dbm=${WHP_PYTHON_DBM:-auto}
+    case "$python_readline" in
+        auto)
+            if [ "$build_mode" != posix ] ||
+               [ -n "${WHP_PYTHON_READLINE_PREFIX:-}${LIBREADLINE_CFLAGS:-}${LIBREADLINE_LIBS:-}${LIBEDIT_CFLAGS:-}${LIBEDIT_LIBS:-}" ]; then
+                python_readline=default
+            else
+                python_readline=no
+            fi ;;
+        default|readline|editline|no) ;;
+        *) fail 'WHP_PYTHON_READLINE must be auto, default, readline, editline, or no' ;;
+    esac
+    case "$python_dbm" in
+        auto)
+            if [ "$build_mode" != posix ] || [ -n "${GDBM_CFLAGS:-}${GDBM_LIBS:-}" ]; then
+                python_dbm=default
+            else
+                python_dbm=no
+            fi ;;
+        default|no) ;;
+        *) fail 'WHP_PYTHON_DBM must be auto, default, or no' ;;
+    esac
+    if [ "$build_mode" != posix ] && [ "$python_dbm" != default ]; then
+        fail 'WHP_PYTHON_DBM=no requires the POSIX Python bootstrap'
+    fi
+}

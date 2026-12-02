@@ -131,11 +131,24 @@ grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
 grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=11' "$marker"
 grep -Fxq "PYTHON_DARWIN_ARCH=${WHP_PYTHON_DARWIN_ARCH:-native}" "$marker"
 grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
-if [[ -n "${WHP_PYTHON_READLINE_PREFIX:-}" ]]; then
-    grep -Fxq "PYTHON_READLINE=readline" "$marker"
-else
-    grep -Fxq "PYTHON_READLINE=${WHP_PYTHON_READLINE:-default}" "$marker"
-fi
+# Verify the effective policy, not the raw auto setting.
+(
+    build_mode=posix
+    fail() { printf '%s\n' "$*" >&2; exit 1; }
+    . scripts/whp-build/python-optional.sh
+    whp_python_optional_policy
+    if [[ -n "${WHP_PYTHON_READLINE_PREFIX:-}" ]]; then
+        python_readline=readline
+    fi
+    grep -Fxq "PYTHON_READLINE=$python_readline" "$marker"
+    if [[ "$python_readline" == no ]]; then
+        "$python_path" -I -c 'import importlib.util; assert importlib.util.find_spec("readline") is None'
+    fi
+    if [[ "$python_dbm" == no ]]; then
+        grep -Fxq 'PYTHON_DBM=no' "$marker"
+        "$python_path" -I -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))'
+    fi
+)
 if [[ "${WHP_PYTHON_ALLOCATOR:-default}" == mimalloc ]]; then
     PYTHONMALLOC=malloc "$python_path" -I -c 'import sys; sys._debugmallocstats()' \
         2>"$cache_root.allocator-stats"

@@ -46,6 +46,11 @@ C
 whp_python_homebrew_prepare()
 {
     [ "$host_kernel" = Darwin ] || return 0
+    case "${WHP_PYTHON_HOMEBREW_MPDEC:-0}" in
+        0|n) python_brew_mpdec_enabled=0 ;;
+        1|y) python_brew_mpdec_enabled=1 ;;
+        *) fail 'WHP_PYTHON_HOMEBREW_MPDEC must be 0 or 1' ;;
+    esac
     case "${WHP_MACOS_DEPENDENCY_PROVIDER:-auto}" in
         system|macports) return 0 ;;
         auto|homebrew) ;;
@@ -93,6 +98,9 @@ whp_python_homebrew_prepare()
         PKG_CONFIG_PATH_FOR_BUILD=$python_brew_pcpath
         export PKG_CONFIG_PATH_FOR_BUILD
     fi
+    # Opt in to probing/pinning an unlinked mpdecimal keg. Normal CPython
+    # pkg-config and linker discovery remains available without this step.
+    [ "$python_brew_mpdec_enabled" = 1 ] || return 0
     # The installed mpdecimal keg may not be linked into the shared prefix.
     # Explicit flags always win, including an explicitly empty pair.
     if [ "${LIBMPDEC_CFLAGS+x}${LIBMPDEC_LIBS+x}" = '' ]; then

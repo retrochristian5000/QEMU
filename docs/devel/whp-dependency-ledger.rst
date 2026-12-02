@@ -2118,10 +2118,20 @@ libraries to be installed. This is input identity, not a content hash of
 system libraries or pkg-config metadata; in-place provider upgrades may
 still require a rebuild.
 
-Python line editing is optional. Schema 11 records the selected
-``WHP_PYTHON_READLINE`` backend (default, readline, editline, no) and
-``WHP_PYTHON_READLINE_PREFIX``. The default preserves CPython's native
-discovery; explicit selections must pass a runtime backend check.
+Python line editing is optional. Schema 11 records the effective
+``WHP_PYTHON_READLINE`` backend (auto, default, readline, editline, no) and
+``WHP_PYTHON_READLINE_PREFIX``. Auto disables line editing in POSIX host-tool
+builds unless explicit provider flags or a prefix are supplied; default
+preserves CPython's native discovery. Explicit selections must pass a
+runtime backend check. Existing saved default selections remain valid.
+``WHP_PYTHON_DBM=auto`` similarly disables native DBM modules in POSIX
+builds unless explicit GDBM flags are supplied; default restores CPython's
+native backend order and no disables it explicitly. PCbuild keeps its
+native defaults. The disabled DBM policy is recorded in the cache identity.
+``WHP_PYTHON_HOMEBREW_MPDEC=1`` (or y in menuconfig) opts into a direct
+probe of an unlinked mpdecimal keg. By default no provider flags are injected
+by this extra probe; CPython's ordinary discovery and explicit flags still work.
+Neither policy disables SQLite, SSL, curses or compression modules.
 For a local GNU Readline provider, initialize the pinned source and build
 it separately with the native compiler and a suitable terminal library::
 

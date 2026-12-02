@@ -11,7 +11,7 @@ host_kernel=Darwin
 host_arch=arm64
 python_darwin_arch=native
 bootstrap_cc=$(command -v cc)
-unset SDKROOT WHP_BREW_SEED WHP_HOMEBREW_BREW HOMEBREW_PREFIX WHP_MACOS_DEPENDENCY_PROVIDER MACOS_ALLOW_MIXED_HOMEBREW
+unset WHP_PYTHON_HOMEBREW_MPDEC SDKROOT WHP_BREW_SEED WHP_HOMEBREW_BREW HOMEBREW_PREFIX WHP_MACOS_DEPENDENCY_PROVIDER MACOS_ALLOW_MIXED_HOMEBREW
 unset LIBMPDEC_CFLAGS LIBMPDEC_LIBS WHP_PKG_CONFIG_SEED PKG_CONFIG_FOR_BUILD PKG_CONFIG
 unset PKG_CONFIG_PATH_FOR_BUILD PKG_CONFIG_LIBDIR_FOR_BUILD PKG_CONFIG_SYSROOT_DIR_FOR_BUILD PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
 prefix=$tmp/brew
@@ -55,6 +55,11 @@ export TEST_PREFIX=$prefix TEST_FORMULA=$prefix/opt/mpdecimal WHP_BREW_SEED=$pre
     whp_python_homebrew_prepare
     [ "$PKG_CONFIG_FOR_BUILD" = "$prefix/bin/pkg-config" ]
     [ "$PKG_CONFIG_PATH_FOR_BUILD" = "$prefix/lib/pkgconfig:$prefix/share/pkgconfig" ]
+    [ "${LIBMPDEC_CFLAGS+x}${LIBMPDEC_LIBS+x}" = '' ]
+)
+export WHP_PYTHON_HOMEBREW_MPDEC=1
+(
+    whp_python_homebrew_prepare
     [ "$LIBMPDEC_CFLAGS" = "-I$keg/include" ]
     [ "$LIBMPDEC_LIBS" = "$keg/lib/libmpdec.a -lm" ]
 )
@@ -93,4 +98,5 @@ export TEST_PREFIX=$prefix TEST_FORMULA=$prefix/opt/mpdecimal WHP_BREW_SEED=$pre
 )
 if (export WHP_BREW_SEED=/missing; whp_python_homebrew_prepare); then exit 1; fi
 if (export TEST_PREFIX=/usr/local; whp_python_homebrew_prepare); then exit 1; fi
+if (export WHP_PYTHON_HOMEBREW_MPDEC=bad; whp_python_homebrew_prepare); then exit 1; fi
 printf '%s\n' 'native Python Homebrew discovery: passed'

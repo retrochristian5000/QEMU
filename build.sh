@@ -544,8 +544,12 @@ WHP_PYTHON_ALLOCATOR="${WHP_PYTHON_ALLOCATOR-$(whp_config_python_setting WHP_PYT
 export WHP_PYTHON_ALLOCATOR
 WHP_PYTHON_DARWIN_ARCH="${WHP_PYTHON_DARWIN_ARCH-$(whp_config_python_setting WHP_PYTHON_DARWIN_ARCH || printf 'native\n')}"
 export WHP_PYTHON_DARWIN_ARCH
-WHP_PYTHON_READLINE="${WHP_PYTHON_READLINE-$(whp_config_python_setting WHP_PYTHON_READLINE || printf 'default\n')}"
+WHP_PYTHON_READLINE="${WHP_PYTHON_READLINE-$(whp_config_python_setting WHP_PYTHON_READLINE || printf 'auto\n')}"
 export WHP_PYTHON_READLINE
+WHP_PYTHON_DBM="${WHP_PYTHON_DBM-$(whp_config_python_setting WHP_PYTHON_DBM || printf 'auto\n')}"
+export WHP_PYTHON_DBM
+WHP_PYTHON_HOMEBREW_MPDEC="${WHP_PYTHON_HOMEBREW_MPDEC-$(whp_config_python_setting WHP_PYTHON_HOMEBREW_MPDEC || printf 'n\n')}"
+export WHP_PYTHON_HOMEBREW_MPDEC
 
 # Explicit PYTHON remains authoritative. Otherwise BOOTSTRAP_PYTHON follows the
 # same auto/force/disable policy as the other WHP-managed dependencies:

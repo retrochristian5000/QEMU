@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+root=$(CDPATH= cd -P -- "$(dirname "$0")/../.." && pwd)
+. "$root/scripts/whp-build/python-optional.sh"
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+unset WHP_PYTHON_READLINE WHP_PYTHON_DBM WHP_PYTHON_READLINE_PREFIX
+unset LIBREADLINE_CFLAGS LIBREADLINE_LIBS LIBEDIT_CFLAGS LIBEDIT_LIBS GDBM_CFLAGS GDBM_LIBS
+build_mode=posix
+whp_python_optional_policy
+[ "$python_readline:$python_dbm" = no:no ]
+(WHP_PYTHON_READLINE=default WHP_PYTHON_DBM=default; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
+(WHP_PYTHON_READLINE=editline; whp_python_optional_policy; [ "$python_readline:$python_dbm" = editline:no ])
+(WHP_PYTHON_READLINE_PREFIX=/native/readline; whp_python_optional_policy; [ "$python_readline" = default ])
+(LIBREADLINE_LIBS=-lreadline GDBM_LIBS=-lgdbm; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
+(LIBEDIT_LIBS=-ledit; whp_python_optional_policy; [ "$python_readline" = default ])
+(WHP_PYTHON_READLINE=no WHP_PYTHON_DBM=no LIBREADLINE_LIBS=-lreadline GDBM_LIBS=-lgdbm; whp_python_optional_policy; [ "$python_readline:$python_dbm" = no:no ])
+(build_mode=pcbuild; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
+if (build_mode=pcbuild; WHP_PYTHON_DBM=no; whp_python_optional_policy); then exit 1; fi
+if (WHP_PYTHON_READLINE=bad; whp_python_optional_policy); then exit 1; fi
+if (WHP_PYTHON_DBM=bad; whp_python_optional_policy); then exit 1; fi
+printf '%s\n' 'optional Python dependency policy: passed'

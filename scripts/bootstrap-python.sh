@@ -171,6 +171,10 @@ assert callback(41) == 42
             "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
                 return 1 ;;
     esac
+    if [ "$python_dbm" = no ]; then
+        "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))' ||
+            return 1
+    fi
     if [ "$python_allocator" = mimalloc ]; then
         # Isolated mode verifies the compiled default, not PYTHONMALLOC.
         allocator_stats=$("$candidate" -I -B -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
@@ -428,12 +432,9 @@ fi
 
 # An explicit installed Readline prefix belongs to the host interpreter only.
 # Do not modify global pkg-config or linker search paths.
-python_readline=${WHP_PYTHON_READLINE:-default}
+. "$SOURCE_DIR/scripts/whp-build/python-optional.sh"
+whp_python_optional_policy
 python_readline_prefix=${WHP_PYTHON_READLINE_PREFIX:-}
-case "$python_readline" in
-    default|readline|editline|no) ;;
-    *) fail 'WHP_PYTHON_READLINE must be default, readline, editline, or no' ;;
-esac
 if [ "$build_mode" != posix ] && { [ "$python_readline" != default ] ||
     [ -n "$python_readline_prefix" ]; }; then
     fail 'explicit Readline selection requires the POSIX Python bootstrap'
@@ -587,6 +588,10 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 $(python_library_inputs)
 EOF
 )
+# Preserve existing cache identity when the native DBM default is selected.
+if [ "$python_dbm" = no ]; then
+    expected_config=$(printf '%s\nPYTHON_DBM=no' "$expected_config")
+fi
 if [ -n "$python_libffi_identity" ]; then
     expected_config=$(printf '%s\nPYTHON_LIBFFI_IDENTITY=%s' \
         "$expected_config" "$python_libffi_identity")
@@ -715,6 +720,9 @@ case "$build_mode" in
                 "--with-pkg-config=$python_pkg_config_mode"
             if [ "$python_readline" != default ]; then
                 set -- "$@" "--with-readline=$python_readline"
+            fi
+            if [ "$python_dbm" = no ]; then
+                set -- "$@" --with-dbmliborder=
             fi
             if [ "$python_test_modules" = 0 ]; then
                 set -- "$@" --disable-test-modules

@@ -14,6 +14,8 @@ on:
       - 'seeds/brew.sh'
       - 'seeds/pkg-config.sh'
       - 'scripts/whp-build/python-homebrew.sh'
+      - 'scripts/whp-build/python-optional.sh'
+      - 'scripts/tests/test-python-optional.sh'
       - 'scripts/tests/test-python-homebrew.sh'
       - 'scripts/whp-build/python-incremental.sh'
       - 'scripts/tests/test-python-incremental.sh'
@@ -42,6 +44,9 @@ jobs:
       - name: Verify independent pre-Python seed
         shell: bash
         run: bash scripts/tests/test-python-seed-adapter.bash
+
+      - name: Verify optional Python dependency policy
+        run: sh scripts/tests/test-python-optional.sh
 
       - name: Verify early Homebrew dependency discovery
         run: sh scripts/tests/test-python-homebrew.sh
