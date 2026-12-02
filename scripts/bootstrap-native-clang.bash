@@ -549,6 +549,7 @@ fi
 cmake_host_args=()
 cmake_darwin_runtime_args=()
 darwin_runtime_native_arch_only=OFF
+darwin_arm64e_compat_builtins=OFF
 sdkroot=""
 deployment_target=""
 # WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN
@@ -810,6 +811,9 @@ if [[ "$host_os" == macos ]]; then
     # This prevents compiler-rt's legacy i386 probes from entering an ARM64
     # or ARM64e native bootstrap; Clang's X86 cross backend remains available.
     darwin_runtime_native_arch_only=ON
+    if [[ "$darwin_cmake_arch" == arm64e ]]; then
+        darwin_arm64e_compat_builtins=ON
+    fi
     # Separate builtins and runtimes CMake projects both load compiler-rt's
     # Darwin configuration. Neither should discover the iPhoneOS SDK while
     # building the native macOS host toolchain.
@@ -833,7 +837,7 @@ if [[ "$host_os" == macos ]]; then
     done
     cmake_darwin_runtime_args=(
         "-DRUNTIMES_CMAKE_ARGS=$darwin_runtimes_cmake_args"
-        "-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args"
+        "-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins"
     )
 fi
 
@@ -1437,7 +1441,7 @@ if [[ "$NATIVE_LLVM_SHARED_TOOLCHAIN" == 1 ]]; then
 fi
 marker="$TOOLCHAIN_DIR/.whp-native-llvm"
 expected_marker="$(cat <<EOF
-BOOTSTRAP_SCHEMA=14
+BOOTSTRAP_SCHEMA=15
 LLVM_GIT_COMMIT=$llvm_revision
 HOST=$host_id
 HOST_OS=$host_os
@@ -1468,6 +1472,7 @@ CMAKE_CXX_STANDARD_REQUIRED=ON
 CMAKE_DISABLE_PRECOMPILE_HEADERS=$cmake_disable_precompile_headers
 LLVM_ENABLE_TELEMETRY=OFF
 COMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=$darwin_runtime_native_arch_only
+COMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins
 COMPILER_RT_ENABLE_IOS=OFF
 COMPILER_RT_ENABLE_MACCATALYST=OFF
 COMPILER_RT_ENABLE_WATCHOS=OFF
@@ -1805,6 +1810,26 @@ usable()
                 --required-arch "$darwin_cmake_arch"; then
             native_llvm_validation_error ABI "installed compiler-rt static archives have incompatible or missing $darwin_cmake_arch members"
             return 1
+        fi
+        if [[ "$darwin_arm64e_compat_builtins" == ON ]]; then
+            local compat_archive="$ubsan_resource_dir/lib/darwin/libclang_rt.osx.a"
+            local compat_archs compat_dir
+            compat_archs="$("$prefix/bin/llvm-lipo" -archs "$compat_archive")" || return 1
+            if ! printf '%s\n' "$compat_archs" | tr '[:space:]' '\n' | grep -Fxq arm64; then
+                native_llvm_validation_error ABI "compiler-rt builtins lack required arm64 compatibility slice: $compat_archive (available: $compat_archs)"
+                return 1
+            fi
+            compat_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-arm64-builtins.XXXXXX")" || return 1
+            if ! printf 'int main(void) { return 0; }\n' |
+                "${clang_link_driver[@]}" -arch arm64 -isysroot "$sdkroot" \
+                "-mmacosx-version-min=$deployment_target" -Wl,-fatal_warnings \
+                -x c - -o "$compat_dir/probe" >"$compat_dir/link.log" 2>&1; then
+                native_llvm_validation_error ABI "installed Clang failed ARM64 compatibility builtins link: $compat_archive"
+                cat "$compat_dir/link.log" >&2
+                rm -rf -- "$compat_dir"
+                return 1
+            fi
+            rm -rf -- "$compat_dir"
         fi
         ubsan_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
         if [[ ! -f "$ubsan_runtime" ]]; then

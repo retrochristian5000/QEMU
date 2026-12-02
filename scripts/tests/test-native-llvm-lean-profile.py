@@ -159,10 +159,10 @@ external_block = bootstrap[bootstrap.index('darwin_external_cmake_args='):
 assert ';-DCOMPILER_RT_ENABLE_IOS=OFF"' in external_block
 assert 'COMPILER_RT_BUILD_SANITIZERS=' not in external_block
 assert '"-DRUNTIMES_CMAKE_ARGS=$darwin_runtimes_cmake_args"' in bootstrap
-assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args"' in bootstrap
+assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins"' in bootstrap
 
 # Any of these policy changes must invalidate an older installed compiler cache.
-assert 'BOOTSTRAP_SCHEMA=14' in bootstrap
+assert 'BOOTSTRAP_SCHEMA=15' in bootstrap
 for policy in runtime_off + runtime_on:
     assert policy in bootstrap[bootstrap.index('expected_marker='):], policy
 

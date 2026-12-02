@@ -29,7 +29,7 @@ if darwin_utils.is_file():
     cmake = darwin_utils.read_text(encoding="utf-8")
     assert "lipo_flags -arch ${LIB_ARCH}" in cmake
     assert "lipo_flags -arch ${arch} " not in cmake
-assert "BOOTSTRAP_SCHEMA=14" in script
+assert "BOOTSTRAP_SCHEMA=15" in script
 assert "darwin_cmake_arch=arm64e" in script
 assert "darwin_cmake_arch=arm64" in script
 assert "darwin_cmake_arch=x86_64" in script
