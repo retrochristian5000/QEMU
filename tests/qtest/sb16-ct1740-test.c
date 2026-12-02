@@ -810,6 +810,63 @@ static void ct1741_timed_write(QTestState *s, uint8_t byte)
     qtest_clock_step(s, 1000000);
 }
 
+static void test_ct1741_dac_pause(gconstpointer data)
+{
+    const char *type = data;
+    QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device %s,audiodev=snd", type);
+
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+
+    /* One period at 10 kHz must not raise an immediate IRQ. */
+    qtest_outb(s, 0x22c, 0x41);
+    qtest_outb(s, 0x22c, 0x27);
+    qtest_outb(s, 0x22c, 0x10);
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0);
+    qtest_outb(s, 0x22c, 0);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_clock_step(s, 99000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_clock_step(s, 1000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22f);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22e);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+
+    /* A masked, paused 16-bit stereo transfer must not scale the delay. */
+    qtest_outb(s, 0xd4, 5);
+    qtest_outb(s, 0x22c, 0xb0);
+    qtest_outb(s, 0x22c, 0x30);
+    qtest_outb(s, 0x22c, 0xff);
+    qtest_outb(s, 0x22c, 0);
+    qtest_outb(s, 0x22c, 0xd5);
+    qtest_outb(s, 0x22c, 0x40);
+    qtest_outb(s, 0x22c, 0x9c);
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0xe7);
+    qtest_outb(s, 0x22c, 0x03);
+    qtest_clock_step(s, 99000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22e);
+
+    /* Reset cancels the pending completion. */
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0xe7);
+    qtest_outb(s, 0x22c, 0x03);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 110000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_quit(s);
+}
+
 static void test_ct1740_firmware_dac_pause(void)
 {
     const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
@@ -971,6 +1028,8 @@ int main(int argc, char **argv)
                                 test_ct1745_mixer);
             qtest_add_data_func("/ct1730/ct1741-commands", "sb16-ct1730",
                                 test_ct1741_commands);
+            qtest_add_data_func("/ct1730/ct1741-dac-pause", "sb16-ct1730",
+                                test_ct1741_dac_pause);
             qtest_add_func("/ct1730/ct1741-dma-width",
                            test_ct1741_dma_width);
         }
@@ -979,6 +1038,8 @@ int main(int argc, char **argv)
                                 test_ct1745_mixer);
             qtest_add_data_func("/ct1740/ct1741-commands", "sb16-ct1740",
                                 test_ct1741_commands);
+            qtest_add_data_func("/ct1740/ct1741-dac-pause", "sb16-ct1740",
+                                test_ct1741_dac_pause);
         }
         for (size_t i = 0; i < G_N_ELEMENTS(board_probes); i++) {
             if (qtest_has_device(board_probes[i].type)) {
