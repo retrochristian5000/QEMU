@@ -39,6 +39,7 @@ struct PCII440FXState {
     bool strict_shadow_reset;
     bool strict_smram;
     bool strict_pam_write_only;
+    bool strict_pam_read_routing;
     bool strict_fixed_dram_hole;
     bool strict_dram_config;
     bool strict_error_reporting;
