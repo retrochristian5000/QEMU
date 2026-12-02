@@ -296,6 +296,15 @@ static void pc_init1(MachineState *machine, const char *host_type,
     }
     pci_realize_and_unref(pci_dev, pcms->pcibus, &error_fatal);
 
+    /* Only the native PIIX3 conventional -bios path is wired for now. */
+    if (!xen_enabled() && !x86ms->igvm && !machine->cgs &&
+        !pcms->rom_chip && !pcms->flash[0] &&
+        !strcmp(pci_type, TYPE_I440FX_PCI_DEVICE) &&
+        !strcmp(pcms->south_bridge, TYPE_PIIX3_DEVICE)) {
+        piix3_wire_bios_decode(PIIX_PCI_DEVICE(pci_dev), pci_memory,
+                              &x86ms->bios, &x86ms->isa_bios);
+    }
+
     if (xen_enabled()) {
         pci_device_set_intx_routing_notifier(
                     pci_dev, piix_intx_routing_notifier_xen);
@@ -657,6 +666,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_I440FX_PCI_DEVICE, "strict-dram-config", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-error-reporting", "on" },
     { TYPE_I440FX_PCI_HOST_BRIDGE, "strict-confadd", "on" },
+    { TYPE_PIIX3_DEVICE, "strict-bios-decode", "on" },
 };
 
 static void pc_hardware_machine_options(MachineClass *m)
