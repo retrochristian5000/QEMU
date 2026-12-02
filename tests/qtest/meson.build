@@ -61,6 +61,8 @@ qtests_i386 = \
   (config_all_devices.has_key('CONFIG_OPTI_486WB') ? ['opti-486wb-test'] : []) +             \
   (config_all_devices.has_key('CONFIG_I8254') and                                        \
    config_all_devices.has_key('CONFIG_I440FX') ? ['i8254-test', 'piix-dma-test', 'piix-config-test'] : []) +                  \
+  (config_all_devices.has_key('CONFIG_I440FX') and
+   config_all_devices.has_key('CONFIG_PFLASH_CFI01') ? ['sst39sf-reset-test'] : []) + \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['fw_cfg-test'] : []) +                    \
   (config_all_devices.has_key('CONFIG_I440FX') and
    config_all_devices.has_key('CONFIG_PCNET_PCI') ? ['pcnet-profile-test'] : []) + \

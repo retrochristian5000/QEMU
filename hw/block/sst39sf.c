@@ -51,19 +51,26 @@ static void sst_update_romd(SST39SFState *s)
                                       !s->identification && !s->busy_until);
 }
 
-static void sst_finish_busy(void *opaque)
+static void sst_read_array(SST39SFState *s)
 {
-    SST39SFState *s = opaque;
-
+    timer_del(&s->busy_timer);
+    s->sequence = SST_IDLE;
+    s->identification = false;
+    s->toggle = false;
+    s->poll_data = 0;
     s->busy_until = 0;
     sst_update_romd(s);
+}
+
+static void sst_finish_busy(void *opaque)
+{
+    sst_read_array(opaque);
 }
 
 static bool sst_busy(SST39SFState *s)
 {
     if (s->busy_until &&
         qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) >= s->busy_until) {
-        timer_del(&s->busy_timer);
         sst_finish_busy(s);
     }
     return s->busy_until != 0;
@@ -116,9 +123,7 @@ static void sst_write(void *opaque, hwaddr addr, uint64_t value,
     }
     /* A program data byte may itself be F0h. */
     if (s->sequence != SST_PROGRAM && data == 0xf0) {
-        s->sequence = SST_IDLE;
-        s->identification = false;
-        sst_update_romd(s);
+        sst_read_array(s);
         return;
     }
 
@@ -187,9 +192,8 @@ static void sst_write(void *opaque, hwaddr addr, uint64_t value,
         }
         break;
     }
+    /* A malformed command is not a Software ID Exit (DS20005022F 3.12). */
     s->sequence = SST_IDLE;
-    s->identification = false;
-    sst_update_romd(s);
 }
 
 static const MemoryRegionOps sst_ops = {
@@ -204,12 +208,9 @@ static void sst_reset(DeviceState *dev)
 {
     SST39SFState *s = SST39SF(dev);
 
-    s->sequence = SST_IDLE;
-    s->identification = false;
-    timer_del(&s->busy_timer);
-    s->busy_until = 0;
-    s->toggle = false;
-    sst_update_romd(s);
+    /* A machine reset completes the modeled operation without reloading
+     * the array: program and erase data are committed when issued. */
+    sst_read_array(s);
 }
 
 static int sst_post_load(void *opaque, int version)
