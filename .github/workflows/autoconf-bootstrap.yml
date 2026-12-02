@@ -196,7 +196,7 @@ jobs:
           automake_m4="$(/bin/sh ./seeds/gnum4.sh --print-seed)"
           grep -Fxq "M4_PATH=$automake_m4" \
             "$automake_prefix/.whp-automake-bootstrap"
-          grep -Fxq "AUTOMAKE_BOOTSTRAP_SCHEMA=6" \
+          grep -Fxq "AUTOMAKE_BOOTSTRAP_SCHEMA=7" \
             "$automake_prefix/.whp-automake-bootstrap"
 
           expected_m4=

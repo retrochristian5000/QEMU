@@ -42,6 +42,7 @@ def run_text(
     *,
     cwd: pathlib.Path | None = None,
     env: dict[str, str] | None = None,
+    timeout: float | None = None,
 ) -> str:
     completed = subprocess.run(
         command,
@@ -50,6 +51,7 @@ def run_text(
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        timeout=timeout,
         check=False,
     )
     if completed.returncode != 0:
@@ -137,8 +139,8 @@ for my $key (qw(version archname osname osvers useithreads
 """
     try:
         identity = run_text([perl, "-e", program],
-                            env=clean_host_environment(os.environ))
-    except RuntimeError as exc:
+                            env=clean_host_environment(os.environ), timeout=30)
+    except (RuntimeError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"Automake Perl native runtime probe failed: {exc}") from exc
     if not identity or "archname=" not in identity:
         raise RuntimeError(f"Automake Perl returned no architecture identity: {perl}")
@@ -230,9 +232,13 @@ def select_gnu_m4() -> str:
     adapter = seed_directory(ROOT) / "gnum4.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU M4 seed is missing: {adapter}")
+    env = clean_host_environment(os.environ)
+    # M4 is an intentional seed override, not a target compiler setting.
+    if "M4" in os.environ:
+        env["M4"] = os.environ["M4"]
     completed = subprocess.run(
         ["/bin/sh", str(adapter), "--print-seed"],
-        env=clean_host_environment(os.environ),
+        env=env,
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     selected = completed.stdout.strip()
