@@ -24,6 +24,9 @@ jobs:
           submodules: false
           persist-credentials: false
 
+      - name: Test bundle validation and offline cache handling
+        run: python3 scripts/tests/test-seabios-release.py
+
       - name: Check for an existing input-keyed release
         id: release
         run: |
@@ -58,7 +61,6 @@ jobs:
           cp "$out/bios-256k.bin" "$out/bios-440bx.bin"
           make -C roms/seabios/firmware/ct1741 "BUILD_DIR=$root/ct1741" check all
           cp "$root/ct1741/ct1741.bin" "$out/seabios-ct1741.bin"
-          python3 scripts/tests/test-seabios-release.py
           python3 scripts/whp-build/seabios-release.py pack "$out" "$RUNNER_TEMP/seabios-roms.zip"
           python3 scripts/whp-build/seabios-release.py verify "$RUNNER_TEMP/seabios-roms.zip"
           git -C roms/seabios archive --format=tar.gz --prefix=seabios/ HEAD > "$RUNNER_TEMP/seabios-source.tar.gz"

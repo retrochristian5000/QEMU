@@ -90,7 +90,10 @@ whp_prepare_sources()
               -n "${SEABIOS_CROSS_COMPILE:-}${SEABIOS_DIR:-}${SEABIOS_HOSTCC:-}" ||
               -n "${SEABIOS_CLANG_SIZE_OPT:-}${SEABIOS_CLANG_INLINE_PROFILE:-}${SEABIOS_CLANG_ELF_SPLIT:-}${SEABIOS_CLANG_PADDING_PROFILE:-}" ||
               "${WHP_SEABIOS_FORCE_REBUILD:-0}" != 0 ||
-              "${SEABIOS_LAYOUT_PACK:-0}" != 0 ]]; then
+              "${SEABIOS_LAYOUT_PACK:-0}" != 0 ||
+              "${I386_TOOLCHAIN_FORCE_REBUILD:-0}" != 0 ||
+              "${WHP_CT1741_FORCE_REBUILD:-0}" != 0 ||
+              -n "${SEABIOS_LINKER_PATH:-}" ]]; then
             seabios_source_override=1
         fi
         if [[ "$seabios_provider" == github && "$seabios_source_override" == 1 ]]; then

@@ -8,6 +8,7 @@ fi
 config_file="$1"
 shift
 [[ -f "$config_file" ]] || { echo "error: SeaBIOS config is missing: $config_file" >&2; exit 1; }
+unset SEABIOS_PREBUILT_ARCHIVE
 # shellcheck disable=SC1090
 source "$config_file"
 

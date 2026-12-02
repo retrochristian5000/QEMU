@@ -61,7 +61,7 @@ def check_rom(name, data):
 
 def atomic_write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file() and path.read_bytes() == data:
+    if path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data:
         return
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         temp = Path(tmp.name)
@@ -122,7 +122,7 @@ def fetch(cache, network):
         try:
             load(archive, key)
             return archive.resolve()
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, zipfile.BadZipFile):
             print('SeaBIOS cached bundle failed validation', file=sys.stderr)
     if not network:
         raise ValueError('no valid cached bundle and downloads are disabled')

@@ -200,24 +200,24 @@ if whp_seabios_enabled
       alias_target('whp-seabios-ct1741', whp_seabios_ct1741)
       roms += whp_seabios_ct1741
     else
-    ct1741_sdcc = find_program('sdcc', required: false)
-    ct1741_makebin = find_program('makebin', required: false)
-    if ct1741_sdcc.found() and ct1741_makebin.found()
-      whp_seabios_ct1741 = custom_target('whp-seabios-ct1741-output',
-        output: 'seabios-ct1741.bin',
-        command: whp_seabios_entry_env + [whp_seabios_bash, whp_seabios_script,
-                  whp_seabios_config, '--ct1741', ct1741_sdcc, ct1741_makebin,
-                  '@OUTPUT@'],
-        build_by_default: true,
-        build_always_stale: true,
-        console: true,
-        install: get_option('install_blobs'),
-        install_dir: qemu_datadir)
-      alias_target('whp-seabios-ct1741', whp_seabios_ct1741)
-      roms += whp_seabios_ct1741
-    else
-      message('SeaBIOS CT1741 ROM not built: SDCC and makebin are optional and must both be installed')
-    endif
+      ct1741_sdcc = find_program('sdcc', required: false)
+      ct1741_makebin = find_program('makebin', required: false)
+      if ct1741_sdcc.found() and ct1741_makebin.found()
+        whp_seabios_ct1741 = custom_target('whp-seabios-ct1741-output',
+          output: 'seabios-ct1741.bin',
+          command: whp_seabios_entry_env + [whp_seabios_bash, whp_seabios_script,
+                    whp_seabios_config, '--ct1741', ct1741_sdcc, ct1741_makebin,
+                    '@OUTPUT@'],
+          build_by_default: true,
+          build_always_stale: true,
+          console: true,
+          install: get_option('install_blobs'),
+          install_dir: qemu_datadir)
+        alias_target('whp-seabios-ct1741', whp_seabios_ct1741)
+        roms += whp_seabios_ct1741
+      else
+        message('SeaBIOS CT1741 ROM not built: SDCC and makebin are optional and must both be installed')
+      endif
     endif
   endif
 else
