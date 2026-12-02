@@ -89,6 +89,16 @@ and dial-up clients.  Supported behavior includes:
 * ``ATD``, ``ATA``, ``ATH``, ``ATO``, and the ``+++`` escape sequence
 * ``AT&C``, ``AT&D``, ``AT%C``, ``AT&Q``, and ``AT&T``
 * S-register reads and writes, including ``S0``, ``S7``, ``S30``, and ``S95``
+* ``ATSn`` selects the current register; ``AT?`` or ``ATS?`` reads it,
+  and ``AT=n`` or ``ATS=n`` writes it through the normal register
+  validation. Explicit successful reads/writes also select the register.
+  Reset selects S0; the selector is not saved in user profiles.
+  The read shorthand is documented in the
+  `Intel 537EX manual <https://manualsdump.com/en/manuals/intel-537ex/110120/26>`_
+  and the full syntax in the
+  `Rockwell RC288ACx reference <https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual>`_.
+  This is shared AT compatibility syntax, not a recovered DataPort ROM
+  or Intel-specific modem profile.
 * ``+FCLASS`` queries used during modem probing
 * CTS, DSR, DCD, DTR, RTS, and modem-status interrupt behavior through the
   serial chardev ioctl interface

@@ -143,6 +143,7 @@ struct ModemChardev {
     unsigned indicator_tx_events;
     int connect_speed;
     int sreg[MODEM_SREG_COUNT];
+    int selected_sreg;
 
     char command[MODEM_COMMAND_SIZE];
     char last_command[MODEM_COMMAND_SIZE];
@@ -542,6 +543,7 @@ static bool modem_rockwell_reliable_mode(ModemChardev *modem, int value)
 static void modem_model_defaults(ModemChardev *modem)
 {
     memset(modem->sreg, 0, sizeof(modem->sreg));
+    modem->selected_sreg = 0;
     modem->sreg[0] = 0;
     modem->sreg[7] = 50;
     modem->sreg[30] = 0;
@@ -1618,16 +1620,30 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             break;
         case 'S':
             reg = modem_parse_number(&p, -1);
-            if (reg < 0 || reg >= MODEM_SREG_COUNT) {
+            if (reg >= MODEM_SREG_COUNT ||
+                (reg < 0 && *p != '?' && *p != '=')) {
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
+            if (reg < 0) {
+                reg = modem->selected_sreg;
+            }
+            if (*p != '?' && *p != '=') {
+                modem->selected_sreg = reg;
+                break;
+            }
+            goto access_sreg;
+        case '?':
+        case '=':
+            reg = modem->selected_sreg;
+            p--;
+        access_sreg:
             if (*p == '?') {
                 g_autofree char *line = g_strdup_printf("%03d",
                                                         modem->sreg[reg]);
                 modem_queue_line(modem, line);
                 p++;
-            } else if (*p == '=') {
+            } else {
                 p++;
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 255 ||
@@ -1643,10 +1659,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     (reg != 39 && reg != 40 && reg != 41)) {
                     modem->sreg[reg] = value;
                 }
-            } else {
-                modem_result(modem, MODEM_RESULT_ERROR);
-                return;
             }
+            modem->selected_sreg = reg;
             break;
         case 'V':
             modem->verbose = modem_parse_number(&p, 0) != 0;
