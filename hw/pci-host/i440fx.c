@@ -129,6 +129,24 @@ static bool i440fx_is_native(PCIDevice *dev)
            object_class_by_name(TYPE_I440FX_PCI_DEVICE);
 }
 
+/* Intel 290549-001, section 3.2.23. Keep the FX policy separate
+ * from derivatives and compatibility profiles. */
+static bool i440fx_strict_smram(PCII440FXState *s)
+{
+    return s->strict_smram && i440fx_is_native(PCI_DEVICE(s));
+}
+
+static uint8_t i440fx_smram_normalize(uint8_t old, uint8_t value)
+{
+    value &= SMRAM_D_OPEN | SMRAM_D_CLS | SMRAM_D_LCK | SMRAM_G_SMRAME;
+    value |= SMRAM_C_BASE_SEG;
+    if ((old | value) & SMRAM_D_LCK) {
+        value |= SMRAM_D_LCK;
+        value &= ~SMRAM_D_OPEN;
+    }
+    return value;
+}
+
 static void i440fx_reset(DeviceState *dev)
 {
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
@@ -138,6 +156,10 @@ static void i440fx_reset(DeviceState *dev)
     }
     if (s->strict_reserved_config && i440fx_is_native(PCI_DEVICE(dev))) {
         i440fx_clear_reserved_config(PCI_DEVICE(dev));
+    }
+    if (i440fx_strict_smram(s)) {
+        PCI_DEVICE(dev)->config[I440FX_SMRAM] = SMRAM_C_BASE_SEG;
+        i440fx_update_memory_mappings(s, SMRAM_C_BASE_SEG);
     }
     if (s->strict_shadow_reset && i440fx_is_native(PCI_DEVICE(dev))) {
         PCIDevice *pd = PCI_DEVICE(dev);
@@ -183,8 +205,18 @@ void i440fx_update_memory_mappings(PCII440FXState *d, uint8_t smram)
         pam_update(&d->pam_regions[i], i,
                    pd->config[I440FX_PAM + DIV_ROUND_UP(i, 2)]);
     }
-    memory_region_set_enabled(&d->smram_region,
-                              !(smram & SMRAM_D_OPEN));
+    bool open = smram & SMRAM_D_OPEN;
+
+    if (i440fx_strict_smram(d)) {
+        /* Disabled SMRAM always forwards the aperture to PCI.
+         * D_OPEN and D_CLS together are an invalid hardware setting;
+         * use the closed normal-CPU mapping for that combination. */
+        open = open && (smram & SMRAM_G_SMRAME) &&
+               !(smram & (SMRAM_D_LCK | SMRAM_D_CLS));
+    }
+    memory_region_set_enabled(&d->smram_region, !open);
+    /* D_CLS requires distinguishing instruction fetches from data cycles
+     * within SMM. The shared SMM address space does not yet model that. */
     memory_region_set_enabled(&d->smram,
                               smram & SMRAM_G_SMRAME);
     memory_region_transaction_commit();
@@ -196,10 +228,16 @@ static void i440fx_write_config(PCIDevice *dev,
 {
     PCII440FXState *d = I440FX_PCI_DEVICE(dev);
 
-    /* XXX: implement SMRAM.D_LOCK */
+    uint8_t old_smram = dev->config[I440FX_SMRAM];
+    bool smram_written = range_covers_byte(address, len, I440FX_SMRAM);
+
     pci_default_write_config(dev, address, val, len);
+    if (smram_written && i440fx_strict_smram(d)) {
+        dev->config[I440FX_SMRAM] =
+            i440fx_smram_normalize(old_smram, dev->config[I440FX_SMRAM]);
+    }
     if (ranges_overlap(address, len, I440FX_PAM, I440FX_PAM_SIZE) ||
-        range_covers_byte(address, len, I440FX_SMRAM)) {
+        smram_written) {
         i440fx_update_memory_mappings(d, dev->config[I440FX_SMRAM]);
     }
 }
@@ -216,6 +254,11 @@ static int i440fx_post_load(void *opaque, int version_id)
         /* Older strict profiles could retain reserved MTT bits. */
         dev->config[PCI_LATENCY_TIMER] &= dev->wmask[PCI_LATENCY_TIMER];
         dev->config[I440FX_MTT] &= dev->wmask[I440FX_MTT];
+    }
+    if (i440fx_strict_smram(d)) {
+        uint8_t smram = dev->config[I440FX_SMRAM];
+
+        dev->config[I440FX_SMRAM] = i440fx_smram_normalize(smram, smram);
     }
     i440fx_update_memory_mappings(d, dev->config[I440FX_SMRAM]);
     return 0;
@@ -551,6 +594,8 @@ static const Property i440fx_device_props[] = {
                      strict_reserved_config, false),
     DEFINE_PROP_BOOL("strict-shadow-reset", PCII440FXState,
                      strict_shadow_reset, false),
+    DEFINE_PROP_BOOL("strict-smram", PCII440FXState,
+                     strict_smram, false),
     DEFINE_PROP_BOOL("strict-pam-write-only", PCII440FXState,
                      strict_pam_write_only, false),
 };

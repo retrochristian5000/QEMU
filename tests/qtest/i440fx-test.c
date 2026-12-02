@@ -1042,6 +1042,76 @@ static void test_pc_shadow_reset(void)
     qtest_quit(qts);
 }
 
+static void test_pc_smram_control(void)
+{
+    QTestState *qts = qtest_init("-M pc -m 64M -nodefaults -vga none");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    const uint32_t addresses[] = { 0xa0000, 0xaffff, 0xb0000, 0xbffff };
+    uint8_t hidden[ARRAY_SIZE(addresses)];
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x02);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        hidden[i] = qtest_readb(qts, addresses[i]);
+    }
+
+    /* SeaBIOS opens the window before installing its SMM entry. */
+    qpci_config_writeb(dev, 0x72, 0x4a);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        qtest_writeb(qts, addresses[i], hidden[i] ^ 0xff);
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, hidden[i] ^ 0xff);
+    }
+
+    /* D_OPEN without G_SMRAME must not expose SMRAM. */
+    qpci_config_writeb(dev, 0x72, 0x42);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, hidden[i]);
+    }
+
+    /* Reserved fields read back the defined A/B-segment selection. */
+    qpci_config_writeb(dev, 0x72, 0xcf);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x4a);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, hidden[i] ^ 0xff);
+    }
+
+    /* Closing the window must preserve its contents. */
+    qpci_config_writeb(dev, 0x72, 0x0a);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, hidden[i]);
+    }
+    qpci_config_writeb(dev, 0x72, 0x4a);
+    g_assert_cmphex(qtest_readb(qts, addresses[0]), ==, hidden[0] ^ 0xff);
+
+    /* Lock clears D_OPEN, including a word write covering offset 72h. */
+    qpci_config_writew(dev, 0x72, 0x005a);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x1a);
+    qpci_config_writeb(dev, 0x72, 0x4a);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x1a);
+    qpci_config_writeb(dev, 0x72, 0x02);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x12);
+    qpci_config_writeb(dev, 0x72, 0x4a);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x1a);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, hidden[i]);
+    }
+
+    /* The PC machine's chipset reset releases the lock. */
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x02);
+    qpci_config_writeb(dev, 0x72, 0x4a);
+    g_assert_cmphex(qpci_config_readb(dev, 0x72), ==, 0x4a);
+    for (size_t i = 0; i < ARRAY_SIZE(addresses); i++) {
+        qtest_writeb(qts, addresses[i], 0x31 + i);
+        g_assert_cmphex(qtest_readb(qts, addresses[i]), ==, 0x31 + i);
+    }
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_timing_config(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -1649,6 +1719,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/pam", &data, test_i440fx_pam);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
     qtest_add_func("i440fx/pc-shadow-reset", test_pc_shadow_reset);
+    qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
     for (size_t i = 0; i < ARRAY_SIZE(bridges); i++) {
