@@ -433,6 +433,9 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
 
     if ((addr & 1) == 0) {
         s->cmos_index = data & 0x7f;
+        if (s->nmi_mask_output) {
+            qemu_set_irq(s->nmi_mask_irq, !!(data & 0x80));
+        }
     } else {
         trace_mc146818_rtc_ioport_write(s->cmos_index, data);
         switch(s->cmos_index) {
@@ -945,9 +948,13 @@ static void rtc_realizefn(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->coalesced_io, OBJECT(s), &cmos_ops,
                           s, "rtc-index", 1);
     memory_region_add_subregion(&s->io, 0, &s->coalesced_io);
-    memory_region_add_coalescing(&s->coalesced_io, 0, 1);
+    /* NMI mask writes must not be deferred behind other port accesses. */
+    if (!s->nmi_mask_output) {
+        memory_region_add_coalescing(&s->coalesced_io, 0, 1);
+    }
 
     qdev_init_gpio_out(dev, &s->irq, 1);
+    qdev_init_gpio_out_named(dev, &s->nmi_mask_irq, "nmi-mask", 1);
     /*
      * Wire command-line instances as well as board-created RTCs.
      * Boards with an intercept IRQ can still override this connection.
@@ -985,6 +992,8 @@ static const Property mc146818rtc_properties[] = {
     DEFINE_PROP_INT32("base_year", MC146818RtcState, base_year, 1980),
     DEFINE_PROP_UINT16("iobase", MC146818RtcState, io_base, RTC_ISA_BASE),
     DEFINE_PROP_UINT8("irq", MC146818RtcState, isairq, RTC_ISA_IRQ),
+    DEFINE_PROP_BOOL("nmi-mask-output", MC146818RtcState,
+                     nmi_mask_output, false),
     DEFINE_PROP_LOSTTICKPOLICY("lost_tick_policy", MC146818RtcState,
                                lost_tick_policy, LOST_TICK_POLICY_DISCARD),
 };
