@@ -127,6 +127,20 @@ chapter 4, CT1745 mixer, pp. 4-12 through 4-17.
 CT1741 DSP command handling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+The named fixed-jumper profiles and the optional CT1741 MCU transport
+share the command 80h idle-DAC completion timer. Its little-endian count
+specifies sampling periods minus one, independent of the preceding PCM
+sample width or channel count. Both direct sample-rate and legacy time
+constant settings select the timer rate. The completion sets the 8-bit
+DSP IRQ source at its virtual-time deadline, even for sub-millisecond
+pauses; DSP reset cancels the pending timer. This does not model mixing
+silence into an active DMA stream. The generic SB16 retains its historical
+timing behavior.
+
+Reference: Creative Sound Blaster Series Hardware Programming Guide,
+chapter 6, command 80h, p. 6-20:
+https://www.scs.stanford.edu/05au-cs240c/lab/hardware/SoundBlaster.pdf
+
 The named fixed-jumper profiles implement DSP 4.xx speaker status (D8h)
 and keep the D1h/D3h flag independent of PCM playback. DMA pause, resume
 and auto-init exit commands apply to the current transfer width only;
