@@ -53,4 +53,53 @@ result = subprocess.run(
 )
 assert result.returncode in (0, 1), result.stderr
 
+# Exercise the actual managed Python handoff with contaminated parent inputs.
+import os
+import sys
+import tempfile
+
+start = build.index('if [ -z "${PYTHON:-}" ]; then\n    if [ "$BOOTSTRAP_PYTHON" = 0 ]')
+end = build.index('\nif [ -z "${PYTHON:-}" ]; then', start + 1)
+handoff = build[start:end]
+with tempfile.TemporaryDirectory(prefix="whp-python-handoff-") as directory:
+    fixture = Path(directory)
+    (fixture / "scripts").mkdir()
+    (fixture / "scripts/bootstrap-python.sh").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$TEST_PYTHON"\n', encoding="utf-8",
+    )
+    (fixture / "sitecustomize.py").write_text(
+        "raise SystemExit(71)\n", encoding="utf-8",
+    )
+    shell = (
+        'set -eu\n'
+        'whp_python_usable() { "$1" -c "import sys"; }\n'
+        'whp_publish_tool_path() { :; }\n'
+        'whp_command_dir() { :; }\n'
+        + handoff
+        + '\nif [ "$MANAGED" = 1 ]; then\n'
+          '    "$PYTHON" -c "import os, site; '
+          "assert site.ENABLE_USER_SITE is False; "
+          "assert not any(k in os.environ for k in "
+          "('PYTHONHOME', 'PYTHONPATH', 'PYTHONUSERBASE'))\"\n"
+          'else\n'
+          '    [ "$PYTHON" = "$TEST_PYTHON" ]\n'
+          '    [ "$PYTHONHOME" = "$SOURCE_DIR/missing" ]\n'
+          '    [ "$PYTHONPATH" = "$SOURCE_DIR" ]\n'
+          '    [ "$PYTHONUSERBASE" = "$SOURCE_DIR" ]\n'
+          '    [ "${PYTHONNOUSERSITE+x}" = "" ]\n'
+          'fi\n'
+    )
+    for managed in (False, True):
+        env = dict(os.environ, SOURCE_DIR=directory, TEST_PYTHON=sys.executable,
+                   PYTHON="" if managed else sys.executable,
+                   BOOTSTRAP_PYTHON="auto", WHP_GIT_SEED_SELECTED="1",
+                   MANAGED=str(int(managed)), PYTHONHOME=str(fixture / "missing"),
+                   PYTHONPATH=directory, PYTHONUSERBASE=directory)
+        env.pop("PYTHONNOUSERSITE", None)
+        result = subprocess.run(
+            ["/bin/sh", "-c", shell], env=env, text=True,
+            capture_output=True, timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+
 print("early Homebrew Python and GNU Make selection: wiring verified")
