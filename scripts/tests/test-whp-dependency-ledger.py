@@ -210,7 +210,7 @@ def main() -> int:
     cache_hit = powerpc.index('toolchain_is_usable "$TOOLCHAIN_DIR"')
     for needle in (
         'make_banner=$("$MAKE_CMD" --version',
-        'for required in tar bzip2 gzip perl ln mv rm; do',
+        'for required in tar bzip2 perl ln mv rm; do',
         'if command -v curl >/dev/null 2>&1; then',
         'if command -v shasum >/dev/null 2>&1; then',
     ):
@@ -220,8 +220,17 @@ def main() -> int:
                 + needle
             )
     early_checks = powerpc[:cache_hit]
-    if 'for required in tar bzip2 gzip perl' in early_checks:
+    if 'for required in tar bzip2' in early_checks:
         raise SystemExit("error: PowerPC source tools became universal roots")
+    gcc_prerequisites = powerpc.index('bootstrap_stage="preparing GCC prerequisites"')
+    if "command -v gzip" in powerpc[:gcc_prerequisites]:
+        raise SystemExit("error: gzip became an unconditional PowerPC prerequisite")
+    if "command -v gzip" not in powerpc[gcc_prerequisites:]:
+        raise SystemExit("error: GCC gzip extraction diagnostics lost")
+    if any("gzip" in line.split(";")[0].split()
+           for line in powerpc.splitlines()
+           if line.lstrip().startswith("for required in ")):
+        raise SystemExit("error: gzip became a required host tool")
 
     # Capability-first auto must not rebuild Automake/Autoconf merely
     # because the host is Darwin. Force modes still select their fork.

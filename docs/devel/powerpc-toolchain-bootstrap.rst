@@ -242,7 +242,7 @@ Failure classification
   The tools installed but failed the PowerPC ELF smoke contract.
 
 ``preparing GCC prerequisites``
-  A pinned prerequisite download or source-preparation step failed.
+  A pinned prerequisite download or source-preparation step failed. Gzip is needed only if the GCC helper must decompress an unextracted ``.tar.gz`` prerequisite; it is not a root requirement for the XZ source archives or for cached installations.
 
 ``configuring and building GCC``
   Inspect ``build-gcc-<version>/config.log`` and verify that staged target tools

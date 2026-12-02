@@ -420,7 +420,9 @@ unset make_banner
 
 # Source extraction, GCC prerequisite fetching, and staged installation are
 # conditional on rebuilding; none is needed to reuse an installed toolchain.
-for required in tar bzip2 gzip perl ln mv rm; do
+# The main archives are XZ. GCC's prerequisite helper invokes gzip only when
+# an unextracted .tar.gz package is needed; do not require it at entry.
+for required in tar bzip2 perl ln mv rm; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: PowerPC source-build dependency not found: %s\n' \
             "$required" >&2
@@ -862,8 +864,18 @@ sed -i.bak '/^[[:space:]]*echo "${gettext}"[[:space:]]*$/d' \
 rm -f "$gcc_src/contrib/download_prerequisites.bak"
 (
     cd "$gcc_src"
-    CONFIG_SHELL="$config_shell" SHELL="$config_shell" \
-        ./contrib/download_prerequisites --no-isl
+    if CONFIG_SHELL="$config_shell" SHELL="$config_shell" \
+        ./contrib/download_prerequisites --no-isl; then
+        :
+    else
+        status=$?
+        if ! command -v gzip >/dev/null 2>&1; then
+            printf '%s\n' \
+                'note: gzip is needed if GCC must extract a missing .tar.gz prerequisite (such as MPC).' \
+                'Inspect the prerequisite error above; an already extracted package does not require gzip.' >&2
+        fi
+        exit "$status"
+    fi
 )
 
 target_tool_env=(
