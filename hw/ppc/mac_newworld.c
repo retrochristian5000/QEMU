@@ -224,7 +224,8 @@ static void ppc_core99_init(MachineState *machine)
                             ELFDATA2MSB, PPC_ELF_MACHINE, 0, 0);
         if (elf_size > 0) {
             bios_size = elf_size;
-            if (bios_low < PROM_BASE || bios_high > PROM_BASE + PROM_SIZE) {
+            if (bios_low < PROM_BASE || bios_high > PROM_BASE + PROM_SIZE ||
+                bios_high <= bios_low) {
                 error_report("PowerPC bios '%s' maps outside the Mac99 PROM "
                              "window (0x%" PRIx64 "..0x%" PRIx64 ")",
                              bios_name, bios_low, bios_high);
@@ -251,6 +252,10 @@ static void ppc_core99_init(MachineState *machine)
         error_report("could not load PowerPC BIOS '%s'", bios_name);
         exit(1);
     }
+    if (bios_size == 0) {
+        error_report("PowerPC BIOS '%s' has no loadable data", bios_name);
+        exit(EXIT_FAILURE);
+    }
     if (bios_size > PROM_SIZE) {
         error_report("PowerPC BIOS '%s' requires %zd bytes, but the "
                      "Mac99 PROM holds %" PRId64 " bytes",
@@ -270,6 +275,17 @@ static void ppc_core99_init(MachineState *machine)
         error_report("Mac99 firmware entry 0x%" PRIx64
                      " is outside the PROM window", firmware_entry);
         exit(1);
+    }
+    if (firmware_entry & 3) {
+        error_report("Mac99 firmware entry 0x%" PRIx64
+                     " is not instruction-aligned", firmware_entry);
+        exit(EXIT_FAILURE);
+    }
+    if (elf_size == ELF_LOAD_NOT_ELF &&
+        firmware_entry - PROM_BASE + 4 > bios_size) {
+        error_report("Mac99 firmware entry 0x%" PRIx64
+                     " is not backed by raw PROM data", firmware_entry);
+        exit(EXIT_FAILURE);
     }
     for (i = 0; i < machine->smp.cpus; i++) {
         cpu_reset_data[i]->firmware_entry = firmware_entry;

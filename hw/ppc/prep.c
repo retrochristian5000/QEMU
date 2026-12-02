@@ -246,6 +246,8 @@ static void ibm_40p_init(MachineState *machine)
     MemoryRegion *bios = g_new(MemoryRegion, 1);
     char *filename;
     ssize_t bios_size = -1;
+    uint64_t bios_low = 0, bios_high = 0;
+    Error *bios_err = NULL;
     uint32_t kernel_base = 0, initrd_base = 0;
     long kernel_size = 0, initrd_size = 0;
     char boot_device;
@@ -276,15 +278,35 @@ static void ibm_40p_init(MachineState *machine)
     }
     memory_region_init_rom(bios, NULL, "bios", BIOS_SIZE, &error_fatal);
     memory_region_add_subregion(get_system_memory(), BIOS_ADDR, bios);
-    bios_size = load_elf(filename, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    bios_size = load_elf(filename, NULL, NULL, NULL, NULL,
+                         &bios_low, &bios_high, NULL,
                          ELFDATA2MSB, PPC_ELF_MACHINE, 0, 0);
-    if (bios_size < 0) {
+    if (bios_size > 0) {
+        if (bios_low < BIOS_ADDR || bios_high > BIOS_ADDR + BIOS_SIZE ||
+            bios_high <= bios_low) {
+            error_report("PowerPC BIOS '%s' maps outside the PReP PROM "
+                         "window (0x%" PRIx64 "..0x%" PRIx64 ")",
+                         bios_name, bios_low, bios_high);
+            exit(EXIT_FAILURE);
+        }
+    } else if (bios_size == ELF_LOAD_NOT_ELF) {
         bios_size = load_image_targphys(filename, BIOS_ADDR, BIOS_SIZE,
-                                        &error_fatal);
+                                       &bios_err);
+        if (bios_size < 0) {
+            error_reportf_err(bios_err, "Could not load raw PowerPC BIOS '%s': ",
+                              bios_name);
+            exit(EXIT_FAILURE);
+        }
+    } else {
+        error_report("PowerPC BIOS '%s' is not a loadable ELF image: %s",
+                     bios_name, bios_size == 0 ? "no loadable data" :
+                     load_elf_strerror(bios_size));
+        exit(EXIT_FAILURE);
     }
-    if (bios_size < 0 || bios_size > BIOS_SIZE) {
-        error_report("Could not load bios image '%s'", filename);
-        return;
+    if (bios_size == 0 || bios_size > BIOS_SIZE) {
+        error_report("PowerPC BIOS '%s' has invalid loaded size %zd",
+                     bios_name, bios_size);
+        exit(EXIT_FAILURE);
     }
     g_free(filename);
 

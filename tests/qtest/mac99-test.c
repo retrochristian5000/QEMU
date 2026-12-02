@@ -130,10 +130,12 @@ static void test_firmware_reset(const void *opaque)
 }
 
 #ifndef _WIN32
-static void test_oldworld_wrong_endian(void)
+static void test_wrong_endian(const void *opaque)
 {
+    const char *machine = opaque;
+
     if (g_test_subprocess()) {
-        qtest_initf("-nodefaults -M g3beige -bios '%s'",
+        qtest_initf("-nodefaults -M %s -bios '%s'", machine,
                     g_getenv("WHP_TEST_WRONG_ENDIAN_ROM"));
         g_assert_not_reached();
     }
@@ -160,10 +162,12 @@ static void test_oldworld_wrong_endian(void)
     g_test_trap_assert_stderr("*is not a loadable ELF image:*");
 }
 
-static void test_oldworld_segment_range(void)
+static void test_segment_range(const void *opaque)
 {
+    const char *machine = opaque;
+
     if (g_test_subprocess()) {
-        qtest_initf("-nodefaults -M g3beige -bios '%s'",
+        qtest_initf("-nodefaults -M %s -bios '%s'", machine,
                     g_getenv("WHP_TEST_SPARSE_ROM"));
         g_assert_not_reached();
     }
@@ -227,7 +231,37 @@ static void test_oldworld_segment_range(void)
     g_unsetenv("WHP_TEST_SPARSE_ROM");
     unlink(path);
     g_test_trap_assert_failed();
-    g_test_trap_assert_stderr("*maps outside the OldWorld PROM window*");
+    g_test_trap_assert_stderr("*maps outside the * PROM window*");
+}
+
+static void test_mac99_invalid_raw_entry(const void *opaque)
+{
+    const char *entry = opaque;
+    uint8_t image[0x200] = { 1 };
+    g_autofree char *path = NULL;
+    int fd;
+
+    if (g_test_subprocess()) {
+        qtest_initf("-nodefaults -M mac99,firmware-entry=%s -bios '%s'",
+                    entry, g_getenv("WHP_TEST_RAW_ENTRY_ROM"));
+        g_assert_not_reached();
+    }
+
+    fd = g_file_open_tmp("qtest-mac99-entry-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)image,
+                                      sizeof(image), NULL));
+    g_setenv("WHP_TEST_RAW_ENTRY_ROM", path, TRUE);
+    g_test_trap_subprocess(NULL, 15 * G_TIME_SPAN_SECOND, 0);
+    g_unsetenv("WHP_TEST_RAW_ENTRY_ROM");
+    unlink(path);
+    g_test_trap_assert_failed();
+    if (strcmp(entry, "0xfff00101") == 0) {
+        g_test_trap_assert_stderr("*is not instruction-aligned*");
+    } else {
+        g_test_trap_assert_stderr("*is not backed by raw PROM data*");
+    }
 }
 #endif
 
@@ -264,10 +298,10 @@ int main(int argc, char **argv)
         qtest_add_data_func("g3beige/firmware/raw", &oldworld_raw,
                             test_firmware_reset);
 #ifndef _WIN32
-        qtest_add_func("g3beige/firmware/wrong-endian",
-                       test_oldworld_wrong_endian);
-        qtest_add_func("g3beige/firmware/segment-range",
-                       test_oldworld_segment_range);
+        qtest_add_data_func("g3beige/firmware/wrong-endian", "g3beige",
+                            test_wrong_endian);
+        qtest_add_data_func("g3beige/firmware/segment-range", "g3beige",
+                            test_segment_range);
 #endif
     }
     if (qtest_has_machine("mac99")) {
@@ -279,6 +313,24 @@ int main(int argc, char **argv)
                             test_firmware_reset);
         qtest_add_data_func("mac99/firmware/raw-override", &raw_override,
                             test_firmware_reset);
+#ifndef _WIN32
+        qtest_add_data_func("mac99/firmware/wrong-endian", "mac99",
+                            test_wrong_endian);
+        qtest_add_data_func("mac99/firmware/segment-range", "mac99",
+                            test_segment_range);
+        qtest_add_data_func("mac99/firmware/unaligned-entry", "0xfff00101",
+                            test_mac99_invalid_raw_entry);
+        qtest_add_data_func("mac99/firmware/unbacked-entry", "0xfff00200",
+                            test_mac99_invalid_raw_entry);
+#endif
     }
+#ifndef _WIN32
+    if (qtest_has_machine("40p")) {
+        qtest_add_data_func("40p/firmware/wrong-endian", "40p",
+                            test_wrong_endian);
+        qtest_add_data_func("40p/firmware/segment-range", "40p",
+                            test_segment_range);
+    }
+#endif
     return g_test_run();
 }
