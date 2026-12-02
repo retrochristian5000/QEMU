@@ -122,7 +122,7 @@ die "Cwd::getcwd failed" unless defined $cwd && length $cwd;
 my @host = POSIX::uname();
 die "POSIX::uname failed" unless @host;
 my $flags = Fcntl::O_RDONLY();
-if ($Config{useithreads} eq 'define') {
+if (defined $Config{useithreads} && $Config{useithreads} eq 'define') {
     require threads;
     require Thread::Queue;
     my $queue = Thread::Queue->new();
@@ -132,7 +132,7 @@ if ($Config{useithreads} eq 'define') {
 }
 for my $key (qw(version archname osname osvers useithreads
                 usemultiplicity ptrsize ivsize byteorder)) {
-    print "$key=", ($Config{$key} // ""), "\n";
+    print "$key=", (defined $Config{$key} ? $Config{$key} : ""), "\n";
 }
 """
     try:
@@ -180,6 +180,7 @@ def select_gnu_make() -> str:
     for path in candidates:
         completed = subprocess.run(
             [path, "--version"],
+            env=clean_host_environment(os.environ),
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -247,7 +248,7 @@ def select_seed_sed() -> str:
     if not SED_ADAPTER.is_file() or not os.access(SED_ADAPTER, os.X_OK):
         raise RuntimeError(f"QEMU sed seed adapter is unavailable: {SED_ADAPTER}")
 
-    env = os.environ.copy()
+    env = clean_host_environment(os.environ)
     requested = (
         os.environ.get("WHP_AUTOMAKE_SED_SEED")
         or os.environ.get("WHP_SED_SEED", "")
