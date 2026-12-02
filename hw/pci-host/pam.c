@@ -32,6 +32,35 @@
 #include "hw/pci-host/pam.h"
 
 /*
+ * AddressSpace transfers use byte buffers; MemoryRegionOps callbacks use
+ * numeric values in the declared device byte order. Keep conversion
+ * independent of host alignment, native integer layout, and access width.
+ */
+static MemTxResult pam_read_le(AddressSpace *as, hwaddr addr,
+                               uint64_t *data, unsigned size,
+                               MemTxAttrs attrs)
+{
+    uint8_t bytes[8] = { 0 };
+    MemTxResult ret;
+
+    assert(size <= sizeof(bytes));
+    ret = address_space_read(as, addr, attrs, bytes, size);
+    *data = ldq_le_p(bytes);
+    return ret;
+}
+
+static MemTxResult pam_write_le(AddressSpace *as, hwaddr addr,
+                                uint64_t data, unsigned size,
+                                MemTxAttrs attrs)
+{
+    uint8_t bytes[8];
+
+    assert(size <= sizeof(bytes));
+    stq_le_p(bytes, data);
+    return address_space_write(as, addr, attrs, bytes, size);
+}
+
+/*
  * Intel 82441FX datasheet 290549-001, section 3.2.18: WE=1, RE=0
  * directs writes to DRAM and reads to PCI, allowing in-place ROM shadowing.
  * Use separate address spaces to avoid reentering the system PAM mapping.
@@ -41,13 +70,8 @@ static MemTxResult pam_write_only_read(void *opaque, hwaddr addr,
                                        MemTxAttrs attrs)
 {
     PAMMemoryRegion *mem = opaque;
-    uint64_t value = 0;
-    MemTxResult ret;
-
-    ret = address_space_read(mem->pci_as, mem->start + addr, attrs,
-                             &value, size);
-    *data = le64_to_cpu(value);
-    return ret;
+    return pam_read_le(mem->pci_as, mem->start + addr, data, size,
+                       attrs);
 }
 
 static MemTxResult pam_write_only_write(void *opaque, hwaddr addr,
@@ -55,10 +79,8 @@ static MemTxResult pam_write_only_write(void *opaque, hwaddr addr,
                                         MemTxAttrs attrs)
 {
     PAMMemoryRegion *mem = opaque;
-    uint64_t value = cpu_to_le64(data);
-
-    return address_space_write(mem->ram_as, mem->start + addr, attrs,
-                               &value, size);
+    return pam_write_le(mem->ram_as, mem->start + addr, data, size,
+                        attrs);
 }
 
 static const MemoryRegionOps pam_write_only_ops = {
@@ -75,13 +97,8 @@ static MemTxResult pam_read_only_read(void *opaque, hwaddr addr,
                                       MemTxAttrs attrs)
 {
     PAMMemoryRegion *mem = opaque;
-    uint64_t value = 0;
-    MemTxResult ret;
-
-    ret = address_space_read(mem->ram_as, mem->start + addr, attrs,
-                             &value, size);
-    *data = le64_to_cpu(value);
-    return ret;
+    return pam_read_le(mem->ram_as, mem->start + addr, data, size,
+                       attrs);
 }
 
 static MemTxResult pam_read_only_write(void *opaque, hwaddr addr,
@@ -89,10 +106,8 @@ static MemTxResult pam_read_only_write(void *opaque, hwaddr addr,
                                        MemTxAttrs attrs)
 {
     PAMMemoryRegion *mem = opaque;
-    uint64_t value = cpu_to_le64(data);
-
-    return address_space_write(mem->pci_as, mem->start + addr, attrs,
-                               &value, size);
+    return pam_write_le(mem->pci_as, mem->start + addr, data, size,
+                        attrs);
 }
 
 static const MemoryRegionOps pam_read_only_ops = {
