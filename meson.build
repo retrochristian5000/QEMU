@@ -980,12 +980,19 @@ if host_os == 'darwin' and (not get_option('libisofs').auto() or have_block)
                         required: get_option('libisofs'),
                         static: get_option('prefer_static'),
                         method: 'pkg-config')
-  if libisofs.found() and whp_libisofs_prefix != ''
+  if whp_libisofs_prefix != '' and not get_option('libisofs').disabled()
+    if not libisofs.found()
+      error('Selected managed libisofs metadata is unavailable; check its lib/pkgconfig handoff: ' + whp_libisofs_prefix)
+    endif
     if get_option('prefer_static')
       error('Managed libisofs is shared-only; use a static system provider for explicit static builds')
     endif
     if libisofs.get_variable(pkgconfig: 'prefix') != whp_libisofs_prefix
       error('Selected libisofs does not belong to the managed WHP prefix')
+    endif
+    if (libisofs.get_variable(pkgconfig: 'libdir') != whp_libisofs_prefix / 'lib' or
+        libisofs.get_variable(pkgconfig: 'includedir') != whp_libisofs_prefix / 'include')
+      error('Managed libisofs pkg-config include/library directories do not match the selected prefix')
     endif
     libisofs_dylib = whp_libisofs_prefix / 'lib' / 'libisofs.dylib'
     if not fs.is_file(libisofs_dylib)
@@ -1000,6 +1007,9 @@ if host_os == 'darwin' and (not get_option('libisofs').auto() or have_block)
       args: ['-Werror=strict-prototypes'],
       dependencies: libisofs,
       name: 'libisofs consumer link')
+    if whp_libisofs_prefix != ''
+      error('Selected managed libisofs consumer link failed; inspect meson-logs/meson-log.txt for the compiler and linker diagnostics')
+    endif
     # Only unmanaged providers may need static-only pkg-config metadata.
     # Never replace a selected managed dylib with an unrelated archive.
     libisofs = not_found

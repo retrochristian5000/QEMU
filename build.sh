@@ -1255,6 +1255,29 @@ BOOTSTRAP_LIBISOFS=${BOOTSTRAP_LIBISOFS:-auto}
 BOOTSTRAP_LIBISOFS=$(whp_normalize_auto_switch BOOTSTRAP_LIBISOFS "$BOOTSTRAP_LIBISOFS") || exit 1
 export BOOTSTRAP_LIBISOFS
 
+# This prefix is an output of the current bootstrap, not a caller override.
+# Drop stale private libisofs search entries without removing a shared
+# runtime prefix that may also carry SDL or other selected dependencies.
+if [ -n "${WHP_LIBISOFS_PREFIX:-}" ] &&
+   [ "$WHP_LIBISOFS_PREFIX" != "${WHP_RUNTIME_INSTALL_PREFIX:-}" ]; then
+    case "$WHP_LIBISOFS_PREFIX" in
+        "${BUILD_DIR%/}"/deps/libisofs)
+            WHP_LIBISOFS_FILTERED_PC=$("$PYTHON" -c '
+import os, sys
+prefix = sys.argv[1]
+owned = {os.path.join(prefix, d, "pkgconfig")
+         for d in ("lib", "lib64", "libdata", "share")}
+print(os.pathsep.join(p for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep)
+                      if p and p not in owned))
+' "$WHP_LIBISOFS_PREFIX") || exit 1
+            PKG_CONFIG_PATH=$WHP_LIBISOFS_FILTERED_PC
+            export PKG_CONFIG_PATH
+            unset WHP_LIBISOFS_FILTERED_PC ;;
+    esac
+fi
+WHP_LIBISOFS_PREFIX=
+export WHP_LIBISOFS_PREFIX
+
 # libisofs is used only by the Darwin metadata-assisted ISO path. Keep Meson's
 # dependency detection authoritative, but reject host headers which fail
 # Clang's strict-prototype contract. auto uses a compatible host libisofs when
@@ -1280,13 +1303,16 @@ if [ "$WHP_HOST_OS" = macos ] &&
             "$WHP_LIBISOFS_PREFIX/lib64/pkgconfig" \
             "$WHP_LIBISOFS_PREFIX/libdata/pkgconfig" \
             "$WHP_LIBISOFS_PREFIX/share/pkgconfig"; do
-            if [ -d "$WHP_LIBISOFS_PC_DIR" ]; then
+            if [ -f "$WHP_LIBISOFS_PC_DIR/libisofs-1.pc" ]; then
                 WHP_LIBISOFS_PC_PATH="${WHP_LIBISOFS_PC_PATH:+$WHP_LIBISOFS_PC_PATH:}$WHP_LIBISOFS_PC_DIR"
             fi
         done
         if [ -n "$WHP_LIBISOFS_PC_PATH" ]; then
             PKG_CONFIG_PATH="$WHP_LIBISOFS_PC_PATH${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
             export PKG_CONFIG_PATH
+        else
+            printf 'error: managed libisofs handoff has no libisofs-1.pc: %s\n' "$WHP_LIBISOFS_PREFIX" >&2
+            exit 1
         fi
         export WHP_LIBISOFS_PREFIX
         unset WHP_LIBISOFS_PC_PATH WHP_LIBISOFS_PC_DIR

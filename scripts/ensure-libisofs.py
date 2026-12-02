@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "22"
+LIBISOFS_BOOTSTRAP_SCHEMA = "23"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -807,9 +807,39 @@ int main(int argc, char **argv)
         return True
 
 
+def pkg_config_variable(pkgconf: str, name: str,
+                        env: dict[str, str] | None = None) -> str:
+    return run_text([pkgconf, f"--variable={name}", PKG_NAME],
+                    stage=f"resolve libisofs pkg-config {name}", env=env)
+
+
+def verify_managed_pkg_config(pkgconf: str, prefix: pathlib.Path,
+                              env: dict[str, str]) -> None:
+    for name, expected in (
+        ("prefix", prefix),
+        ("libdir", prefix / "lib"),
+        ("includedir", prefix / "include"),
+    ):
+        value = pkg_config_variable(pkgconf, name, env)
+        actual = pathlib.Path(value)
+        if not actual.is_absolute() or actual.resolve() != expected.resolve():
+            raise RuntimeError(
+                f"libisofs pkg-config {name} mismatch: expected {expected}, "
+                f"found {value!r}"
+            )
+
+
 def system_libisofs_usable(cc: str) -> bool:
     pkgconf = pkg_config()
     if not pkgconf:
+        return False
+    try:
+        selected_prefix = pkg_config_variable(pkgconf, "prefix")
+    except RuntimeError:
+        return False
+    # A previously managed installation must pass the managed cache and
+    # ABI admission path, not be mistaken for an independent system provider.
+    if selected_prefix and (pathlib.Path(selected_prefix) / ".whp-libisofs-bootstrap").is_file():
         return False
     sdkroot, arch, deployment = macos_settings()
     architecture_flags = (
@@ -1173,6 +1203,7 @@ def validate_installed_link(prefix: pathlib.Path, cc: str, sdkroot: str,
     # libisofs or dependency set.
     probe_env["PKG_CONFIG_PATH"] = pc_dir
     probe_env["PKG_CONFIG_LIBDIR"] = pc_dir
+    verify_managed_pkg_config(pkgconf, prefix, probe_env)
     static_flags = pkg_config_flags(pkgconf, static=True, env=probe_env)
     if "-lz" not in static_flags:
         raise RuntimeError(

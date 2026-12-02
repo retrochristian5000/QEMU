@@ -205,6 +205,24 @@ def test_exact_managed_library_probe() -> None:
         assert "exactly once" in diagnostics[-1]
 
 
+def test_managed_pkg_config_handoff() -> None:
+    helper = load_helper_module()
+    prefix = Path("/managed/libisofs")
+    env = {"PKG_CONFIG_LIBDIR": str(prefix / "lib/pkgconfig")}
+    values = {"prefix": str(prefix), "libdir": str(prefix / "lib"),
+              "includedir": str(prefix / "include")}
+    with mock.patch.object(helper, "pkg_config_variable",
+                           side_effect=lambda tool, name, env: values[name]):
+        helper.verify_managed_pkg_config("/pkgconf", prefix, env)
+        values["includedir"] = "/foreign/include"
+        try:
+            helper.verify_managed_pkg_config("/pkgconf", prefix, env)
+        except RuntimeError as exc:
+            assert "includedir mismatch" in str(exc)
+        else:
+            raise SystemExit("error: foreign libisofs include directory admitted")
+
+
 def test_autotools_utility_isolation() -> None:
     helper = load_helper_module()
     env = {name: f"poison-{name}" for name in helper.AUTOTOOLS_UTILITY_ENV}
@@ -704,7 +722,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "22"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "23"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1240,6 +1258,7 @@ def main() -> int:
     test_command_failure_diagnostics()
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
+    test_managed_pkg_config_handoff()
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
     test_c_standard_policy()
