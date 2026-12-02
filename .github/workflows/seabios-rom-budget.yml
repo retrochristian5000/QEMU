@@ -83,6 +83,7 @@ jobs:
           python3 roms/seabios/scripts/test-irq-trampolines.py
           python3 roms/seabios/scripts/test-irq-entry.py
           python3 roms/seabios/scripts/test-segmented-entry.py
+          python3 roms/seabios/scripts/test-extra-stack-entry.py
           root="$RUNNER_TEMP/whp-seabios-nasm-irq"
           make -C roms build-seabios-config-seabios-256k \
               SEABIOS_CROSS_PREFIX= BIOS_IRQ_ASM=nasm "SEABIOS_BUILD_ROOT=$root"
