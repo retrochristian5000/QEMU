@@ -79,6 +79,16 @@ struct PIIXState {
     bool chipset_dma;
     bool has_usb;
     bool smm_enabled;
+
+    /* Board-backed BIOS windows controlled by PIIX3 XBCS. */
+    bool strict_bios_decode;
+    bool bios_decode_wired;
+    uint8_t bios_decode_reset;
+    MemoryRegion bios_upper_high;
+    MemoryRegion bios_lower_high;
+    MemoryRegion bios_extended;
+    MemoryRegion bios_upper_isa;
+    MemoryRegion bios_lower_isa;
 };
 
 #define TYPE_PIIX_PCI_DEVICE "pci-piix"
@@ -86,5 +96,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(PIIXState, PIIX_PCI_DEVICE)
 
 #define TYPE_PIIX3_DEVICE "PIIX3"
 #define TYPE_PIIX4_PCI_DEVICE "piix4-isa"
+
+void piix3_wire_bios_decode(PIIXState *s, MemoryRegion *pci_memory,
+                            MemoryRegion *bios, MemoryRegion *isa_bios);
 
 #endif
