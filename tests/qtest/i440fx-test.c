@@ -1651,6 +1651,53 @@ static void inject_fx_error(QTestState *qts, const char *path,
     qtest_set_irq_in(qts, path, source, index, 0);
 }
 
+static void test_pc_reset_control(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-global PIIX3.strict-reset-control=%s",
+                                 strict ? "on" : "off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *host = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    QPCIDevice *piix = qpci_device_find(bus, QPCI_DEVFN(1, 0));
+
+    g_assert_nonnull(host);
+    g_assert_nonnull(piix);
+    g_assert_cmphex(qtest_inb(qts, 0xcf9), ==, 0);
+    qpci_config_writeb(host, 0x57, 0x41);
+    qpci_config_writeb(piix, 0x60, 0x0b);
+
+    /* Selecting SRST alone must not reset anything. */
+    qtest_outb(qts, 0xcf9, 0xfa);
+    g_assert_cmphex(qtest_inb(qts, 0xcf9), ==, 2);
+    g_assert_cmphex(qpci_config_readb(piix, 0x60), ==, 0x0b);
+
+    /* CPU INIT must not assert PCIRST# or reset chipset registers. */
+    qtest_outb(qts, 0xcf9, 0);
+    qtest_outb(qts, 0xcf9, 4);
+    if (!strict) {
+        qtest_qmp_eventwait(qts, "RESET");
+    }
+    g_assert_cmphex(qtest_inb(qts, 0xcf9), ==, 0);
+    g_assert_cmphex(qpci_config_readb(host, 0x57), ==, strict ? 0x41 : 1);
+    g_assert_cmphex(qpci_config_readb(piix, 0x60), ==, strict ? 0x0b : 0x80);
+
+    qpci_config_writeb(host, 0x57, 0x41);
+    qpci_config_writeb(piix, 0x60, 0x0b);
+    qtest_outb(qts, 0xcf9, 2);
+    g_assert_cmphex(qtest_inb(qts, 0xcf9), ==, 2);
+    qtest_outb(qts, 0xcf9, 6);
+    qtest_qmp_eventwait(qts, "RESET");
+    g_assert_cmphex(qtest_inb(qts, 0xcf9), ==, 0);
+    g_assert_cmphex(qpci_config_readb(host, 0x57), ==, 1);
+    g_assert_cmphex(qpci_config_readb(piix, 0x60), ==, 0x80);
+
+    g_free(piix);
+    g_free(host);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_serr(void)
 {
     QTestState *qts = qtest_init("-M pc,hpet=off -nodefaults");
@@ -2396,6 +2443,10 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
     qtest_add_func("i440fx/pc-nmi-wiring", test_pc_nmi_wiring);
     qtest_add_func("i440fx/pc-serr", test_pc_serr);
+    qtest_add_data_func("i440fx/pc-reset-control", GINT_TO_POINTER(1),
+                        test_pc_reset_control);
+    qtest_add_data_func("i440fx/compat-reset-control", GINT_TO_POINTER(0),
+                        test_pc_reset_control);
     qtest_add_data_func("i440fx/pc-a20-wiring", GINT_TO_POINTER(1),
                         test_pc_a20_wiring);
     qtest_add_data_func("i440fx/compat-a20-wiring", GINT_TO_POINTER(0),

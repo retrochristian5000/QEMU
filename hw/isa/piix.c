@@ -336,6 +336,24 @@ static void rcr_write(void *opaque, hwaddr addr, uint64_t val, unsigned len)
 {
     PIIXState *d = opaque;
 
+    /*
+     * Intel 290550-001, section 2.5.4.3: RCPU is a command strobe,
+     * not readable state. SRST selects INIT or a board-wide reset
+     * (CPURST, PCIRST# and RSTDRV).
+     * Preserve the historical behavior on unwired/compatibility boards.
+     */
+    if (d->strict_reset_control && d->cpu_init &&
+        object_dynamic_cast(OBJECT(d), TYPE_PIIX3_DEVICE)) {
+        d->rcr = val & 2;
+        if (val & 4) {
+            if (d->rcr) {
+                qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+            } else {
+                qemu_irq_pulse(d->cpu_init);
+            }
+        }
+        return;
+    }
     if (val & 4) {
         qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
         return;
@@ -524,6 +542,7 @@ static void pci_piix_init(Object *obj)
 
     qdev_init_gpio_out_named(DEVICE(obj), d->isa_irqs_in, "isa-irqs",
                              ISA_NUM_IRQS);
+    qdev_init_gpio_out_named(DEVICE(obj), &d->cpu_init, "cpu-init", 1);
 
     object_initialize_child(obj, "rtc", &d->rtc, TYPE_MC146818_RTC);
 }
@@ -538,6 +557,7 @@ static const Property pci_piix_props[] = {
     DEFINE_PROP_BOOL("has-usb", PIIXState, has_usb, true),
     DEFINE_PROP_BOOL("smm-enabled", PIIXState, smm_enabled, false),
     DEFINE_PROP_BOOL("strict-bios-decode", PIIXState, strict_bios_decode, false),
+    DEFINE_PROP_BOOL("strict-reset-control", PIIXState, strict_reset_control, false),
 };
 
 static void pci_piix_class_init(ObjectClass *klass, const void *data)

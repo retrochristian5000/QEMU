@@ -68,6 +68,8 @@ struct PIIXState {
 
     /* Reset Control Register contents */
     uint8_t rcr;
+    bool strict_reset_control;
+    qemu_irq cpu_init;
 
     /* IO memory region for Reset Control Register (PIIX_RCR_IOPORT) */
     MemoryRegion rcr_mem;

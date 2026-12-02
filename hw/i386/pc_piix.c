@@ -65,6 +65,7 @@
 #include "migration/global_state.h"
 #include "migration/misc.h"
 #include "system/runstate.h"
+#include "system/qtest.h"
 #include "system/system.h"
 #include "system/numa.h"
 #include "hw/hyperv/vmbus-bridge.h"
@@ -112,6 +113,19 @@ static bool pc_chipset_controllers_supported(PCMachineState *pcms)
     return !xen_enabled() &&
            (x86ms->pic == ON_OFF_AUTO_OFF || !kvm_pic_in_kernel()) &&
            (x86ms->pit == ON_OFF_AUTO_OFF || !kvm_pit_in_kernel());
+}
+
+/*
+ * The PIIX3 soft reset is a CPU INIT pulse, not PCIRST#. The desktop
+ * board routes this legacy CPU reset input to its bootstrap processor.
+ */
+static void pc_piix_cpu_init(void *opaque, int irq, int level)
+{
+    CPUState *cpu = opaque;
+
+    if (level) {
+        cpu_interrupt(cpu, CPU_INTERRUPT_INIT);
+    }
 }
 
 /* PC hardware initialisation */
@@ -295,6 +309,19 @@ static void pc_init1(MachineState *machine, const char *host_type,
         qdev_connect_gpio_out_named(dev, "isa-irqs", i, x86ms->gsi[i]);
     }
     pci_realize_and_unref(pci_dev, pcms->pcibus, &error_fatal);
+
+    /*
+     * TCG and KVM implement CPU_INTERRUPT_INIT. Qtest can exercise the
+     * routing without executing a CPU. Leave other accelerators on the
+     * existing reset behavior until their INIT support is verified.
+     */
+    if (!xen_enabled() &&
+        !strcmp(pcms->south_bridge, TYPE_PIIX3_DEVICE) &&
+        PIIX_PCI_DEVICE(pci_dev)->strict_reset_control &&
+        (tcg_enabled() || kvm_enabled() || qtest_enabled())) {
+        qdev_connect_gpio_out_named(dev, "cpu-init", 0,
+            qemu_allocate_irq(pc_piix_cpu_init, first_cpu, 0));
+    }
 
     /* Only the native PIIX3 conventional -bios path is wired for now. */
     if (!xen_enabled() && !x86ms->igvm && !machine->cgs &&
@@ -667,6 +694,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_I440FX_PCI_DEVICE, "strict-error-reporting", "on" },
     { TYPE_I440FX_PCI_HOST_BRIDGE, "strict-confadd", "on" },
     { TYPE_PIIX3_DEVICE, "strict-bios-decode", "on" },
+    { TYPE_PIIX3_DEVICE, "strict-reset-control", "on" },
 };
 
 static void pc_hardware_machine_options(MachineClass *m)
