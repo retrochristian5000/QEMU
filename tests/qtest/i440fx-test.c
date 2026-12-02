@@ -703,6 +703,89 @@ static void test_pc_cs_limit(gconstpointer opaque)
     unlink(filename);
 }
 
+/*
+ * RETF imm16 releases bytes, not words. A 32-bit return frame in a
+ * 16-bit stack segment still updates only SP, preserving upper ESP.
+ */
+static void test_pc_retf_immediate(gconstpointer opaque)
+{
+    unsigned variant = GPOINTER_TO_UINT(opaque);
+    bool wide = variant & 1;
+    static const uint16_t adjustments[] = { 0, 8, 0x8000, 0xffff };
+    uint16_t adjust = adjustments[variant >> 1];
+    const uint32_t initial_esp = 0x12347000;
+    uint32_t expected_esp = (initial_esp & 0xffff0000) |
+        (uint16_t)(initial_esp + (wide ? 8 : 4) + adjust);
+    static const uint8_t reset_code[] = {
+        0xea, 0x00, 0xe0, 0x00, 0xf0,
+    };
+    static const uint8_t prologue[] = {
+        0xfa,                         /* cli */
+        0x66, 0xbc, 0x00, 0x70, 0x34, 0x12, /* mov esp, 0x12347000 */
+    };
+    static const uint8_t handler[] = {
+        0x66, 0x89, 0x26, 0x04, 0x05, /* mov [0x504], esp */
+        0xc6, 0x06, 0x08, 0x05, 0x52, /* mov byte [0x508], 'R' */
+        0xfa, 0xf4, 0xeb, 0xfd,
+    };
+    const size_t size = 256 * 1024;
+    g_autofree uint8_t *image = g_malloc(size);
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    GError *error = NULL;
+    QTestState *qts;
+    size_t off = size - 0x2000;
+    int fd;
+    int64_t deadline;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("RETF execution requires TCG");
+        return;
+    }
+    memset(image, 0xff, size);
+    memcpy(image + size - 16, reset_code, sizeof(reset_code));
+    memcpy(image + off, prologue, sizeof(prologue));
+    off += sizeof(prologue);
+    if (wide) {
+        image[off++] = 0x66;
+    }
+    image[off++] = 0xca;
+    image[off++] = adjust & 0xff;
+    image[off] = adjust >> 8;
+
+    fd = g_file_open_tmp("qtest-pc-retf-XXXXXX", &filename, &error);
+    g_assert_no_error(error);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_file_set_contents(filename, (const char *)image, size, &error);
+    g_assert_no_error(error);
+    quoted = g_shell_quote(filename);
+    qts = qtest_initf("-M pc,hpet=off -cpu pentium -smp 1 -nodefaults "
+                      "-accel tcg -S -bios %s", quoted);
+
+    if (wide) {
+        qtest_writel(qts, 0x7000, 0x800);
+        qtest_writel(qts, 0x7004, 0xabcd0000);
+    } else {
+        qtest_writew(qts, 0x7000, 0x800);
+        qtest_writew(qts, 0x7002, 0);
+    }
+    qtest_memwrite(qts, 0x800, handler, sizeof(handler));
+    qtest_writel(qts, 0x504, 0);
+    qtest_writeb(qts, 0x508, 0);
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+    deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+    while (g_get_monotonic_time() < deadline &&
+           !qtest_readb(qts, 0x508)) {
+        g_usleep(1000);
+    }
+    qtest_qmp_assert_success(qts, "{'execute':'stop'}");
+    g_assert_cmphex(qtest_readb(qts, 0x508), ==, 'R');
+    g_assert_cmphex(qtest_readl(qts, 0x504), ==, expected_esp);
+    qtest_quit(qts);
+    unlink(filename);
+}
+
 static void add_firmware_test(const char *testpath,
                               void (*setup_fixture)(FirmwareTestFixture *f,
                                                     gconstpointer test_data))
@@ -2688,6 +2771,12 @@ int main(int argc, char **argv)
                         GUINT_TO_POINTER(1), test_pc_cs_limit);
     qtest_add_data_func("i440fx/firmware/cs-limit-retf",
                         GUINT_TO_POINTER(2), test_pc_cs_limit);
+    for (unsigned i = 0; i < 8; i++) {
+        g_autofree char *name = g_strdup_printf(
+            "i440fx/firmware/retf-imm/%u-bit/case-%u",
+            i & 1 ? 32 : 16, i >> 1);
+        qtest_add_data_func(name, GUINT_TO_POINTER(i), test_pc_retf_immediate);
+    }
     add_firmware_test("i440fx/firmware/bios", request_bios);
     add_firmware_test("i440fx/firmware/pflash", request_pflash);
     for (size_t i = 0; i < ARRAY_SIZE(sst_tests); i++) {
