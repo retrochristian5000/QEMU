@@ -184,6 +184,14 @@ readline.clear_history()
         "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))' ||
             return 1
     fi
+    if [ "$python_curses" = no ]; then
+        "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_curses", "_curses_panel"))' || return 1
+    elif [ "$python_curses" != auto ]; then
+        "$candidate" -I -B -c 'import curses' || return 1
+    fi
+    if [ "$python_tcltk" = no ]; then
+        "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("_tkinter") is None' || return 1
+    fi
     case "$python_zstd" in
         yes)
             "$candidate" -I -B -c '
@@ -612,6 +620,13 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 $(python_library_inputs)
 EOF
 )
+# Native terminal and GUI policy participates in runtime cache identity.
+if [ "$python_curses" != auto ]; then
+    expected_config=$(printf '%s\nPYTHON_CURSES=%s' "$expected_config" "$python_curses")
+fi
+if [ "$python_tcltk" != auto ]; then
+    expected_config=$(printf '%s\nPYTHON_TCLTK=%s' "$expected_config" "$python_tcltk")
+fi
 # Explicit zstd selection belongs only to this native host interpreter.
 if [ "$python_zstd" != auto ]; then
     expected_config=$(printf '%s\nPYTHON_ZSTD=%s' "$expected_config" "$python_zstd")
@@ -748,6 +763,12 @@ case "$build_mode" in
                 "--with-pkg-config=$python_pkg_config_mode"
             if [ "$python_readline" != default ]; then
                 set -- "$@" "--with-readline=$python_readline"
+            fi
+            if [ "$python_curses" != auto ]; then
+                set -- "$@" "--with-curses=$python_curses"
+            fi
+            if [ "$python_tcltk" != auto ]; then
+                set -- "$@" "--with-tcltk=$python_tcltk"
             fi
             if [ "$python_zstd" != auto ]; then
                 set -- "$@" "--with-zstd=$python_zstd"

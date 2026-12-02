@@ -4,11 +4,47 @@ whp_python_optional_policy()
 {
     python_readline=${WHP_PYTHON_READLINE:-auto}
     python_dbm=${WHP_PYTHON_DBM:-auto}
-    python_zstd=${WHP_PYTHON_ZSTD:-auto}
+    python_zstd=${WHP_PYTHON_ZSTD:-lean}
     case "$python_zstd" in
+        lean)
+            if [ "$build_mode" != posix ]; then
+                python_zstd=auto
+            elif [ -n "${LIBZSTD_CFLAGS:-}${LIBZSTD_LIBS:-}" ]; then
+                python_zstd=yes
+            else
+                python_zstd=no
+            fi ;;
         auto|yes|no) ;;
-        *) fail 'WHP_PYTHON_ZSTD must be auto, yes, or no' ;;
+        *) fail 'WHP_PYTHON_ZSTD must be lean, auto, yes, or no' ;;
     esac
+    python_curses=${WHP_PYTHON_CURSES:-lean}
+    case "$python_curses" in
+        lean)
+            if [ "$build_mode" != posix ] ||
+               [ -n "${CURSES_CFLAGS:-}${CURSES_LIBS:-}${PANEL_CFLAGS:-}${PANEL_LIBS:-}" ]; then
+                python_curses=auto
+            else
+                python_curses=no
+            fi ;;
+        auto|ncursesw|ncurses|curses|no) ;;
+        *) fail 'WHP_PYTHON_CURSES must be lean, auto, ncursesw, ncurses, curses, or no' ;;
+    esac
+    python_tcltk=${WHP_PYTHON_TCLTK:-lean}
+    case "$python_tcltk" in
+        lean)
+            if [ "$build_mode" != posix ] ||
+               [ -n "${TCLTK_CFLAGS:-}${TCLTK_LIBS:-}" ]; then
+                python_tcltk=auto
+            else
+                python_tcltk=no
+            fi ;;
+        auto|no) ;;
+        *) fail 'WHP_PYTHON_TCLTK must be lean, auto, or no' ;;
+    esac
+    if [ "$build_mode" != posix ] && { [ "$python_curses" != auto ] ||
+        [ "$python_tcltk" != auto ]; }; then
+        fail 'explicit curses or Tcl/Tk selection requires the POSIX Python bootstrap'
+    fi
     if [ "$build_mode" != posix ] && [ "$python_zstd" != auto ]; then
         fail 'explicit WHP_PYTHON_ZSTD selection requires the POSIX Python bootstrap'
     fi
