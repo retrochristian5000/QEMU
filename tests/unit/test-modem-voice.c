@@ -403,6 +403,37 @@ static void test_modem_gvc_dtr_reset(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_modem_repeat_without_cr(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-repeat", opaque);
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "A/"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATE0\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS7=60S7?\r"),
+                             "\r\n060\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "A"), ==, "");
+    reply = modem_command(&fe, &out, "/");
+    g_assert_cmpstr(reply, ==, "\r\n060\r\n\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "a/"), ==,
+                    "\r\n060\r\n\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "\r\n"), ==, "");
+    g_assert_cmpstr(modem_command(&fe, &out, "A/\r"), ==,
+                    "\r\n060\r\n\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "AT\r"), ==, "\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "A/AT\r"), ==,
+                    "\r\nOK\r\n\r\nOK\r\n");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "A/"),
+                             "\r\nERROR\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2221,6 +2252,14 @@ int main(int argc, char **argv)
                          test_modem_selected_sreg);
     g_test_add_func("/modem/sreg/constraints",
                     test_modem_selected_sreg_constraints);
+    g_test_add_data_func("/modem/repeat/generic", "modem-generic",
+                         test_modem_repeat_without_cr);
+    g_test_add_data_func("/modem/repeat/rockwell", "rockwell-rc288dpi",
+                         test_modem_repeat_without_cr);
+    g_test_add_data_func("/modem/repeat/3711", "att-paradyne-dataport-3711",
+                         test_modem_repeat_without_cr);
+    g_test_add_data_func("/modem/repeat/3740", "att-paradyne-3740",
+                         test_modem_repeat_without_cr);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);

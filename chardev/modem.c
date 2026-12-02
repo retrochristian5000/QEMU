@@ -1571,6 +1571,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             modem_result(modem, MODEM_RESULT_ERROR);
             return;
         }
+        g_free(normalized);
         normalized = g_strdup(modem->last_command);
         p = normalized;
     }
@@ -2097,10 +2098,17 @@ static int modem_chr_write(Chardev *chr, const uint8_t *buf, int len)
             modem_queue_bytes(modem, &c, 1);
         }
 
-        if (c == '\r') {
-            modem->command[modem->command_len] = '\0';
-            modem_execute_command(modem, modem->command);
+        if (c == '/' && modem->command_len == 1 &&
+            (modem->command[0] == 'A' || modem->command[0] == 'a')) {
+            /* Hayes A/ is complete without a carriage return. */
             modem->command_len = 0;
+            modem_execute_command(modem, "A/");
+        } else if (c == '\r') {
+            if (modem->command_len) {
+                modem->command[modem->command_len] = '\0';
+                modem_execute_command(modem, modem->command);
+                modem->command_len = 0;
+            }
         } else if (c == '\n') {
             continue;
         } else if (c == '\b' || c == 0x7f) {

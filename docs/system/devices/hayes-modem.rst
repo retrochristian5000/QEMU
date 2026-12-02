@@ -92,7 +92,12 @@ The default backend identifies as a Hayes Accura 2400-class modem and
 implements the command sequences commonly used by DOS, Windows 9x Unimodem,
 and dial-up clients.  Supported behavior includes:
 
-* ``AT``, ``A/``, ``ATZ``, and ``AT&F``
+* ``AT``, ``A/``, ``ATZ``, and ``AT&F``. In command mode, ``A/``
+  repeats the previous AT command immediately upon the slash, even if
+  the two bytes arrive separately; it needs no carriage return.
+  Empty command lines are ignored. Hardware reset clears the history.
+  See the AT&T DataPort PCX user guide, appendix B, page B-1:
+  https://at-t.manymanuals.com/modems/dataport-pcx-modem/users-guide-22968/40
 * ``ATE``, ``ATQ``, ``ATV``, ``ATW``, and ``ATX`` result controls
 * ``ATI0`` through ``ATI10`` and ``AT%V`` identification
 * ``ATD``, ``ATA``, ``ATH``, ``ATO``, and the ``+++`` escape sequence
@@ -369,6 +374,19 @@ ERROR in this implementation. Bare K is not a synonym for either
 flow-control logic are reused; transmit-side CTS throttling is not
 implemented. No change is made to the separate \D CTS policy.
 AOL's complete scan and detection algorithm remain unknown.
+A 1996 Xircom technical bulletin (4064) describes AOL 3.0's separate
+MODEM.INI and CLASS73.MDM files in AOL30/MPM, distributed with modem
+installation media. The AT&T DataPort PCX user guide (page 26) lists
+an AOL setup entry selecting the DataPort 14.4/FAX profile. These are
+cross-model configuration references, not proof that AOL 4.0 has the
+same script layout or that the Windows INF matches another device.
+No original AOL 4.0 modem database was recovered in this comparison.
+References:
+
+* https://support.dynabook.com/support/viewContentDetail?contentId=108465
+* https://www.manualshelf.com/manual/at-t/dataport-pcx-modem/user-s-guide-english/page-26.html
+* https://www.betaarchive.com/wiki/index.php/Windows_98/4.10.1525/Release_Notes
+
 The user subsequently observed the actual AOL 4.0 setup string::
 
   AT&F&D0X4
