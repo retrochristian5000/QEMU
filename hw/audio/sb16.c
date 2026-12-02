@@ -660,6 +660,22 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
     case CT1741_ACTION_DIRECT_DAC:
         ct1741_direct_write(s, cmd);
         return;
+    case CT1741_ACTION_DAC_PAUSE: {
+        /* Creative command 80h: count + 1 sampling periods.  Do not
+         * multiply by the previous PCM format's channels or byte width.
+         * This implements the idle-DAC completion timer, not mixing
+         * silence into an active DMA transfer. */
+        unsigned int periods = (args[0] | (args[1] << 8)) + 1;
+        int rate = s->freq > 0 ? s->freq : 11025;
+        int64_t ticks;
+
+        if (s->time_const >= 0 && s->time_const <= 255) {
+            rate = restrict_sampling_rate(1000000 / (256 - s->time_const));
+        }
+        ticks = ((int64_t)periods * NANOSECONDS_PER_SECOND + rate - 1) / rate;
+        timer_mod(s->aux_ts, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + ticks);
+        return;
+    }
     case CT1741_ACTION_DMA_ID:
         ct1741_request_dma_id(s, cmd);
         return;

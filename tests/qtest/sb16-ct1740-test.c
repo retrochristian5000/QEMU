@@ -803,6 +803,61 @@ static void test_ct1740_external_firmware(void)
     qtest_quit(s);
 }
 
+static void ct1741_timed_write(QTestState *s, uint8_t byte)
+{
+    g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
+    qtest_outb(s, 0x22c, byte);
+    qtest_clock_step(s, 1000000);
+}
+
+static void test_ct1740_firmware_dac_pause(void)
+{
+    const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
+    QTestState *s;
+
+    if (!filename || !*filename) {
+        g_test_skip("QTEST_CT1741_FIRMWARE not set");
+        return;
+    }
+    s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                    "-device sb16,audiodev=snd,dsp-firmware=%s", filename);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+
+    /* 1000 sample periods at 10 kHz = 100 ms, no DMA programmed. */
+    ct1741_timed_write(s, 0x41);
+    ct1741_timed_write(s, 0x27);
+    ct1741_timed_write(s, 0x10);
+    ct1741_timed_write(s, 0x80);
+    ct1741_timed_write(s, 0xe7);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    ct1741_timed_write(s, 0x03);
+    qtest_clock_step(s, 90000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_clock_step(s, 20000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22e);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+
+    /* Legacy time constant 0x9c also selects 10 kHz. Reset cancels
+     * an outstanding timer and leaves no stale completion interrupt. */
+    ct1741_timed_write(s, 0x40);
+    ct1741_timed_write(s, 0x9c);
+    ct1741_timed_write(s, 0x80);
+    ct1741_timed_write(s, 0xe7);
+    ct1741_timed_write(s, 0x03);
+    qtest_clock_step(s, 90000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 110000000);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_quit(s);
+}
+
 static void test_ct1740_alias(void)
 {
     static const char *const names[] = { "sb16", "sb16-ct1740" };
@@ -859,6 +914,8 @@ int main(int argc, char **argv)
                             test_ct1740_firmware);
         qtest_add_func("/ct1740/firmware/external",
                        test_ct1740_external_firmware);
+        qtest_add_func("/ct1740/firmware/dac-pause",
+                       test_ct1740_firmware_dac_pause);
         qtest_add_data_func("/ct1740/firmware/wave-output",
                             GUINT_TO_POINTER(0), test_ct1740_firmware_wave);
         qtest_add_data_func("/ct1740/firmware/direct-dac-wave",
