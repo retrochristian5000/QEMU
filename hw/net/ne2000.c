@@ -472,7 +472,7 @@ static inline void ne2000_mem_writew(NE2000State *s, uint32_t addr,
     addr &= ~1; /* XXX: check exact behaviour if not even */
     if (addr < 32 ||
         (addr >= NE2000_PMEM_START && addr < ne2000_pmem_end(s))) {
-        *(uint16_t *)(s->mem + addr) = cpu_to_le16(val);
+        stw_le_p(s->mem + addr, val);
     }
 }
 
@@ -480,9 +480,9 @@ static inline void ne2000_mem_writel(NE2000State *s, uint32_t addr,
                                      uint32_t val)
 {
     addr &= ~1; /* XXX: check exact behaviour if not even */
-    if (addr < 32
+    if (addr <= 32 - sizeof(uint32_t)
         || (addr >= NE2000_PMEM_START
-            && addr + sizeof(uint32_t) <= ne2000_pmem_end(s))) {
+            && addr <= ne2000_pmem_end(s) - sizeof(uint32_t))) {
         stl_le_p(s->mem + addr, val);
     }
 }
@@ -502,7 +502,7 @@ static inline uint32_t ne2000_mem_readw(NE2000State *s, uint32_t addr)
     addr &= ~1; /* XXX: check exact behaviour if not even */
     if (addr < 32 ||
         (addr >= NE2000_PMEM_START && addr < ne2000_pmem_end(s))) {
-        return le16_to_cpu(*(uint16_t *)(s->mem + addr));
+        return lduw_le_p(s->mem + addr);
     } else {
         return 0xffff;
     }
@@ -511,9 +511,9 @@ static inline uint32_t ne2000_mem_readw(NE2000State *s, uint32_t addr)
 static inline uint32_t ne2000_mem_readl(NE2000State *s, uint32_t addr)
 {
     addr &= ~1; /* XXX: check exact behaviour if not even */
-    if (addr < 32
+    if (addr <= 32 - sizeof(uint32_t)
         || (addr >= NE2000_PMEM_START
-            && addr + sizeof(uint32_t) <= ne2000_pmem_end(s))) {
+            && addr <= ne2000_pmem_end(s) - sizeof(uint32_t))) {
         return ldl_le_p(s->mem + addr);
     } else {
         return 0xffffffff;
