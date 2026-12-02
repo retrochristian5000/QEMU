@@ -454,7 +454,7 @@ jobs:
           test -x "$prefix/bin/libtoolize"
           "$prefix/bin/libtool" --version | grep -Fq 'GNU libtool'
           "$prefix/bin/libtoolize" --version | grep -Fq 'GNU libtool'
-          grep -Fq 'LIBTOOL_BOOTSTRAP_SCHEMA=11' \
+          grep -Fq 'LIBTOOL_BOOTSTRAP_SCHEMA=12' \
             "$prefix/.whp-libtool-bootstrap"
           expected="$(git rev-parse --verify HEAD:toolchains/libtool)"
           grep -Fq "LIBTOOL_GIT_COMMIT=$expected" \

@@ -28,7 +28,7 @@ NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "11"
+LIBTOOL_BOOTSTRAP_SCHEMA = "12"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections
@@ -782,12 +782,40 @@ def marker_text(
         f"MACOSX_DEPLOYMENT_TARGET={deployment}",
         f"CONFIG_SHELL={shell_identity(config_shell)}",
         "LTDL_INSTALL=disabled",
+        "INSTALL_LAYOUT=bin,lib,share/aclocal,share/libtool/build-aux",
     ]
     if arflags is not None:
         lines.append(f"ARFLAGS={arflags}")
     for name in sorted(tools):
         lines.append(f"{name}={tool_identity(tools[name])}")
     return "\n".join(lines) + "\n"
+
+
+LIBTOOL_REQUIRED_MACROS = (
+    "libtool.m4", "ltargz.m4", "ltdl.m4", "ltoptions.m4",
+    "ltsugar.m4", "ltversion.m4", "lt~obsolete.m4",
+)
+LIBTOOL_REQUIRED_AUX = (
+    "ltmain.sh", "config.guess", "config.sub", "install-sh",
+)
+
+
+def verify_install_layout(prefix: pathlib.Path) -> None:
+    """Require the scripts and data used by downstream libtoolize."""
+    paths = [
+        prefix / "bin" / name for name in ("libtool", "libtoolize")
+    ] + [
+        prefix / "share" / "aclocal" / name for name in LIBTOOL_REQUIRED_MACROS
+    ] + [
+        prefix / "share" / "libtool" / "build-aux" / name
+        for name in LIBTOOL_REQUIRED_AUX
+    ]
+    for path in paths:
+        if (not path.is_file() or path.stat().st_size == 0
+                or not path.resolve().is_relative_to(prefix.resolve())):
+            raise RuntimeError(f"Libtool install layout missing or foreign file: {path}")
+        if path.parent == prefix / "bin" and not os.access(path, os.X_OK):
+            raise RuntimeError(f"Libtool installed tool is not executable: {path}")
 
 
 def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
@@ -799,6 +827,7 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
     if marker_file.read_text(encoding="utf-8", errors="replace") != marker:
         return False
     try:
+        verify_install_layout(prefix)
         gnu_libtool_version(str(libtool))
         gnu_libtool_version(str(libtoolize))
     except (OSError, RuntimeError):
@@ -950,6 +979,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     for key in (
         "LIBTOOL", "LIBTOOLIZE", "BASH_ENV", "ENV",
         "CFLAGS", "CPPFLAGS", "LDFLAGS", "ARFLAGS", "AR_FLAGS",
+        "DESTDIR", "_lt_pkgdatadir", "LIBTOOLIZE_OPTIONS",
     ):
         env.pop(key, None)
     env["CONFIG_SITE"] = os.devnull
@@ -1035,6 +1065,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         [
             config_shell, str(configure),
             f"--prefix={prefix}",
+            f"--bindir={prefix / 'bin'}",
+            f"--libdir={prefix / 'lib'}",
+            f"--datadir={prefix / 'share'}",
             "--disable-ltdl-install",
             f"--cache-file={os.devnull}",
         ],
@@ -1075,7 +1108,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         cwd=object_dir,
         env=env,
     )
-    run_logged([tools["MAKE"], "install"], cwd=object_dir, env=env)
+    run_logged([tools["MAKE"], "install", "DESTDIR="], cwd=object_dir, env=env)
+    verify_install_layout(prefix)
 
     libtool = prefix / "bin" / "libtool"
     libtoolize = prefix / "bin" / "libtoolize"

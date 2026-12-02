@@ -1186,10 +1186,13 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
         LIBTOOLIZE="$WHP_LIBTOOL_PREFIX/bin/libtoolize"
         whp_publish_tool_path "$WHP_LIBTOOL_PREFIX/bin" managed || exit 1
         WHP_LIBTOOL_ACLOCAL="$WHP_LIBTOOL_PREFIX/share/aclocal"
-        if [ -d "$WHP_LIBTOOL_ACLOCAL" ]; then
-            ACLOCAL_PATH="$WHP_LIBTOOL_ACLOCAL${ACLOCAL_PATH:+:$ACLOCAL_PATH}"
-            export ACLOCAL_PATH
+        if [ ! -f "$WHP_LIBTOOL_ACLOCAL/libtool.m4" ] ||
+           [ ! -f "$WHP_LIBTOOL_PREFIX/share/libtool/build-aux/ltmain.sh" ]; then
+            printf 'error: managed Libtool macro/auxiliary directory incomplete: %s\n' "$WHP_LIBTOOL_PREFIX" >&2
+            exit 1
         fi
+        ACLOCAL_PATH="$WHP_LIBTOOL_ACLOCAL${ACLOCAL_PATH:+:$ACLOCAL_PATH}"
+        export ACLOCAL_PATH
         export WHP_LIBTOOL_PREFIX LIBTOOL LIBTOOLIZE PATH
 
         # Reuse the exact host tools selected while bootstrapping Libtool.

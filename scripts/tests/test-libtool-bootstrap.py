@@ -201,6 +201,39 @@ def test_archive_tool_selection_is_compiler_coherent() -> None:
                     os.environ[name] = value
 
 
+def test_install_layout() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as temp:
+        prefix = Path(temp) / "prefix"
+        files = ([prefix / "bin" / name for name in ("libtool", "libtoolize")]
+                 + [prefix / "share/aclocal" / name
+                    for name in helper.LIBTOOL_REQUIRED_MACROS]
+                 + [prefix / "share/libtool/build-aux" / name
+                    for name in helper.LIBTOOL_REQUIRED_AUX])
+        for path in files:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+            path.chmod(0o755)
+        helper.verify_install_layout(prefix)
+        missing = prefix / "share/aclocal/libtool.m4"
+        missing.unlink()
+        try:
+            helper.verify_install_layout(prefix)
+        except RuntimeError as exc:
+            assert str(missing) in str(exc)
+        else:
+            raise SystemExit("error: missing Libtool macro accepted")
+        outside = Path(temp) / "foreign.m4"
+        outside.write_text("foreign")
+        missing.symlink_to(outside)
+        try:
+            helper.verify_install_layout(prefix)
+        except RuntimeError as exc:
+            assert "foreign file" in str(exc)
+        else:
+            raise SystemExit("error: foreign Libtool macro accepted")
+
+
 def test_autotools_utility_isolation() -> None:
     helper = load_helper_module()
     env = {name: f"poison-{name}" for name in helper.AUTOTOOLS_UTILITY_ENV}
@@ -390,7 +423,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "11"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "12"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',
@@ -627,6 +660,7 @@ def main() -> int:
     test_gnu_m4_selector()
     test_archive_tool_selection_is_compiler_coherent()
     test_autotools_utility_isolation()
+    test_install_layout()
     test_fortran_environment_isolation()
     require(helper, "isolate_host_fortran_env(env)", "Libtool Fortran host boundary")
 
