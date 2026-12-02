@@ -300,13 +300,14 @@ whp_prepare_sources()
         I386_LLVM_SUBMODULE_PATH="$i386_llvm_submodule_path" \
         MAKE_CMD="$MAKE_CMD" JOBS="$JOBS" \
             "$WHP_BUILD_BASH" --noprofile --norc "$SOURCE_DIR/scripts/whp-build/configure-seabios.bash"; then
-            if [[ "$seabios_auto" == 1 ]]; then
+            if [[ "$seabios_auto" == 1 && "${BIOS_IRQ_ASM:-gas}" == gas &&
+                  "${SEABIOS_LINKER:-toolchain}" == toolchain ]]; then
                 printf '%s\n' 'SeaBIOS auto: firmware preparation failed; continuing with the core QEMU build.' >&2
                 BUILD_SEABIOS=0
                 BOOTSTRAP_I386_TOOLCHAIN=0
                 rm -f "$SEABIOS_CONFIG_FILE"
             else
-                printf 'error: explicitly requested SeaBIOS preparation failed\n' >&2
+                printf 'error: explicitly requested SeaBIOS build or firmware tool selection failed\n' >&2
                 return 1
             fi
         fi

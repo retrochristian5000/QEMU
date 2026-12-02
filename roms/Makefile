@@ -162,7 +162,7 @@ build-seabios-config-seabios-256k-pentium-mmx: SEABIOS_CPU_PROFILE = pentium-mmx
 ide-option-rom:
 	+$(MAKE) -C ide-optionrom OUT="$(SEABIOS_BUILD_ROOT)/ide-optionrom" \
 	    CROSS_PREFIX="$(SEABIOS_CROSS_PREFIX)" \
-	    AS="$(SEABIOS_CROSS_PREFIX)as" LD="$(SEABIOS_CROSS_PREFIX)ld" \
+	    AS="$(SEABIOS_CROSS_PREFIX)as" LD="$(SEABIOS_BUILD_LD)" \
 	    OBJCOPY="$(SEABIOS_CROSS_PREFIX)objcopy"
 	@mkdir -p "$(SEABIOS_OUTPUT_DIR)"
 	@cmp -s "$(SEABIOS_BUILD_ROOT)/ide-optionrom/ide-isa.rom" \
@@ -210,6 +210,22 @@ SEABIOS_LAYOUT_PACK ?= 0
 export BIOS_IRQ_ASM ?= gas
 export NASM ?= nasm
 export NASMFLAGS ?=
+export SEABIOS_LINKER ?= toolchain
+export SEABIOS_LINKER_PATH ?=
+ifeq ($(filter $(SEABIOS_LINKER),toolchain lld gnu),)
+$(error SEABIOS_LINKER must be toolchain, lld, or gnu)
+endif
+ifneq ($(SEABIOS_LINKER),toolchain)
+# Resolve for direct make users as well as the configured Meson path.
+seabios_linker_resolved := $(shell bash ../scripts/whp-build/seabios-linker.bash \
+    "$(SEABIOS_LINKER)" "$(SEABIOS_CROSS_PREFIX)" "$(SEABIOS_LINKER_PATH)")
+ifeq ($(seabios_linker_resolved),)
+$(error Cannot select SeaBIOS $(SEABIOS_LINKER) ELF linker)
+endif
+export SEABIOS_LINKER_PATH := $(seabios_linker_resolved)
+endif
+SEABIOS_BUILD_LD = $(if $(filter toolchain,$(SEABIOS_LINKER)),$(SEABIOS_BUILD_CROSS_PREFIX)ld,$(seabios_linker_resolved))
+
 # CompactFlat fits the isapc ROM in the controlled Clang CI measurement.
 # Limit the default change to this firmware variant.
 ifeq ($(origin SEABIOS_CLANG_INLINE_PROFILE),file)
@@ -228,7 +244,7 @@ seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
     CROSS_PREFIX="$(SEABIOS_BUILD_CROSS_PREFIX)" \
     CC="$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,cc)" HOSTCC="$(SEABIOS_HOSTCC)" \
     "CPP=$(SEABIOS_BUILD_CROSS_PREFIX)cpp" \
-    AS="$(SEABIOS_BUILD_CROSS_PREFIX)as" LD="$(SEABIOS_BUILD_CROSS_PREFIX)ld" \
+    AS="$(SEABIOS_BUILD_CROSS_PREFIX)as" LD="$(SEABIOS_BUILD_LD)" \
     OBJCOPY="$(SEABIOS_BUILD_CROSS_PREFIX)objcopy" \
     OBJDUMP="$(SEABIOS_BUILD_CROSS_PREFIX)objdump" STRIP="$(SEABIOS_BUILD_CROSS_PREFIX)strip" \
     KCONFIG_CONFIG="$(SEABIOS_BUILD_ROOT)/$*/.config" \
@@ -262,6 +278,8 @@ build-seabios-config-%: config.%
 			"irq_asm=$(BIOS_IRQ_ASM)" \
 			"nasm=$(NASM)" \
 			"nasmflags=$(NASMFLAGS)" \
+			"linker=$(SEABIOS_LINKER)" \
+			"build_ld=$(SEABIOS_BUILD_LD)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" | cmp -s - "$$stamp"; then \
 			exit 0; \
 		fi; \
@@ -287,6 +305,8 @@ build-seabios-config-%: config.%
 			"irq_asm=$(BIOS_IRQ_ASM)" \
 			"nasm=$(NASM)" \
 			"nasmflags=$(NASMFLAGS)" \
+			"linker=$(SEABIOS_LINKER)" \
+			"build_ld=$(SEABIOS_BUILD_LD)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" > "$$tmp"; \
 		mv "$$tmp" "$$stamp"
 	+@if test ! -f "$(SEABIOS_BUILD_ROOT)/$*/.config" || \

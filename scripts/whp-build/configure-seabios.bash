@@ -13,6 +13,24 @@ I386_TOOLCHAIN_DIR="${I386_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/i386-none-el
 BOOTSTRAP_I386_TOOLCHAIN="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
 I386_TOOLCHAIN_FORCE_REBUILD="${I386_TOOLCHAIN_FORCE_REBUILD:-0}"
 I386_LLVM_SUBMODULE_PATH="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
+BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
+SEABIOS_LINKER="${SEABIOS_LINKER:-toolchain}"
+NASM="${NASM:-nasm}"
+NASMFLAGS="${NASMFLAGS:-}"
+case "$BIOS_IRQ_ASM" in
+    gas) ;;
+    nasm)
+        NASM="$(command -v "$NASM")" && [[ -x "$NASM" ]] || {
+            printf '%s\n' 'error: NASM selected for SeaBIOS but not executable; install NASM or select gas.' >&2
+            exit 1
+        }
+        ;;
+    *) printf 'error: BIOS_IRQ_ASM must be gas or nasm\n' >&2; exit 1 ;;
+esac
+case "$SEABIOS_LINKER" in
+    toolchain|lld|gnu) ;;
+    *) printf 'error: SEABIOS_LINKER must be toolchain, lld, or gnu\n' >&2; exit 1 ;;
+esac
 
 if [[ ! -f "$SEABIOS_DIR/Makefile" ]]; then
     printf 'error: SeaBIOS source is not initialized: %s\n' "$SEABIOS_DIR" >&2
@@ -75,6 +93,15 @@ for tool in gcc cpp as ld objcopy objdump strip; do
     }
 done
 
+# Select the actual ELF linker after the cross-toolchain is available.
+# An explicit provider is never silently replaced by the host linker.
+if [[ "$SEABIOS_LINKER" == toolchain ]]; then
+    SEABIOS_LINKER_PATH=
+else
+    SEABIOS_LINKER_PATH="$(bash "$SOURCE_DIR/scripts/whp-build/seabios-linker.bash" \
+        "$SEABIOS_LINKER" "$SEABIOS_CROSS_COMPILE" "${SEABIOS_LINKER_PATH:-}")"
+fi
+
 mkdir -p "$BUILD_DIR"
 umask 077
 tmp="$(mktemp "$SEABIOS_CONFIG_FILE.new.XXXXXX")"
@@ -84,6 +111,11 @@ trap 'rm -f "$tmp"' EXIT
     printf 'SEABIOS_BUILD_ROOT=%q\n' "$SEABIOS_BUILD_ROOT"
     printf 'SEABIOS_CROSS_COMPILE=%q\n' "$SEABIOS_CROSS_COMPILE"
     printf 'SEABIOS_HOSTCC=%q\n' "$SEABIOS_HOSTCC"
+    printf 'BIOS_IRQ_ASM=%q\n' "$BIOS_IRQ_ASM"
+    printf 'NASM=%q\n' "$NASM"
+    printf 'NASMFLAGS=%q\n' "$NASMFLAGS"
+    printf 'SEABIOS_LINKER=%q\n' "$SEABIOS_LINKER"
+    printf 'SEABIOS_LINKER_PATH=%q\n' "$SEABIOS_LINKER_PATH"
     printf 'MAKE_CMD=%q\n' "$MAKE_CMD"
 } > "$tmp"
 if [[ -f "$SEABIOS_CONFIG_FILE" ]] && cmp -s "$tmp" "$SEABIOS_CONFIG_FILE"; then

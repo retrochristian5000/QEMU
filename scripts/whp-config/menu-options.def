@@ -92,6 +92,8 @@ QEMU_TSAN|Diagnostics|ThreadSanitizer|bool|n||
 BUILD_OPENBIOS|Firmware|Build OpenBIOS|choice|auto|auto,y,n|
 BOOTSTRAP_POWERPC_TOOLCHAIN|Firmware|Bootstrap PowerPC toolchain|choice|auto|auto,y,n|
 BUILD_SEABIOS|Firmware|Build SeaBIOS|choice|auto|auto,y,n|
+BIOS_IRQ_ASM|Firmware|SeaBIOS assembly backend (NASM migrated sources or GAS syntax)|choice|gas|gas,nasm|
+SEABIOS_LINKER|Firmware|SeaBIOS ELF linker (not the QEMU host linker)|choice|toolchain|toolchain,lld,gnu|
 BUILD_SEABIOS_GRUB|Firmware|Build GRUB-loadable SeaBIOS|bool|n||
 BUILD_SEABIOS_HYBRID_ISO|Firmware|Build hybrid x86 UEFI SeaBIOS ISO|bool|n||
 BOOTSTRAP_I386_TOOLCHAIN|Firmware|Bootstrap i386 LLVM toolchain|choice|auto|auto,y,n|

@@ -417,6 +417,20 @@ and specify that BIOS explicitly, for example::
     qemu-system-i386 -machine pc-i440bx -m 128M \
         -bios /path/to/seabios/out/bios.bin
 
+SeaBIOS assembly and linking
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The WHP menuconfig Firmware menu exposes ``BIOS_IRQ_ASM`` (``gas`` or
+``nasm``) and ``SEABIOS_LINKER`` (``toolchain``, ``lld`` or ``gnu``).
+The defaults preserve existing builds. NASM selects the migrated
+handwritten BIOS routines; other assembly and C compilation retain
+their existing toolchain. GNU ld and LLD must support ELF i386, not
+the native host object format. Explicit choices fail if unavailable.
+An external linker executable may be specified with
+``SEABIOS_LINKER_PATH`` and NASM with ``NASM``. For example::
+
+    make -C roms bios BIOS_IRQ_ASM=nasm SEABIOS_LINKER=lld
+
 The default firmware name is ``bios-440bx.bin``. The managed SeaBIOS
 build (BUILD_SEABIOS=1) publishes this name from the same generated
 256 KiB ROM as ``bios-256k.bin``, without a second firmware compilation.

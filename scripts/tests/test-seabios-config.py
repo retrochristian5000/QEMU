@@ -34,6 +34,28 @@ class SeaBiosConfigTests(unittest.TestCase):
         self.assertEqual(bootstrap.default, 'auto')
         self.assertEqual(bootstrap.choices, ('auto', 'y', 'n'))
 
+    def test_firmware_assembler_and_linker_menu(self):
+        mod = load_module()
+        schema = (ROOT / 'scripts/whp-config/menu-options.def').read_text()
+        values = mod.default_values()
+        for key, default, choices, selected in (
+            ('BIOS_IRQ_ASM', 'gas', ('gas', 'nasm'), 'nasm'),
+            ('SEABIOS_LINKER', 'toolchain', ('toolchain', 'lld', 'gnu'), 'gnu'),
+        ):
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual((option.section, option.default, option.choices),
+                             ('Firmware', default, choices))
+            fields = next(line.split('|') for line in schema.splitlines()
+                          if line.startswith(key + '|'))
+            self.assertEqual(fields[1:6], ['Firmware', option.label,
+                                           'choice', default, ','.join(choices)])
+            values[key] = selected
+        assignments = mod.shell_assignments(mod.ConfigState(values), {})
+        self.assertIn("BIOS_IRQ_ASM='nasm'", assignments)
+        self.assertIn("SEABIOS_LINKER='gnu'", assignments)
+        self.assertIn("export BIOS_IRQ_ASM", assignments)
+        self.assertIn("export SEABIOS_LINKER", assignments)
+
     def test_explicit_seabios_settings_export_as_shell_booleans(self):
         mod = load_module()
         values = mod.default_values()

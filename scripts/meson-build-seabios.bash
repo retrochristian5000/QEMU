@@ -11,6 +11,14 @@ shift
 # shellcheck disable=SC1090
 source "$config_file"
 
+# Older configuration files remain usable. Export the saved choices
+# before hashing the environment or launching Make.
+export BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
+export NASM="${NASM:-nasm}"
+export NASMFLAGS="${NASMFLAGS:-}"
+export SEABIOS_LINKER="${SEABIOS_LINKER:-toolchain}"
+export SEABIOS_LINKER_PATH="${SEABIOS_LINKER_PATH:-}"
+
 : "${SEABIOS_DIR:?missing SEABIOS_DIR}"
 : "${SEABIOS_BUILD_ROOT:?missing SEABIOS_BUILD_ROOT}"
 : "${SEABIOS_CROSS_COMPILE:?missing SEABIOS_CROSS_COMPILE}"
@@ -188,6 +196,9 @@ make_args=(
     "SEABIOS_BUILD_ROOT=$SEABIOS_BUILD_ROOT"
     "SEABIOS_OUTPUT_DIR=$output_dir"
     "SEABIOS_HOSTCC=${SEABIOS_HOSTCC:-cc}"
+    "BIOS_IRQ_ASM=$BIOS_IRQ_ASM"
+    "SEABIOS_LINKER=$SEABIOS_LINKER"
+    "SEABIOS_LINKER_PATH=$SEABIOS_LINKER_PATH"
 )
 if [[ "$mode" == grub ]]; then
     # Publish directly to the Meson output without rewriting a legacy alias.

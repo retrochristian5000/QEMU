@@ -36,6 +36,8 @@ def fingerprint(cross_prefix, hostcc):
     # An explicitly selected NASM is part of the firmware compiler identity.
     if os.environ.get('BIOS_IRQ_ASM') == 'nasm':
         tools.extend(shlex.split(os.environ.get('NASM', 'nasm'))[:1])
+    if os.environ.get('SEABIOS_LINKER', 'toolchain') != 'toolchain':
+        tools.extend(shlex.split(os.environ.get('SEABIOS_LINKER_PATH', ''))[:1])
     identities = {}
     for tool in tools:
         selected = shutil.which(tool)
@@ -103,7 +105,8 @@ def build_signature(source, config, mode, make, cross_prefix, hostcc,
     roms = Path(__file__).resolve().parent
     root = roms.parent
     inputs = [Path(config), roms / 'Makefile', Path(__file__),
-              root / 'scripts/meson-build-seabios.bash']
+              root / 'scripts/meson-build-seabios.bash',
+              root / 'scripts/whp-build/seabios-linker.bash']
     if mode == 'bios':
         inputs.extend(roms.glob('config.seabios-*'))
         inputs.extend(p for p in (roms / 'ide-optionrom').rglob('*')
