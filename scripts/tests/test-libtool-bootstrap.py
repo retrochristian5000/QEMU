@@ -390,7 +390,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "10"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "11"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',
@@ -412,6 +412,10 @@ def main() -> int:
         "generated Libtool archive configuration diagnostics",
     )
     require(helper, "def verify_archive_smoke(", "archive smoke test")
+    require(helper, "def verify_darwin_link_smoke(", "Darwin callback link smoke")
+    require(helper, "int (*volatile whp_callback)(void) = callback;", "authenticated pointer relocation fixture")
+    require(helper, 'actual != [arch]', "strict Mach-O smoke architecture")
+    require(helper, "clean_host_environment(os.environ)", "native configure cache boundary")
     require(helper, 'smoke_env["ARFLAGS"] = ""', "empty ARFLAGS smoke")
     require(helper, '"libwhp-ar-smoke.la"', "static archive smoke output")
     require(

@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (seed_directory, compiler_target_marker,
-                           darwin_target_flags)
+                           darwin_target_flags, clean_host_environment)
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/libtool")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -28,7 +28,7 @@ NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "10"
+LIBTOOL_BOOTSTRAP_SCHEMA = "11"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections
@@ -717,7 +717,9 @@ def macos_settings() -> tuple[str, str, str]:
     arch = os.environ.get("WHP_MACOS_ARCH", "auto")
     if arch == "auto":
         machine = platform.machine().lower()
-        if machine in ("arm64", "aarch64"):
+        if machine == "arm64e":
+            arch = "arm64e"
+        elif machine in ("arm64", "aarch64"):
             arch = "arm64"
         elif machine in ("x86_64", "amd64"):
             arch = "x86_64"
@@ -828,6 +830,7 @@ def verify_archive_smoke(
     run_logged(
         [
             str(libtool), "--mode=compile", "--tag=CC", cc,
+            *shlex.split(env.get("CFLAGS", "")),
             "-c", str(source), "-o", "archive-smoke.lo",
         ],
         cwd=smoke_dir,
@@ -836,6 +839,7 @@ def verify_archive_smoke(
     run_logged(
         [
             str(libtool), "--mode=link", "--tag=CC", cc,
+            *shlex.split(env.get("CFLAGS", "")),
             "-static", "-o", "libwhp-ar-smoke.la", "archive-smoke.lo",
         ],
         cwd=smoke_dir,
@@ -846,6 +850,52 @@ def verify_archive_smoke(
         raise RuntimeError(
             "Libtool archive smoke test did not produce a static archive"
         )
+
+
+def verify_darwin_link_smoke(libtool: pathlib.Path, cc: str,
+                             env: dict[str, str], work_dir: pathlib.Path,
+                             arch: str) -> None:
+    """Link an address-taken function through the selected Mach-O ABI."""
+    if platform.system() != "Darwin":
+        return
+    smoke_dir = work_dir / "dylib-smoke"
+    shutil.rmtree(smoke_dir, ignore_errors=True)
+    smoke_dir.mkdir(parents=True)
+    source = smoke_dir / "callback.c"
+    source.write_text(
+        "static int callback(void) { return 42; }\n"
+        "int (*volatile whp_callback)(void) = callback;\n"
+        "int whp_invoke(void) { return whp_callback(); }\n",
+        encoding="utf-8",
+    )
+    flags = shlex.split(env.get("CFLAGS", ""))
+    run_logged(
+        [str(libtool), "--mode=compile", "--tag=CC", cc, *flags,
+         "-c", str(source), "-o", "callback.lo"],
+        cwd=smoke_dir, env=env,
+    )
+    run_logged(
+        [str(libtool), "--mode=link", "--tag=CC", cc, *flags,
+         "-no-undefined", "-rpath", str(smoke_dir), "-avoid-version",
+         "-o", "libwhp-callback.la", "callback.lo"],
+        cwd=smoke_dir, env=env,
+    )
+    dylib = smoke_dir / ".libs" / "libwhp-callback.dylib"
+    for artifact in (work_dir / "archive-smoke" / ".libs" / "libwhp-ar-smoke.a", dylib):
+        if not artifact.is_file():
+            raise RuntimeError(f"Libtool smoke artifact missing: {artifact}")
+        actual = run_text([env["LIPO"], "-archs", str(artifact)], env=env).split()
+        if actual != [arch]:
+            raise RuntimeError(f"Libtool smoke ABI mismatch: {artifact}: expected {arch}, found {actual}")
+    # Validate linkage, not runtime eligibility under the host's arm64e policy.
+    consumer = smoke_dir / "consumer.c"
+    consumer.write_text(
+        "extern int whp_invoke(void);\n"
+        "int main(void) { return whp_invoke() != 42; }\n",
+        encoding="utf-8",
+    )
+    run_logged([cc, *flags, str(consumer), str(dylib), "-o", str(smoke_dir / "consumer")],
+               cwd=smoke_dir, env=env)
 
 
 def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
@@ -894,32 +944,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     work_dir = build_root / "bootstrap" / "libtool"
     source_copy = work_dir / "source"
     object_dir = work_dir / "build"
-    marker = marker_text(
-        revision,
-        nested_revisions,
-        cc,
-        sdkroot,
-        arch,
-        deployment,
-        config_shell,
-        tools,
-        arflags,
-    )
-    marker += compiler_target_marker(
-        "CC", [cc], darwin_target_flags(sdkroot, arch, deployment))
-    if cache_valid(prefix, marker):
-        return prefix
-
-    shutil.rmtree(prefix, ignore_errors=True)
-    shutil.rmtree(work_dir, ignore_errors=True)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    work_dir.mkdir(parents=True, exist_ok=True)
-    copy_libtool_source(
-        revision, nested_revisions, source_copy, config_shell
-    )
-    object_dir.mkdir(parents=True, exist_ok=True)
-
-    env = os.environ.copy()
+    env = clean_host_environment(os.environ)
     isolate_autotools_utility_env(env)
     isolate_host_fortran_env(env)
     for key in (
@@ -927,6 +952,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         "CFLAGS", "CPPFLAGS", "LDFLAGS", "ARFLAGS", "AR_FLAGS",
     ):
         env.pop(key, None)
+    env["CONFIG_SITE"] = os.devnull
     env["CC"] = cc
     env["CONFIG_SHELL"] = config_shell
     env["SHELL"] = config_shell
@@ -954,6 +980,33 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         env["LDFLAGS"] = flags
         env["SDKROOT"] = sdkroot
         env["MACOSX_DEPLOYMENT_TARGET"] = deployment
+
+
+    marker = marker_text(
+        revision,
+        nested_revisions,
+        cc,
+        sdkroot,
+        arch,
+        deployment,
+        config_shell,
+        tools,
+        arflags,
+    )
+    marker += compiler_target_marker(
+        "CC", [cc], darwin_target_flags(sdkroot, arch, deployment), env=env)
+    if cache_valid(prefix, marker):
+        return prefix
+
+    shutil.rmtree(prefix, ignore_errors=True)
+    shutil.rmtree(work_dir, ignore_errors=True)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    copy_libtool_source(
+        revision, nested_revisions, source_copy, config_shell
+    )
+    object_dir.mkdir(parents=True, exist_ok=True)
+
 
     print(
         f"WHP Libtool bootstrap: {revision} -> {prefix}",
@@ -983,6 +1036,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
             config_shell, str(configure),
             f"--prefix={prefix}",
             "--disable-ltdl-install",
+            f"--cache-file={os.devnull}",
         ],
         cwd=object_dir,
         env=env,
@@ -1027,6 +1081,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     libtoolize = prefix / "bin" / "libtoolize"
     gnu_libtool_version(str(libtool))
     verify_archive_smoke(libtool, cc, env, work_dir)
+    verify_darwin_link_smoke(libtool, cc, env, work_dir, arch)
     gnu_libtool_version(str(libtoolize))
     (prefix / ".whp-libtool-bootstrap").write_text(
         marker, encoding="utf-8"
