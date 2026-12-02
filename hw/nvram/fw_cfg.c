@@ -604,6 +604,9 @@ static void fw_cfg_reset(DeviceState *d)
 {
     FWCfgState *s = FW_CFG(d);
 
+    /* Discard a partially written DMA address on machine reset. */
+    s->dma_addr = 0;
+
     /* we never register a read callback for FW_CFG_SIGNATURE */
     fw_cfg_select(s, FW_CFG_SIGNATURE);
 }

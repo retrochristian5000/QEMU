@@ -67,6 +67,55 @@ static void test_fw_cfg_read_boundaries(void)
     qtest_quit(s);
 }
 
+/* Exercise the PC I/O DMA transport using SeaBIOS-style low-only writes. */
+static void test_pc_fw_cfg_dma_reset(void)
+{
+    QTestState *s = qtest_init("-M pc -m 128M -nodefaults");
+    QFWCFG *fw_cfg = pc_fw_cfg_init(s);
+    const uint32_t desc = 0x100000, data = 0x101000;
+    const uint8_t expected[] = { 'Q', 'E', 'M', 'U', 0, 0, 0, 0 };
+    uint8_t actual[sizeof(expected)];
+    struct fw_cfg_dma_access access = {
+        .control = cpu_to_be32((FW_CFG_SIGNATURE << 16) |
+                               FW_CFG_DMA_CTL_SELECT | FW_CFG_DMA_CTL_READ),
+        .length = cpu_to_be32(sizeof(expected)),
+        .address = cpu_to_be64(data),
+    };
+
+    g_assert(qfw_cfg_get_u32(fw_cfg, FW_CFG_ID) & FW_CFG_VERSION_DMA);
+
+    /* Leave a high half pending, then reset before triggering DMA. */
+    qtest_outl(s, 0x514, cpu_to_be32(1));
+    qtest_system_reset(s);
+    qtest_memwrite(s, desc, &access, sizeof(access));
+    memset(actual, 0xa5, sizeof(actual));
+    qtest_memwrite(s, data, actual, sizeof(actual));
+
+    /* Firmware may use only the low half for a 32-bit descriptor. */
+    qtest_outl(s, 0x518, cpu_to_be32(desc));
+    qtest_memread(s, desc, &access, sizeof(access));
+    g_assert_cmphex(be32_to_cpu(access.control), ==, 0);
+    qtest_memread(s, data, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), expected, sizeof(expected));
+
+    /* Read-only items reject DMA writes; completion must report ERROR. */
+    access.control = cpu_to_be32(FW_CFG_DMA_CTL_SELECT |
+                                  FW_CFG_DMA_CTL_WRITE);
+    access.length = cpu_to_be32(4);
+    access.address = cpu_to_be64(data);
+    qtest_memwrite(s, desc, &access, sizeof(access));
+    qtest_outl(s, 0x514, 0);
+    qtest_outl(s, 0x518, cpu_to_be32(desc));
+    qtest_memread(s, desc, &access, sizeof(access));
+    g_assert_cmphex(be32_to_cpu(access.control), ==, FW_CFG_DMA_CTL_ERROR);
+
+    /* A rejected command must not change the signature. */
+    qfw_cfg_get(fw_cfg, FW_CFG_SIGNATURE, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), expected, sizeof(expected));
+    pc_fw_cfg_uninit(fw_cfg);
+    qtest_quit(s);
+}
+
 static void test_fw_cfg_id(void)
 {
     QFWCFG *fw_cfg;
@@ -835,6 +884,9 @@ int main(int argc, char **argv)
                             test_piix_pic_resources);
     }
     qtest_add_func("fw_cfg/read_boundaries", test_fw_cfg_read_boundaries);
+    if (qtest_has_machine("pc")) {
+        qtest_add_func("fw_cfg/pc-dma-reset", test_pc_fw_cfg_dma_reset);
+    }
     qtest_add_func("fw_cfg/id", test_fw_cfg_id);
     qtest_add_func("fw_cfg/uuid", test_fw_cfg_uuid);
     qtest_add_func("fw_cfg/ram_size", test_fw_cfg_ram_size);

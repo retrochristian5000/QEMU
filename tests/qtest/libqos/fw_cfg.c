@@ -83,15 +83,15 @@ static void qfw_cfg_dma_transfer(QFWCFG *fw_cfg, QOSState *qs, void *address,
     guest_access_addr = guest_alloc(&qs->alloc, sizeof(access));
     qtest_bufwrite(fw_cfg->qts, guest_access_addr, &access, sizeof(access));
 
-    /* write lower 32 bits of address */
-    addr = cpu_to_be32((uint32_t)(uintptr_t)guest_access_addr);
+    /* The low half triggers DMA: publish the high half first. */
+    addr = cpu_to_be32((uint32_t)(guest_access_addr >> 32));
+    qtest_outl(fw_cfg->qts, fw_cfg->base + 4, addr);
+    addr = cpu_to_be32((uint32_t)guest_access_addr);
     qtest_outl(fw_cfg->qts, fw_cfg->base + 8, addr);
 
-    /* write upper 32 bits of address */
-    addr = cpu_to_be32((uint32_t)(uintptr_t)(guest_access_addr >> 32));
-    qtest_outl(fw_cfg->qts, fw_cfg->base + 4, addr);
-
-    g_assert(!(be32_to_cpu(access.control) & FW_CFG_DMA_CTL_ERROR));
+    /* Read the completion status from guest RAM, not the original copy. */
+    qtest_bufread(fw_cfg->qts, guest_access_addr, &access, sizeof(access));
+    g_assert_cmphex(be32_to_cpu(access.control), ==, 0);
 
     if (control & FW_CFG_DMA_CTL_READ) {
         qtest_bufread(fw_cfg->qts, gaddr, address, length);
