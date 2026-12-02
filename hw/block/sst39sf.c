@@ -93,6 +93,11 @@ static uint64_t sst_read(void *opaque, hwaddr addr, unsigned size)
     SST39SFState *s = opaque;
     SST39SFClass *sc = SST39SF_GET_CLASS(s);
 
+    /* QEMU splits wide accesses into x8 chip cycles. */
+    if (addr >= sc->capacity || size != 1) {
+        return UINT64_MAX;
+    }
+
     if (sst_busy(s)) {
         s->toggle = !s->toggle;
         return ((~s->poll_data) & 0x80) | (s->toggle ? 0x40 : 0);
@@ -117,6 +122,10 @@ static void sst_write(void *opaque, hwaddr addr, uint64_t value,
     hwaddr cmd_addr = addr & SST_UNLOCK_MASK;
     uint8_t data = value;
     hwaddr offset;
+
+    if (addr >= sc->capacity || size != 1) {
+        return;
+    }
 
     if (sst_busy(s)) {
         return;
@@ -199,7 +208,8 @@ static void sst_write(void *opaque, hwaddr addr, uint64_t value,
 static const MemoryRegionOps sst_ops = {
     .read = sst_read,
     .write = sst_write,
-    .endianness = DEVICE_NATIVE_ENDIAN,
+    /* Assemble consecutive x8 cycles in PC bus byte order. */
+    .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4 },
     .impl = { .min_access_size = 1, .max_access_size = 1 },
 };

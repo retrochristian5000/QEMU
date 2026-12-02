@@ -412,11 +412,55 @@ def check_real_mode_iret_limit(qemu):
     print('real-mode IRETD: valid return and atomic limit fault passed')
 
 
+def check_sst020a_cpu_reads(qemu):
+    """Execute a synthetic 256 KiB ROM independently of any BIOS or VGA."""
+    with tempfile.TemporaryDirectory(prefix='whp-sst020a-read-') as tmp:
+        rom = Path(tmp) / 'probe.bin'
+        image = bytearray([0xff]) * (256 * 1024)
+        image[0:4] = bytes.fromhex('40302010')
+        image[0x10000:0x10004] = bytes.fromhex('80706050')
+        image[0x1fffe:0x20004] = bytes.fromhex('3412c0b0a090')
+        # GNU as --32: reset enters F000:0000, enables A20, loads a
+        # flat GDT and jumps to protected mode at FFFF0046. Verify
+        # distinct high ROM markers, the unaligned A17 boundary and
+        # the full 128 KiB alias via REPE CMPSL. Finally jump into
+        # the lower high ROM at FFFC0100, which emits debug-exit 10h.
+        probe = bytes.fromhex(
+            'fa fc e4 92 0c 02 24 fe e6 92 2e 66 0f 01 16 40'
+            '00 0f 20 c0 66 83 c8 01 0f 22 c0 66 ea 46 00 ff'
+            'ff 08 00 2e 8d b4 00 00 00 00 00 00 00 00 00 00'
+            'ff ff 00 00 00 9a cf 00 ff ff 00 00 00 92 cf 00'
+            '17 00 28 00 0f 00 66 b8 10 00 8e d8 8e c0 81 3d'
+            '00 00 fc ff 40 30 20 10 75 4a 81 3d 00 00 fd ff'
+            '80 70 60 50 75 3e 81 3d 00 00 fe ff c0 b0 a0 90'
+            '75 32 81 3d 00 00 0e 00 c0 b0 a0 90 75 26 81 3d'
+            'fe ff fd ff 34 12 c0 b0 75 1a be 00 00 fe ff bf'
+            '00 00 0e 00 b9 00 80 00 00 f3 a7 75 07 b8 00 01'
+            'fc ff ff e0 b0 20 e6 f4 f4 eb f9')
+        image[0x30000:0x30000 + len(probe)] = probe
+        image[0x100:0x105] = bytes.fromhex('b010e6f4f4')
+        image[-16:-11] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(image)
+        for chip in ('auto', 'sst39sf020a'):
+            result = subprocess.run([
+                str(qemu), '-machine', f'pc,rom-chip={chip}',
+                '-accel', 'tcg,thread=single', '-cpu', 'qemu32',
+                '-m', '32M', '-nodefaults', '-display', 'none',
+                '-monitor', 'none', '-serial', 'none', '-no-reboot',
+                '-bios', str(rom), '-device', 'isa-debug-exit,iobase=0xf4,iosize=4',
+            ], timeout=15)
+            require(result.returncode == 33,
+                    f'{chip}: CPU ROM read/execute probe failed: {result.returncode}')
+            print(f'{chip}: CPU high ROM and ISA alias reads, lower ROM fetch passed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qemu', type=Path, required=True)
-    parser.add_argument('--bios', type=Path, required=True)
-    parser.add_argument('--vgabios', type=Path, required=True)
+    parser.add_argument('--bios', type=Path)
+    parser.add_argument('--vgabios', type=Path)
+    parser.add_argument('--rom-read-only', action='store_true',
+                        help='run only the synthetic SST020A CPU read probe')
     parser.add_argument('--model', choices=('gd5446-pci', 'gd5446a-pci',
                                             'gd5446b-pci'),
                         help='run only the selected explicit device')
@@ -428,6 +472,11 @@ def main():
     parser.add_argument('--legacy-decode', choices=('off', 'on', 'both'),
                         default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
+    if args.rom_read_only:
+        check_sst020a_cpu_reads(args.qemu.resolve(strict=True))
+        return
+    if not args.bios or not args.vgabios:
+        parser.error('--bios and --vgabios are required for POST tests')
     qemu, bios, vga = (p.resolve(strict=True)
                        for p in (args.qemu, args.bios, args.vgabios))
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
@@ -446,6 +495,7 @@ def main():
                          decode, cpu=args.cpu, rom_chip=args.rom_chip)
         return
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
+    check_sst020a_cpu_reads(qemu)
     check_real_mode_interrupt_log(qemu)
     check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.

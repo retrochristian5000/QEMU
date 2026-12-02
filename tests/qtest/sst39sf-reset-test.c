@@ -122,10 +122,72 @@ static void test_reset(const void *opaque)
     unlink(path);
 }
 
+static void check_array(QTestState *qts, const uint8_t *image)
+{
+    const uint64_t base = 0xfffc0000ULL;
+    uint8_t actual[4096];
+
+    for (unsigned int i = 0; i < 256 * KiB; i += sizeof(actual)) {
+        qtest_memread(qts, base + i, actual, sizeof(actual));
+        g_assert_cmpmem(actual, sizeof(actual), image + i, sizeof(actual));
+        if (i >= 128 * KiB) {
+            qtest_memread(qts, 0xe0000 + i - 128 * KiB,
+                          actual, sizeof(actual));
+            g_assert_cmpmem(actual, sizeof(actual), image + i, sizeof(actual));
+        }
+    }
+
+    /* Include unaligned accesses across sector, A16 and A17 boundaries. */
+    for (unsigned int boundary = 4096; boundary < 256 * KiB;
+         boundary += 4096) {
+        unsigned int i = boundary - 1;
+        uint16_t word = image[i] | (uint16_t)image[i + 1] << 8;
+        uint32_t dword = word | (uint32_t)image[i + 2] << 16
+            | (uint32_t)image[i + 3] << 24;
+        g_assert_cmphex(qtest_readb(qts, base + i), ==, image[i]);
+        g_assert_cmphex(qtest_readw(qts, base + i), ==, word);
+        g_assert_cmphex(qtest_readl(qts, base + i), ==, dword);
+    }
+    g_assert_cmphex(qtest_readb(qts, 0xffffffff), ==, image[256 * KiB - 1]);
+}
+
+static void test_sst020a_array(void)
+{
+    const unsigned int size = 256 * KiB;
+    g_autofree uint8_t *image = g_malloc(size);
+    g_autofree char *path = NULL;
+    g_autofree char *quoted = NULL;
+    GError *err = NULL;
+    int fd = g_file_open_tmp("sst39sf-array-XXXXXX", &path, &err);
+
+    g_assert_no_error(err);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    /* Every address bit contributes to the pattern, including A17. */
+    for (unsigned int i = 0; i < size; i++) {
+        image[i] = i ^ (i >> 8) ^ (i >> 16);
+    }
+    g_assert_true(g_file_set_contents(path, (char *)image, size, &err));
+    g_assert_no_error(err);
+    quoted = g_shell_quote(path);
+    QTestState *qts = qtest_initf("-M pc,rom-chip=sst39sf020a "
+                                 "-nodefaults -bios %s", quoted);
+    check_array(qts, image);
+    unlock(qts, 0xfffc0000ULL, 0x90);
+    g_assert_cmphex(qtest_readw(qts, 0xfffc0000ULL), ==, 0xb6bf);
+    qtest_writeb(qts, 0xfffc0000ULL, 0xf0);
+    check_array(qts, image);
+    qtest_system_reset(qts);
+    check_array(qts, image);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     if (qtest_has_machine("pc")) {
+        qtest_add_func("sst39sf/sst39sf020a/read-array", test_sst020a_array);
         for (unsigned int i = 0; i < G_N_ELEMENTS(models); i++) {
             g_autofree char *name = g_strdup_printf("sst39sf/%s/reset",
                                                      models[i].chip);
