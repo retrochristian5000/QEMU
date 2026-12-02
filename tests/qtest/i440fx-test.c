@@ -194,6 +194,55 @@ static void write_area(uint32_t start, uint32_t end, uint8_t value)
     g_free(data);
 }
 
+static void test_i440fx_fixed_dram_hole(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_init(strict ? "-M pc -m 32M -nodefaults" :
+        "-M pc -m 32M -nodefaults -global i440FX.strict-fixed-dram-hole=off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    static const uint32_t start[] = { 0x80000, 0xf00000 };
+    static const uint32_t end[] = { 0x9ffff, 0xffffff };
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readb(dev, 0x68), ==, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(start); i++) {
+        qtest_writeb(qts, start[i] - 1, 0x11);
+        qtest_writeb(qts, start[i], 0x5a);
+        qtest_writeb(qts, end[i], 0xa5);
+    }
+    qtest_writeb(qts, 0x1000000, 0x22);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(start); i++) {
+        qpci_config_writeb(dev, 0x68, ((i + 1) << 6) | 0x3f);
+        if (strict) {
+            g_assert_cmphex(qpci_config_readb(dev, 0x68), ==, (i + 1) << 6);
+        }
+        g_assert_cmphex(qtest_readb(qts, start[i]), ==, strict ? 0 : 0x5a);
+        g_assert_cmphex(qtest_readb(qts, end[i]), ==, strict ? 0 : 0xa5);
+        g_assert_cmphex(qtest_readb(qts, start[1 - i]), ==, 0x5a);
+        g_assert_cmphex(qtest_readb(qts, end[1 - i]), ==, 0xa5);
+        g_assert_cmphex(qtest_readb(qts, start[i] - 1), ==, 0x11);
+        g_assert_cmphex(qtest_readb(qts, 0x1000000), ==, 0x22);
+        if (strict) {
+            qtest_writeb(qts, start[i], 0x33);
+            qtest_writeb(qts, end[i], 0x44);
+        }
+    }
+
+    qtest_system_reset(qts);
+    if (strict) {
+        g_assert_cmphex(qpci_config_readb(dev, 0x68), ==, 0);
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(start); i++) {
+        g_assert_cmphex(qtest_readb(qts, start[i]), ==, 0x5a);
+        g_assert_cmphex(qtest_readb(qts, end[i]), ==, 0xa5);
+    }
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_pam(gconstpointer opaque)
 {
     const TestData *s = opaque;
@@ -1766,6 +1815,10 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/machine-names", test_i440fx_machine_names);
     qtest_add_data_func("i440fx/defaults", &data, test_i440fx_defaults);
     qtest_add_data_func("i440fx/pam", &data, test_i440fx_pam);
+    qtest_add_data_func("i440fx/fdhc", GINT_TO_POINTER(1),
+                        test_i440fx_fixed_dram_hole);
+    qtest_add_data_func("i440fx/fdhc-compat", GINT_TO_POINTER(0),
+                        test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
     qtest_add_func("i440fx/pc-shadow-reset", test_pc_shadow_reset);
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
