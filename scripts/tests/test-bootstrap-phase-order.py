@@ -534,4 +534,9 @@ if not (
         "source initialization and configure"
     )
 
+if not (python_bootstrap.index("    python_configure_seeds\n") <
+        python_bootstrap.index("whp_python_libffi_prepare\n") <
+        python_bootstrap.index("expected_config=$(cat")):
+    raise SystemExit("error: native libffi must precede Python configure identity")
+
 print("WHP bootstrap phase ordering: verified")

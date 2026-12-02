@@ -234,3 +234,9 @@
 	url = https://github.com/retrochristian5000/GCC.git
 	branch = master
 	shallow = true
+
+[submodule "toolchains/libffi"]
+	path = toolchains/libffi
+	url = https://github.com/retrochristian5000/libffi.git
+	branch = master
+	shallow = true

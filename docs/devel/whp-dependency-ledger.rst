@@ -618,6 +618,18 @@ by the WHP account.
      - ``Python``
      - yes
      - Python >= 3.9 fallback; POSIX bootstrap requires a host C compiler and GNU Make. The independent ``seeds/python.sh`` selects installed Python before source or managed Python exists; it never bootstraps itself.
+   * - ``toolchains/libffi``
+     - ``libffi``
+     - yes
+     - Optional native libffi 3.8.2 source for POSIX CPython's ctypes.
+       The MIT-style license and separate build-tool license remain with
+       the dependency; its gitlink is a download reference.
+       ``WHP_BOOTSTRAP_PYTHON_LIBFFI=1`` builds the pinned fork before
+       CPython using installed Autotools and GNU Make; it never calls
+       Python-dependent managed Autotools. Alternatively,
+       ``WHP_PYTHON_LIBFFI_PREFIX`` selects installed headers and
+       a PIC static archive from an absolute prefix. The provider is
+       scoped to host Python and is not a QEMU guest library.
    * - ``toolchains/readline``
      - ``readline``
      - yes

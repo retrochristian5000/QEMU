@@ -146,6 +146,13 @@ if callback(41) != 42:
     raise SystemExit("ctypes callback ABI check failed")
 ' "$python_darwin_arch" || return 1
     fi
+    if [ -n "${python_libffi_identity:-}" ]; then
+        "$candidate" -I -B -c '
+import ctypes
+callback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int)(lambda n: n + 1)
+assert callback(41) == 42
+' || return 1
+    fi
     case "$python_readline" in
         readline|editline)
             "$candidate" -I -B -c 'import readline, sys; assert readline.backend == sys.argv[1]' \
@@ -524,6 +531,9 @@ if [ "$build_mode" = posix ]; then
     python_configure_seeds
 fi
 
+. "$SOURCE_DIR/scripts/whp-build/python-libffi.sh"
+whp_python_libffi_prepare
+
 # Record explicit native library-provider inputs without probing or downloading
 # optional libraries. Preserve the distinction between unset and empty values.
 python_library_inputs()
@@ -565,6 +575,10 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 $(python_library_inputs)
 EOF
 )
+if [ -n "$python_libffi_identity" ]; then
+    expected_config=$(printf '%s\nPYTHON_LIBFFI_IDENTITY=%s' \
+        "$expected_config" "$python_libffi_identity")
+fi
 # Preserve installed marker format: a launcher-only edit is not a reason
 # to rebuild an otherwise healthy interpreter.
 expected_marker=$(printf 'PYTHON_BOOTSTRAP_SCHEMA=%s\nPYTHON_GIT_COMMIT=%s\n%s\n' \
