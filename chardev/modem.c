@@ -442,14 +442,25 @@ static void modem_result(ModemChardev *modem, ModemResult result)
         return;
     }
 
+    /* X0 exposes only basic Hayes call-progress results. */
+    if (modem->x_mode == 0 &&
+        (result == MODEM_RESULT_NO_DIALTONE ||
+         result == MODEM_RESULT_BUSY)) {
+        result = MODEM_RESULT_NO_CARRIER;
+    }
+
     switch (result) {
     case MODEM_RESULT_OK:
         text = "OK";
         numeric = "0";
         break;
     case MODEM_RESULT_CONNECT:
-        connect = g_strdup_printf("CONNECT %d", modem->connect_speed);
-        text = connect;
+        if (modem->x_mode == 0) {
+            text = "CONNECT";
+        } else {
+            connect = g_strdup_printf("CONNECT %d", modem->connect_speed);
+            text = connect;
+        }
         numeric = "1";
         break;
     case MODEM_RESULT_RING:

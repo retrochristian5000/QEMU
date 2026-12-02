@@ -434,6 +434,63 @@ static void test_modem_repeat_without_cr(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_modem_freebsd_basic_connect(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-freebsd-basic", opaque);
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATE0X0\r"),
+                             "\r\nOK\r\n");
+    /* These profiles have a legacy simulated connection without TCP. */
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==,
+                    "\r\nCONNECT\r\n");
+    assert_response_contains(modem_command(&fe, &out, "+++"),
+                             "\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATHV0\r"), ==, "\r\n0\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==, "\r\n1\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "+++"), ==, "\r\n0\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATHV1X4\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATD0\r"),
+                             "\r\nCONNECT ");
+    modem_frontend_cleanup(&fe, chr);
+}
+
+static void test_modem_freebsd_offline(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-freebsd-offline", opaque);
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATE0X4\r"),
+                             "\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==,
+                    "\r\nNO DIALTONE\r\n");
+    /* FreeBSD Handbook: basic responses, shorter modem wait, save. */
+    assert_response_contains(modem_command(&fe, &out, "ATX0&W\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS7=45&W\r"),
+                             "\r\nOK\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==,
+                    "\r\nNO CARRIER\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX4V0\r"),
+                             "\r\n0\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==, "\r\n6\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX0\r"),
+                             "\r\n0\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==, "\r\n3\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS7?\r"),
+                             "\r\n045\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATD0\r"), ==,
+                    "\r\nNO CARRIER\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2260,6 +2317,15 @@ int main(int argc, char **argv)
                          test_modem_repeat_without_cr);
     g_test_add_data_func("/modem/repeat/3740", "att-paradyne-3740",
                          test_modem_repeat_without_cr);
+    g_test_add_data_func("/modem/freebsd/basic-generic", "modem-generic",
+                         test_modem_freebsd_basic_connect);
+    g_test_add_data_func("/modem/freebsd/basic-3711",
+                         "att-paradyne-dataport-3711",
+                         test_modem_freebsd_basic_connect);
+    g_test_add_data_func("/modem/freebsd/offline-3740", "att-paradyne-3740",
+                         test_modem_freebsd_offline);
+    g_test_add_data_func("/modem/freebsd/offline-rockwell", "rockwell-rc288dpi",
+                         test_modem_freebsd_offline);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);

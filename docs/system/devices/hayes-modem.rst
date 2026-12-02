@@ -123,6 +123,31 @@ For example, the Windows 9x initialization string::
 
 is accepted as a single combined command.
 
+FreeBSD dialer compatibility
+----------------------------
+
+The FreeBSD Handbook, section 30.5.1, recommends ATX0&W and ATS7=45&W
+for the historical Hayes dialer in tip. The basic result-code mode
+now reports CONNECT without a rate, and maps BUSY and NO DIALTONE
+to NO CARRIER, including numeric result code 3. X0 CONNECT retains
+numeric code 1. Extended modes retain their existing reporting.
+These basic Hayes semantics are also described by the DataPort PCX
+and Rockwell command references. S7 is stored in the existing
+profiles but this change does not implement a physical carrier
+wait timer, call-progress tone detection, or extended rate codes.
+
+Regression tests exercise the FreeBSD commands on the offline
+3740 and Rockwell profiles, and basic CONNECT responses on the
+legacy simulated generic and 3711 connections. This does not
+establish successful PPP or actual FreeBSD guest compatibility.
+
+References:
+
+* https://docs.freebsd.org/en/books/handbook/serialcomms/#serial-dialout
+* https://docs-archive.freebsd.org/doc/4.6.2-RELEASE/usr/share/doc/handbook/dialout.html
+* https://at-t.manymanuals.de/modems/dataport-pcx-modem/users-guide-22968/51
+* https://www.loescher-online.de/atcom.html
+
 Packard Bell OEM comparison
 ---------------------------
 
