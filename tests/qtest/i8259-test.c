@@ -18,12 +18,13 @@
 /* The board creates the two ISA PICs as unnamed QOM children. */
 static char *find_pic(QTestState *s, bool master, bool strict)
 {
-    QDict *reply = qtest_qmp_assert_success_ref(s,
+    QDict *reply = qtest_qmp(s,
         "{'execute':'qom-list','arguments':{'path':'/machine/unattached'}}");
     QList *children = qdict_get_qlist(reply, "return");
     const QListEntry *entry;
     char *found = NULL;
 
+    g_assert_nonnull(children);
     QLIST_FOREACH_ENTRY(children, entry) {
         QDict *child = qobject_to(QDict, qlist_entry_obj(entry));
         const char *type = qdict_get_str(child, "type");
@@ -32,10 +33,11 @@ static char *find_pic(QTestState *s, bool master, bool strict)
                                    "child<isa-i8259>")) {
             g_autofree char *path = g_strdup_printf(
                 "/machine/unattached/%s", qdict_get_str(child, "name"));
-            QDict *prop = qtest_qmp_assert_success_ref(s,
+            QDict *prop = qtest_qmp(s,
                 "{'execute':'qom-get','arguments':"
                 "{'path':%s,'property':'master'}}", path);
 
+            g_assert_true(qdict_haskey(prop, "return"));
             if (qdict_get_bool(prop, "return") == master) {
                 g_assert_null(found);
                 found = g_strdup(path);
