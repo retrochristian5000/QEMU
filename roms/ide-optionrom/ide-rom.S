@@ -5,7 +5,7 @@
 .global _start
 _start:
     .word 0xaa55
-    .byte (rom_end - _start) / 512
+    .byte 0                         /* ROM size in sectors (seal.py). */
     lret                            /* PnP initialization; BCV connects disk. */
     .org 0x18
     .word 0                         /* Not a PCI ROM. */
@@ -377,4 +377,3 @@ manufacturer: .asciz "WHP"
 product: .asciz "Experimental read-only ISA IDE"
     .byte 0
     .balign 512, 0
-rom_end:

@@ -52,6 +52,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential binutils python3 flex bison libboost-dev zlib1g-dev texinfo libgc-dev
 
+      - name: Verify GNU IDE ROM header and incremental build
+        if: steps.release.outputs.build == 'true'
+        run: |
+          as --version
+          ld --version
+          python3 scripts/tests/test-ide-optionrom.py
+
       - name: Build pinned SDCC host toolchain
         if: steps.release.outputs.build == 'true'
         run: |

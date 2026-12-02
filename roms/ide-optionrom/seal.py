@@ -9,10 +9,12 @@ import tempfile
 
 
 def seal(raw: bytes) -> bytes:
-    if len(raw) < 512 or raw[:2] != b'\x55\xaa':
+    if not 512 <= len(raw) <= 2048 or len(raw) % 512:
+        raise ValueError('option ROM must contain 1 to 4 complete 512-byte blocks')
+    if raw[:2] != b'\x55\xaa':
         raise ValueError('missing option-ROM signature')
-    if len(raw) != raw[2] * 512 or raw[-1]:
-        raise ValueError('invalid option-ROM length or reserved checksum byte')
+    if raw[2] or raw[-1]:
+        raise ValueError('ROM length and checksum placeholders must be zero')
     pci, pnp = struct.unpack_from('<HH', raw, 0x18)
     if pci or pnp < 0x1c or pnp + 32 >= len(raw):
         raise ValueError('invalid ISA option-ROM header offsets')
@@ -22,6 +24,8 @@ def seal(raw: bytes) -> bytes:
     if not pnp + 32 <= bcv < len(raw) - 1 or dv or bev:
         raise ValueError('invalid boot connection vector')
     data = bytearray(raw)
+    # Derive the size from the linked, padded binary, not a GAS expression.
+    data[2] = len(data) // 512
     data[pnp + 9] = 0
     data[pnp + 9] = -sum(data[pnp:pnp + 32]) & 0xff
     data[-1] = -sum(data) & 0xff

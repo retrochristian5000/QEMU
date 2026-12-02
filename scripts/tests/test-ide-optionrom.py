@@ -33,6 +33,8 @@ def check_image(path):
 
 
 def check_elf(path, raw):
+    assert raw[:3] == b'\x55\xaa\x00', 'raw ROM length must be a placeholder'
+    assert raw[-1] == 0, 'raw ROM checksum must be a placeholder'
     data = path.read_bytes()
     assert data[:6] == b'\x7fELF\x01\x01'
     kind, machine, _, entry, phoff, shoff = struct.unpack_from('<HHIIII', data, 16)
@@ -107,13 +109,19 @@ def build_and_check(work):
     assert timestamps == (rom.stat().st_mtime_ns, object_file.stat().st_mtime_ns)
 
     broken = work / 'broken.raw'
-    raw = bytearray((root / 'ide-optionrom' / 'ide.raw').read_bytes())
-    raw[0] = 0
-    broken.write_bytes(raw)
-    bad = subprocess.run([sys.executable, SOURCE / 'seal.py', broken, rom],
-                         capture_output=True)
-    assert bad.returncode != 0
-    assert rom.read_bytes() == data, 'failed seal modified published ROM'
+    raw = (root / 'ide-optionrom' / 'ide.raw').read_bytes()
+    assert data[2] == len(raw) // 512
+    # Only the length and checksum bytes may change during sealing.
+    pnp = struct.unpack_from('<H', raw, 0x1a)[0]
+    assert all(a == b or i in (2, pnp + 9, len(raw) - 1)
+               for i, (a, b) in enumerate(zip(raw, data)))
+    for malformed in (b'\x00' + raw[1:], raw[:2] + b'\x03' + raw[3:],
+                      raw[:-1] + b'\x01', raw[:-1], raw.ljust(2560, b'\x00')):
+        broken.write_bytes(malformed)
+        bad = subprocess.run([sys.executable, SOURCE / 'seal.py', broken, rom],
+                             capture_output=True)
+        assert bad.returncode != 0
+        assert rom.read_bytes() == data, 'failed seal modified published ROM'
 
     makefile = (ROOT / 'roms' / 'Makefile').read_text()
     assert 'bios: ide-option-rom build-seabios-config-seabios-128k' in makefile
