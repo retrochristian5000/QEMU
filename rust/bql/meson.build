@@ -19,7 +19,9 @@ bql_rs = declare_dependency(link_with: [_bql_rs],
 # Doctests are essentially integration tests, so they need the same dependencies.
 # Note that running them requires the object files for C code, so place them
 # in a separate suite that is run by the "build" CI jobs rather than "check".
-rust.doctest('rust-bql-rs-doctests',
-     _bql_rs,
-     dependencies: bql_rs,
-     suite: ['doc', 'rust'])
+if get_option('whp_build_tests')
+  rust.doctest('rust-bql-rs-doctests',
+       _bql_rs,
+       dependencies: bql_rs,
+       suite: ['doc', 'rust'])
+endif

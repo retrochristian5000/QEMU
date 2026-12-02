@@ -576,6 +576,7 @@ meson_options=
 fdt_provider=auto
 gtk_feature=auto
 pa_feature=auto
+whp_build_tests=true
 meson_option_add() {
   local arg
   for arg; do
@@ -721,6 +722,10 @@ for opt do
       meson_option_parse --enable-debug-mutex ""
       meson_option_add -Doptimization=0
   ;;
+  --enable-tests) whp_build_tests=true
+  ;;
+  --disable-tests) whp_build_tests=false
+  ;;
   --disable-tcg) tcg="disabled"
   ;;
   --enable-tcg) tcg="enabled"
@@ -780,6 +785,12 @@ for opt do
   --*) meson_option_parse "$opt" "$optarg"
   ;;
   # Pass through -Dxxxx options to meson
+  -Dwhp_build_tests=*)
+      case "$optarg" in
+        true|false) whp_build_tests="$optarg" ;;
+        *) error_exit "-Dwhp_build_tests must be true or false" ;;
+      esac
+  ;;
   -Dgtk=*) gtk_feature="$optarg"; meson_option_add "$opt"
   ;;
   -Dpa=*) pa_feature="$optarg"; meson_option_add "$opt"
@@ -793,6 +804,7 @@ for opt do
   ;;
   esac
 done
+meson_option_add "-Dwhp_build_tests=$whp_build_tests"
 
 if ! test -e "$source_path/.git"
 then
@@ -911,6 +923,8 @@ Advanced options (experts only):
   --disable-download       use locally available QEMU dependencies only
   --disable-containers     don't use containers for cross-building
   --container-command=CMD  which container command to use [autodetect]
+  --disable-tests          omit regression tests and benchmarks (default: enabled)
+  --enable-tests           include regression tests and benchmarks
   --gdb=GDB-path           gdb to use for gdbstub tests [$gdb_bin]
   --wasm64-32bit-address-limit Restrict wasm64 address space to 32-bit (default
                                is to use the whole 64-bit range).
@@ -1217,7 +1231,7 @@ fi
 #########################################
 # gdb test
 
-if test -n "$gdb_bin"; then
+if test "$whp_build_tests" = true && test -n "$gdb_bin"; then
     gdb_version_string=$($gdb_bin --version | head -n 1)
     # Extract last field in the version string
     gdb_version=${gdb_version_string##* }
@@ -1856,7 +1870,14 @@ fi
 echo "PYTHON=$python" >> tests/tcg/$config_host_mak
 
 tcg_tests_with_compilers=
-for target in $target_list; do
+tcg_test_targets=
+if test "$whp_build_tests" = true; then
+    tcg_test_targets="$target_list"
+    echo "CONFIG_WHP_BUILD_TESTS=y" >> $config_host_mak
+else
+    echo "CONFIG_WHP_BUILD_TESTS=n" >> $config_host_mak
+fi
+for target in $tcg_test_targets; do
   arch=${target%%-*}
 
   case $target in

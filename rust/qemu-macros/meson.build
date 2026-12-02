@@ -13,5 +13,7 @@ qemu_macros = declare_dependency(
   link_with: _qemu_macros_rs,
 )
 
-rust.test('rust-qemu-macros-tests', _qemu_macros_rs,
-          suite: ['unit', 'rust'])
+if get_option('whp_build_tests')
+  rust.test('rust-qemu-macros-tests', _qemu_macros_rs,
+            suite: ['unit', 'rust'])
+endif

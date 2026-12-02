@@ -124,7 +124,7 @@ fi
 # default changed-only scope asks the selector which documented Make suites are
 # affected since the last successful state.  QEMU_TEST_SCOPE=full preserves a
 # deliberate escape hatch to the complete `make check` umbrella.
-if [[ "${RUN_TESTS:-1}" == 1 ]]; then
+if [[ "${BUILD_QEMU_TESTS:-1}" == 1 && "${RUN_TESTS:-1}" == 1 ]]; then
     for target in "${build_target_list[@]}"; do
         case "$target" in
             all|qemu-img|qemu-system-*)

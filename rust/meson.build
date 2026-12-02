@@ -45,7 +45,9 @@ subdir('qom')
 subdir('chardev')
 subdir('hw/core')
 subdir('system')
-subdir('tests')
+if get_option('whp_build_tests')
+  subdir('tests')
+endif
 subdir('trace')
 subdir('hw')
 

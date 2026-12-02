@@ -228,6 +228,7 @@ whp_prepare_build_defaults()
         whp_qemu_target_list_add sparc-softmmu
     fi
     BUILD_TARGETS="${BUILD_TARGETS:-all}"
+    BUILD_QEMU_TESTS="${BUILD_QEMU_TESTS:-1}"
     RUN_TESTS="${RUN_TESTS:-1}"
     INSTALL_AFTER_BUILD="${INSTALL_AFTER_BUILD:-0}"
     INSTALL_RUNTIME_BASH="${INSTALL_RUNTIME_BASH:-0}"
@@ -301,7 +302,7 @@ whp_prepare_build_defaults()
 
     whp_require_boolean_values \
         BUILD_QEMU_IMG BUILD_QEMU_SYSTEM_ALL \
-        RUN_TESTS INSTALL_AFTER_BUILD INSTALL_RUNTIME_BASH OPENBIOS_FORCE_RECONFIGURE \
+        BUILD_QEMU_TESTS RUN_TESTS INSTALL_AFTER_BUILD INSTALL_RUNTIME_BASH OPENBIOS_FORCE_RECONFIGURE \
         POWERPC_TOOLCHAIN_FORCE_REBUILD WHP_DTC_FETCH_MISSING || exit 1
     whp_require_tristate_values \
         MACOS_ENABLE_COCOA MACOS_ENABLE_COREAUDIO MACOS_ENABLE_GTK \
@@ -645,6 +646,12 @@ whp_prepare_configure_args()
         -Dc_std="$QEMU_C_STANDARD"
         -Dcpp_std="$QEMU_CXX_STANDARD"
     )
+
+    case "${BUILD_QEMU_TESTS:-1}" in
+        1) configure_args+=(--enable-tests) ;;
+        0) configure_args+=(--disable-tests) ;;
+        *) printf 'error: BUILD_QEMU_TESTS must be 0 or 1\n' >&2; return 1 ;;
+    esac
 
     case "${QEMU_DOWNLOAD_DEPENDENCIES:-1}" in
         1) configure_args+=(--enable-download) ;;

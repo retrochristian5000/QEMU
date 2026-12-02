@@ -194,6 +194,26 @@ Use ``-NoSourceUpdate`` as the PowerShell spelling of a one-run
 ``WHP_SOURCE_UPDATE=0`` override.  All other WHP environment variables and
 positional targets are passed through to ``build.sh``.
 
+QEMU regression tests
+---------------------
+
+``BUILD_QEMU_TESTS`` defaults to ``y`` and controls test and benchmark
+targets independently of ``RUN_TESTS``, which controls post-build execution.
+Set ``BUILD_QEMU_TESTS=n`` in menuconfig or ``BUILD_QEMU_TESTS=0`` in the
+launcher environment to omit the test build graph. Both launchers pass
+``--disable-tests`` to configure, which sets ``-Dwhp_build_tests=false``
+and skips TCG test cross-compiler and GDB capability probes. The test
+execution and scope controls are hidden, not erased, while disabled.
+A saved ``RUN_TESTS=y`` cannot trigger automatic testing in this mode.
+
+Re-enable test compilation with ``BUILD_QEMU_TESTS=1`` or
+``--enable-tests``. For a build that includes test binaries without running
+them, keep compilation enabled and set ``RUN_TESTS=0``.
+Core compiler checks, firmware builds, QAPI generation, guest support and
+explicitly requested fuzzing remain independent of this option.
+Previously built test files may remain on disk after reconfiguration;
+the new graph does not build or run them automatically.
+
 QEMU GTK translations
 ---------------------
 

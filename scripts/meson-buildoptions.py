@@ -31,6 +31,7 @@ SKIP_OPTIONS = {
     "default_devices",
     "qom_shared",
     "whp_glib_prefix",
+    "whp_build_tests",  # configure also controls TCG test compiler probes
     "fuzzing_engine",
     "tool_list",
 }

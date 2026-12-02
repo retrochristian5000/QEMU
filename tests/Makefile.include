@@ -191,9 +191,14 @@ check-xed-live: check-xed build-tcg-tests-i386-softmmu test-plugins
 # Consolidated targets
 
 .PHONY: check check-clean
+ifeq ($(CONFIG_WHP_BUILD_TESTS),n)
+check check-build:
+	@echo 'QEMU tests are disabled; rerun configure with --enable-tests.' >&2; exit 1
+else
 check:
 
 check-build: run-ninja
+endif
 
 check-clean:
 	rm -rf $(BUILD_DIR)/tests/functional

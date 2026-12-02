@@ -3540,8 +3540,10 @@ subdir('bsd-user')
 subdir('linux-user')
 
 # needed for fuzzing binaries
-subdir('tests/qtest/libqos')
-subdir('tests/qtest/fuzz')
+if get_option('whp_build_tests') or get_option('fuzzing')
+  subdir('tests/qtest/libqos')
+  subdir('tests/qtest/fuzz')
+endif
 
 ##############################################
 # Internal static_libraries and dependencies #
@@ -4309,7 +4311,7 @@ subdir('docs')
 subdir('pyvenv')
 # Tests are disabled on emscripten because they rely on host features that aren't
 # supported by emscripten (e.g. fork and unix socket).
-if host_os != 'emscripten'
+if host_os != 'emscripten' and get_option('whp_build_tests')
   subdir('tests')
 endif
 if gtk.found() and not get_option('gettext').disabled()

@@ -460,6 +460,43 @@ class WhpConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.validate_value(option, 'invalid')
 
+    def test_test_compilation_policy(self):
+        mod = load_module()
+        values = mod.default_values()
+        self.assertEqual(values['BUILD_QEMU_TESTS'], 'y')
+        self.assertIn("BUILD_QEMU_TESTS='1'",
+                      mod.shell_assignments(mod.ConfigState(values), {}))
+        values['BUILD_QEMU_TESTS'] = 'n'
+        visible = {option.key for option in mod.visible_options(values)}
+        self.assertNotIn('RUN_TESTS', visible)
+        self.assertNotIn('QEMU_TEST_SCOPE', visible)
+        self.assertEqual(values['RUN_TESTS'], 'y')
+        self.assertIn("BUILD_QEMU_TESTS='0'",
+                      mod.shell_assignments(mod.ConfigState(values), {}))
+
+        # Exercise the Bash adapter's actual option-mapping block.
+        prepare = (ROOT / 'scripts/whp-build/prepare-build.bash').read_text()
+        block = prepare.split('    case "${BUILD_QEMU_TESTS:-1}" in', 1)[1]
+        block = 'case "${BUILD_QEMU_TESTS:-1}" in' + block.split('    esac', 1)[0] + 'esac'
+        env = dict(os.environ, WHP_PORTABLE_PROBE_ONLY='1')
+        for value, expected, rejected in (
+            ('0', '--disable-tests', '--enable-tests'),
+            ('1', '--enable-tests', '--disable-tests'),
+        ):
+            env['BUILD_QEMU_TESTS'] = value
+            result = subprocess.run(
+                ['bash', '-c', 'configure_args=()\n' + block +
+                 '\nprintf "%s\\n" "${configure_args[@]}"'],
+                env=env, text=True, capture_output=True, check=True,
+            )
+            self.assertEqual(result.stdout.strip(), expected)
+            result = subprocess.run(
+                [sys.executable, str(PORTABLE_BUILD_TOOL), 'qemu-system-i386'],
+                text=True, capture_output=True, check=True, env=env,
+            )
+            self.assertIn(f'CONFIGURE_ARG={expected}', result.stdout)
+            self.assertNotIn(f'CONFIGURE_ARG={rejected}', result.stdout)
+
     def test_run_tests_is_user_controlled_build_behavior(self):
         mod = load_module()
         option = mod.OPTION_BY_KEY['RUN_TESTS']

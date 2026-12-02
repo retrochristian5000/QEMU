@@ -10,17 +10,19 @@ _hwcore_rs = static_library(
 hwcore_rs = declare_dependency(link_with: [_hwcore_rs],
   dependencies: [qom_rs, hwcore])
 
-test('rust-hwcore-rs-integration',
-    executable(
-        'rust-hwcore-rs-integration',
-        files('tests/tests.rs'),
-        override_options: ['rust_std=2021', 'build.rust_std=2021'],
-        rust_args: ['--test'],
-        install: false,
-        dependencies: [chardev_rs, common_rs, hwcore_rs, bql_rs, migration_rs, util_rs]),
-    args: [
-        '--test', '--test-threads', '1',
-        '--format', 'pretty',
-    ],
-    protocol: 'rust',
-    suite: ['unit', 'rust'])
+if get_option('whp_build_tests')
+  test('rust-hwcore-rs-integration',
+      executable(
+          'rust-hwcore-rs-integration',
+          files('tests/tests.rs'),
+          override_options: ['rust_std=2021', 'build.rust_std=2021'],
+          rust_args: ['--test'],
+          install: false,
+          dependencies: [chardev_rs, common_rs, hwcore_rs, bql_rs, migration_rs, util_rs]),
+      args: [
+          '--test', '--test-threads', '1',
+          '--format', 'pretty',
+      ],
+      protocol: 'rust',
+      suite: ['unit', 'rust'])
+endif

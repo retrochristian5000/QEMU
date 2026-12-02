@@ -154,6 +154,8 @@ render_menu()
             # when their parent policy can use them.
             if (key == "QEMU_PGO_TRAIN_SCRIPT" &&
                 values["QEMU_HOST_PGO"] != "on") next
+            if ((key == "RUN_TESTS" || key == "QEMU_TEST_SCOPE") &&
+                values["BUILD_QEMU_TESTS"] == "n") next
             if (key == "QEMU_TEST_SCOPE" && values["RUN_TESTS"] == "n") next
             if (key == "INSTALL_RUNTIME_BASH" &&
                 values["INSTALL_AFTER_BUILD"] != "y") next
@@ -438,8 +440,12 @@ EOF
                 printf '%s\n' 'Enable PGO before editing its training script.' >&2
                 continue
             } ;;
-        QEMU_TEST_SCOPE)
-            [ "$(menu_value_or_default RUN_TESTS y)" = y ] || {
+        RUN_TESTS|QEMU_TEST_SCOPE)
+            [ "$(menu_value_or_default BUILD_QEMU_TESTS y)" = y ] || {
+                printf '%s\n' 'Enable test compilation before editing test execution.' >&2
+                continue
+            }
+            [ "$key" = RUN_TESTS ] || [ "$(menu_value_or_default RUN_TESTS y)" = y ] || {
                 printf '%s\n' 'Enable tests before editing test scope.' >&2
                 continue
             } ;;

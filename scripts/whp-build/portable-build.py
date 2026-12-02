@@ -752,6 +752,8 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
         append_unique(targets, target)
 
     configure_args: List[str] = [f'--prefix={prefix}']
+    configure_args.append('--enable-tests' if values['BUILD_QEMU_TESTS'] == 'y'
+                          else '--disable-tests')
     configure_args.append('--enable-download' if
                           values['QEMU_DOWNLOAD_DEPENDENCIES'] == 'y'
                           else '--disable-download')
@@ -1104,7 +1106,7 @@ def main(argv: List[str]) -> int:
                 '--directory', str(build_dir),
             ], check=True)
 
-        if values['RUN_TESTS'] == 'y':
+        if values['BUILD_QEMU_TESTS'] == 'y' and values['RUN_TESTS'] == 'y':
             run_qemu_tests(build_dir, jobs)
         if values['INSTALL_AFTER_BUILD'] == 'y':
             runtime_bash_installer = (ROOT / 'scripts' / 'whp-build' /

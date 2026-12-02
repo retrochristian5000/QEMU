@@ -25,7 +25,7 @@ endif
 
 summary('Standalone Liblinphone SDK helper', linphone_dep.found(),
         section: 'Telephone service')
-if linphone_dep.found()
+if get_option('whp_build_tests') and linphone_dep.found()
   sip_sdk_check = executable('qemu-sip-sdk-check', 'sdk-check.c',
                              dependencies: linphone_dep,
                              install: false)

@@ -72,7 +72,7 @@ NATIVE_LLVM_DETAIL_KEYS = (
 
 VISIBILITY_PARENT_KEYS = frozenset({
     'BUILD_QEMU_SYSTEM_ALL', 'BOOTSTRAP_NATIVE_LLVM',
-    'QEMU_HOST_PGO', 'RUN_TESTS', 'INSTALL_AFTER_BUILD',
+    'QEMU_HOST_PGO', 'BUILD_QEMU_TESTS', 'RUN_TESTS', 'INSTALL_AFTER_BUILD',
     'QEMU_DOWNLOAD_DEPENDENCIES', 'QEMU_FDT_MODE',
 })
 
@@ -274,6 +274,7 @@ OPTIONS = (
     Option('BOOTSTRAP_WIN9X_TOOLCHAIN', 'Windows 9x cross-tools', 'Bootstrap i386-pc-win9x LLVM toolchain', 'bool', 'n'),
     Option('PREFIX', 'Build behavior', 'Install prefix', 'string', 'auto'),
     Option('WHP_INCREMENTAL_BUILD', 'Build behavior', 'Incremental builds', 'bool', 'y'),
+    Option('BUILD_QEMU_TESTS', 'Build behavior', 'Build QEMU regression tests', 'bool', 'y'),
     Option('RUN_TESTS', 'Build behavior', 'Run tests after build', 'bool', 'y'),
     Option('QEMU_TEST_SCOPE', 'Build behavior', 'QEMU test scope', 'choice', 'changed', ('changed', 'full')),
     Option('INSTALL_AFTER_BUILD', 'Build behavior', 'Install after build', 'bool', 'n'),
@@ -341,7 +342,9 @@ def visible_options(values: Dict[str, str]) -> Tuple[Option, ...]:
         hidden.update(NATIVE_LLVM_DETAIL_KEYS)
     if values.get('QEMU_HOST_PGO', 'off') == 'off':
         hidden.add('QEMU_PGO_TRAIN_SCRIPT')
-    if values.get('RUN_TESTS', 'y') == 'n':
+    if values.get('BUILD_QEMU_TESTS', 'y') == 'n':
+        hidden.update(('RUN_TESTS', 'QEMU_TEST_SCOPE'))
+    elif values.get('RUN_TESTS', 'y') == 'n':
         hidden.add('QEMU_TEST_SCOPE')
     if values.get('INSTALL_AFTER_BUILD', 'n') == 'n':
         hidden.add('INSTALL_RUNTIME_BASH')

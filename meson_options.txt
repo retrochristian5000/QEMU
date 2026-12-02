@@ -58,6 +58,8 @@ option('tool_list', type : 'array', value : [],
 
 option('docs', type : 'feature', value : 'auto',
        description: 'Documentations build support')
+option('whp_build_tests', type : 'boolean', value: true,
+       description: 'build QEMU regression tests and benchmarks')
 option('fuzzing', type : 'boolean', value: false,
        description: 'build fuzzing targets')
 option('gettext', type : 'feature', value : 'auto',

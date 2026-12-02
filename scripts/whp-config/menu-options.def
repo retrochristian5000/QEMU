@@ -94,6 +94,7 @@ BOOTSTRAP_I386_TOOLCHAIN|Firmware|Bootstrap i386 LLVM toolchain|choice|auto|auto
 BOOTSTRAP_WIN9X_TOOLCHAIN|Windows 9x cross-tools|Bootstrap i386-pc-win9x LLVM toolchain|bool|n||
 PREFIX|Build behavior|Install prefix|string|auto||
 WHP_INCREMENTAL_BUILD|Build behavior|Incremental builds|bool|y||
+BUILD_QEMU_TESTS|Build behavior|Build QEMU regression tests|bool|y||
 RUN_TESTS|Build behavior|Run tests after build|bool|y||
 QEMU_TEST_SCOPE|Build behavior|QEMU test scope|choice|changed|changed,full|
 INSTALL_AFTER_BUILD|Build behavior|Install after build|bool|n||

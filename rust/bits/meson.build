@@ -6,9 +6,11 @@ _bits_rs = static_library(
 
 bits_rs = declare_dependency(link_with: _bits_rs)
 
-rust.test('rust-bits-tests', _bits_rs,
-          suite: ['unit', 'rust'])
+if get_option('whp_build_tests')
+  rust.test('rust-bits-tests', _bits_rs,
+            suite: ['unit', 'rust'])
 
-rust.doctest('rust-bits-doctests', _bits_rs,
-             dependencies: bits_rs,
-             suite: ['doc', 'rust'])
+  rust.doctest('rust-bits-doctests', _bits_rs,
+               dependencies: bits_rs,
+               suite: ['doc', 'rust'])
+endif
