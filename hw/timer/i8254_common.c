@@ -58,9 +58,49 @@ static uint64_t pit_elapsed_ticks(PITChannelState *s, int64_t current_time)
     return muldiv64(elapsed, PIT_FREQ, NANOSECONDS_PER_SECOND);
 }
 
-/* A programmed zero represents a full 16-bit binary count. */
+/* Intel 8254 (231164-005): four decimal decades, zero means 10000. */
+unsigned pit_bcd_decode(unsigned raw)
+{
+    unsigned count = 0;
+    unsigned place = 1;
+
+    if (raw == 0 || raw == 0x10000) {
+        return 10000;
+    }
+    if (raw > 0xffff) {
+        return 0;
+    }
+    for (unsigned i = 0; i < 4; i++, place *= 10, raw >>= 4) {
+        unsigned digit = raw & 0xf;
+
+        if (digit > 9) {
+            return 0;
+        }
+        count += digit * place;
+    }
+    return count;
+}
+
+static unsigned pit_bcd_encode(unsigned count)
+{
+    unsigned raw = 0;
+
+    count %= 10000;
+    for (unsigned i = 0; i < 4; i++, count /= 10) {
+        raw |= (count % 10) << (4 * i);
+    }
+    return raw;
+}
+
 static unsigned pit_reload_count(const PITChannelState *s)
 {
+    if (s->bcd_active) {
+        unsigned count = pit_bcd_decode(s->count);
+
+        if (count) {
+            return count;
+        }
+    }
     return s->count > 0 && s->count <= 0x10000 ? (unsigned)s->count : 0x10000U;
 }
 
@@ -124,13 +164,16 @@ int pit_get_count_at(PITChannelState *s, int64_t current_time, bool is_8253)
 {
     uint64_t ticks = pit_elapsed_ticks(s, current_time);
     unsigned count = pit_reload_count(s);
-    unsigned phase, high_ticks;
+    unsigned phase, high_ticks, result;
 
     switch (pit_effective_mode(s)) {
     case 0:
     case 1:
     case 4:
     case 5:
+        if (s->bcd_active) {
+            return pit_bcd_encode(count + 10000 - ticks % 10000);
+        }
         return (count - ticks) & 0xffff;
     case 3:
         phase = ticks % count;
@@ -150,10 +193,13 @@ int pit_get_count_at(PITChannelState *s, int64_t current_time, bool is_8253)
         if (phase >= high_ticks) {
             phase -= high_ticks;
         }
-        return (count & ~1U) - 2 * phase;
+        result = (count & ~1U) - 2 * phase;
+        break;
     default:
-        return count - ticks % count;
+        result = count - ticks % count;
+        break;
     }
+    return s->bcd_active ? pit_bcd_encode(result) : result;
 }
 
 int pit_get_out(PITChannelState *s, int64_t current_time)
@@ -215,7 +261,7 @@ void pit_get_channel_info_common(PITCommonState *s, PITChannelState *sc,
 {
     info->gate = sc->gate;
     info->mode = pit_effective_mode(sc);
-    info->initial_count = sc->count;
+    info->initial_count = sc->bcd_active ? pit_reload_count(sc) : sc->count;
     info->out = pit_get_out(sc, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
 }
 
@@ -245,6 +291,7 @@ void pit_reset_common(PITCommonState *pit)
         s->rw_mode = 3;
         s->mode = 3;
         s->bcd = 0;
+        s->bcd_active = false;
         s->gate = (i != 2);
         s->gate_paused = false;
         s->gate_stop_time = 0;
@@ -372,6 +419,9 @@ static int pit_pending_count_pre_load(void *opaque)
     PITCommonState *s = opaque;
 
     s->pending_initial_count = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        s->channels[i].bcd_active = false;
+    }
     return 0;
 }
 
@@ -394,6 +444,42 @@ static const VMStateDescription vmstate_pit_pending_count = {
     }
 };
 
+static bool pit_bcd_active_needed(void *opaque)
+{
+    PITCommonState *s = opaque;
+
+    return s->channels[0].bcd_active || s->channels[1].bcd_active ||
+           s->channels[2].bcd_active;
+}
+
+static int pit_bcd_active_post_load(void *opaque, int version_id)
+{
+    PITCommonState *s = opaque;
+
+    for (unsigned i = 0; i < 3; i++) {
+        PITChannelState *ch = &s->channels[i];
+
+        if (ch->bcd_active && !pit_bcd_decode(ch->count)) {
+            return -EINVAL;
+        }
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_pit_bcd_active = {
+    .name = "i8254/bcd-active",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pit_bcd_active_needed,
+    .post_load = pit_bcd_active_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(channels[0].bcd_active, PITCommonState),
+        VMSTATE_BOOL(channels[1].bcd_active, PITCommonState),
+        VMSTATE_BOOL(channels[2].bcd_active, PITCommonState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_pit_common = {
     .name = "i8254",
     .version_id = 3,
@@ -411,6 +497,7 @@ static const VMStateDescription vmstate_pit_common = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_pit_pending_count,
+        &vmstate_pit_bcd_active,
         NULL
     }
 };
