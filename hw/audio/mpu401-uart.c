@@ -52,6 +52,7 @@ struct MPU401UARTState {
     bool tx_wave_done;
     bool tx_synth_done;
     bool uart;
+    bool dsp_poll;
     bool ack_pending;
 };
 
@@ -82,6 +83,15 @@ static void mpu_tx_next(MPU401UARTState *s)
     }
 }
 
+static void mpu_rx_clear(MPU401UARTState *s)
+{
+    timer_del(s->rx_timer);
+    s->rx_head = 0;
+    s->rx_count = 0;
+    s->rx_ready = 0;
+    s->rx_deadline = 0;
+}
+
 static void mpu_reset(DeviceState *dev, bool whole_board)
 {
     MPU401UARTState *s = MPU401_UART(dev);
@@ -93,14 +103,18 @@ static void mpu_reset(DeviceState *dev, bool whole_board)
         timer_del(s->tx_timer);
         mpu_tx_next(s);
     }
-    timer_del(s->rx_timer);
+    if (whole_board || s->uart) {
+        mpu_rx_clear(s);
+    }
+    if (whole_board) {
+        s->dsp_poll = false;
+    }
     s->uart = false;
     s->ack_pending = false;
-    s->rx_head = 0;
-    s->rx_count = 0;
-    s->rx_ready = 0;
-    s->rx_deadline = 0;
     mpu_update_irq(s);
+    if (!whole_board && s->dsp_poll) {
+        qemu_chr_fe_accept_input(&s->chr);
+    }
 }
 
 static void mpu_device_reset(DeviceState *dev)
@@ -115,7 +129,7 @@ static int mpu_can_receive(void *opaque)
 {
     MPU401UARTState *s = opaque;
 
-    return s->uart ? MPU_RX_SIZE - s->rx_count : 0;
+    return (s->uart || s->dsp_poll) ? MPU_RX_SIZE - s->rx_count : 0;
 }
 
 /* Expose a raw MIDI byte only after its serial frame has arrived. */
@@ -123,7 +137,7 @@ static void mpu_rx_complete(void *opaque)
 {
     MPU401UARTState *s = opaque;
 
-    if (!s->uart || s->rx_ready == s->rx_count) {
+    if ((!s->uart && !s->dsp_poll) || s->rx_ready == s->rx_count) {
         return;
     }
     s->rx_ready++;
@@ -139,7 +153,8 @@ static void mpu_receive(void *opaque, const uint8_t *buf, int size)
     MPU401UARTState *s = opaque;
     bool idle = s->rx_ready == s->rx_count;
 
-    while (size > 0 && s->uart && s->rx_count < MPU_RX_SIZE) {
+    while (size > 0 && (s->uart || s->dsp_poll) &&
+           s->rx_count < MPU_RX_SIZE) {
         unsigned int tail = (s->rx_head + s->rx_count) % MPU_RX_SIZE;
 
         s->rx[tail] = *buf++;
@@ -227,10 +242,41 @@ bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value)
     return true;
 }
 
+void mpu401_uart_dsp_poll(DeviceState *dev)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    s->dsp_poll = true;
+    qemu_chr_fe_accept_input(&s->chr);
+}
+
+/* One receive owner at a time. MPU UART takes priority when enabled. */
+int mpu401_uart_dsp_read(DeviceState *dev, bool consume)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+    int value;
+
+    if (!s->dsp_poll || s->uart || !s->rx_ready) {
+        return -1;
+    }
+    value = s->rx[s->rx_head];
+    if (consume) {
+        s->rx_head = (s->rx_head + 1) % MPU_RX_SIZE;
+        s->rx_count--;
+        s->rx_ready--;
+        qemu_chr_fe_accept_input(&s->chr);
+    }
+    return value;
+}
+
 void mpu401_uart_dsp_reset(DeviceState *dev)
 {
     MPU401UARTState *s = MPU401_UART(dev);
 
+    if (s->dsp_poll && !s->uart) {
+        mpu_rx_clear(s);
+    }
+    s->dsp_poll = false;
     s->dsp_pending = false;
     if (s->tx_dsp) {
         timer_del(s->tx_timer);
@@ -244,13 +290,13 @@ static uint64_t mpu_read(void *opaque, hwaddr addr, unsigned int size)
     uint8_t value = 0xff;
 
     if (addr == 1) {
-        return ((!s->ack_pending && !s->rx_ready) ? MPU_RX_EMPTY : 0) |
+        return ((!s->ack_pending && !(s->uart && s->rx_ready)) ? MPU_RX_EMPTY : 0) |
                (s->tx_busy ? MPU_TX_BUSY : 0);
     }
     if (s->ack_pending) {
         s->ack_pending = false;
         value = MPU_ACK;
-    } else if (s->rx_ready) {
+    } else if (s->uart && s->rx_ready) {
         value = s->rx[s->rx_head];
         s->rx_head = (s->rx_head + 1) % MPU_RX_SIZE;
         s->rx_count--;
@@ -271,6 +317,8 @@ static void mpu_write(void *opaque, hwaddr addr, uint64_t value,
             mpu_reset(DEVICE(s), false);
             s->ack_pending = true;
         } else if (!s->uart && value == 0x3f) {
+            /* Do not reinterpret queued SB-MIDI data as MPU data. */
+            mpu_rx_clear(s);
             s->uart = true;
             s->ack_pending = true;
             mpu_update_irq(s);

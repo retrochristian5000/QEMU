@@ -294,6 +294,92 @@ static void test_sb16_shared_irq(gconstpointer opaque)
 }
 
 #ifndef _WIN32
+static void test_sb16_firmware_midi_poll(void)
+{
+    const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
+    static const uint8_t bytes[] = { 0x90, 0x30, 0xff, 0xf2 };
+    g_autofree char *dir = NULL;
+    g_autofree char *path = NULL;
+    g_autofree char *arg = NULL;
+    QTestState *s;
+    int listener, peer;
+
+    if (!filename || !*filename) {
+        g_test_skip("QTEST_CT1741_FIRMWARE not set");
+        return;
+    }
+    dir = g_dir_make_tmp("qemu-sbmidi-XXXXXX", NULL);
+    g_assert_nonnull(dir);
+    path = g_build_filename(dir, "midi.sock", NULL);
+    arg = g_shell_quote(path);
+    g_auto(GStrv) parts = g_strsplit(filename, ",", -1);
+    g_autofree char *escaped = g_strjoinv(",,", parts);
+    g_autofree char *device = g_strdup_printf(
+        "sb16-ct1740,audiodev=snd,midi-chardev=midi,dsp-firmware=%s",
+        escaped);
+    g_autofree char *devarg = g_shell_quote(device);
+
+    listener = qtest_socket_server(path);
+    s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                    "-chardev socket,id=midi,path=%s -device %s",
+                    arg, devarg);
+    peer = accept(listener, NULL, NULL);
+    g_assert_cmpint(peer, >=, 0);
+    close(listener);
+
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_outb(s, 0x22c, 0x30);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+    g_assert_cmpint(send(peer, bytes, sizeof(bytes), 0), ==, sizeof(bytes));
+    for (size_t i = 0; i < ARRAY_SIZE(bytes); i++) {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+
+        while (!(qtest_inb(s, 0x22e) & 0x80)) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+        g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xff);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, bytes[i]);
+    }
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+
+    /* Reset restores the DSP command interface; MPU remains independent. */
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    enter_uart(s, 0x330);
+    g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+    {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+
+        while (qtest_inb(s, 0x331) & 0x80) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+    }
+    g_assert_cmphex(sb16_pending(s), ==, 4);
+    g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x330), ==, bytes[0]);
+    g_assert_cmphex(sb16_pending(s), ==, 0);
+    qtest_quit(s);
+    close(peer);
+    unlink(path);
+    rmdir(dir);
+}
+#endif
+
+#ifndef _WIN32
 /* Exercise the raw receive path through a real local character backend. */
 static void test_sb16_midi_receive(void)
 {
@@ -402,6 +488,8 @@ int main(int argc, char **argv)
                                 test_sb16_waveblaster);
 #ifndef _WIN32
             qtest_add_func("/mpu401/sb16/receive", test_sb16_midi_receive);
+            qtest_add_func("/mpu401/sb16/firmware-midi-poll",
+                           test_sb16_firmware_midi_poll);
 #endif
             qtest_add_data_func("/mpu401/sb16/default", GUINT_TO_POINTER(0x330),
                                 test_sb16_shared_irq);

@@ -25,6 +25,7 @@ struct CT1741Firmware {
     uint8_t args[4];
     uint8_t args_written;
     CT1741Action action;
+    CT1741MidiRead midi_read;
     void *action_opaque;
 };
 
@@ -44,6 +45,14 @@ static uint8_t xread(void *opaque, uint16_t addr)
         s->input_ready = false;
         s->processing = s->completion_enabled;
         return s->input;
+    }
+    if (s->midi_read && (addr == 0x0106 || addr == 0x0107)) {
+        int value = s->midi_read(s->action_opaque, addr == 0x0107);
+
+        if (addr == 0x0106) {
+            return value >= 0 ? 0xa5 : 0;
+        }
+        return value >= 0 ? value : 0xff;
     }
     return 0xff;
 }
@@ -97,7 +106,8 @@ static void tick(void *opaque)
 }
 
 CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
-                              CT1741Action action, void *opaque,
+                              CT1741Action action, CT1741MidiRead midi_read,
+                              void *opaque,
                               Error **errp)
 {
     const MCS51Model *profile = mcs51_model_find(model ? model : "intel-80c52");
@@ -139,6 +149,7 @@ CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
         return NULL;
     }
     s->action = action;
+    s->midi_read = midi_read;
     s->action_opaque = opaque;
     s->cpu.model = profile;
     s->cpu.rom = s->rom;

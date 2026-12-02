@@ -22,5 +22,8 @@ bool mpu401_uart_attach_waveblaster(DeviceState *dev, AudioBackend *be,
 bool mpu401_uart_dsp_busy(DeviceState *dev);
 bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value);
 void mpu401_uart_dsp_reset(DeviceState *dev);
+void mpu401_uart_dsp_poll(DeviceState *dev);
+/* Returns -1 when no completed DSP-owned byte is available. */
+int mpu401_uart_dsp_read(DeviceState *dev, bool consume);
 
 #endif
