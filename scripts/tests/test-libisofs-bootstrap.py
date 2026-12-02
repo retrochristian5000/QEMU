@@ -223,6 +223,38 @@ def test_managed_pkg_config_handoff() -> None:
             raise SystemExit("error: foreign libisofs include directory admitted")
 
 
+def test_libisofs_triple_cache_boundary() -> None:
+    helper = load_helper_module()
+    env = {
+        "CFLAGS": "-arch arm64e -isysroot /SDK -mmacosx-version-min=27.2",
+        "CPPFLAGS": "-D_DARWIN_C_SOURCE=1",
+        "SDKROOT": "/SDK",
+        "WHP_MACOS_ARCH": "arm64e",
+        "host_alias": "aarch64-unknown-linux-gnu",
+        "build_alias": "x86_64-unknown-linux-gnu",
+        "target_alias": "powerpc-elf",
+        "CONFIG_SITE": "/foreign/config.site",
+        "ac_cv_host": "aarch64-unknown-linux-gnu",
+        "lt_cv_sys_global_symbol_pipe": "foreign",
+        "libisofs_cv_cc_arm64e": "no",
+    }
+    selected_flags = env["CFLAGS"], env["CPPFLAGS"]
+    helper.isolate_dependency_flag_env(env)
+    assert env == {"SDKROOT": "/SDK", "WHP_MACOS_ARCH": "arm64e"}
+    env["CFLAGS"], env["CPPFLAGS"] = selected_flags
+    with mock.patch.object(helper, "compiler_target_marker",
+                           side_effect=["CC_TARGET_IDENTITY=arm64e-old\\n",
+                                        "CC_TARGET_IDENTITY=arm64e-new\\n"]) as probe:
+        first = helper.libisofs_target_marker("/native/clang", env)
+        second = helper.libisofs_target_marker("/native/clang", env)
+        assert first != second
+        assert probe.call_args.args[2] == [
+            "-arch", "arm64e", "-isysroot", "/SDK",
+            "-mmacosx-version-min=27.2", "-D_DARWIN_C_SOURCE=1",
+        ]
+        assert probe.call_args.kwargs["env"] == env
+
+
 def test_autotools_utility_isolation() -> None:
     helper = load_helper_module()
     env = {name: f"poison-{name}" for name in helper.AUTOTOOLS_UTILITY_ENV}
@@ -722,7 +754,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "23"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "24"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1261,6 +1293,7 @@ def main() -> int:
     test_managed_pkg_config_handoff()
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
+    test_libisofs_triple_cache_boundary()
     test_c_standard_policy()
     test_cpp_define_policy()
     test_qemu_bootstrap_source_pruning()

@@ -441,7 +441,7 @@ jobs:
           read -r -a archive_arch_list <<< "$archive_archs"
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=23' "$marker"
+          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=24' "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"
@@ -516,7 +516,7 @@ jobs:
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64e
           # The bootstrap has already linked and run a dylib consumer.
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=23' "$marker"
+          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=24' "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64e' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"

@@ -20,9 +20,10 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
+from bootstrap_env import compiler_target_marker
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "23"
+LIBISOFS_BOOTSTRAP_SCHEMA = "24"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -109,7 +110,19 @@ DEPENDENCY_FLAG_ENV = (
     "PKG_CONFIG_PATH",
     "PKG_CONFIG_LIBDIR",
     "PKG_CONFIG_SYSROOT_DIR",
+    "CONFIG_SITE",
+    "CONFIG_CACHE",
+    "CACHE_FILE",
+    "build_alias",
+    "host_alias",
+    "target_alias",
+    "TARGET_TRIPLE",
+    "TARGET_SYSROOT",
+    "ARCHFLAGS",
 )
+
+AUTOCONF_CACHE_PREFIXES = ("ac_cv_", "ac_env_", "am_cv_", "lt_cv_",
+                          "gl_cv_", "gt_cv_", "libisofs_cv_", "libburnia_cv_")
 
 COMMAND_OUTPUT_TAIL_LINES = 80
 
@@ -410,8 +423,17 @@ def isolate_autotools_utility_env(env: dict[str, str]) -> None:
 
 def isolate_dependency_flag_env(env: dict[str, str]) -> None:
     """Keep QEMU host/compiler policy out of the private libisofs build."""
-    for name in DEPENDENCY_FLAG_ENV:
-        env.pop(name, None)
+    for name in tuple(env):
+        if name in DEPENDENCY_FLAG_ENV or name.startswith(AUTOCONF_CACHE_PREFIXES):
+            env.pop(name, None)
+
+def libisofs_target_marker(cc: str, env: dict[str, str]) -> str:
+    # The selected SDK/ABI remains authoritative. Driver queries are cache
+    # provenance, not permission to change that selection.
+    return compiler_target_marker(
+        "CC", [cc], shlex.split(env["CFLAGS"]) + shlex.split(env["CPPFLAGS"]),
+        env=env,
+    )
 
 def gnu_m4_version(path: str) -> str:
     completed = subprocess.run(
@@ -1331,6 +1353,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     env["CFLAGS"] = " ".join(compile_flags)
     env["CPPFLAGS"] = " ".join(cpp_flags)
     env["LDFLAGS"] = " ".join(dependency_link_flags)
+    env["CONFIG_SITE"] = os.devnull
 
     workspace_marker = workspace_marker_text(
         cc,
@@ -1353,6 +1376,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         env["CPPFLAGS"],
         env["LDFLAGS"],
     )
+    workspace_marker += libisofs_target_marker(cc, env)
     if shared_prefix:
         if (prefix / ".whp-libisofs-bootstrap").is_symlink():
             raise RuntimeError("refusing symlinked libisofs bootstrap marker")
@@ -1418,6 +1442,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
             str(configure),
             f"--prefix={prefix}",
             f"--libdir={prefix / 'lib'}",
+            f"--cache-file={os.devnull}",
             *LIBISOFS_CONFIGURE_ARGS,
         ],
         stage="configure private libisofs build",
