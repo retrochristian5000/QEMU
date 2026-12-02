@@ -148,6 +148,39 @@ References:
 * https://at-t.manymanuals.de/modems/dataport-pcx-modem/users-guide-22968/51
 * https://www.loescher-online.de/atcom.html
 
+OS/2 modem compatibility
+-------------------------
+
+IBM's OS/2 Warp Generation, Volume 1, chapter 14, documents the IBM
+Works Personal Information Manager modem preferences: V0 for numeric
+responses, M1 for monitoring until carrier, and L2 for medium volume.
+Chapter 15 describes the Internet dialer's separate initialization
+strings and serial connection settings. The AT&T Global Network
+dialer uses MODEM.LST; IBM's Internet Access Kit uses MODEM.IAK.
+A 1997 TCP/IP 4.0 update archive lists the latter file, but its
+contents were not recovered during this research.
+
+The DataPort PCX manual (October 1995, table B-1, pp. B-5/B-6)
+documents L0-3 and M0-3. The 2001 DataPort table independently
+documents L0-3 and M0-2. The Express and RC288DPi reference profiles
+now retain L/M preferences, validate the conventional 0-3 range,
+and show them in &V. The values are saved with user profiles.
+L2/M1 are QEMU compatibility defaults; exact original Express
+factory values and M3 support remain unverified. The generic
+profile retains its earlier permissive behavior. Speaker audio
+and telephone tones are not synthesized by these settings.
+
+Regression tests exercise the documented IBM preferences, not a
+recovered OS/2 driver or a claim of a successful OS/2 guest test.
+
+References:
+
+* https://manualzz.com/doc/1723562
+* https://manualzz.com/doc/12108569/atandt-dataport-3705-user-manual
+* https://www.scoug.com/os24u/2003/scoug307.download.html
+* https://www.os2site.com/sw/upgrades/tcpip/tcpip40/index.html
+* https://www.stason.org/TULARC/pc/modems-telephone-ISDN/P-R/PARADYNE-CORPORATION-Modem-asynchronous-DATAPORT-2.html
+
 Packard Bell OEM comparison
 ---------------------------
 

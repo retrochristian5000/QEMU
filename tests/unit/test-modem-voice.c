@@ -491,6 +491,50 @@ static void test_modem_freebsd_offline(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_modem_os2_speaker_config(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-os2-speaker", opaque);
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATE0L0M0\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L0 M0 (speaker configuration only)");
+    /* IBM Works modem preference commands from the Warp technical guide. */
+    assert_response_contains(modem_command(&fe, &out, "ATV0M1L2\r"),
+                             "\r\n0\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATV1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L2 M1 (speaker configuration only)");
+    assert_response_contains(modem_command(&fe, &out, "ATL3M2&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATL4\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATM4\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L3 M2 (speaker configuration only)");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L2 M1 (speaker configuration only)");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L3 M2 (speaker configuration only)");
+    assert_response_contains(modem_command(&fe, &out, "ATLM\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L0 M0 (speaker configuration only)");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "L3 M2 (speaker configuration only)");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2326,6 +2370,13 @@ int main(int argc, char **argv)
                          test_modem_freebsd_offline);
     g_test_add_data_func("/modem/freebsd/offline-rockwell", "rockwell-rc288dpi",
                          test_modem_freebsd_offline);
+    g_test_add_data_func("/modem/os2/speaker-3711",
+                         "att-paradyne-dataport-3711",
+                         test_modem_os2_speaker_config);
+    g_test_add_data_func("/modem/os2/speaker-3740",
+                         "att-paradyne-3740", test_modem_os2_speaker_config);
+    g_test_add_data_func("/modem/os2/speaker-rockwell",
+                         "rockwell-rc288dpi", test_modem_os2_speaker_config);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);

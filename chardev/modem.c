@@ -108,6 +108,8 @@ typedef struct ModemStoredProfile {
     int dtr_mode;
     int x_mode;
     int w_mode;
+    int speaker_volume;
+    int speaker_mode;
     bool single_line_connect;
     int reliable_mode;
     ModemOperatingMode operating_mode;
@@ -167,6 +169,8 @@ struct ModemChardev {
     int dtr_mode;
     int x_mode;
     int w_mode;
+    int speaker_volume;
+    int speaker_mode;
     bool single_line_connect;
     int reliable_mode;
     ModemOperatingMode operating_mode;
@@ -577,6 +581,9 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->dtr_mode = 2;
     modem->x_mode = 4;
     modem->w_mode = 1;
+    /* Compatibility defaults, not verified original Express ROM values. */
+    modem->speaker_volume = 2;
+    modem->speaker_mode = 1;
     modem->single_line_connect = false;
     /* These are requested settings; no analogue negotiation is simulated. */
     modem->reliable_mode = modem->model->paradyne_commands ? 6 : 0;
@@ -644,6 +651,8 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->dtr_mode = modem->dtr_mode;
     profile->x_mode = modem->x_mode;
     profile->w_mode = modem->w_mode;
+    profile->speaker_volume = modem->speaker_volume;
+    profile->speaker_mode = modem->speaker_mode;
     profile->single_line_connect = modem->single_line_connect;
     profile->reliable_mode = modem->reliable_mode;
     profile->operating_mode = modem->operating_mode;
@@ -676,6 +685,8 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->dtr_mode = profile->dtr_mode;
     modem->x_mode = profile->x_mode;
     modem->w_mode = profile->w_mode;
+    modem->speaker_volume = profile->speaker_volume;
+    modem->speaker_mode = profile->speaker_mode;
     modem->single_line_connect = profile->single_line_connect;
     modem->reliable_mode = profile->reliable_mode;
     modem->operating_mode = profile->operating_mode;
@@ -830,6 +841,7 @@ static void modem_report_dataport_help(ModemChardev *modem)
     static const char *const lines[] = {
         "AT - Attention; H - Hang up; D/A/O - Dial/answer/return online",
         "E/Q/V/X/W - Echo and result-code controls",
+        "L/M - Requested speaker volume/mode",
         "I - Identification; %V - Emulated version",
         "&F/Z - Restore factory/user settings; &V - Active profile",
         "&W/&Y - Store/select user profile",
@@ -883,6 +895,13 @@ static void modem_report_profile(ModemChardev *modem)
                            modem->sreg[0], modem->sreg[7],
                            modem->sreg[30], modem->sreg[95]);
     modem_queue_line(modem, line);
+    if (modem->model->paradyne_commands ||
+        modem->model->rockwell_rc288dpi) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("L%d M%d (speaker configuration only)",
+                               modem->speaker_volume, modem->speaker_mode);
+        modem_queue_line(modem, line);
+    }
     if (modem->model->rockwell_rc288dpi) {
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("&K%d S39:%03d &Y%u", modem->sreg[39],
@@ -1619,7 +1638,25 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             }
             break;
         case 'L':
-        case 'M':
+        case 'M': {
+            char operation = p[-1];
+
+            value = modem_parse_number(&p, 0);
+            if (modem->model->paradyne_commands ||
+                modem->model->rockwell_rc288dpi) {
+                if (value > 3) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                /* Requested speaker settings only; no audio synthesis. */
+                if (operation == 'L') {
+                    modem->speaker_volume = value;
+                } else {
+                    modem->speaker_mode = value;
+                }
+            }
+            break;
+        }
         case 'N':
             modem_parse_number(&p, 0);
             break;
