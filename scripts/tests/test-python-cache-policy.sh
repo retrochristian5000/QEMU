@@ -50,4 +50,25 @@ python_retain_build=1
 whp_python_record_compiled_tree
 [ "$(cat "$WORK_DIR/.whp-build-identity")" = identity ]
 [ "$(cat "$WORK_DIR/.whp-build-revision")" = revision ]
+
+# A failed extension is renamed by CPython's import checker. Make install
+# would otherwise consider the original shared-library target missing.
+(
+    cd "$tmp"
+    mkdir -p Modules build/lib.fixture
+    whp_python_check_install_ready
+    printf 'failed\n' > Modules/_ssl_failed.cpython-315-darwin.so
+    printf 'failed\n' > build/lib.fixture/_ctypes_failed.cpython-315-darwin.so
+    printf 'ignored\n' > Modules/test_failed.c
+    if whp_python_check_install_ready 2>error; then exit 1; fi
+    grep -Fq 'Modules/_ssl.cpython-315-darwin.so' error
+    grep -Fq 'build/lib.fixture/_ctypes.cpython-315-darwin.so' error
+    # Stale quarantine files must not block a later successful rebuild.
+    printf 'fixed\n' > Modules/_ssl.cpython-315-darwin.so
+    ln -s ../../Modules/_ssl.cpython-315-darwin.so \
+        build/lib.fixture/_ctypes.cpython-315-darwin.so
+    whp_python_check_install_ready
+    : > Modules/_ssl.cpython-315-darwin.so
+    if whp_python_check_install_ready 2>/dev/null; then exit 1; fi
+)
 printf '%s\n' 'Python cache/rebuild policy: passed'

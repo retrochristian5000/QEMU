@@ -29,3 +29,25 @@ whp_python_record_compiled_tree()
             printf '%s\n' "$python_revision" > "$WORK_DIR/.whp-build-revision"
     fi
 }
+
+# CPython quarantines shared extensions that fail to import. Do not let
+# install immediately relink those missing targets and repeat the failure.
+whp_python_check_install_ready()
+{
+    (
+        failed_modules=0
+        for failed in Modules/*_failed.* build/lib.*/*_failed.*; do
+            [ -f "$failed" ] || continue
+            case "$failed" in
+                *.so|*.sl|*.dll|*.dylib) ;;
+                *) continue ;;
+            esac
+            original=${failed%_failed.*}.${failed##*_failed.}
+            [ ! -s "$original" ] || continue
+            printf 'error: Python extension failed validation: %s (quarantined as %s)\n' \
+                "$original" "$failed" >&2
+            failed_modules=1
+        done
+        [ "$failed_modules" = 0 ]
+    )
+}

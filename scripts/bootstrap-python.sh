@@ -759,6 +759,9 @@ EOF
             "$bootstrap_make" "$@"
             whp_python_record_compiled_tree ||
                 fail 'could not record successful Python native compilation'
+            # Keep compiled objects, but stop before install retries failed modules.
+            whp_python_check_install_ready ||
+                fail 'Python extension validation failed; retained compiled objects where enabled'
             # CPython's compileall workers are independent of GNU Make.
             "$bootstrap_make" DESTDIR="$install_root" install \
                 -j1 "COMPILEALL_OPTS=-j$python_compileall_jobs"
