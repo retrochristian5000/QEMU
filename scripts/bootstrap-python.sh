@@ -165,8 +165,17 @@ assert callback(41) == 42
     fi
     case "$python_readline" in
         readline|editline)
-            "$candidate" -I -B -c 'import readline, sys; assert readline.backend == sys.argv[1]' \
-                "$python_readline" || return 1 ;;
+            "$candidate" -I -B -c '
+import readline
+import sys
+if readline.backend != sys.argv[1]:
+    raise SystemExit("unexpected readline backend")
+readline.clear_history()
+readline.add_history("whp-readline-probe")
+if readline.get_current_history_length() != 1 or readline.get_history_item(1) != "whp-readline-probe":
+    raise SystemExit("readline history probe failed")
+readline.clear_history()
+' "$python_readline" || return 1 ;;
         no)
             "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
                 return 1 ;;

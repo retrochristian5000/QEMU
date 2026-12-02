@@ -11,9 +11,13 @@ whp_python_optional_policy
 [ "$python_readline:$python_dbm" = no:no ]
 (WHP_PYTHON_READLINE=default WHP_PYTHON_DBM=default; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
 (WHP_PYTHON_READLINE=editline; whp_python_optional_policy; [ "$python_readline:$python_dbm" = editline:no ])
-(WHP_PYTHON_READLINE_PREFIX=/native/readline; whp_python_optional_policy; [ "$python_readline" = default ])
-(LIBREADLINE_LIBS=-lreadline GDBM_LIBS=-lgdbm; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
-(LIBEDIT_LIBS=-ledit; whp_python_optional_policy; [ "$python_readline" = default ])
+(WHP_PYTHON_READLINE_PREFIX=/native/readline; whp_python_optional_policy; [ "$python_readline" = readline ])
+(LIBREADLINE_LIBS=-lreadline GDBM_LIBS=-lgdbm; whp_python_optional_policy; [ "$python_readline:$python_dbm" = readline:default ])
+(LIBEDIT_LIBS=-ledit; whp_python_optional_policy; [ "$python_readline" = editline ])
+(LIBEDIT_CFLAGS=-I/native/edit; whp_python_optional_policy; [ "$python_readline" = editline ])
+if (LIBREADLINE_LIBS=-lreadline LIBEDIT_LIBS=-ledit; whp_python_optional_policy); then exit 1; fi
+(WHP_PYTHON_READLINE=editline LIBREADLINE_LIBS=-lreadline LIBEDIT_LIBS=-ledit; whp_python_optional_policy; [ "$python_readline" = editline ])
+(WHP_PYTHON_READLINE=readline LIBREADLINE_LIBS=-lreadline LIBEDIT_LIBS=-ledit; whp_python_optional_policy; [ "$python_readline" = readline ])
 (WHP_PYTHON_READLINE=no WHP_PYTHON_DBM=no LIBREADLINE_LIBS=-lreadline GDBM_LIBS=-lgdbm; whp_python_optional_policy; [ "$python_readline:$python_dbm" = no:no ])
 (build_mode=pcbuild; whp_python_optional_policy; [ "$python_readline:$python_dbm" = default:default ])
 if (build_mode=pcbuild; WHP_PYTHON_DBM=no; whp_python_optional_policy); then exit 1; fi

@@ -14,9 +14,14 @@ whp_python_optional_policy()
     fi
     case "$python_readline" in
         auto)
-            if [ "$build_mode" != posix ] ||
-               [ -n "${WHP_PYTHON_READLINE_PREFIX:-}${LIBREADLINE_CFLAGS:-}${LIBREADLINE_LIBS:-}${LIBEDIT_CFLAGS:-}${LIBEDIT_LIBS:-}" ]; then
+            if [ "$build_mode" != posix ]; then
                 python_readline=default
+            elif [ -n "${WHP_PYTHON_READLINE_PREFIX:-}${LIBREADLINE_CFLAGS:-}${LIBREADLINE_LIBS:-}" ]; then
+                [ -z "${LIBEDIT_CFLAGS:-}${LIBEDIT_LIBS:-}" ] ||
+                    fail 'both Readline and libedit providers supplied; select WHP_PYTHON_READLINE explicitly'
+                python_readline=readline
+            elif [ -n "${LIBEDIT_CFLAGS:-}${LIBEDIT_LIBS:-}" ]; then
+                python_readline=editline
             else
                 python_readline=no
             fi ;;
