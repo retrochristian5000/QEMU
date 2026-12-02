@@ -245,6 +245,12 @@ whp_macos_verify_managed_lld_handoff()
     fi
     read -r -a cpp_flags <<< "${CPPFLAGS:-}"
     read -r -a link_flags <<< "${LDFLAGS:-}"
+    case " ${link_flags[*]} " in
+        *" --ld-path=$LD "*) ;;
+        *)
+            printf 'error: managed LLD absolute driver selector missing from LDFLAGS: %s\n' "$LD" >&2
+            return 1 ;;
+    esac
     for driver_var in CC CXX OBJC; do
         case "$driver_var" in
             CC) language=c; flag_var=CFLAGS ;;

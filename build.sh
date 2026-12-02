@@ -1122,6 +1122,10 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
             printf 'QEMU native Mach-O linker: Apple ld (ASan/default arm64e)\n'
         else
             LD="$NATIVE_LLVM_DIR/bin/ld64.lld"
+            if [ ! -x "$LD" ]; then
+                printf 'error: LLVM bootstrap did not install the selected Mach-O linker: %s\n' "$LD" >&2
+                exit 1
+            fi
             NATIVE_LLVM_LDFLAG=-fuse-ld=lld
             # The driver must use our LLD, not another one selected by -B,
             # COMPILER_PATH or PATH. The build's flag lists are word-split.
@@ -1138,6 +1142,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
                 *" --ld-path=$LD "*) ;;
                 *) LDFLAGS="${LDFLAGS:+$LDFLAGS }--ld-path=$LD" ;;
             esac
+            printf 'WHP promoted Mach-O linker: %s\n' "$LD" >&2
             if [ "${WHP_MACOS_ARCH:-auto}" = arm64e ]; then
                 printf 'QEMU native Mach-O linker: LLD (explicit ARM64e development mode)\n'
             fi

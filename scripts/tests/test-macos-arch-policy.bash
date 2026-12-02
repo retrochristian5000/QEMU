@@ -336,9 +336,6 @@ grep -Fq 'whp_append_flag "$variable" "-arch $WHP_MACOS_ARCH"' "$macos_builder"
 grep -Fq "*' -arch '*|*' -arch='*" "$macos_builder"
 grep -Fq "*' -target '*|*' -target='*" "$macos_builder"
 
-printf 'macOS architecture policy tests: passed\n'
-
-
 # Verify all three frontends against the final, absolute linker selection.
 (
     NATIVE_LLVM_DIR="$TEST_DIR/managed-llvm"
@@ -373,3 +370,5 @@ EOF
         exit 1
     fi
 )
+
+printf 'macOS architecture policy tests: passed\n'
