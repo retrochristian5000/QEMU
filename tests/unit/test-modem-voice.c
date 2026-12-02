@@ -104,6 +104,42 @@ static void modem_frontend_cleanup(CharFrontend *fe, Chardev *chr)
     object_unparent(OBJECT(chr));
 }
 
+static void test_rockwell_rc288dpi_flow(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-rockwell-reference", "rockwell-rc288dpi");
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATI6\r"),
+                             "RC288DPi (QEMU emulation)");
+    assert_response_contains(modem_command(&fe, &out, "ATS39?\r"),
+                             "\r\n003\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&K4S39?\r"),
+                             "\r\n004\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS39=0S39?\r"),
+                             "\r\n004\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&K2\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS39?\r"),
+                             "\r\n004\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&K0S39?\r"),
+                             "\r\n000\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&K4 S39:004");
+    assert_response_contains(modem_command(&fe, &out, "AT&FS39?\r"),
+                             "\r\n003\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&K3S39?\r"),
+                             "\r\n003\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATA\r"),
+                             "\r\nNO CARRIER\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -1758,6 +1794,8 @@ int main(int argc, char **argv)
                     test_paradyne_3740_unimodem_probe);
     g_test_add_func("/modem/paradyne/3740-legacy-name",
                     test_paradyne_3740_legacy_name);
+    g_test_add_func("/modem/rockwell/rc288dpi-flow",
+                    test_rockwell_rc288dpi_flow);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);

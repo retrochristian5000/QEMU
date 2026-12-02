@@ -31,6 +31,18 @@ Supported models are:
   A Rockwell-compatible 14.4 Kbit/s voice/fax/data profile intended for
   Windows 9x voice-modem probing and telephony software.
 
+``rockwell-rc288dpi``
+  Offline 28.8 Kbit/s data controller reference profile, not a firmware ROM
+  or analogue DSP emulation. ``ATI6`` identifies the chipset family with
+  an explicit QEMU marker; no original revision or checksum is claimed.
+  The ``&K0``, ``&K3`` and ``&K4`` commands share flow-control configuration
+  with the DataPort profiles. ``S39?`` reports 0, 3 or 4 respectively;
+  direct writes to S39 are accepted without changing this read-only status.
+  ``&W0/1``, ``&Y0/1``, ``Z0/1`` and ``&F`` manage emulated profiles.
+  No carrier, fax, voice or TCP line transport is provided by this profile.
+  Reference: `Rockwell AT command reference <https://www.loescher-online.de/atcom.html>`_,
+  sections 3.2.2 and 4.2 (flow control and S39).
+
 ``att-paradyne-dataport-3711``
   AT&T/Paradyne DataPort Express 3711 command profile. The historical 3711
   was an ISA 14.4 Kbit/s data/fax modem; QEMU models only its serial command

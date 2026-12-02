@@ -81,6 +81,19 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Rockwell-compatible voice modem",
     },
     {
+        .name = "rockwell-rc288dpi",
+        .connect_speed = 28800,
+        .data_only = true,
+        .rockwell_rc288dpi = true,
+        .identification = {
+            [0] = "28800",
+            [2] = "ROM NOT EMULATED",
+            [3] = "Rockwell RC288DPi reference profile (QEMU emulation)",
+            [6] = "RC288DPi (QEMU emulation)",
+        },
+        .percent_version = "QEMU Rockwell RC288DPi reference profile",
+    },
+    {
         .name = MODEM_PARADYNE_3711,
         .connect_speed = 14400,
         .paradyne_commands = true,
