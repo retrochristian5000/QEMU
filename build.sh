@@ -578,6 +578,11 @@ if [ -z "${PYTHON:-}" ]; then
         whp_select_seed_git || exit 1
     fi
     PYTHON=$(/bin/sh "$SOURCE_DIR/scripts/bootstrap-python.sh") || exit 1
+    # Isolate the managed runtime and its downstream virtual environments.
+    # The bootstrap child cannot clear these variables in the parent shell.
+    unset PYTHONHOME PYTHONPATH PYTHONUSERBASE
+    PYTHONNOUSERSITE=1
+    export PYTHONNOUSERSITE
     if ! whp_python_usable "$PYTHON"; then
         printf 'error: bundled WHP Python is not Python 3.9 or newer: %s\n' \
             "${PYTHON:-<missing>}" >&2
