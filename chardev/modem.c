@@ -1733,7 +1733,17 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 modem_update_carrier(modem);
                 break;
             case 'D':
-                modem->dtr_mode = MIN(modem_parse_number(&p, 0), 2);
+                value = modem_parse_number(&p, 0);
+                if (modem->model->paradyne_commands ||
+                    modem->model->rockwell_rc288dpi) {
+                    if (value > 3) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    modem->dtr_mode = value;
+                } else {
+                    modem->dtr_mode = MIN(value, 2);
+                }
                 break;
             case 'F':
                 modem_parse_number(&p, 0);
@@ -2141,6 +2151,10 @@ static int modem_chr_ioctl(Chardev *chr, int cmd, void *arg)
                 modem->dte_rx_paused = false;
             } else if (modem->dtr_mode == 2) {
                 modem_hangup(modem, true);
+            } else if (modem->dtr_mode == 3) {
+                /* Warm reset, not UART reset: retain DTE input levels. */
+                modem_reset(modem, modem->powerup_profile);
+                modem->last_command[0] = '\0';
             }
         }
         if (modem->model->dataport_3740_line && old != modem->tiocm) {

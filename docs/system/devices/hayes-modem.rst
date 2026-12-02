@@ -156,6 +156,34 @@ References:
 * https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
   (Packard Bell table, PDF page 23).
 
+GVC/MAXTech comparison
+----------------------
+
+HylaFAX's gvc-288 and gvc-288-2 configurations identify the MAXTech
+288 as RC288DPi-based, tested with firmware KA1131-00. They use the
+same flow-control command numbers as DataPort (\Q0, \Q1, \Q3), not
+the generic Rockwell &K dialect. This is strong independent evidence
+that command dialect alone does not identify the silicon.
+
+HylaFAX uses &D3 to reset the GVC modem on DTR deassertion. Rockwell's
+RC288ACx reference documents a warm reset, and Cisco's DataPort
+initialization table independently lists &D3. The Rockwell and DataPort
+profiles accept &D0-3; &D3 on a falling DTR edge restores the selected
+power-up profile, without resetting the attached UART or emitting a
+command acknowledgement. &D2 still disconnects without restoring
+configuration. Values above 3 are rejected on these profiles.
+This is an inferred DataPort family compatibility behavior; original
+3711/3740 firmware-specific reset semantics are not independently
+verified. No GVC firmware identity is assigned.
+
+References:
+
+* https://fossies.org/linux/misc/hylafax-6.0.7.tar.gz/hylafax-6.0.7/config/gvc-288
+* https://fossies.org/linux/misc/hylafax-6.0.7.tar.gz/hylafax-6.0.7/config/gvc-288-2
+* https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+* https://www.cisco.com/en/US/docs/ios/dial/configuration/guide/dia_modem_init_strngs_external_docbase_0900e4b1806fbb43_4container_external_docbase_0900e4b18212aff5.html
+* https://www.modemhelp.net/g/gvc.shtml
+
 AT&T/Paradyne chipset evidence
 -------------------------------
 

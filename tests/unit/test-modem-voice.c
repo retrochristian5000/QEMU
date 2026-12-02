@@ -355,6 +355,54 @@ static void test_rockwell_aztech_init(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_modem_gvc_dtr_reset(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-gvc-dtr-reset", opaque);
+    int lines = CHR_TIOCM_DTR | CHR_TIOCM_RTS;
+
+    modem_frontend_init(&fe, &out, chr);
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out,
+                                          "AT&D3S7=70&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS7=20\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&D4\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&D3 ");
+    lines = CHR_TIOCM_RTS;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out, "ATS7?\r"),
+                             "\r\n070\r\n");
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_GET_TIOCM,
+                                     &lines), ==, 0);
+    g_assert_cmphex(lines & (CHR_TIOCM_DTR | CHR_TIOCM_RTS), ==,
+                    CHR_TIOCM_RTS);
+    assert_response_contains(modem_command(&fe, &out, "ATS7=30\r"),
+                             "\r\nOK\r\n");
+    lines = CHR_TIOCM_RTS;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out, "ATS7?\r"),
+                             "\r\n030\r\n");
+    lines |= CHR_TIOCM_DTR;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out, "AT&D2\r"),
+                             "\r\nOK\r\n");
+    lines &= ~CHR_TIOCM_DTR;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out, "ATS7?\r"),
+                             "\r\n030\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2157,6 +2205,13 @@ int main(int argc, char **argv)
     g_test_add_func("/modem/rockwell/rc288dpi-s40",
                     test_rockwell_rc288dpi_s40);
     g_test_add_func("/modem/rockwell/zoom-init", test_rockwell_zoom_init);
+    g_test_add_data_func("/modem/gvc/dtr-reset-rockwell",
+                         "rockwell-rc288dpi", test_modem_gvc_dtr_reset);
+    g_test_add_data_func("/modem/gvc/dtr-reset-3711",
+                         "att-paradyne-dataport-3711",
+                         test_modem_gvc_dtr_reset);
+    g_test_add_data_func("/modem/gvc/dtr-reset-3740",
+                         "att-paradyne-3740", test_modem_gvc_dtr_reset);
     g_test_add_func("/modem/rockwell/aztech-init", test_rockwell_aztech_init);
     g_test_add_data_func("/modem/sreg/rockwell", "rockwell-rc288dpi",
                          test_modem_selected_sreg);
