@@ -164,21 +164,16 @@ assert callback(41) == 42
 ' || return 1
     fi
     case "$python_readline" in
-        readline|editline)
-            "$candidate" -I -B -c '
-import readline
-import sys
-if readline.backend != sys.argv[1]:
-    raise SystemExit("unexpected readline backend")
-readline.clear_history()
-readline.add_history("whp-readline-probe")
-if readline.get_current_history_length() != 1 or readline.get_history_item(1) != "whp-readline-probe":
-    raise SystemExit("readline history probe failed")
-readline.clear_history()
-' "$python_readline" || return 1 ;;
-        no)
-            "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("readline") is None' ||
-                return 1 ;;
+        readline|editline|no)
+            if "$candidate" -I -B -X faulthandler \
+                "$SOURCE_DIR/scripts/whp-build/python-readline-check.py" "$python_readline"; then
+                :
+            else
+                status=$?
+                printf 'error: Python readline check failed: expected=%s interpreter=%s exit=%s\n' \
+                    "$python_readline" "$candidate" "$status" >&2
+                return 1
+            fi ;;
     esac
     if [ "$python_dbm" = no ]; then
         "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))' ||
@@ -791,7 +786,8 @@ case "$build_mode" in
                 export CFLAGS LDFLAGS
             fi
             if [ "$python_reuse_build" = 0 ]; then
-                CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@"
+                CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@" ||
+                    fail "Python configure failed; inspect $build_dir/config.log"
             elif [ "$python_old_revision" != "$python_revision" ]; then
                 # Refresh CPython's embedded Git version even for Python-only edits.
                 rm -f Modules/getbuildinfo.o
