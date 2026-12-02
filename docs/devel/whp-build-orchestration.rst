@@ -686,6 +686,19 @@ The two switches are independent. See the pinned firmware's
 System compiler seeds
 ---------------------
 
+Completed native LLVM and Ninja installations distinguish producer provenance
+from the installed artifact contract. A different admitted compiler seed alone
+does not invalidate a healthy installed tool if its source revision, host ABI,
+SDK and effective configuration remain compatible. The installed marker retains
+the actual producer rather than relabeling the executable. Native LLVM's
+CMake build-tree identity still includes the compiler, and explicit
+``NATIVE_LLVM_FORCE_REBUILD=1`` overrides installed reuse.
+Ninja's older markers combine SDK and producer identity in one digest; those
+require an exact match until an installation with a separate host environment
+identity is published. Python and linked libraries retain their stricter
+compiler and dependency checks.
+
+
 When no build-machine override is supplied, the generic C seed prefers the
 system compiler on Linux and BSD-family systems over unrelated PATH entries.
 The FreeBSD base compiler is Clang exposed as ``cc`` (see the

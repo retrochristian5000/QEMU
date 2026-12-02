@@ -326,11 +326,17 @@ def producer_identity(cxx: str, sdkroot: str) -> str:
 
     ar = os.environ.get('AR_FOR_BUILD', '')
     archiver = resolve_build_archiver(ar) if ar else shutil.which('ar')
-    identity = {
-        'compiler': compiler,
-        'archiver': producer_file_identity(pathlib.Path(archiver)) if archiver else None,
-        'python_version': sys.version,
-    }
+    identity = host_environment_inputs(sdkroot)
+    identity.update(
+        compiler=compiler,
+        archiver=producer_file_identity(pathlib.Path(archiver)) if archiver else None,
+    )
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode('utf-8')).hexdigest()
+
+
+def host_environment_inputs(sdkroot: str) -> dict:
+    """Keep SDK and runtime requirements independent of seed provenance."""
+    identity = {'python_version': sys.version}
     if platform.system() == 'Darwin':
         identity['developer_dir'] = os.environ.get('DEVELOPER_DIR', '')
         identity['deployment_target'] = os.environ.get('MACOSX_DEPLOYMENT_TARGET', '')
@@ -347,7 +353,13 @@ def producer_identity(cxx: str, sdkroot: str) -> str:
                             digest.update(chunk)
                     settings[name] = digest.hexdigest()
             identity['sdk_settings'] = settings
-    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode('utf-8')).hexdigest()
+    return identity
+
+
+def host_environment_identity(sdkroot: str) -> str:
+    return hashlib.sha256(
+        json.dumps(host_environment_inputs(sdkroot), sort_keys=True).encode('utf-8')
+    ).hexdigest()
 
 
 def marker_text(
@@ -356,7 +368,7 @@ def marker_text(
     cxx_version: str,
     sdkroot: str,
     macos_arch: str = '',
-    *, producer: str,
+    *, producer: str, environment: str | None = None,
 ) -> str:
     return (
         f'NINJA_BOOTSTRAP_SCHEMA={NINJA_BOOTSTRAP_SCHEMA}\n'
@@ -370,7 +382,33 @@ def marker_text(
         f'PRODUCER_ID={producer}\n'
         f'SDKROOT={sdkroot}\n'
         f'NINJA_MACOS_ARCH={macos_arch}\n'
+        + (f'HOST_ENV_ID={environment}\n' if environment is not None else '')
     )
+
+
+def installed_marker_matches(marker: pathlib.Path, expected: str) -> bool:
+    """Producer changes alone must not discard a validated executable.
+
+    Legacy markers combine producer and SDK inputs in a single digest.
+    Accept those only on an exact legacy match; never guess the SDK identity.
+    """
+    if not marker.is_file() or marker.is_symlink():
+        return False
+    actual = marker.read_text(encoding='utf-8')
+    if actual == expected:
+        return True
+    legacy = ''.join(line for line in expected.splitlines(keepends=True)
+                     if not line.startswith('HOST_ENV_ID='))
+    if actual == legacy:
+        return True
+    if not any(line.startswith('HOST_ENV_ID=') for line in actual.splitlines()):
+        return False
+
+    def contract(text):
+        return [line for line in text.splitlines()
+                if not line.startswith(('CXX=', 'CXX_VERSION=', 'PRODUCER_ID='))]
+
+    return contract(actual) == contract(expected)
 
 
 def ninja_binary(directory: pathlib.Path) -> pathlib.Path:
@@ -425,8 +463,7 @@ def cached_auto_arm64e_ninja(
         platform.system() == 'Darwin'
         and platform.machine().lower() in ('arm64', 'aarch64')
         and os.environ.get('NINJA_MACOS_ARCH', 'auto') == 'auto'
-        and marker.is_file()
-        and marker.read_text(encoding='utf-8') == expected_marker
+        and installed_marker_matches(marker, expected_marker)
         and binary_has_macos_arch(binary, 'arm64e')
         and binary_is_usable(binary)
     )
@@ -584,6 +621,7 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
     compiler_cache = select_compiler_cache()
     cxx_version = compiler_version(cxx)
     producer = producer_identity(cxx, sdkroot)
+    environment = host_environment_identity(sdkroot)
 
     host_tag = f'{platform.system().lower()}-{platform.machine().lower()}'
     host_tools_root = qemu_build_dir.parent / '.whp-host-tools'
@@ -595,17 +633,16 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
     # is already a stronger runtime check than another temporary C++ link.
     # This fast path avoids the compiler probe only for auto selection.
     arm64e_marker = marker_text(revision, cxx, cxx_version, sdkroot, 'arm64e',
-                             producer=producer)
+                             producer=producer, environment=environment)
     if cached_auto_arm64e_ninja(binary, marker, arm64e_marker):
         print(f'Reused bundled Ninja: {binary}', file=sys.stderr)
         return binary.resolve()
 
     macos_arch = select_host_macos_arch(cxx, sdkroot)
     expected_marker = marker_text(revision, cxx, cxx_version, sdkroot, macos_arch,
-                                  producer=producer)
+                                  producer=producer, environment=environment)
     if (
-        marker.is_file()
-        and marker.read_text(encoding='utf-8') == expected_marker
+        installed_marker_matches(marker, expected_marker)
         and binary_is_usable(binary)
         and binary_has_macos_arch(binary, macos_arch)
     ):

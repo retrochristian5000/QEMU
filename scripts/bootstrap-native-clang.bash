@@ -1994,8 +1994,34 @@ verify_asan_when_requested()
         "${asan_args[@]}"
 }
 
-if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 && -f "$marker" &&
-      "$(cat "$marker")" == "$expected_marker" ]] && usable "$TOOLCHAIN_DIR"; then
+# Installed binaries no longer depend on the compiler that produced them.
+# Keep every other field (including the effective ABI and build flags)
+# strict, and leave the original producer provenance in the on-disk marker.
+# WHP_NATIVE_LLVM_INSTALLED_IDENTITY_BEGIN
+native_llvm_installed_identity()
+{
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+            BOOTSTRAP_CC=*|BOOTSTRAP_CC_VERSION=*|BOOTSTRAP_CC_TARGET_TRIPLE=*|\
+            BOOTSTRAP_CC_TARGET_TRIPLE_CANONICAL=*|BOOTSTRAP_CXX=*|\
+            BOOTSTRAP_CXX_VERSION=*|BOOTSTRAP_CXX_TARGET_TRIPLE=*|\
+            BOOTSTRAP_CXX_TARGET_TRIPLE_CANONICAL=*) ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done <<< "$1"
+}
+
+native_llvm_installed_marker_matches()
+{
+    [[ -f "$marker" && ! -L "$marker" ]] || return 1
+    [[ "$(native_llvm_installed_identity "$(cat "$marker")")" == \
+       "$(native_llvm_installed_identity "$expected_marker")" ]]
+}
+# WHP_NATIVE_LLVM_INSTALLED_IDENTITY_END
+
+if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&
+   native_llvm_installed_marker_matches && usable "$TOOLCHAIN_DIR"; then
     verify_asan_when_requested "$TOOLCHAIN_DIR" || exit 1
     printf 'WHP native LLVM is current: %s\n' "$TOOLCHAIN_DIR" >&2
     printf '%s\n' "$TOOLCHAIN_DIR" >&3

@@ -295,6 +295,7 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
                  mock.patch.object(mod, 'select_compiler_cache', return_value=''), \
                  mock.patch.object(mod, 'compiler_version', return_value='clang version'), \
                  mock.patch.object(mod, 'producer_identity', return_value='producer-id'), \
+                 mock.patch.object(mod, 'host_environment_identity', return_value='env-id'), \
                  mock.patch.object(mod, 'binary_has_macos_arch', return_value=True), \
                  mock.patch.object(mod, 'binary_is_usable', return_value=True), \
                  mock.patch.object(mod, 'select_host_macos_arch') as arch_probe:
@@ -305,6 +306,33 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
                     expected, encoding='utf-8')
                 self.assertEqual(mod.ensure_bundled_ninja(build), binary.resolve())
                 arch_probe.assert_not_called()
+
+
+class NinjaInstalledContractTests(unittest.TestCase):
+    def test_seed_change_preserves_validated_contract(self):
+        mod = load_bootstrap_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = pathlib.Path(tmp) / '.whp-ninja-tool'
+            old = mod.marker_text('revision', 'clang++', 'clang',
+                                  '/sdk', 'arm64e', producer='old',
+                                  environment='sdk-and-runtime')
+            marker.write_text(old)
+            new = mod.marker_text('revision', 'g++', 'gcc',
+                                  '/sdk', 'arm64e', producer='new',
+                                  environment='sdk-and-runtime')
+            self.assertTrue(mod.installed_marker_matches(marker, new))
+            self.assertEqual(marker.read_text(), old)
+            for changed in (
+                new.replace('NINJA_GIT_COMMIT=revision', 'NINJA_GIT_COMMIT=new'),
+                new.replace('NINJA_MACOS_ARCH=arm64e', 'NINJA_MACOS_ARCH=arm64'),
+                new.replace('HOST_ENV_ID=sdk-and-runtime', 'HOST_ENV_ID=changed'),
+                new.replace('SDKROOT=/sdk', 'SDKROOT=/other-sdk'),
+            ):
+                self.assertFalse(mod.installed_marker_matches(marker, changed))
+            legacy = old.replace('HOST_ENV_ID=sdk-and-runtime\n', '')
+            marker.write_text(legacy)
+            self.assertFalse(mod.installed_marker_matches(marker, new))
+            self.assertTrue(mod.installed_marker_matches(marker, old))
 
 
 class NinjaProducerIdentityTests(unittest.TestCase):
