@@ -135,6 +135,7 @@ class AutomakeMakeinfoTests(unittest.TestCase):
 
     def test_failed_preflight_never_starts_source_reconciliation(self):
         with (
+            mock.patch.object(module, "documentation_enabled", return_value=True),
             mock.patch.object(module, "select_seed_sed", return_value="/sed"),
             mock.patch.object(module, "select_seed_perl", return_value="/perl"),
             # The test targets makeinfo alone: unrelated GNU M4 admission
@@ -182,18 +183,23 @@ class AutomakeMakeinfoTests(unittest.TestCase):
         with mock.patch.object(module.subprocess, "run", side_effect=execute):
             self.assertFalse(module.automake_pair_usable(prefix))
 
-    def test_marker_and_child_environment_are_bound_to_makeinfo(self):
-        source = (ROOT / "scripts/ensure-automake.py").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn('env["MAKEINFO"] = makeinfo', source)
-        self.assertIn('ROOT / "seeds" / "makeinfo.sh"', source)
-        self.assertNotIn('TemporaryDirectory(prefix="whp-automake-texinfo-"', source)
-        self.assertIn('f"MAKEINFO={makeinfo}:', source)
-        self.assertLess(
-            source.index("makeinfo = select_makeinfo()"),
-            source.index("revision = ensure_source()"),
-        )
+    def test_documentation_policy_defaults_to_disabled(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("WHP_AUTOMAKE_DOCS", None)
+            self.assertFalse(module.documentation_enabled())
+        self.assertEqual(module.documentation_make_args(True), [])
+        self.assertEqual(module.documentation_make_args(False), [
+            "INFO_DEPS=", "info_TEXINFOS=", "man1_MANS=",
+            "dist_doc_DATA=", "am__can_run_installinfo=false",
+        ])
+
+    def test_documentation_policy_explicit_selection(self):
+        for value, expected in (("1", True), ("y", True), ("0", False), ("n", False)):
+            with mock.patch.dict(os.environ, {"WHP_AUTOMAKE_DOCS": value}):
+                self.assertEqual(module.documentation_enabled(), expected)
+        with mock.patch.dict(os.environ, {"WHP_AUTOMAKE_DOCS": "invalid"}):
+            with self.assertRaisesRegex(RuntimeError, "WHP_AUTOMAKE_DOCS"):
+                module.documentation_enabled()
 
 
 if __name__ == "__main__":

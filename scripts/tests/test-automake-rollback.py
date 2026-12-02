@@ -45,7 +45,8 @@ class AutomakeRecoveryTest(unittest.TestCase):
                 "/dummy/autoconf", "/dummy/autom4te"
             ),
             select_gnu_make=lambda: "/dummy/make",
-            select_makeinfo=lambda: "/dummy/makeinfo",
+            documentation_enabled=lambda: False,
+            select_makeinfo=lambda: self.fail("disabled docs selected makeinfo"),
             select_native_sdk=lambda root: None,
             select_native_cc=lambda root: "/dummy/cc",
             select_bootstrap_cflags=lambda *args: "",
@@ -101,6 +102,9 @@ class AutomakeRecoveryTest(unittest.TestCase):
 
         def succeed(command, *, cwd, env):
             seen_env.append(env)
+            self.assertEqual(env["MAKEINFO"], "false")
+            if command[0] == "/dummy/make":
+                self.assertTrue(set(helper.documentation_make_args(False)).issubset(command))
             if command[1].endswith("/bootstrap"):
                 self.assertEqual(env["M4"], "/dummy/gnu-m4")
                 self.assertEqual(
@@ -117,7 +121,8 @@ class AutomakeRecoveryTest(unittest.TestCase):
         self.assertEqual(installed, self.prefix)
         self.assertEqual((self.prefix / "healthy").read_text(), "new-suite")
         marker = (self.prefix / ".whp-automake-bootstrap").read_text()
-        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=7\n", marker)
+        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=8\n", marker)
+        self.assertIn("BUILD_DOCS=0\nMAKEINFO=disabled\n", marker)
         self.assertIn("PERL_RUNTIME=archname=darwin-thread-multi-2level;ptrsize=8\n", marker)
         self.assertIn("M4_PATH=/dummy/gnu-m4\n", marker)
         self.assertEqual(len(seen_env), 4)

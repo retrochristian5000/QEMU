@@ -166,18 +166,22 @@ with mock.patch.dict(module.os.environ, {
     automake = helper("ensure-automake.py")
     with (
         mock.patch.object(automake, "first_line", return_value="version"),
+        mock.patch.object(automake, "perl_runtime_identity", return_value="archname=test"),
         mock.patch.object(automake, "tolerant_identity", return_value="seed"),
     ):
         args = ("revision", "seed", "perl", "autoconf", "autom4te",
                 "make", "makeinfo", "/native/m4")
         first = automake.marker_text(*args, "/native/cc", "/bin/sh")
         assert "MAKEINFO=makeinfo:" in first
+        assert "BUILD_DOCS=1\n" in first
+        lean = automake.marker_text(*args[:-2], None, "/native/m4", "/native/cc", "/bin/sh")
+        assert "BUILD_DOCS=0\nMAKEINFO=disabled\n" in lean
+        assert lean != first
         assert "M4_PATH=/native/m4" in first
         assert "CC_FOR_BUILD=/native/cc" in first
         assert "SDKROOT=/first/MacOSX.sdk" in first
         assert automake.marker_text(*args, "/other/cc", "/bin/sh") != first
-        # The installed documentation generator is a mandatory producer
-        # of the Git-source build's info_TEXINFOS output, not just metadata.
+        # The documentation producer matters only when enabled.
         assert automake.marker_text(
             *args[:-2], "/other/makeinfo", "/native/m4", "/native/cc", "/bin/sh"
         ) != first

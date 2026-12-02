@@ -93,8 +93,11 @@ jobs:
           test "$(printf 'alpha\n' | ./seeds/sed.sh -n 's/^alpha$/beta/p')" = beta
           texinfo="$(/bin/sh ./seeds/makeinfo.sh --print-seed)"
           test -x "$texinfo"
-          prefix="$(WHP_AUTOMAKE_SED_SEED="$seed" \
+          prefix="$(WHP_AUTOMAKE_DOCS=0 WHP_AUTOMAKE_MAKEINFO_SEED=/missing/unused-makeinfo WHP_AUTOMAKE_SED_SEED="$seed" \
             python3 scripts/ensure-automake.py --build-dir "$RUNNER_TEMP/whp-automake")"
+          grep -Fxq "BUILD_DOCS=0" "$prefix/.whp-automake-bootstrap"
+          grep -Fxq "MAKEINFO=disabled" "$prefix/.whp-automake-bootstrap"
+          test ! -e "$prefix/share/doc/automake/amhello-1.0.tar.gz"
           test -x "$prefix/bin/automake"
           test -x "$prefix/bin/aclocal"
           "$prefix/bin/automake" --version | grep -q 'GNU automake'

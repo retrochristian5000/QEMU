@@ -4,8 +4,9 @@
 
 Automake's Git bootstrap is deliberately self-hosting: it creates temporary
 aclocal/automake scripts from its own sources, so an installed Automake is not
-needed. It consumes the selected sed and makeinfo seed adapters plus Perl,
-Autoconf/autom4te, and GNU Make. Texinfo is a build-stage dependency only.
+needed. It consumes the selected sed seed plus Perl, Autoconf/autom4te,
+and GNU Make. Documentation generation is opt-in; Texinfo is only needed
+when building the manuals.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from bootstrap_env import (clean_host_environment, select_native_cc,
 SUBMODULE_REL = pathlib.Path("toolchains/automake")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-AUTOMAKE_BOOTSTRAP_SCHEMA = "7"
+AUTOMAKE_BOOTSTRAP_SCHEMA = "8"
 
 
 def run_text(
@@ -192,6 +193,24 @@ def select_gnu_make() -> str:
             return path
     raise RuntimeError("GNU Make is required to bootstrap GNU Automake")
 
+
+
+def documentation_enabled() -> bool:
+    value = os.environ.get("WHP_AUTOMAKE_DOCS", "0")
+    if value in ("0", "n"):
+        return False
+    if value in ("1", "y"):
+        return True
+    raise RuntimeError("WHP_AUTOMAKE_DOCS must be 0/1 or n/y")
+
+
+def documentation_make_args(enabled: bool) -> list[str]:
+    # Keep all normal script/data installation targets, including auxiliary
+    # texinfo.tex. Empty only Automake's own documentation primaries.
+    if enabled:
+        return []
+    return ["INFO_DEPS=", "info_TEXINFOS=", "man1_MANS=",
+            "dist_doc_DATA=", "am__can_run_installinfo=false"]
 
 
 def select_makeinfo() -> str:
@@ -426,11 +445,13 @@ def marker_text(
     autoconf: str,
     autom4te: str,
     make: str,
-    makeinfo: str,
+    makeinfo: str | None,
     m4: str,
     cc: str,
     config_shell: str,
 ) -> str:
+    doc_identity = (f"{makeinfo}: {first_line([makeinfo, '--version'])}"
+                    if makeinfo is not None else "disabled")
     return (
         f"AUTOMAKE_BOOTSTRAP_SCHEMA={AUTOMAKE_BOOTSTRAP_SCHEMA}\n"
         f"AUTOMAKE_GIT_COMMIT={revision}\n"
@@ -442,7 +463,8 @@ def marker_text(
         f"AUTOCONF={autoconf}: {first_line([autoconf, '--version'])}\n"
         f"AUTOM4TE={autom4te}: {first_line([autom4te, '--version'])}\n"
         f"MAKE={make}: {first_line([make, '--version'])}\n"
-        f"MAKEINFO={makeinfo}: {first_line([makeinfo, '--version'])}\n"
+        f"BUILD_DOCS={int(makeinfo is not None)}\n"
+        f"MAKEINFO={doc_identity}\n"
         f"M4_PATH={m4}\n"
         f"M4_VERSION={first_line([m4, '--version'])}\n"
         f"CC_FOR_BUILD={cc}: {first_line([cc, '--version'])}\n"
@@ -506,7 +528,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     m4 = select_gnu_m4()
     autoconf, autom4te = select_seed_autoconf_pair(build_root)
     make = select_gnu_make()
-    makeinfo = select_makeinfo()
+    build_docs = documentation_enabled()
+    makeinfo = select_makeinfo() if build_docs else None
+    doc_args = documentation_make_args(build_docs)
     sdkroot = select_native_sdk(ROOT)
     if sdkroot:
         # cc.sh validates the same SDK; configure must receive it as well.
@@ -587,7 +611,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     env["CC_FOR_BUILD"] = cc
     env["MAKE"] = make
     env["MAKE_CMD"] = make
-    env["MAKEINFO"] = makeinfo
+    env["MAKEINFO"] = makeinfo if makeinfo is not None else "false"
     env["CONFIG_SHELL"] = config_shell
     env["SHELL"] = config_shell
     env["PERL"] = perl
@@ -600,7 +624,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     print(
         f"WHP Automake bootstrap: {revision} -> {prefix} "
-        f"(Perl {perl}, GNU M4 {m4}, seed sed {seed})",
+        f"(Perl {perl}, GNU M4 {m4}, seed sed {seed}, "
+        f"documentation={'enabled' if build_docs else 'disabled'})",
         file=sys.stderr,
     )
     # Installed Automake/Perl scripts embed the final prefix; a relocated
@@ -623,11 +648,11 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
             env=env,
         )
         run_logged(
-            [make, "-j", str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1))))],
+            [make, "-j", str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1)))), *doc_args],
             cwd=objects,
             env=env,
         )
-        run_logged([make, "install"], cwd=objects, env=env)
+        run_logged([make, "install", *doc_args], cwd=objects, env=env)
 
         if not automake_pair_usable(prefix):
             raise RuntimeError(
