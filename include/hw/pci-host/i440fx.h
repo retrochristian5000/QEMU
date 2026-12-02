@@ -41,6 +41,8 @@ struct PCII440FXState {
     bool strict_pam_write_only;
     bool strict_fixed_dram_hole;
     bool strict_dram_config;
+    bool strict_error_reporting;
+    qemu_irq serr_out;
 };
 
 void i440fx_update_memory_mappings(PCII440FXState *d, uint8_t smram);
