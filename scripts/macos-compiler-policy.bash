@@ -108,10 +108,11 @@ compiler_target_triple()
     printf '%s\n' "$triple"
 }
 
-canonical_macos_arch()
+# Compare CPU families only; keep the original target triple for ABI checks.
+canonical_macos_arch_family()
 {
     case "$1" in
-        arm64|aarch64) printf 'arm64\n' ;;
+        arm64|aarch64|arm64e) printf 'arm64\n' ;;
         x86_64|amd64) printf 'x86_64\n' ;;
         *) return 1 ;;
     esac
@@ -121,7 +122,7 @@ require_darwin_target_identity()
 {
     local label="$1"
     local command_string="$2"
-    local triple arch host_arch target_arch
+    local triple arch host_family target_family
 
     triple="$(compiler_target_triple "$command_string")" || {
         printf 'error: could not determine %s target triple: %s\n' \
@@ -141,19 +142,19 @@ require_darwin_target_identity()
     fi
     arch="${triple%%-*}"
 
-    host_arch="$(canonical_macos_arch "$(uname -m)")" || {
+    host_family="$(canonical_macos_arch_family "$(uname -m)")" || {
         printf 'error: unsupported macOS host architecture: %s\n' "$(uname -m)" >&2
         return 1
     }
-    target_arch="$(canonical_macos_arch "$arch")" || {
+    target_family="$(canonical_macos_arch_family "$arch")" || {
         printf 'error: unsupported %s target architecture in triple: %s\n' \
             "$label" "$triple" >&2
         return 1
     }
-    if [[ "$target_arch" != "$host_arch" ]]; then
+    if [[ "$target_family" != "$host_family" ]]; then
         printf '%s\n' \
             "error: $label target architecture does not match the macOS host." \
-            "host:     $host_arch" \
+            "host:     $host_family" \
             "target:   $triple" >&2
         return 1
     fi
