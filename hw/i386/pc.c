@@ -541,6 +541,16 @@ static gboolean pc_init_ne2k_isa(ISABus *bus, NICInfo *nd, Error **errp)
     return true;
 }
 
+static void pc_board_nmi(void *opaque, int irq, int level)
+{
+    CPUState *cpu = opaque;
+
+    /* NMI is edge-latched by the processor, not delivered through the PIC. */
+    if (level) {
+        cpu_interrupt(cpu, CPU_INTERRUPT_NMI);
+    }
+}
+
 void pc_acpi_smi_interrupt(void *opaque, int irq, int level)
 {
     X86CPU *cpu = opaque;
@@ -1391,6 +1401,13 @@ void pc_basic_device_init(struct PCMachineState *pcms,
         object_property_set_link(OBJECT(pcms->pcspk), "pit",
                                  OBJECT(pit), &error_fatal);
         isa_realize_and_unref(pcms->pcspk, isa_bus, &error_fatal);
+        if (object_property_get_bool(OBJECT(pcms->pcspk), "nmi-control",
+                                     &error_abort)) {
+            qdev_connect_gpio_out_named(DEVICE(rtc_state), "nmi-mask", 0,
+                qdev_get_gpio_in_named(DEVICE(pcms->pcspk), "nmi-mask", 0));
+            qdev_connect_gpio_out_named(DEVICE(pcms->pcspk), "nmi", 0,
+                qemu_allocate_irq(pc_board_nmi, first_cpu, 0));
+        }
     }
 
     if (pcms->vmport == ON_OFF_AUTO_AUTO) {
