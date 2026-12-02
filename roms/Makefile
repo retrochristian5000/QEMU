@@ -42,7 +42,16 @@ powerpc_cross_prefix := $(call find-cross-prefix,powerpc)
 x86_64_cross_prefix := $(call find-cross-prefix,x86_64)
 riscv32_cross_prefix := $(call find-cross-prefix,riscv32)
 riscv64_cross_prefix := $(call find-cross-prefix,riscv64)
-SEABIOS_CROSS_PREFIX ?= $(x86_64_cross_prefix)
+# Prefer the bare-metal i386 suite for direct Make invocations as well as
+# the WHP bootstrap. A partial suite must not hide a complete one later
+# on PATH. Keep explicit prefixes (including an empty native prefix).
+seabios_tools := gcc cpp as ld objcopy objdump strip
+seabios_complete_prefix = $(if $(shell for tool in $(seabios_tools); do \
+    tool_path=$(command -v "$(1)$tool") && test -x "$tool_path" || exit 1; \
+    done; printf yes),$(1))
+ifeq ($(origin SEABIOS_CROSS_PREFIX),undefined)
+SEABIOS_CROSS_PREFIX := $(or $(firstword $(foreach cc,$(wildcard $(addsuffix /i386-none-elf-gcc,$(path))),$(call seabios_complete_prefix,$(patsubst %gcc,%,$(cc))))),$(x86_64_cross_prefix))
+endif
 SEABIOS_SOURCE_DIR ?= $(abspath seabios)
 SEABIOS_HOSTCC ?= cc
 SEABIOS_OUTPUT_DIR ?= ../pc-bios
@@ -52,7 +61,9 @@ SEABIOS_CPU_PROFILE = i386
 # compilers can explicitly supply an i586 prefix; otherwise their named
 # -march/-mtune options remain the architecture contract.
 SEABIOS_I586_CANDIDATE := $(patsubst %i386-none-elf-,%i586-none-elf-,$(filter %i386-none-elf-,$(SEABIOS_CROSS_PREFIX)))
-SEABIOS_I586_CROSS_PREFIX ?= $(if $(SEABIOS_I586_CANDIDATE),$(if $(wildcard $(SEABIOS_I586_CANDIDATE)gcc),$(SEABIOS_I586_CANDIDATE)))
+ifeq ($(origin SEABIOS_I586_CROSS_PREFIX),undefined)
+SEABIOS_I586_CROSS_PREFIX := $(if $(SEABIOS_I586_CANDIDATE),$(call seabios_complete_prefix,$(SEABIOS_I586_CANDIDATE)))
+endif
 SEABIOS_BUILD_CROSS_PREFIX = $(if $(filter pentium pentium-mmx,$(SEABIOS_CPU_PROFILE)),$(or $(SEABIOS_I586_CROSS_PREFIX),$(SEABIOS_CROSS_PREFIX)),$(SEABIOS_CROSS_PREFIX))
 GIT ?= git
 

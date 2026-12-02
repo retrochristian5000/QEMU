@@ -454,6 +454,62 @@ class SeaBiosConfigTests(unittest.TestCase):
             makefile,
         )
 
+    def test_seabios_cross_prefix_preference(self):
+        import os
+
+        make = shutil.which('gmake') or shutil.which('make')
+        if not make:
+            self.skipTest('GNU Make required')
+        with tempfile.TemporaryDirectory(prefix='whp-firmware-prefix-') as tmp:
+            root = pathlib.Path(tmp)
+            partial, complete = root / 'partial', root / 'complete'
+            partial.mkdir()
+            complete.mkdir()
+            tools = ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip')
+
+            def install(directory, prefix, names):
+                for name in names:
+                    path = directory / (prefix + name)
+                    path.write_text('#!/bin/sh\nexit 0\n')
+                    path.chmod(0o755)
+
+            install(partial, 'i386-none-elf-', ('gcc',))
+            install(complete, 'i386-none-elf-', tools)
+            install(complete, 'i586-none-elf-', ('gcc',))
+            i386 = str(complete / 'i386-none-elf-')
+            i586 = str(complete / 'i586-none-elf-')
+            env = dict(os.environ, PATH=os.pathsep.join(
+                (str(partial), str(complete), os.environ['PATH'])))
+            for key in ('SEABIOS_CROSS_PREFIX', 'SEABIOS_I586_CROSS_PREFIX',
+                        'SEABIOS_CPU_PROFILE', 'MAKEFLAGS', 'MFLAGS',
+                        'GNUMAKEFLAGS', 'MAKEOVERRIDES', 'MAKEFILES'):
+                env.pop(key, None)
+            probe = root / 'probe.mk'
+            probe.write_text(
+                '.PHONY: probe\nprobe:\n'
+                '\t@printf "%s\\n" "$(SEABIOS_BUILD_CROSS_PREFIX)"\n')
+
+            def select(*args):
+                return subprocess.check_output(
+                    [make, '--no-print-directory', '-f',
+                     str(ROOT / 'roms' / 'Makefile'), '-f', str(probe),
+                     'probe', *args], cwd=root, env=env, text=True).strip()
+
+            self.assertEqual(select(), i386)
+            self.assertEqual(select('SEABIOS_CPU_PROFILE=pentium'), i386)
+            install(complete, 'i586-none-elf-', tools)
+            self.assertEqual(select(), i386)
+            for profile in ('pentium', 'pentium-mmx'):
+                self.assertEqual(select('SEABIOS_CPU_PROFILE=' + profile), i586)
+            (complete / 'i586-none-elf-ld').chmod(0o644)
+            self.assertEqual(select('SEABIOS_CPU_PROFILE=pentium'), i386)
+            self.assertEqual(select('SEABIOS_CROSS_PREFIX='), '')
+            self.assertEqual(select('SEABIOS_CROSS_PREFIX=external-'),
+                             'external-')
+            self.assertEqual(select('SEABIOS_CPU_PROFILE=pentium',
+                                    'SEABIOS_I586_CROSS_PREFIX=custom-'),
+                             'custom-')
+
     def test_pc_bios_uses_ata_dma_but_isapc_stays_conservative(self):
         normal = (ROOT / 'roms' / 'config.seabios-256k').read_text(encoding='utf-8')
         isapc = (ROOT / 'roms' / 'config.seabios-128k').read_text(encoding='utf-8')
