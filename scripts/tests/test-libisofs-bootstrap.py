@@ -245,6 +245,37 @@ def test_libtoolize_data_handoff() -> None:
             raise SystemExit("error: incomplete Libtool data handoff accepted")
 
 
+def test_darwin_compiler_target_contract() -> None:
+    helper = load_helper_module()
+    env = {"CFLAGS": "-arch arm64e", "CPPFLAGS": ""}
+    macros = ("#define __APPLE__ 1\n#define __arm64e__ 1\n"
+              "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ 270200\n")
+    with mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+         mock.patch.object(helper, "run_text", return_value=macros) as query:
+        helper.verify_darwin_compiler_target("/clang", "arm64e", "27.2", env)
+        assert "-arch" in query.call_args.args[0]
+        for arch, deployment in (("arm64", "27.2"), ("arm64e", "27.3")):
+            try:
+                helper.verify_darwin_compiler_target("/clang", arch, deployment, env)
+            except RuntimeError as exc:
+                assert "mismatch" in str(exc)
+            else:
+                raise SystemExit("error: wrong compiler ABI/deployment admitted")
+
+
+def test_zlib_handoff_rejects_wrong_arch() -> None:
+    helper = load_helper_module()
+    with mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+         mock.patch.object(helper, "macho_library_architectures", return_value=("arm64",)):
+        try:
+            helper.verify_zlib_handoff("/clang", Path("/z/lib/libz.a"),
+                                       Path("/z/include"), "arm64e", {})
+        except RuntimeError as exc:
+            assert "expected only arm64e, found arm64" in str(exc)
+        else:
+            raise SystemExit("error: ARM64 archive admitted for ARM64e libisofs")
+
+
 def test_libisofs_triple_cache_boundary() -> None:
     helper = load_helper_module()
     env = {
@@ -776,7 +807,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "25"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "26"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1316,6 +1347,8 @@ def main() -> int:
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
     test_libisofs_triple_cache_boundary()
+    test_darwin_compiler_target_contract()
+    test_zlib_handoff_rejects_wrong_arch()
     test_libtoolize_data_handoff()
     test_c_standard_policy()
     test_cpp_define_policy()

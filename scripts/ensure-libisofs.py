@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "25"
+LIBISOFS_BOOTSTRAP_SCHEMA = "26"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -446,6 +446,70 @@ def libtoolize_data_marker(libtoolize: str) -> str:
         digest.update(path.read_bytes())
         digest.update(b"\x00")
     return f"LIBTOOLIZE_DATA_SHA256={digest.hexdigest()}\n"
+
+
+def verify_darwin_compiler_target(cc: str, arch: str, deployment: str,
+                                  env: dict[str, str]) -> None:
+    if platform.system() != "Darwin":
+        return
+    flags = shlex.split(env["CFLAGS"]) + shlex.split(env["CPPFLAGS"])
+    output = run_text(
+        [cc, *flags, "-dM", "-E", "-x", "c", os.devnull],
+        stage="verify libisofs compiler-selected Darwin ABI", env=env,
+    )
+    macros = {}
+    for line in output.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) == 3 and fields[0] == "#define":
+            macros[fields[1]] = fields[2]
+    actual = ("arm64e" if "__arm64e__" in macros else
+              "arm64" if "__aarch64__" in macros or "__arm64__" in macros else
+              "x86_64" if "__x86_64__" in macros else "unknown")
+    if "__APPLE__" not in macros or actual != arch:
+        raise RuntimeError(
+            f"libisofs compiler ABI mismatch: expected Apple {arch}, found {actual}"
+        )
+    parts = version_tuple(deployment)
+    if not parts or len(parts) > 3:
+        raise RuntimeError(f"invalid libisofs deployment target: {deployment}")
+    major, minor, patch = (*parts, 0, 0)[:3]
+    expected = str(major * 10000 + minor * 100 + patch)
+    actual_min = macros.get("__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__", "")
+    if actual_min != expected:
+        raise RuntimeError(
+            f"libisofs compiler macOS deployment mismatch: expected {deployment} "
+            f"({expected}), found {actual_min or '<not macOS>'}"
+        )
+
+
+def verify_zlib_handoff(cc: str, archive: pathlib.Path, include: pathlib.Path,
+                        arch: str, env: dict[str, str]) -> str:
+    # Check the dependency itself, not just the final libisofs dylib.
+    if platform.system() == "Darwin":
+        architectures = macho_library_architectures(archive)
+        if architectures != (arch,):
+            raise RuntimeError(
+                f"libisofs zlib handoff ABI mismatch: expected only {arch}, "
+                f"found {' '.join(architectures)}: {archive}"
+            )
+        with tempfile.TemporaryDirectory(prefix="whp-libisofs-zlib-") as tmp:
+            source = pathlib.Path(tmp) / "probe.c"
+            source.write_text(
+                "#include <zlib.h>\n"
+                "int main(void) { return compressBound(1) == 0; }\n",
+                encoding="utf-8",
+            )
+            run_text(
+                [cc, *shlex.split(env["CFLAGS"]), *shlex.split(env["CPPFLAGS"]),
+                 str(source), str(archive), "-Wl,-fatal_warnings",
+                 "-o", str(pathlib.Path(tmp) / "probe")],
+                stage=f"link exact zlib archive for libisofs ({arch})", env=env,
+            )
+    digest = hashlib.sha256()
+    for path in (archive, include / "zlib.h", include / "zconf.h"):
+        digest.update(path.read_bytes())
+        digest.update(b"\x00")
+    return f"ZLIB_HANDOFF_SHA256={digest.hexdigest()}\n"
 
 
 def libisofs_target_marker(cc: str, env: dict[str, str]) -> str:
@@ -1376,6 +1440,12 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     env["LDFLAGS"] = " ".join(dependency_link_flags)
     env["CONFIG_SITE"] = os.devnull
 
+    verify_darwin_compiler_target(cc, arch, deployment, env)
+    zlib_identity = ""
+    if zlib_prefix_value:
+        zlib_identity = verify_zlib_handoff(cc, zlib_lib / "libz.a", zlib_include,
+                                            arch, env)
+
     workspace_marker = workspace_marker_text(
         cc,
         cc_id,
@@ -1399,6 +1469,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     )
     workspace_marker += libisofs_target_marker(cc, env)
     workspace_marker += libtoolize_data_marker(libtoolize)
+    workspace_marker += zlib_identity
     if shared_prefix:
         if (prefix / ".whp-libisofs-bootstrap").is_symlink():
             raise RuntimeError("refusing symlinked libisofs bootstrap marker")

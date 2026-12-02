@@ -198,7 +198,9 @@ def macos_settings() -> tuple[str, str, str]:
     arch = os.environ.get("WHP_MACOS_ARCH", "auto").strip()
     if arch == "auto":
         machine = platform.machine().lower()
-        if machine in ("arm64", "aarch64"):
+        if machine == "arm64e":
+            arch = "arm64e"
+        elif machine in ("arm64", "aarch64"):
             arch = "arm64"
         elif machine in ("x86_64", "amd64"):
             arch = "x86_64"
