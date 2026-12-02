@@ -305,6 +305,63 @@ def check_real_mode_interrupt_log(qemu):
     print('real-mode vector 5: software INT and #BR diagnostics passed')
 
 
+def check_real_mode_iret_limit(qemu):
+    """Check valid IRETD and atomic #GP on an out-of-limit return."""
+    with tempfile.TemporaryDirectory(prefix='whp-iret-limit-') as tmp:
+        root = Path(tmp)
+        rom = root / 'probe.bin'
+        code = bytearray(65536)
+        # GNU as --32, .code16, linked at offset zero. IVT[13] points
+        # to F000:0051. IRETD at 0025 restores a valid IP and ignores
+        # the upper CS word. IRETD at 003c attempts IP=10000h.
+        # #GP handler verifies saved IP=003c, CS=F000, SP=6fee,
+        # and the original invalid frame, then skips the instruction.
+        # Z means all checks passed; F means a state mismatch.
+        probe = bytes.fromhex(
+            'fa31c08ed0bc00708ed8c70634005100c706360000f0'
+            '666a02666800f0341266682700000066cf81fc0070754c'
+            '666a02666800f0000066680000010066cf83c40c81fc'
+            '0070753281fb3412752cb05aeb2a89e581fdee6f7520'
+            '817e003c007519817e0200f0751266817e0600000100'
+            '750883460002bb3412cfb046e6e9faf4ebfd')
+        code[:len(probe)] = probe
+        code[0xfff0:0xfff5] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(code)
+        marker = root / 'marker'
+        log = root / 'interrupt.log'
+        command = [
+            str(qemu), '-machine', 'pc', '-accel', 'tcg,thread=single',
+            '-cpu', 'qemu32', '-m', '64M', '-nodefaults', '-display',
+            'none', '-serial', 'none', '-monitor', 'none', '-no-reboot',
+            '-bios', str(rom), '-chardev', f'file,id=probe,path={marker}',
+            '-device', 'isa-debugcon,iobase=0xe9,chardev=probe', '-d', 'int',
+        ]
+        with log.open('wb') as stderr:
+            proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                    stderr=stderr, cwd=root)
+            try:
+                deadline = time.monotonic() + 10
+                while True:
+                    result = marker.read_bytes() if marker.exists() else b''
+                    require(b'F' not in result, 'IRETD state mismatch')
+                    if b'Z' in result:
+                        break
+                    require(proc.poll() is None, 'IRETD probe exited')
+                    require(time.monotonic() < deadline,
+                            'IRETD limit probe did not return')
+                    time.sleep(0.05)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+        faults = [line for line in log.read_text(errors='replace').splitlines()
+                  if 'x86 real-mode: v=0d kind=exception' in line]
+        require(len(faults) == 1, f'expected exactly one #GP: {faults}')
+        require(int(faults[0].split('return-IP=')[1].split()[0], 16) == 0x3c,
+                f'wrong #GP fault IP: {faults[0]}')
+    print('real-mode IRETD: valid return and atomic limit fault passed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qemu', type=Path, required=True)
@@ -316,6 +373,7 @@ def main():
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
     check_real_mode_interrupt_log(qemu)
+    check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,
              default_profile=True)

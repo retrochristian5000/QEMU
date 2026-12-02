@@ -2114,6 +2114,15 @@ void helper_iret_real(CPUX86State *env, int shift)
         new_cs = popw(&sa);
         new_eflags = popw(&sa);
     }
+    /*
+     * IRET/IRETD: the return IP must fit the code segment. In real
+     * mode the cached CS limit survives a selector reload; do not
+     * hard-code 64 KiB and break larger cached limits. Check before
+     * committing the popped stack pointer or any restored registers.
+     */
+    if (new_eip > env->segs[R_CS].limit) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    }
     if (virtual_if) {
         uint32_t value;
 
