@@ -22,6 +22,8 @@ struct CT1741Firmware {
     bool output_full;
     uint8_t input;
     uint8_t output;
+    uint8_t midi_input;
+    bool midi_input_ready;
     uint8_t args[4];
     uint8_t args_written;
     CT1741Action action;
@@ -46,13 +48,21 @@ static uint8_t xread(void *opaque, uint16_t addr)
         s->processing = s->completion_enabled;
         return s->input;
     }
-    if (s->midi_read && (addr == 0x0106 || addr == 0x0107)) {
-        int value = s->midi_read(s->action_opaque, addr == 0x0107);
+    if (addr == 0x0106) {
+        /* Reserve the byte across MCU batches and guest routing changes. */
+        if (!s->midi_input_ready && s->midi_read) {
+            int value = s->midi_read(s->action_opaque, true);
 
-        if (addr == 0x0106) {
-            return value >= 0 ? 0xa5 : 0;
+            if (value >= 0) {
+                s->midi_input = value;
+                s->midi_input_ready = true;
+            }
         }
-        return value >= 0 ? value : 0xff;
+        return s->midi_input_ready ? 0xa5 : 0;
+    }
+    if (addr == 0x0107 && s->midi_input_ready) {
+        s->midi_input_ready = false;
+        return s->midi_input;
     }
     return 0xff;
 }
@@ -177,6 +187,8 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
         mcs51_reset(&s->cpu);
         s->input_ready = false;
         s->output_full = false;
+        s->midi_input_ready = false;
+        s->midi_input = 0;
         s->input = 0;
         s->output = 0xff;
         s->fault = false;
