@@ -418,6 +418,91 @@ static void test_i440fx_firmware(FirmwareTestFixture *fixture,
     qtest_end();
 }
 
+/*
+ * Execute a minimal, deterministic 256 KiB ROM through the Pentium reset
+ * vector. A far jump must reload CS and reach the low BIOS alias, not the
+ * corresponding high address. The two stores distinguish the stages.
+ */
+static void test_pc_bios_entry(gconstpointer opaque)
+{
+    bool pflash = GPOINTER_TO_INT(opaque);
+    const size_t size = 256 * 1024;
+    static const uint8_t reset_code[] = {
+        0xc6, 0x06, 0x00, 0x05, 0x52, /* mov byte [0x500], 'R' */
+        0xea, 0x5b, 0xe0, 0x00, 0xf0, /* ljmp 0xf000:0xe05b */
+    };
+    static const uint8_t post_code[] = {
+        0xc6, 0x06, 0x01, 0x05, 0x50, /* mov byte [0x501], 'P' */
+        0xfa,                         /* cli */
+        0xf4,                         /* hlt */
+        0xeb, 0xfd,                   /* jmp back to hlt */
+    };
+    g_autofree uint8_t *image = NULL;
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    g_autofree char *drive = NULL;
+    g_autofree char *regs = NULL;
+    GError *error = NULL;
+    QTestState *qts;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("Reset-vector execution requires TCG");
+        return;
+    }
+
+    image = g_malloc(size);
+    memset(image, 0xff, size);
+    memcpy(image + size - 16, reset_code, sizeof(reset_code));
+    memcpy(image + size - 0x10000 + 0xe05b, post_code, sizeof(post_code));
+    fd = g_file_open_tmp("qtest-pc-entry-XXXXXX", &filename, &error);
+    g_assert_no_error(error);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_file_set_contents(filename, (const char *)image, size, &error);
+    g_assert_no_error(error);
+
+    drive = pflash ? g_strdup_printf("if=pflash,format=raw,file=%s",
+                                    filename) : g_strdup(filename);
+    quoted = g_shell_quote(drive);
+    qts = qtest_initf("-M pc,hpet=off -cpu pentium -smp 1 -nodefaults "
+                      "-accel tcg -S %s %s",
+                      pflash ? "-drive" : "-bios", quoted);
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        int64_t deadline;
+
+        if (pass) {
+            qtest_system_reset(qts);
+        }
+        g_clear_pointer(&regs, g_free);
+        regs = qtest_hmp(qts, "info registers");
+        g_assert_nonnull(strstr(regs, "EIP=0000fff0"));
+        g_assert_nonnull(strstr(regs, "CS =f000 ffff0000"));
+
+        qtest_writeb(qts, 0x500, 0);
+        qtest_writeb(qts, 0x501, 0);
+        g_assert_cmphex(qtest_readb(qts, 0xfffffff0ULL), ==, reset_code[0]);
+        g_assert_cmphex(qtest_readb(qts, 0xfe05b), ==, post_code[0]);
+        qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+
+        deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+        while (g_get_monotonic_time() < deadline &&
+               qtest_readb(qts, 0x501) != 'P') {
+            g_usleep(1000);
+        }
+        qtest_qmp_assert_success(qts, "{'execute':'stop'}");
+        g_assert_cmphex(qtest_readb(qts, 0x500), ==, 'R');
+        g_assert_cmphex(qtest_readb(qts, 0x501), ==, 'P');
+        g_clear_pointer(&regs, g_free);
+        regs = qtest_hmp(qts, "info registers");
+        g_assert_nonnull(strstr(regs, "CS =f000 000f0000"));
+    }
+
+    qtest_quit(qts);
+    unlink(filename);
+}
+
 static void add_firmware_test(const char *testpath,
                               void (*setup_fixture)(FirmwareTestFixture *f,
                                                     gconstpointer test_data))
@@ -2187,6 +2272,10 @@ int main(int argc, char **argv)
         qtest_add_data_func("i440fx/pc-smbus/off", GINT_TO_POINTER(0),
                             test_pc_smbus_option);
     }
+    qtest_add_data_func("i440fx/firmware/entry-rom", GINT_TO_POINTER(0),
+                        test_pc_bios_entry);
+    qtest_add_data_func("i440fx/firmware/entry-pflash", GINT_TO_POINTER(1),
+                        test_pc_bios_entry);
     add_firmware_test("i440fx/firmware/bios", request_bios);
     add_firmware_test("i440fx/firmware/pflash", request_pflash);
     for (size_t i = 0; i < ARRAY_SIZE(sst_tests); i++) {
