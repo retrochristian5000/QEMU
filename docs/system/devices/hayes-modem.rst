@@ -276,6 +276,36 @@ References:
 * https://www.cisco.com/en/US/docs/ios/dial/configuration/guide/dia_modem_init_strngs_external_docbase_0900e4b1806fbb43_4container_external_docbase_0900e4b18212aff5.html
 * https://www.modemhelp.net/g/gvc.shtml
 
+Paradyne command character comparison
+-------------------------------------
+
+The COMSPHERE 3810Plus Quick Reference, S-register table (p. 20),
+specifies S3 (command terminator, default 13), S4 (line feed,
+default 10), and S5 (backspace, default 8), each with ASCII range
+0-127. The DataPort PCX User's Guide, issue 3, October 1995,
+pp. B-7/B-8, independently lists these register functions.
+
+The shared parser now uses S3 for command termination and S5 for
+command editing, and frames response lines with S3/S4. The
+existing response framing convention (including numeric responses)
+and default DEL-as-backspace compatibility are retained. Invalid
+values above 127 are rejected. These settings are restored with
+the stored S-register array on profiles supporting user storage.
+The regression tests cover the two Express profiles and the
+Rockwell reference. The Express ROM's precise framing behavior
+has not been independently verified.
+
+COMSPHERE-specific commands are not imported wholesale: for
+example, the 3810Plus uses &V1 for saved active configuration and
+&W2 for Customer 2, while the Express emulation has two numbered
+user profiles. S12 guard-time enforcement remains a separate
+transport/timing task.
+
+References:
+
+* https://manualzz.com/doc/1831595/paradyne-comsphere%01-3810plus-quick-reference
+* https://www.manualshelf.com/manual/at-t/dataport-pcx-modem/user-s-guide-english.html
+
 AT&T/Paradyne chipset evidence
 -------------------------------
 

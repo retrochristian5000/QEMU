@@ -308,10 +308,12 @@ static void modem_log_command_line(ModemChardev *modem,
 
 static void modem_queue_line(ModemChardev *modem, const char *str)
 {
+    const uint8_t framing[] = { modem->sreg[3], modem->sreg[4] };
+
     modem_log_command_line(modem, "MODEM>", str);
-    modem_queue_string(modem, "\r\n");
+    modem_queue_bytes(modem, framing, sizeof(framing));
     modem_queue_string(modem, str);
-    modem_queue_string(modem, "\r\n");
+    modem_queue_bytes(modem, framing, sizeof(framing));
 }
 
 static void modem_queue_value(ModemChardev *modem,
@@ -569,6 +571,9 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->selected_sreg = 0;
     modem->sreg[0] = 0;
     modem->sreg[2] = '+';
+    modem->sreg[3] = '\r';
+    modem->sreg[4] = '\n';
+    modem->sreg[5] = '\b';
     modem->sreg[7] = 50;
     modem->sreg[30] = 0;
     modem->sreg[95] = 0;
@@ -1734,6 +1739,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 p++;
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 255 ||
+                    (reg >= 3 && reg <= 5 && value > 127) ||
                     (modem->model->paradyne_commands &&
                      (reg == 76 || reg == 78) && value > 1) ||
                     (modem->model->rockwell_rc288dpi && reg == 46 &&
@@ -2156,18 +2162,19 @@ static int modem_chr_write(Chardev *chr, const uint8_t *buf, int len)
             /* Hayes A/ is complete without a carriage return. */
             modem->command_len = 0;
             modem_execute_command(modem, "A/");
-        } else if (c == '\r') {
+        } else if (c == modem->sreg[3]) {
             if (modem->command_len) {
                 modem->command[modem->command_len] = '\0';
                 modem_execute_command(modem, modem->command);
                 modem->command_len = 0;
             }
-        } else if (c == '\n') {
-            continue;
-        } else if (c == '\b' || c == 0x7f) {
+        } else if (c == modem->sreg[5] ||
+                   (modem->sreg[5] == '\b' && c == 0x7f)) {
             if (modem->command_len) {
                 modem->command_len--;
             }
+        } else if (c == '\n') {
+            continue;
         } else if (modem->command_len + 1 < sizeof(modem->command)) {
             modem->command[modem->command_len++] = c;
         } else {

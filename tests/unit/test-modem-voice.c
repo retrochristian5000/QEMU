@@ -535,6 +535,47 @@ static void test_modem_os2_speaker_config(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_modem_paradyne_command_characters(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-paradyne-characters", opaque);
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATE0S3?S4?S5?\r"),
+                             "\r\n013\r\n\r\n010\r\n\r\n008\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS3=128\r"), ==,
+                    "\r\nERROR\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS4=128\r"), ==,
+                    "\r\nERROR\r\n");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS5=128\r"), ==,
+                    "\r\nERROR\r\n");
+
+    /* Change all three characters using the old terminator. */
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS3=33S4=126S5=35\r"), ==,
+                    "!~OK!~");
+    g_assert_cmpstr(modem_command(&fe, &out, "AT"), ==, "");
+    g_assert_cmpstr(modem_command(&fe, &out, "\r"), ==, "");
+    g_assert_cmpstr(modem_command(&fe, &out, "!"), ==, "!~OK!~");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS7=99#5!"), ==,
+                    "!~OK!~");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS7?!"), ==,
+                    "!~095!~!~OK!~");
+    g_assert_cmpstr(modem_command(&fe, &out, "AT&W1&Y1!"), ==,
+                    "!~OK!~");
+    assert_response_contains(modem_command(&fe, &out, "AT&F!"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATE0S3?S4?S5?\r"),
+                             "\r\n013\r\n\r\n010\r\n\r\n008\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "!~OK!~");
+    g_assert_cmpstr(modem_command(&fe, &out, "ATS3?S4?S5?!"), ==,
+                    "!~033!~!~126!~!~035!~!~OK!~");
+    qemu_modem_hardware_reset(chr);
+    g_assert_cmpstr(modem_command(&fe, &out, "AT!"), ==, "!~OK!~");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2466,6 +2507,15 @@ int main(int argc, char **argv)
                          "att-paradyne-3740", test_modem_os2_speaker_config);
     g_test_add_data_func("/modem/os2/speaker-rockwell",
                          "rockwell-rc288dpi", test_modem_os2_speaker_config);
+    g_test_add_data_func("/modem/paradyne/characters-3711",
+                         "att-paradyne-dataport-3711",
+                         test_modem_paradyne_command_characters);
+    g_test_add_data_func("/modem/paradyne/characters-3740",
+                         "att-paradyne-3740",
+                         test_modem_paradyne_command_characters);
+    g_test_add_data_func("/modem/rockwell/characters",
+                         "rockwell-rc288dpi",
+                         test_modem_paradyne_command_characters);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);
