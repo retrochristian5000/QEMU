@@ -708,6 +708,53 @@ static void test_sst_rom(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_pc_pam_read_routing(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    g_autofree char *image = create_blob_file(65536);
+    g_autofree char *quoted = g_shell_quote(image);
+    QTestState *qts = qtest_initf(
+        "-M pc,rom-chip=sst39sf010a -nodefaults -bios %s "
+        "-global i440FX.strict-pam-read-routing=%s",
+        quoted, strict ? "on" : "off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *host = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    const uint64_t high = 0xffff0000ULL;
+    const uint32_t low = 0xf0000;
+    const uint32_t off = 0x1234;
+    uint8_t original = firmware_pattern(off);
+    uint8_t expected = strict ? original & 0x10 : original;
+
+    unlink(image);
+    g_assert_nonnull(host);
+    g_assert_cmphex(qtest_readb(qts, high + off), ==, original);
+
+    /* Populate shadow DRAM, then steer writes to PCI and reads to DRAM. */
+    pam_set(host, 1, PAM_RE | PAM_WE);
+    qtest_writel(qts, low + off, 0x12345678);
+    pam_set(host, 1, PAM_RE);
+    g_assert_cmphex(qtest_readl(qts, low + off), ==, 0x12345678);
+
+    /* Execute a real x8 flash command through the legacy memory window. */
+    sst_unlock(qts, low, 0xa0);
+    qtest_writeb(qts, low + off, 0x10);
+    qtest_clock_step(qts, 14000);
+    g_assert_cmphex(qtest_readl(qts, low + off), ==, 0x12345678);
+    g_assert_cmphex(qtest_readb(qts, high + off), ==, expected);
+
+    pam_set(host, 1, 0);
+    g_assert_cmphex(qtest_readb(qts, low + off), ==, expected);
+    pam_set(host, 1, PAM_RE);
+    g_assert_cmphex(qtest_readl(qts, low + off), ==, 0x12345678);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readb(host, 0x59), ==, 0);
+    g_assert_cmphex(qtest_readb(qts, low + off), ==, expected);
+
+    g_free(host);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_cmos_fpu(gconstpointer opaque)
 {
     bool fpu = GPOINTER_TO_INT(opaque);
@@ -2273,6 +2320,12 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
+    if (qtest_has_device("sst39sf010a")) {
+        qtest_add_data_func("i440fx/pc-pam-read-routing", GINT_TO_POINTER(1),
+                            test_pc_pam_read_routing);
+        qtest_add_data_func("i440fx/compat-pam-read-routing",
+                            GINT_TO_POINTER(0), test_pc_pam_read_routing);
+    }
     for (size_t i = 0; i < ARRAY_SIZE(bridges); i++) {
         g_autofree char *path = g_strdup_printf("i440fx/bridge-profile/%zu", i);
 
