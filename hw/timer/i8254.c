@@ -112,6 +112,15 @@ static int pit_get_count(PITChannelState *s, bool is_8253)
                             is_8253);
 }
 
+static bool pit_level_gate(PITCommonState *pit, PITChannelState *s)
+{
+    PITState *ps = PIT(pit);
+    unsigned mode = pit_effective_mode(s);
+
+    return ps->strict_programming && !ps->is_8253 &&
+           (mode == 0 || mode == 4);
+}
+
 /* val must be 0 or 1 */
 static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
                                  int val)
@@ -125,7 +134,23 @@ static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
     default:
     case 0:
     case 4:
-        /* XXX: just disable/enable counting */
+        /* Intel 231164-005, modes 0 and 4: GATE pauses the count. */
+        if (pit_level_gate(s, sc) && sc->gate != val) {
+            int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+            if (!val) {
+                sc->gate_stop_time = MAX(now, sc->count_load_time);
+                sc->gate_paused = true;
+            } else if (sc->gate_paused) {
+                if (now > sc->gate_stop_time) {
+                    sc->count_load_time += now - sc->gate_stop_time;
+                }
+                sc->gate_paused = false;
+            }
+            sc->gate = val;
+            pit_irq_timer_update(sc, now);
+            return;
+        }
         break;
     case 1:
     case 5:
@@ -152,12 +177,15 @@ static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
     sc->gate = val;
 }
 
-static inline void pit_load_count(PITChannelState *s, int val)
+static inline void pit_load_count(PITCommonState *pit, PITChannelState *s,
+                                  int val)
 {
     if (val == 0)
         val = 0x10000;
     s->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->count = val;
+    s->gate_paused = pit_level_gate(pit, s) && !s->gate;
+    s->gate_stop_time = s->gate_paused ? s->count_load_time : 0;
     pit_irq_timer_update(s, s->count_load_time);
 }
 
@@ -228,6 +256,8 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
 
                 s->mode = (val >> 1) & 7;
                 s->bcd = val & 1;
+                s->gate_paused = false;
+                s->gate_stop_time = 0;
                 if (pit_waiting_for_count(pit, s)) {
                     pit_hold_initial_out(s);
                 }
@@ -239,11 +269,11 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
         default:
         case RW_STATE_LSB:
             pit->pending_initial_count &= ~(1U << addr);
-            pit_load_count(s, val);
+            pit_load_count(pit, s, val);
             break;
         case RW_STATE_MSB:
             pit->pending_initial_count &= ~(1U << addr);
-            pit_load_count(s, val << 8);
+            pit_load_count(pit, s, val << 8);
             break;
         case RW_STATE_WORD0:
             s->write_latch = val;
@@ -251,7 +281,7 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
             break;
         case RW_STATE_WORD1:
             pit->pending_initial_count &= ~(1U << addr);
-            pit_load_count(s, s->write_latch | (val << 8));
+            pit_load_count(pit, s, s->write_latch | (val << 8));
             s->write_state = RW_STATE_WORD0;
             break;
         }
@@ -403,7 +433,7 @@ static void pit_post_load(PITCommonState *s)
 {
     PITChannelState *sc = &s->channels[0];
 
-    if (pit_waiting_for_count(s, sc)) {
+    if (pit_waiting_for_count(s, sc) || sc->gate_paused) {
         sc->next_transition_time = -1;
         timer_del(sc->irq_timer);
     } else if (sc->next_transition_time != -1 && !sc->irq_disabled) {
