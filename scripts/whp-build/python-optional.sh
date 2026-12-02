@@ -4,6 +4,14 @@ whp_python_optional_policy()
 {
     python_readline=${WHP_PYTHON_READLINE:-auto}
     python_dbm=${WHP_PYTHON_DBM:-auto}
+    python_sqlite3=${WHP_PYTHON_SQLITE3:-auto}
+    case "$python_sqlite3" in
+        auto|no) ;;
+        *) fail 'WHP_PYTHON_SQLITE3 must be auto or no' ;;
+    esac
+    if [ "$build_mode" != posix ] && [ "$python_sqlite3" != auto ]; then
+        fail 'WHP_PYTHON_SQLITE3=no requires the POSIX Python bootstrap'
+    fi
     python_zstd=${WHP_PYTHON_ZSTD:-lean}
     case "$python_zstd" in
         lean)

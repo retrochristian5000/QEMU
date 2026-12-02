@@ -4,7 +4,7 @@ set -eu
 root=$(CDPATH= cd -P -- "$(dirname "$0")/../.." && pwd)
 . "$root/scripts/whp-build/python-optional.sh"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-unset WHP_PYTHON_READLINE WHP_PYTHON_DBM WHP_PYTHON_READLINE_PREFIX WHP_PYTHON_ZSTD WHP_PYTHON_CURSES WHP_PYTHON_TCLTK
+unset WHP_PYTHON_SQLITE3 WHP_PYTHON_READLINE WHP_PYTHON_DBM WHP_PYTHON_READLINE_PREFIX WHP_PYTHON_ZSTD WHP_PYTHON_CURSES WHP_PYTHON_TCLTK
 unset LIBZSTD_CFLAGS LIBZSTD_LIBS CURSES_CFLAGS CURSES_LIBS PANEL_CFLAGS PANEL_LIBS TCLTK_CFLAGS TCLTK_LIBS
 unset LIBREADLINE_CFLAGS LIBREADLINE_LIBS LIBEDIT_CFLAGS LIBEDIT_LIBS GDBM_CFLAGS GDBM_LIBS
 build_mode=posix
@@ -39,4 +39,10 @@ if (WHP_PYTHON_TCLTK=bad; whp_python_optional_policy); then exit 1; fi
 if (WHP_PYTHON_ZSTD=bad; whp_python_optional_policy); then exit 1; fi
 if (build_mode=pcbuild; WHP_PYTHON_ZSTD=no; whp_python_optional_policy); then exit 1; fi
 if (build_mode=pcbuild; WHP_PYTHON_ZSTD=yes; whp_python_optional_policy); then exit 1; fi
+[ "$python_sqlite3" = auto ]
+(WHP_PYTHON_SQLITE3=no; whp_python_optional_policy; [ "$python_sqlite3" = no ])
+(WHP_PYTHON_SQLITE3=no LIBSQLITE3_LIBS=-lsqlite3; whp_python_optional_policy; [ "$python_sqlite3" = no ])
+(build_mode=pcbuild; whp_python_optional_policy; [ "$python_sqlite3" = auto ])
+if (WHP_PYTHON_SQLITE3=bad; whp_python_optional_policy); then exit 1; fi
+if (build_mode=pcbuild; WHP_PYTHON_SQLITE3=no; whp_python_optional_policy); then exit 1; fi
 printf '%s\n' 'optional Python dependency policy: passed'

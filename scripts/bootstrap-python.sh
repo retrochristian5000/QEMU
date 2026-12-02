@@ -175,6 +175,9 @@ assert callback(41) == 42
                 return 1
             fi ;;
     esac
+    if [ "${python_sqlite3:-auto}" = no ]; then
+        "$candidate" -I -B -c 'import importlib.util; assert importlib.util.find_spec("_sqlite3") is None' || return 1
+    fi
     if [ "$python_dbm" = no ]; then
         "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))' ||
             return 1
@@ -626,6 +629,10 @@ fi
 if [ "$python_zstd" != auto ]; then
     expected_config=$(printf '%s\nPYTHON_ZSTD=%s' "$expected_config" "$python_zstd")
 fi
+# Include explicit SQLite selection in the native runtime cache identity.
+if [ "$python_sqlite3" = no ]; then
+    expected_config=$(printf '%s\nPYTHON_SQLITE3=no' "$expected_config")
+fi
 # Preserve existing cache identity when the native DBM default is selected.
 if [ "$python_dbm" = no ]; then
     expected_config=$(printf '%s\nPYTHON_DBM=no' "$expected_config")
@@ -767,6 +774,9 @@ case "$build_mode" in
             fi
             if [ "$python_zstd" != auto ]; then
                 set -- "$@" "--with-zstd=$python_zstd"
+            fi
+            if [ "$python_sqlite3" = no ]; then
+                set -- "$@" --without-sqlite3
             fi
             if [ "$python_dbm" = no ]; then
                 set -- "$@" --with-dbmliborder=

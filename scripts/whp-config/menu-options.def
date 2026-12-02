@@ -37,6 +37,10 @@ WHP_PYTHON_TEST_MODULES|Host features|Build CPython test modules|choice|auto|aut
 WHP_PYTHON_ALLOCATOR|Host features|Managed Python allocator|choice|default|default,mimalloc|Python bootstrap
 WHP_PYTHON_READLINE|Host features|Managed Python line-editing backend|choice|auto|auto,default,readline,editline,no|Python bootstrap
 WHP_PYTHON_DBM|Host features|Managed Python native DBM backends|choice|auto|auto,default,no|Python bootstrap
+WHP_PYTHON_SQLITE3|Host features|Managed Python SQLite support (POSIX)|choice|auto|auto,no|Python bootstrap
+WHP_PYTHON_ZSTD|Host features|Managed Python Zstandard support (POSIX)|choice|lean|lean,auto,yes,no|Python bootstrap
+WHP_PYTHON_CURSES|Host features|Managed Python curses/panel support (POSIX)|choice|lean|lean,auto,ncursesw,ncurses,curses,no|Python bootstrap
+WHP_PYTHON_TCLTK|Host features|Managed Python Tcl/Tk discovery (POSIX)|choice|lean|lean,auto,no|Python bootstrap
 WHP_PYTHON_HOMEBREW_MPDEC|Host features|Probe unlinked Homebrew mpdecimal keg|bool|n||Python bootstrap
 WHP_PYTHON_DARWIN_ARCH|Host features|Managed Python executable ABI (macOS)|choice|native|native,arm64,arm64e|Python bootstrap
 BOOTSTRAP_BASH|Host features|Bootstrap/use WHP Bash|choice|auto|auto,y,n|

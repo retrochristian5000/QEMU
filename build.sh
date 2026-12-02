@@ -548,6 +548,8 @@ WHP_PYTHON_READLINE="${WHP_PYTHON_READLINE-$(whp_config_python_setting WHP_PYTHO
 export WHP_PYTHON_READLINE
 WHP_PYTHON_DBM="${WHP_PYTHON_DBM-$(whp_config_python_setting WHP_PYTHON_DBM || printf 'auto\n')}"
 export WHP_PYTHON_DBM
+WHP_PYTHON_SQLITE3="${WHP_PYTHON_SQLITE3-$(whp_config_python_setting WHP_PYTHON_SQLITE3 || printf 'auto\n')}"
+export WHP_PYTHON_SQLITE3
 WHP_PYTHON_ZSTD="${WHP_PYTHON_ZSTD-$(whp_config_python_setting WHP_PYTHON_ZSTD || printf 'lean\n')}"
 export WHP_PYTHON_ZSTD
 WHP_PYTHON_CURSES="${WHP_PYTHON_CURSES-$(whp_config_python_setting WHP_PYTHON_CURSES || printf 'lean\n')}"
