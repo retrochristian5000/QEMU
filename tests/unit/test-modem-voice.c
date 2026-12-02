@@ -304,6 +304,57 @@ static void test_modem_selected_sreg_constraints(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_rockwell_aztech_init(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-aztech-init", "rockwell-rc288dpi");
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\r\n\\V0\r\n");
+    /* Aztech AT2000 INF: shared command syntax, not hardware identity. */
+    reply = modem_command(&fe, &out, "AT &F E0 V1 &C1 &D2 W2 \\V1\r");
+    assert_response_contains(reply, "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "W2 &C1 &D2");
+    assert_response_contains(reply, "\r\n\\V1\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\V2\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATW3\r"),
+                             "\r\nERROR\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "W2 &C1 &D2");
+    assert_response_contains(reply, "\r\n\\V1\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\r\n\\V0\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\r\n\\V1\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\V\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\r\n\\V0\r\n");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\r\n\\V1\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATA\r"),
+                             "\r\nNO CARRIER\r\n");
+    modem_frontend_cleanup(&fe, chr);
+
+    chr = modem_new("modem-aztech-paradyne-isolation", "att-paradyne-3740");
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT\\V1\r"),
+                             "\r\nERROR\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -2009,6 +2060,7 @@ int main(int argc, char **argv)
     g_test_add_func("/modem/rockwell/rc288dpi-s40",
                     test_rockwell_rc288dpi_s40);
     g_test_add_func("/modem/rockwell/zoom-init", test_rockwell_zoom_init);
+    g_test_add_func("/modem/rockwell/aztech-init", test_rockwell_aztech_init);
     g_test_add_data_func("/modem/sreg/rockwell", "rockwell-rc288dpi",
                          test_modem_selected_sreg);
     g_test_add_data_func("/modem/sreg/paradyne", "att-paradyne-3740",

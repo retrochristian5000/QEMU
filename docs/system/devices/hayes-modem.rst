@@ -58,6 +58,15 @@ Supported models are:
   reference, not a Zoom firmware identity:
   `Zoom initialization strings <https://www.modemhelp.net/z/zoom.shtml>`_
   and `Zoom external V.34 command table <https://stason.org/TULARC/pc/modems-telephone-ISDN/U-Z/ZOOM-TELEPHONICS-INC-Modem-Fax-28-8K-EXTERNAL-V-34.html>`_.
+  The Aztech AT2000 driver initialization requests W2 and \V1.
+  The Rockwell reference accepts W0-2, and \V0 (normal reporting)
+  or \V1 (single-line CONNECT reporting). These are stored preferences,
+  visible through &V, not generated connection reports. Factory \V0
+  is restored by &F. DataPort's command dialect is not changed.
+  See the archived Aztech AT2000 setup files:
+  https://manuals.plus/m/8702eece012d30d762a424ab570165ebf09e402f8eaa6e77fb5c7bec9f904267
+  and the Rockwell RC288ACx/RC144ACx reference, section 3.2.4:
+  https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
   No carrier, fax, voice or TCP line transport is provided by this profile.
   Reference: `Rockwell AT command reference <https://www.loescher-online.de/atcom.html>`_,
   sections 3.2.2, 3.2.4, 3.3.2 and 4.2 (S39 and S40).
@@ -117,6 +126,13 @@ II 336SP board has a Rockwell RCV288DPi (R6682-24), R6723-13 controller,
 and R6674-16 speakerphone component. The board's reported firmware is
 RCV336 ACI/SP Flash; the data pump marking alone does not establish its
 line rate or firmware equivalence to DataPort.
+
+Aztech's AT3300 and AT3500 driver archives also contain Rockwell serial
+wave driver mappings. The AZT2320 modem entry maps *AZT0004 and
+ISAPNP\AZT2320_DEV0004 to an Aztech installation section; these are
+Aztech hardware identifiers, not DataPort modem identifiers.
+See https://manuals.plus/m/971b88be0d26bc8eef9b71c6943e7a1f7861fce68225b577defb9e61333d0443
+and https://manuals.plus/m/6d9ada440372d951dab0ad113f1302d5cfc2d2a8020e520622596c36e6c45477.
 
 Microsoft KB Q177978 lists Packard Bell under MDMGVC.INF in Windows 95,
 alongside GVC and other OEMs. Do not infer a single chipset from the

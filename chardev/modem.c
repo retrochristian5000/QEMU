@@ -108,6 +108,7 @@ typedef struct ModemStoredProfile {
     int dtr_mode;
     int x_mode;
     int w_mode;
+    bool single_line_connect;
     int reliable_mode;
     ModemOperatingMode operating_mode;
     bool bell_modulation;
@@ -163,6 +164,7 @@ struct ModemChardev {
     int dtr_mode;
     int x_mode;
     int w_mode;
+    bool single_line_connect;
     int reliable_mode;
     ModemOperatingMode operating_mode;
     bool bell_modulation;
@@ -558,6 +560,7 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->dtr_mode = 2;
     modem->x_mode = 4;
     modem->w_mode = 1;
+    modem->single_line_connect = false;
     /* These are requested settings; no analogue negotiation is simulated. */
     modem->reliable_mode = modem->model->paradyne_commands ? 6 : 0;
     modem->operating_mode = modem->model->paradyne_commands ?
@@ -621,6 +624,7 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->dtr_mode = modem->dtr_mode;
     profile->x_mode = modem->x_mode;
     profile->w_mode = modem->w_mode;
+    profile->single_line_connect = modem->single_line_connect;
     profile->reliable_mode = modem->reliable_mode;
     profile->operating_mode = modem->operating_mode;
     profile->bell_modulation = modem->bell_modulation;
@@ -649,6 +653,7 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->dtr_mode = profile->dtr_mode;
     modem->x_mode = profile->x_mode;
     modem->w_mode = profile->w_mode;
+    modem->single_line_connect = profile->single_line_connect;
     modem->reliable_mode = profile->reliable_mode;
     modem->operating_mode = profile->operating_mode;
     modem->bell_modulation = profile->bell_modulation;
@@ -870,6 +875,9 @@ static void modem_report_profile(ModemChardev *modem)
                                modem->operating_mode, modem->sreg[36],
                                modem->sreg[41], modem->sreg[46],
                                modem->sreg[48]);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\V%d", modem->single_line_connect);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Negotiation preferences only");
     }
@@ -1666,7 +1674,12 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             modem->verbose = modem_parse_number(&p, 0) != 0;
             break;
         case 'W':
-            modem->w_mode = modem_parse_number(&p, 0);
+            value = modem_parse_number(&p, 0);
+            if (modem->model->rockwell_rc288dpi && value > 2) {
+                modem_result(modem, MODEM_RESULT_ERROR);
+                return;
+            }
+            modem->w_mode = value;
             break;
         case 'X':
             modem->x_mode = MIN(modem_parse_number(&p, 0), 4);
@@ -1927,6 +1940,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 }
                 modem->flow_control_mode = value;
                 modem->dte_rx_paused = false;
+                break;
+            case 'V':
+                value = modem_parse_number(&p, 0);
+                if (!modem->model->rockwell_rc288dpi || value > 1) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                /* Requested CONNECT format; no line negotiation yet. */
+                modem->single_line_connect = value == 1;
                 break;
             case 'X':
                 value = modem_parse_number(&p, -1);
