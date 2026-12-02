@@ -538,6 +538,8 @@ python_configure_seeds()
 }
 
 if [ "$build_mode" = posix ]; then
+    . "$SOURCE_DIR/scripts/whp-build/python-homebrew.sh"
+    whp_python_homebrew_prepare
     python_configure_seeds
 fi
 

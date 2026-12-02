@@ -546,4 +546,10 @@ if not (python_bootstrap.index('"$bootstrap_make" "$@"') <
         python_bootstrap.index("whp_python_record_compiled_tree ||") <
         python_bootstrap.index('"$bootstrap_make" DESTDIR=')):
     raise SystemExit("error: compiled Python identity must precede installation")
+if not (python_bootstrap.index("whp_apple_pin_sdk ||") <
+        python_bootstrap.index("    whp_python_homebrew_prepare\n") <
+        python_bootstrap.index("    python_configure_seeds\n") <
+        python_bootstrap.index("expected_config=$(cat")):
+    raise SystemExit("error: native Homebrew discovery must precede Python configure identity")
+
 print("WHP bootstrap phase ordering: verified")

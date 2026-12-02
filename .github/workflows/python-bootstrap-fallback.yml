@@ -11,6 +11,10 @@ on:
       - '.gitmodules'
       - 'toolchains/python-runtime'
       - 'scripts/bootstrap-python.sh'
+      - 'seeds/brew.sh'
+      - 'seeds/pkg-config.sh'
+      - 'scripts/whp-build/python-homebrew.sh'
+      - 'scripts/tests/test-python-homebrew.sh'
       - 'scripts/whp-build/python-incremental.sh'
       - 'scripts/tests/test-python-incremental.sh'
       - 'scripts/tests/test-python-handoff.sh'
@@ -38,6 +42,9 @@ jobs:
       - name: Verify independent pre-Python seed
         shell: bash
         run: bash scripts/tests/test-python-seed-adapter.bash
+
+      - name: Verify early Homebrew dependency discovery
+        run: sh scripts/tests/test-python-homebrew.sh
 
       - name: Verify incremental configuration policy
         shell: bash
