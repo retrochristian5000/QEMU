@@ -56,6 +56,70 @@ class SeaBiosConfigTests(unittest.TestCase):
         self.assertIn("export BIOS_IRQ_ASM", assignments)
         self.assertIn("export SEABIOS_LINKER", assignments)
 
+    def test_firmware_linker_selection_and_make_handoff(self):
+        helper = ROOT / 'scripts/whp-build/seabios-linker.bash'
+        providers = {
+            'gnu': shutil.which('ld.bfd') or shutil.which('gld'),
+            'lld': shutil.which('ld.lld') or shutil.which('ld.lld-18'),
+        }
+        if not all(providers.values()):
+            self.skipTest('GNU ld and ELF LLD are required for this test')
+        for provider, path in providers.items():
+            selected = subprocess.check_output(
+                ['bash', str(helper), provider, '', path], text=True).strip()
+            self.assertTrue(pathlib.Path(selected).is_file())
+            wrong = 'gnu' if provider == 'lld' else 'lld'
+            rejected = subprocess.run(
+                ['bash', str(helper), wrong, '', path],
+                capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+
+        with tempfile.TemporaryDirectory(prefix='whp-seabios-linker-') as tmp:
+            root = pathlib.Path(tmp)
+            roms = root / 'roms'
+            firmware = roms / 'seabios'
+            firmware.mkdir(parents=True)
+            scripts = root / 'scripts/whp-build'
+            scripts.mkdir(parents=True)
+            shutil.copyfile(helper, scripts / helper.name)
+            for name in ('Makefile', 'seabios-toolchain-id.py'):
+                shutil.copyfile(ROOT / 'roms' / name, roms / name)
+            (roms / 'config.seabios-256k').write_text('CONFIG_ROM_SIZE=256\n')
+            (firmware / 'Makefile').write_text(
+                'all: $(OUT)handoff\n'
+                'oldnoconfig:\n\t@:\n'
+                '$(OUT)handoff:\n'
+                '\t@printf "%s\\n" "$(BIOS_IRQ_ASM)" "$(LD)" '
+                '"$(SEABIOS_LINKER_PATH)" > $@\n')
+            output = root / 'build/firmware/seabios/seabios-256k/handoff'
+            stamp = output.parent / '.whp-seabios-source'
+
+            def build(provider, assembler):
+                path = providers.get(provider, '')
+                command = ['make', '-C', str(roms),
+                           'build-seabios-config-seabios-256k',
+                           'SEABIOS_CROSS_PREFIX=', 'BIOS_IRQ_ASM=' + assembler,
+                           'SEABIOS_LINKER=' + provider,
+                           'SEABIOS_LINKER_PATH=' + path]
+                result = subprocess.run(command, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0,
+                                 result.stdout + result.stderr)
+                return output.read_text().splitlines()
+
+            self.assertEqual(build('toolchain', 'gas'), ['gas', 'ld', ''])
+            for provider in ('lld', 'gnu'):
+                selected = subprocess.check_output(
+                    ['bash', str(helper), provider, '', providers[provider]],
+                    text=True).strip()
+                self.assertEqual(build(provider, 'nasm'),
+                                 ['nasm', selected, selected])
+                self.assertIn('build_ld=' + selected, stamp.read_text())
+                self.assertIn('linker=' + provider, stamp.read_text())
+                output.write_text('preserve current link\n')
+                self.assertEqual(build(provider, 'nasm'), ['preserve current link'])
+                self.assertEqual(build(provider, 'gas'),
+                                 ['gas', selected, selected])
+
     def test_explicit_seabios_settings_export_as_shell_booleans(self):
         mod = load_module()
         values = mod.default_values()

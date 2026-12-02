@@ -222,7 +222,7 @@ seabios_linker_resolved := $(shell bash ../scripts/whp-build/seabios-linker.bash
 ifeq ($(seabios_linker_resolved),)
 $(error Cannot select SeaBIOS $(SEABIOS_LINKER) ELF linker)
 endif
-export SEABIOS_LINKER_PATH := $(seabios_linker_resolved)
+override export SEABIOS_LINKER_PATH := $(seabios_linker_resolved)
 endif
 SEABIOS_BUILD_LD = $(if $(filter toolchain,$(SEABIOS_LINKER)),$(SEABIOS_BUILD_CROSS_PREFIX)ld,$(seabios_linker_resolved))
 

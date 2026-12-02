@@ -56,6 +56,14 @@ whp_prepare_sources()
             ;;
     esac
 
+    # An explicit firmware tool choice must not silently fall back to
+    # the shipped ROM when preparing a selected SeaBIOS build fails.
+    if [[ "$BUILD_SEABIOS" == 1 &&
+          ( "${BIOS_IRQ_ASM:-gas}" != gas ||
+            "${SEABIOS_LINKER:-toolchain}" != toolchain ) ]]; then
+        seabios_auto=0
+    fi
+
     case "$win9x_bootstrap_mode" in
         0|1) BOOTSTRAP_WIN9X_TOOLCHAIN="$win9x_bootstrap_mode" ;;
         *)
@@ -300,8 +308,7 @@ whp_prepare_sources()
         I386_LLVM_SUBMODULE_PATH="$i386_llvm_submodule_path" \
         MAKE_CMD="$MAKE_CMD" JOBS="$JOBS" \
             "$WHP_BUILD_BASH" --noprofile --norc "$SOURCE_DIR/scripts/whp-build/configure-seabios.bash"; then
-            if [[ "$seabios_auto" == 1 && "${BIOS_IRQ_ASM:-gas}" == gas &&
-                  "${SEABIOS_LINKER:-toolchain}" == toolchain ]]; then
+            if [[ "$seabios_auto" == 1 ]]; then
                 printf '%s\n' 'SeaBIOS auto: firmware preparation failed; continuing with the core QEMU build.' >&2
                 BUILD_SEABIOS=0
                 BOOTSTRAP_I386_TOOLCHAIN=0

@@ -417,8 +417,18 @@ and specify that BIOS explicitly, for example::
     qemu-system-i386 -machine pc-i440bx -m 128M \
         -bios /path/to/seabios/out/bios.bin
 
+The default firmware name is ``bios-440bx.bin``. The managed SeaBIOS
+build (BUILD_SEABIOS=1) publishes this name from the same generated
+256 KiB ROM as ``bios-256k.bin``, without a second firmware compilation.
+The pinned source supports the BX host ID. In prebuilt-only builds,
+no BX-compatible ROM is supplied; specify a compatible image explicitly
+with ``-bios``. Existing PC machine defaults remain unchanged.
+
+Hardware reference: Intel 82443BX Host Bridge/Controller datasheet,
+order 290633-001, April 1998, chapter 3.
+
 SeaBIOS assembly and linking
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+----------------------------
 
 The WHP menuconfig Firmware menu exposes ``BIOS_IRQ_ASM`` (``gas`` or
 ``nasm``) and ``SEABIOS_LINKER`` (``toolchain``, ``lld`` or ``gnu``).
@@ -430,16 +440,6 @@ An external linker executable may be specified with
 ``SEABIOS_LINKER_PATH`` and NASM with ``NASM``. For example::
 
     make -C roms bios BIOS_IRQ_ASM=nasm SEABIOS_LINKER=lld
-
-The default firmware name is ``bios-440bx.bin``. The managed SeaBIOS
-build (BUILD_SEABIOS=1) publishes this name from the same generated
-256 KiB ROM as ``bios-256k.bin``, without a second firmware compilation.
-The pinned source supports the BX host ID. In prebuilt-only builds,
-no BX-compatible ROM is supplied; specify a compatible image explicitly
-with ``-bios``. Existing PC machine defaults remain unchanged.
-
-Hardware reference: Intel 82443BX Host Bridge/Controller datasheet,
-order 290633-001, April 1998, chapter 3.
 
 Legacy Windows timing diagnostics
 ---------------------------------

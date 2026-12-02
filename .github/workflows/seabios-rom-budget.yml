@@ -18,6 +18,10 @@ on:
       - 'scripts/meson-build-seabios.bash'
       - 'pc-bios/meson.build'
       - 'scripts/whp-build/seabios-clang-gcc.bash'
+      - 'scripts/whp-build/seabios-linker.bash'
+      - 'scripts/whp-build/configure-seabios.bash'
+      - 'scripts/whp-config/config.py'
+      - 'scripts/whp-config/menu-options.def'
       - 'scripts/tests/test-seabios-clang-abi.py'
       - 'toolchains/llvm-project'
       - '.github/workflows/seabios-rom-budget.yml'
@@ -43,6 +47,7 @@ jobs:
           sparse-checkout: |
             roms
             scripts/whp-build
+            scripts/whp-config
             scripts/tests
             scripts/meson-build-seabios.bash
             pc-bios/meson.build
@@ -76,6 +81,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             build-essential binutils clang-18 lld-18 nasm python3 qemu-system-x86
+
+      - name: Verify firmware menu and independent linker handoff
+        run: |
+          python3 scripts/tests/test-seabios-config.py \
+            SeaBiosConfigTests.test_firmware_assembler_and_linker_menu \
+            SeaBiosConfigTests.test_firmware_linker_selection_and_make_handoff
 
       - name: Verify NASM IRQ object ABI and production BIOS layout
         run: |
