@@ -551,6 +551,93 @@ static void test_level_gate(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void load_bcd(QTestState *s, unsigned mode, uint16_t divisor)
+{
+    qtest_outb(s, PIT_CONTROL, 0x31 | (mode << 1));
+    qtest_outb(s, PIT_COUNTER0, divisor & 0xff);
+    qtest_outb(s, PIT_COUNTER0, divisor >> 8);
+}
+
+static void test_bcd_terminal(void)
+{
+    QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
+    uint64_t elapsed = 0;
+
+    qtest_irq_intercept_in(s, "ioapic");
+    load_bcd(s, 0, 0x0100);
+    g_assert_cmphex(read_latched_count(s), ==, 0x0100);
+    g_assert_cmphex(read_status(s, 0) & 0x7f, ==, 0x31);
+    check_output(s, false);
+    advance_to_tick(s, 1, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x0099);
+    advance_to_tick(s, 99, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 1);
+    check_output(s, false);
+    advance_to_tick(s, 100, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0);
+    check_output(s, true);
+    advance_to_tick(s, 101, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x9999);
+    check_output(s, true);
+
+    /* Zero encodes 10000, not 65536. */
+    elapsed = 0;
+    load_bcd(s, 0, 0);
+    g_assert_cmphex(read_latched_count(s), ==, 0);
+    advance_to_tick(s, 1, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x9999);
+    advance_to_tick(s, 9999, &elapsed);
+    check_output(s, false);
+    advance_to_tick(s, 10000, &elapsed);
+    check_output(s, true);
+    advance_to_tick(s, 10001, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x9999);
+
+    /* Binary programming must clear the loaded decimal format. */
+    elapsed = 0;
+    qtest_outb(s, PIT_CONTROL, 0x30);
+    qtest_outb(s, PIT_COUNTER0, 0);
+    qtest_outb(s, PIT_COUNTER0, 1);
+    advance_to_tick(s, 1, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x00ff);
+    qtest_system_reset(s);
+    g_assert_cmphex(read_status(s, 0) & 1, ==, 0);
+    qtest_quit(s);
+}
+
+static void test_bcd_periodic(gconstpointer opaque)
+{
+    unsigned mode = GPOINTER_TO_UINT(opaque);
+    QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
+    uint64_t elapsed = 0;
+
+    qtest_irq_intercept_in(s, "ioapic");
+    load_bcd(s, mode, 0x0012);
+    check_output(s, true);
+    g_assert_cmphex(read_latched_count(s), ==, 0x0012);
+    advance_to_tick(s, 1, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, mode == 2 ? 0x11 : 0x10);
+    advance_to_tick(s, mode == 2 ? 11 : 6, &elapsed);
+    check_output(s, false);
+    g_assert_cmphex(read_latched_count(s), ==, mode == 2 ? 1 : 0x12);
+    advance_to_tick(s, 12, &elapsed);
+    check_output(s, true);
+    g_assert_cmphex(read_latched_count(s), ==, 0x12);
+    qtest_quit(s);
+}
+
+static void test_bcd_compat(void)
+{
+    QTestState *s = qtest_init("-M pc,hpet=off,pit-strict-programming=off "
+                               "-nodefaults");
+    uint64_t elapsed = 0;
+
+    load_bcd(s, 0, 0x0100);
+    advance_to_tick(s, 1, &elapsed);
+    g_assert_cmphex(read_latched_count(s), ==, 0x00ff);
+    qtest_quit(s);
+}
+
 static void test_reset_latches(void)
 {
     QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
@@ -582,6 +669,12 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8254/mode2/output", test_mode2);
     qtest_add_func("/i8254/reset/latches", test_reset_latches);
+    qtest_add_func("/i8254/bcd/terminal", test_bcd_terminal);
+    qtest_add_data_func("/i8254/bcd/mode2", GUINT_TO_POINTER(2),
+                        test_bcd_periodic);
+    qtest_add_data_func("/i8254/bcd/mode3", GUINT_TO_POINTER(3),
+                        test_bcd_periodic);
+    qtest_add_func("/i8254/bcd/compat", test_bcd_compat);
     qtest_add_func("/i8254/mode3/constant-output", test_constant_periodic_output);
     qtest_add_func("/i8254/mode4/strobe", test_mode4_strobe);
     qtest_add_data_func("/i8254/mode0/gate", GUINT_TO_POINTER(0),
