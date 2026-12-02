@@ -1269,6 +1269,49 @@ static void do_interrupt_real(CPUX86State *env, int intno, int is_int,
 }
 
 /*
+ * Real-mode firmware uses the same vector for INT 05h and #BR.
+ * Report the source before interrupt delivery changes CS, IP and SP.
+ * Do not fetch guest instruction bytes here: tracing must not fault or
+ * perform additional guest memory accesses.
+ */
+static void log_real_interrupt(X86CPU *cpu, int intno, int is_int,
+                               int error_code, target_ulong next_eip,
+                               int is_hw)
+{
+    CPUX86State *env = &cpu->env;
+    bool detailed = qemu_loglevel_mask(CPU_LOG_INT);
+    const char *kind = is_hw ? "hardware" : is_int ? "software" :
+                       intno == EXCP05_BOUND ? "#BR" : "exception";
+    static gint seen_int05, seen_bound;
+
+    if (!detailed) {
+        if (!qemu_loglevel_mask(LOG_WARNINGS) ||
+            intno != EXCP05_BOUND || is_hw) {
+            return;
+        }
+        /* One report per origin per process, even in a fault loop. */
+        if (!g_atomic_int_compare_and_exchange(
+                is_int ? &seen_int05 : &seen_bound, 0, 1)) {
+            return;
+        }
+    }
+
+    qemu_log("x86 real-mode: v=%02x kind=%s i=%d hw=%d e=%04x "
+             "IP=%04x:" TARGET_FMT_lx " CS.base=" TARGET_FMT_lx
+             " pc=" TARGET_FMT_lx " return-IP=" TARGET_FMT_lx
+             " SP=%04x:" TARGET_FMT_lx "\n",
+             intno, kind, is_int, is_hw, error_code,
+             env->segs[R_CS].selector, env->eip,
+             (target_ulong)env->segs[R_CS].base,
+             (target_ulong)(env->segs[R_CS].base + env->eip),
+             is_int ? next_eip : env->eip,
+             env->segs[R_SS].selector, env->regs[R_ESP]);
+    if (detailed) {
+        log_cpu_state(CPU(cpu), CPU_DUMP_CCOP);
+    }
+}
+
+/*
  * Begin execution of an interruption. is_int is TRUE if coming from
  * the int instruction. next_eip is the env->eip value AFTER the interrupt
  * instruction. It is only relevant if is_int is TRUE.
@@ -1279,7 +1322,9 @@ void do_interrupt_all(X86CPU *cpu, int intno, int is_int,
     CPUX86State *env = &cpu->env;
     uint64_t last_pc = env->eip + env->segs[R_CS].base;
 
-    if (qemu_loglevel_mask(CPU_LOG_INT)) {
+    if (!(env->cr[0] & CR0_PE_MASK)) {
+        log_real_interrupt(cpu, intno, is_int, error_code, next_eip, is_hw);
+    } else if (qemu_loglevel_mask(CPU_LOG_INT)) {
         if ((env->cr[0] & CR0_PE_MASK)) {
             static int count;
 

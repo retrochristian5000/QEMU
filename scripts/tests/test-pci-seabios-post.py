@@ -227,6 +227,75 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
           'SeaBIOS POST, PCI resources, INT 10h and screen passed')
 
 
+def check_real_mode_interrupt_log(qemu):
+    """Exercise vector 5 without depending on SeaBIOS or its VGA ROM."""
+    with tempfile.TemporaryDirectory(prefix='whp-int05-') as tmp:
+        root = Path(tmp)
+        rom = root / 'probe.bin'
+        code = bytearray(65536)
+        # Assembled with GNU as --32, .code16. Install an IRET handler,
+        # execute INT 05 twice, replace handler with one that skips a
+        # four-byte BOUND instruction, then trigger BOUND twice (2 > 1).
+        # Emit Z at port E9 and halt. Reset vector jumps to F000:0000.
+        probe = bytes.fromhex(
+            'fa31c08ed0bc00708ed8c70614000001c706160000f0'
+            'cd05cd05c70614001001b800f08ed8b8020062060002'
+            '62060002bae900b05aeef4ebfd')
+        code[:len(probe)] = probe
+        code[0x100] = 0xcf
+        code[0x110:0x119] = bytes.fromhex('5589e5834602045dcf')
+        code[0x200:0x204] = bytes.fromhex('00000100')
+        code[0xfff0:0xfff5] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(code)
+
+        for detailed in (False, True):
+            marker = root / 'marker'
+            marker.unlink(missing_ok=True)
+            log = root / 'interrupt.log'
+            command = [
+                str(qemu), '-machine', 'pc', '-accel', 'tcg,thread=single',
+                '-cpu', 'qemu32', '-m', '64M', '-nodefaults', '-display',
+                'none', '-serial', 'none', '-monitor', 'none', '-bios',
+                str(rom), '-chardev', f'file,id=probe,path={marker}',
+                '-device', 'isa-debugcon,iobase=0xe9,chardev=probe',
+            ]
+            if detailed:
+                command += ['-d', 'int']
+            with log.open('wb') as stderr:
+                proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                        stderr=stderr, cwd=root)
+                try:
+                    deadline = time.monotonic() + 10
+                    while not marker.exists() or b'Z' not in marker.read_bytes():
+                        require(proc.poll() is None, 'interrupt probe exited')
+                        require(time.monotonic() < deadline,
+                                'real-mode interrupt probe did not return')
+                        time.sleep(0.05)
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+            output = log.read_text(errors='replace')
+            software = [line for line in output.splitlines()
+                        if 'x86 real-mode: v=05 kind=software' in line]
+            bound = [line for line in output.splitlines()
+                     if 'x86 real-mode: v=05 kind=#BR' in line]
+            expected = 2 if detailed else 1
+            require(len(software) == len(bound) == expected,
+                    f'incorrect vector 5 trace counts: {software}, {bound}')
+            for line, ip in zip(software, (0x18, 0x1a)):
+                require(int(line.split('return-IP=')[1].split()[0], 16) == ip,
+                        f'wrong software INT return IP: {line}')
+            for line, ip in zip(bound, (0x28, 0x2c)):
+                require(int(line.split('return-IP=')[1].split()[0], 16) == ip,
+                        f'wrong BOUND fault IP: {line}')
+    print('real-mode vector 5: software INT and #BR diagnostics passed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qemu', type=Path, required=True)
@@ -237,6 +306,7 @@ def main():
                        for p in (args.qemu, args.bios, args.vgabios))
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
+    check_real_mode_interrupt_log(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,
              default_profile=True)
