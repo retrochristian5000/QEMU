@@ -501,7 +501,9 @@ static void test_pc_bios_decode(gconstpointer opaque)
 
 static void test_pc_bios_entry(gconstpointer opaque)
 {
-    bool pflash = GPOINTER_TO_INT(opaque);
+    unsigned variant = GPOINTER_TO_UINT(opaque);
+    bool pflash = variant & 1;
+    bool protected = variant & 2;
     const size_t size = 256 * 1024;
     static const uint8_t reset_code[] = {
         0xc6, 0x06, 0x00, 0x05, 0x52, /* mov byte [0x500], 'R' */
@@ -512,6 +514,29 @@ static void test_pc_bios_entry(gconstpointer opaque)
         0xfa,                         /* cli */
         0xf4,                         /* hlt */
         0xeb, 0xfd,                   /* jmp back to hlt */
+    };
+    /* SeaBIOS-style transition from real mode into a flat 32-bit GDT.
+     * The test supplies the GDT in writable RAM with A initially clear.
+     */
+    static const uint8_t enter_pm[] = {
+        0xc6, 0x06, 0x01, 0x05, 0x50, /* mov byte [0x501], 'P' */
+        0xfa,                         /* cli */
+        0x0f, 0x01, 0x16, 0x00, 0x06, /* lgdt [0x600] */
+        0x0f, 0x20, 0xc0,             /* mov eax, cr0 */
+        0x0c, 0x01,                   /* or al, 1 */
+        0x0f, 0x22, 0xc0,             /* mov cr0, eax */
+        0x66, 0xea, 0x00, 0xe1, 0x0f, 0x00, 0x08, 0x00,
+                                      /* ljmp 0x08:0x000fe100 */
+    };
+    static const uint8_t pm_code[] = {
+        0x66, 0xb8, 0x10, 0x00,       /* mov ax, 0x10 */
+        0x8e, 0xd8,                   /* mov ds, ax */
+        0x8e, 0xd0,                   /* mov ss, ax */
+        0x8e, 0xc0,                   /* mov es, ax */
+        0xbc, 0x00, 0x70, 0x00, 0x00, /* mov esp, 0x7000 */
+        0xc6, 0x05, 0x02, 0x05, 0x00, 0x00, 0x4d,
+                                      /* mov byte [0x502], 'M' */
+        0xfa, 0xf4, 0xeb, 0xfd,       /* cli; hlt; jmp to hlt */
     };
     g_autofree uint8_t *image = NULL;
     g_autofree char *filename = NULL;
@@ -530,7 +555,12 @@ static void test_pc_bios_entry(gconstpointer opaque)
     image = g_malloc(size);
     memset(image, 0xff, size);
     memcpy(image + size - 16, reset_code, sizeof(reset_code));
-    memcpy(image + size - 0x10000 + 0xe05b, post_code, sizeof(post_code));
+    if (protected) {
+        memcpy(image + size - 0x10000 + 0xe05b, enter_pm, sizeof(enter_pm));
+        memcpy(image + size - 0x10000 + 0xe100, pm_code, sizeof(pm_code));
+    } else {
+        memcpy(image + size - 0x10000 + 0xe05b, post_code, sizeof(post_code));
+    }
     fd = g_file_open_tmp("qtest-pc-entry-XXXXXX", &filename, &error);
     g_assert_no_error(error);
     g_assert_cmpint(fd, >=, 0);
@@ -558,13 +588,22 @@ static void test_pc_bios_entry(gconstpointer opaque)
 
         qtest_writeb(qts, 0x500, 0);
         qtest_writeb(qts, 0x501, 0);
+        qtest_writeb(qts, 0x502, 0);
+        if (protected) {
+            qtest_writew(qts, 0x600, 23);
+            qtest_writel(qts, 0x602, 0x610);
+            qtest_writeq(qts, 0x610, 0);
+            qtest_writeq(qts, 0x618, UINT64_C(0x00cf9a000000ffff));
+            qtest_writeq(qts, 0x620, UINT64_C(0x00cf92000000ffff));
+        }
         g_assert_cmphex(qtest_readb(qts, 0xfffffff0ULL), ==, reset_code[0]);
         g_assert_cmphex(qtest_readb(qts, 0xfe05b), ==, post_code[0]);
         qtest_qmp_assert_success(qts, "{'execute':'cont'}");
 
         deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
         while (g_get_monotonic_time() < deadline &&
-               qtest_readb(qts, 0x501) != 'P') {
+               qtest_readb(qts, protected ? 0x502 : 0x501) !=
+                   (protected ? 'M' : 'P')) {
             g_usleep(1000);
         }
         qtest_qmp_assert_success(qts, "{'execute':'stop'}");
@@ -572,7 +611,14 @@ static void test_pc_bios_entry(gconstpointer opaque)
         g_assert_cmphex(qtest_readb(qts, 0x501), ==, 'P');
         g_clear_pointer(&regs, g_free);
         regs = qtest_hmp(qts, "info registers");
-        g_assert_nonnull(strstr(regs, "CS =f000 000f0000"));
+        if (protected) {
+            g_assert_cmphex(qtest_readb(qts, 0x502), ==, 'M');
+            g_assert_cmphex(qtest_readb(qts, 0x61d), ==, 0x9b);
+            g_assert_cmphex(qtest_readb(qts, 0x625), ==, 0x93);
+            g_assert_nonnull(strstr(regs, "CS =0008 00000000"));
+        } else {
+            g_assert_nonnull(strstr(regs, "CS =f000 000f0000"));
+        }
     }
 
     qtest_quit(qts);
@@ -2554,6 +2600,10 @@ int main(int argc, char **argv)
                         test_pc_bios_entry);
     qtest_add_data_func("i440fx/firmware/entry-pflash", GINT_TO_POINTER(1),
                         test_pc_bios_entry);
+    qtest_add_data_func("i440fx/firmware/entry-protected-rom",
+                        GUINT_TO_POINTER(2), test_pc_bios_entry);
+    qtest_add_data_func("i440fx/firmware/entry-protected-pflash",
+                        GUINT_TO_POINTER(3), test_pc_bios_entry);
     add_firmware_test("i440fx/firmware/bios", request_bios);
     add_firmware_test("i440fx/firmware/pflash", request_pflash);
     for (size_t i = 0; i < ARRAY_SIZE(sst_tests); i++) {

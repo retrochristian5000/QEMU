@@ -1608,6 +1608,24 @@ void helper_load_seg(CPUX86State *env, int seg_reg, int selector)
     }
 }
 
+/*
+ * Loading a code segment sets its descriptor's accessed bit, just as
+ * helper_load_seg does for data segments. Do this before committing CS
+ * or EIP so a fault on the descriptor write restarts the original jump.
+ */
+static uint32_t ljmp_accessed(CPUX86State *env, int selector,
+                              uint32_t e2, uintptr_t ra)
+{
+    if (!(e2 & DESC_A_MASK)) {
+        SegmentCache *dt = (selector & 4) ? &env->ldt : &env->gdt;
+        target_ulong ptr = dt->base + (selector & ~7) + 4;
+
+        e2 |= DESC_A_MASK;
+        cpu_stl_kernel_ra(env, ptr, e2, ra);
+    }
+    return e2;
+}
+
 /* protected mode jump */
 void helper_ljmp_protected(CPUX86State *env, int new_cs, target_ulong new_eip,
                            target_ulong next_eip)
@@ -1650,6 +1668,7 @@ void helper_ljmp_protected(CPUX86State *env, int new_cs, target_ulong new_eip,
             (!(env->hflags & HF_LMA_MASK) || !(e2 & DESC_L_MASK))) {
             raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
         }
+        e2 = ljmp_accessed(env, new_cs, e2, GETPC());
         cpu_x86_load_seg_cache(env, R_CS, (new_cs & 0xfffc) | cpl,
                        get_seg_base(e1, e2), limit, e2);
         env->eip = new_eip;
@@ -1738,6 +1757,7 @@ void helper_ljmp_protected(CPUX86State *env, int new_cs, target_ulong new_eip,
                 (!(env->hflags & HF_LMA_MASK) || !(e2 & DESC_L_MASK))) {
                 raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
             }
+            e2 = ljmp_accessed(env, gate_cs, e2, GETPC());
             cpu_x86_load_seg_cache(env, R_CS, (gate_cs & 0xfffc) | cpl,
                                    get_seg_base(e1, e2), limit, e2);
             env->eip = new_eip;
