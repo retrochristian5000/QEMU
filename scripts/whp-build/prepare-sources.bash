@@ -21,6 +21,18 @@ whp_prepare_sources()
     local i386_llvm_submodule_path="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
     local openbios_auto=0
     local seabios_auto=0
+    local seabios_provider="${SEABIOS_PROVIDER:-auto}"
+    local seabios_prebuilt=0
+    local seabios_old_mode=disabled
+    local seabios_new_mode=disabled
+    local seabios_archive=
+    local seabios_source_override=0
+    local seabios_config="$BUILD_DIR/.whp-seabios-meson.env"
+    local seabios_marker="$BUILD_DIR/.whp-seabios-prebuilt"
+    if [[ -f "$seabios_config" ]]; then
+        seabios_old_mode=source
+        [[ ! -f "$seabios_marker" ]] || seabios_old_mode=github
+    fi
     local source_prepare_failed=0
 
     case "$openbios_mode" in
@@ -63,6 +75,43 @@ whp_prepare_sources()
             "${SEABIOS_LINKER:-toolchain}" != toolchain ||
             "$i386_bootstrap_mode" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ) ]]; then
         seabios_auto=0
+    fi
+
+    case "$seabios_provider" in
+        auto|github|source) ;;
+        *) printf 'error: SEABIOS_PROVIDER must be auto, github, or source\n' >&2; return 1 ;;
+    esac
+    if [[ "$BUILD_SEABIOS" == 1 ]]; then
+        if [[ "${BUILD_SEABIOS_GRUB:-0}" == 1 ||
+              "${BUILD_SEABIOS_HYBRID_ISO:-0}" == 1 ||
+              "${BIOS_IRQ_ASM:-gas}" != gas ||
+              "${SEABIOS_LINKER:-toolchain}" != toolchain ||
+              "$i386_bootstrap_mode" == 1 ||
+              -n "${SEABIOS_CROSS_COMPILE:-}${SEABIOS_DIR:-}${SEABIOS_HOSTCC:-}" ||
+              -n "${SEABIOS_CLANG_SIZE_OPT:-}${SEABIOS_CLANG_INLINE_PROFILE:-}${SEABIOS_CLANG_ELF_SPLIT:-}${SEABIOS_CLANG_PADDING_PROFILE:-}" ||
+              "${WHP_SEABIOS_FORCE_REBUILD:-0}" != 0 ||
+              "${SEABIOS_LAYOUT_PACK:-0}" != 0 ]]; then
+            seabios_source_override=1
+        fi
+        if [[ "$seabios_provider" == github && "$seabios_source_override" == 1 ]]; then
+            printf 'error: GitHub SeaBIOS provider conflicts with local firmware build options\n' >&2
+            return 1
+        fi
+        if [[ "$seabios_provider" == source || "$seabios_provider" == github ]]; then
+            seabios_auto=0
+        fi
+        if [[ "$seabios_provider" != source && "$seabios_source_override" == 0 ]]; then
+            if seabios_archive="$( "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/seabios-release.py" \
+                    fetch "$BUILD_DIR/firmware-cache" "${QEMU_DOWNLOAD_DEPENDENCIES:-1}" )"; then
+                seabios_prebuilt=1
+                printf 'SeaBIOS: using verified GitHub ROM bundle %s\n' "$seabios_archive"
+            elif [[ "$seabios_provider" == github ]]; then
+                printf 'error: required GitHub SeaBIOS bundle is unavailable\n' >&2
+                return 1
+            else
+                printf 'SeaBIOS: GitHub bundle unavailable; trying the local source path\n' >&2
+            fi
+        fi
     fi
 
     case "$win9x_bootstrap_mode" in
@@ -134,7 +183,7 @@ whp_prepare_sources()
         fi
     fi
 
-    if [[ "$BUILD_SEABIOS" == 1 && -z "${MAKE_CMD:-}" ]]; then
+    if [[ "$BUILD_SEABIOS" == 1 && "$seabios_prebuilt" == 0 && -z "${MAKE_CMD:-}" ]]; then
         if [[ "$seabios_auto" == 1 ]]; then
             printf '%s\n' 'SeaBIOS auto: GNU Make is unavailable; continuing with the core QEMU build.' >&2
             BUILD_SEABIOS=0
@@ -180,7 +229,7 @@ whp_prepare_sources()
         fi
     fi
 
-    if [[ "$BUILD_SEABIOS" == 1 && -e "$SOURCE_DIR/.git" ]]; then
+    if [[ "$BUILD_SEABIOS" == 1 && "$seabios_prebuilt" == 0 && -e "$SOURCE_DIR/.git" ]]; then
         if ! "${GIT:-git}" --version >/dev/null 2>&1; then
             if [[ "$seabios_auto" == 1 ]]; then
                 printf '%s\n' 'SeaBIOS auto: git is unavailable; continuing without WHP firmware build.' >&2
@@ -293,7 +342,18 @@ whp_prepare_sources()
     fi
 
     SEABIOS_CONFIG_FILE="$BUILD_DIR/.whp-seabios-meson.env"
-    if [[ "$BUILD_SEABIOS" == 1 ]]; then
+    if [[ "$BUILD_SEABIOS" == 1 && "$seabios_prebuilt" == 1 ]]; then
+        local seabios_tmp
+        seabios_tmp="$(mktemp "$SEABIOS_CONFIG_FILE.new.XXXXXX")" || return 1
+        printf 'SEABIOS_PREBUILT_ARCHIVE=%q\n' "$seabios_archive" > "$seabios_tmp" || return 1
+        if ! cmp -s "$seabios_tmp" "$SEABIOS_CONFIG_FILE"; then
+            mv -f "$seabios_tmp" "$SEABIOS_CONFIG_FILE" || return 1
+        else
+            rm -f "$seabios_tmp"
+        fi
+        : > "$seabios_marker"
+    elif [[ "$BUILD_SEABIOS" == 1 ]]; then
+        rm -f "$seabios_marker"
         if ! SOURCE_DIR="$SOURCE_DIR" BUILD_DIR="$BUILD_DIR" \
         SEABIOS_DIR="${SEABIOS_DIR:-$SOURCE_DIR/roms/seabios}" \
         SEABIOS_CROSS_COMPILE="${SEABIOS_CROSS_COMPILE:-}" \
@@ -314,7 +374,14 @@ whp_prepare_sources()
             fi
         fi
     else
-        rm -f "$SEABIOS_CONFIG_FILE"
+        rm -f "$SEABIOS_CONFIG_FILE" "$seabios_marker"
+    fi
+    if [[ -f "$SEABIOS_CONFIG_FILE" ]]; then
+        seabios_new_mode=source
+        [[ ! -f "$seabios_marker" ]] || seabios_new_mode=github
+    fi
+    if [[ "$seabios_new_mode" != "$seabios_old_mode" ]]; then
+        rm -f "$BUILD_DIR/.whp-config"
     fi
 
     export BUILD_OPENBIOS BOOTSTRAP_POWERPC_TOOLCHAIN

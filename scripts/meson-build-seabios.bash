@@ -11,6 +11,12 @@ shift
 # shellcheck disable=SC1090
 source "$config_file"
 
+if [[ -n "${SEABIOS_PREBUILT_ARCHIVE:-}" ]]; then
+    source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+    exec "${PYTHON:-python3}" "$source_dir/scripts/whp-build/seabios-release.py" \
+        stage "$SEABIOS_PREBUILT_ARCHIVE" "$@"
+fi
+
 # Older configuration files remain usable. Export the saved choices
 # before hashing the environment or launching Make.
 export BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"

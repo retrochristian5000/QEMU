@@ -271,6 +271,7 @@ OPTIONS = (
     Option('BUILD_OPENBIOS', 'Firmware', 'Build OpenBIOS', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BOOTSTRAP_POWERPC_TOOLCHAIN', 'Firmware', 'Bootstrap PowerPC toolchain', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('BUILD_SEABIOS', 'Firmware', 'Build SeaBIOS', 'choice', 'auto', ('auto', 'y', 'n')),
+    Option('SEABIOS_PROVIDER', 'Firmware', 'SeaBIOS ROM provider', 'choice', 'auto', ('auto', 'github', 'source')),
     Option('BIOS_IRQ_ASM', 'Firmware',
            'SeaBIOS assembly backend (NASM migrated sources or GAS syntax)',
            'choice', 'gas', ('gas', 'nasm')),

@@ -1,0 +1,77 @@
+name: WHP SeaBIOS downloadable ROMs
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: whp-seabios-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Check for an existing input-keyed release
+        id: release
+        run: |
+          set -eu
+          key="$(python3 scripts/whp-build/seabios-release.py key)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          if gh release view "$key" --json assets,isDraft \
+            --jq 'if .isDraft then false else ([.assets[].name] | index("seabios-roms.zip") != null and index("seabios-source.tar.gz") != null) end' | grep -qx true; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch pinned firmware and install GNU tools
+        if: steps.release.outputs.build == 'true'
+        run: |
+          set -eu
+          git submodule update --init --depth 1 roms/seabios
+          test "$(git -C roms/seabios rev-parse HEAD)" = "$(git rev-parse HEAD:roms/seabios)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential binutils python3 sdcc
+
+      - name: Build and verify firmware
+        if: steps.release.outputs.build == 'true'
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/seabios-build"
+          out="$RUNNER_TEMP/seabios-output"
+          mkdir -p "$out"
+          make -C roms -j2 bios vgabios SEABIOS_CROSS_PREFIX= \
+            "SEABIOS_BUILD_ROOT=$root" "SEABIOS_OUTPUT_DIR=$out"
+          cp "$out/bios-256k.bin" "$out/bios-440bx.bin"
+          make -C roms/seabios/firmware/ct1741 "BUILD_DIR=$root/ct1741" check all
+          cp "$root/ct1741/ct1741.bin" "$out/seabios-ct1741.bin"
+          python3 scripts/tests/test-seabios-release.py
+          python3 scripts/whp-build/seabios-release.py pack "$out" "$RUNNER_TEMP/seabios-roms.zip"
+          python3 scripts/whp-build/seabios-release.py verify "$RUNNER_TEMP/seabios-roms.zip"
+          git -C roms/seabios archive --format=tar.gz --prefix=seabios/ HEAD > "$RUNNER_TEMP/seabios-source.tar.gz"
+
+      - name: Publish ROMs and exact firmware source
+        if: steps.release.outputs.build == 'true'
+        env:
+          RELEASE_KEY: ${{ steps.release.outputs.key }}
+        run: |
+          set -eu
+          pin="$(git rev-parse HEAD:roms/seabios)"
+          printf 'QEMU ROM inputs: %s\nSeaBIOS source: https://github.com/retrochristian5000/X86-Firmware/tree/%s\nGNU GCC/binutils; CT1741 built separately with SDCC.\nThe tagged QEMU source contains the ROM configurations and IDE option ROM source. The attached SeaBIOS source archive includes its license notices.\n' "$GITHUB_SHA" "$pin" > "$RUNNER_TEMP/seabios-notes.txt"
+          gh release create "$RELEASE_KEY" --target "$GITHUB_SHA" \
+            --title "WHP SeaBIOS $RELEASE_KEY" --latest=false \
+            --notes-file "$RUNNER_TEMP/seabios-notes.txt" \
+            "$RUNNER_TEMP/seabios-roms.zip" "$RUNNER_TEMP/seabios-source.tar.gz"
