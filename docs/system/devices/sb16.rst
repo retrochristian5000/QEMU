@@ -207,10 +207,24 @@ clear pending MIDI data.
 
 The UART implements reset (FFh), UART entry (3Fh), FEh acknowledgments,
 active-low status bits, raw receive bytes and a timed transmit holding
-register. The MIDI serial frame is modeled at 31.25 kbaud. Reset ACK is
-pollable; UART entry and inbound data assert the MIDI interrupt.
-Receive capacity is a bounded 256-byte emulation buffer, not a claim
-about the CT1741's physical FIFO depth. No intelligent MPU-401 mode,
+register. The MIDI serial frame is modeled at 31.25 kbaud in both directions:
+one byte takes 320 microseconds on the virtual clock. Incoming raw
+backend bursts are queued in arrival order and become readable one
+frame at a time. Only completed receive bytes assert the MIDI interrupt
+or clear the active-low input-empty status bit. UART entry and reset
+acknowledgments remain local command responses, not serial frames.
+Reading a completed byte acknowledges MIDI when no other byte or
+acknowledgment is ready; it does not acknowledge a PCM interrupt.
+MPU reset and machine reset discard pending receive frames and cancel
+the receive timer. DSP-only reset leaves the separate UART intact.
+Receive capacity is a bounded 256-byte emulation buffer shared by
+pending and completed bytes, not a claim about the physical FIFO depth.
+Host backend flow control applies when the buffer is full; electrical
+overrun behavior and original hardware timing variation are not modeled.
+
+Reference: MIDI 1.0 specification (IEC 63035:2017), hardware interface:
+https://www.iteh.fr/catalog/standards/iec/052f3858-43e7-4455-98fa-fe62ce6f7bb2/iec-63035-2017
+ No intelligent MPU-401 mode,
 host synthesizer, MIDI message interpretation, electrical signaling,
 or separate SB-MIDI DSP mode is provided.
 
