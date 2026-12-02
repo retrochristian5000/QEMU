@@ -568,6 +568,7 @@ static void modem_model_defaults(ModemChardev *modem)
     memset(modem->sreg, 0, sizeof(modem->sreg));
     modem->selected_sreg = 0;
     modem->sreg[0] = 0;
+    modem->sreg[2] = '+';
     modem->sreg[7] = 50;
     modem->sreg[30] = 0;
     modem->sreg[95] = 0;
@@ -2099,11 +2100,15 @@ static int modem_chr_write(Chardev *chr, const uint8_t *buf, int len)
         uint8_t c = buf[i];
 
         if (!modem->command_mode) {
-            if (c == '+') {
+            uint8_t escape = modem->sreg[2];
+
+            if (escape <= 127 && c == escape) {
                 modem->plus_count++;
                 if (modem->plus_count == 3) {
+                    char sequence[] = { escape, escape, escape, 0 };
+
                     modem->plus_count = 0;
-                    modem_log_command_line(modem, "GUEST>", "+++");
+                    modem_log_command_line(modem, "GUEST>", sequence);
                     modem->command_mode = true;
                     modem->dte_rx_paused = false;
                     modem_result(modem, MODEM_RESULT_OK);
@@ -2112,9 +2117,9 @@ static int modem_chr_write(Chardev *chr, const uint8_t *buf, int len)
             }
 
             if (modem->plus_count) {
-                static const uint8_t pluses[] = "++";
+                const uint8_t pending[] = { escape, escape };
 
-                if (!modem_tcp_queue(modem, pluses, modem->plus_count)) {
+                if (!modem_tcp_queue(modem, pending, modem->plus_count)) {
                     goto done;
                 }
                 modem->plus_count = 0;

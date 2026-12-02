@@ -148,6 +148,35 @@ References:
 * https://at-t.manymanuals.de/modems/dataport-pcx-modem/users-guide-22968/51
 * https://www.loescher-online.de/atcom.html
 
+Windows NT RAS modem compatibility
+----------------------------------
+
+Microsoft's Windows NT Server 4.0 Networking Supplement (June 1996),
+appendix C, pp. 333 and 338, includes S2=128 in a sample MODEM.INF
+initialization command. AT&T's DEFINITY AUDIX installation manual,
+585-300-118 (September 1995), p. B-15, explicitly uses S2=128 to lock
+out the escape character on DataPort Express. Rockwell's RC288ACx
+reference describes the conventional S2 default 43 and disabling
+values above 127.
+
+S2 now determines the data-mode escape byte in the common parser.
+Values 0-127 select a byte; 128-255 disable escape recognition.
+Interrupted one- or two-byte candidates are forwarded unchanged to
+the TCP peer. The existing simplified three-byte escape detection
+is retained: guard-time/S12 timing is not emulated. Profile restore
+and factory reset include S2 through the existing S-register array.
+
+Loopback TCP tests use the NT sample initialization, verify payload
+preservation when S2=128, DTR disconnect, custom escape characters,
+and stored/factory settings on both Express profiles. This is not
+a recovered model-specific NT INF or an NT guest validation.
+
+References:
+
+* https://www.bitsavers.org/pdf/microsoft/windows_NT_4.0/69941-0696_Windows_NT_Server_4.0_Networking_Supplement_199606.pdf
+* https://memorial.bellsystem.com/pdf/bsp/585300118_att_definity_audix_install_release_3.2.pdf
+* https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+
 OS/2 modem compatibility
 -------------------------
 

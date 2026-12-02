@@ -1755,6 +1755,90 @@ static void modem_test_expect_peer(QIOChannel *peer, const char *expected)
 }
 
 /*
+ * NT RAS disables the escape character in its sample MODEM.INF.
+ * A TCP peer checks the actual data bytes, not just the S2 readback.
+ */
+static void test_dataport_nt_escape(gconstpointer opaque)
+{
+    char host[] = "127.0.0.1";
+    char port[] = "0";
+    SocketAddress address = {
+        .type = SOCKET_ADDRESS_TYPE_INET,
+        .u.inet = { .host = host, .port = port },
+    };
+    QIOChannelSocket *listener = qio_channel_socket_new();
+    QIOChannel *peer;
+    SocketAddress *bound;
+    Error *err = NULL;
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr;
+    int lines = CHR_TIOCM_DTR | CHR_TIOCM_RTS;
+
+    if (qio_channel_socket_listen_sync(listener, &address, 1, &err) < 0) {
+        g_test_skip(error_get_pretty(err));
+        error_free(err);
+        object_unref(OBJECT(listener));
+        return;
+    }
+    bound = qio_channel_socket_get_local_address(listener, &error_abort);
+    chr = modem_new_with_port("modem-nt-escape", opaque,
+                              bound->u.inet.port);
+    qapi_free_SocketAddress(bound);
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATS2?\r"),
+                             "\r\n043\r\n");
+    assert_response_contains(modem_command(&fe, &out,
+        "AT&F&C1&D2 V1 S0=0 S2=128 S7=55 W0 S95=44\r"),
+        "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATE0&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS2=43\r"),
+                             "\r\nOK\r\n");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "ATS2?\r"),
+                             "\r\n128\r\n");
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    modem_command(&fe, &out, "ATD0\r");
+    modem_test_wait_output(&out, "CONNECT");
+    peer = QIO_CHANNEL(qio_channel_socket_accept(listener, &error_abort));
+    g_assert_true(qio_channel_set_blocking(peer, false, &error_abort));
+    g_assert_cmpstr(modem_command(&fe, &out, "+++AT"), ==, "");
+    modem_test_expect_peer(peer, "+++AT");
+
+    /* With escape disabled, DTR still disconnects the call. */
+    lines = CHR_TIOCM_RTS;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    object_unref(OBJECT(peer));
+    assert_response_contains(modem_command(&fe, &out, "ATS2=42\r"),
+                             "\r\nOK\r\n");
+    lines |= CHR_TIOCM_DTR;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    modem_command(&fe, &out, "ATD0\r");
+    modem_test_wait_output(&out, "CONNECT");
+    peer = QIO_CHANNEL(qio_channel_socket_accept(listener, &error_abort));
+    g_assert_true(qio_channel_set_blocking(peer, false, &error_abort));
+    g_assert_cmpstr(modem_command(&fe, &out, "+++"), ==, "");
+    modem_test_expect_peer(peer, "+++");
+    g_assert_cmpstr(modem_command(&fe, &out, "**"), ==, "");
+    g_assert_cmpstr(modem_command(&fe, &out, "x"), ==, "");
+    modem_test_expect_peer(peer, "**x");
+    g_assert_cmpstr(modem_command(&fe, &out, "*"), ==, "");
+    assert_response_contains(modem_command(&fe, &out, "**"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATH&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS2?\r"),
+                             "\r\n043\r\n");
+    modem_frontend_cleanup(&fe, chr);
+    object_unref(OBJECT(peer));
+    object_unref(OBJECT(listener));
+}
+
+/*
  * Apple's MacPPP documentation gives this initialization string for
  * the related 14.4 kbit/s DataPort. Exercise it on both Express profiles.
  */
@@ -2259,6 +2343,11 @@ int main(int argc, char **argv)
                          test_dataport_family_controls);
     g_test_add_data_func("/modem/paradyne/family-3740",
                          "att-paradyne-3740", test_dataport_family_controls);
+    g_test_add_data_func("/modem/nt/escape-3711",
+                         "att-paradyne-dataport-3711",
+                         test_dataport_nt_escape);
+    g_test_add_data_func("/modem/nt/escape-3740",
+                         "att-paradyne-3740", test_dataport_nt_escape);
     g_test_add_data_func("/modem/paradyne/macppp-3711",
                          "att-paradyne-dataport-3711", test_dataport_macppp_init);
     g_test_add_data_func("/modem/paradyne/macppp-3740",
