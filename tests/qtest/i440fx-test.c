@@ -625,6 +625,84 @@ static void test_pc_bios_entry(gconstpointer opaque)
     unlink(filename);
 }
 
+/*
+ * Test precise real-mode #GP delivery for an out-of-limit far target.
+ * The vector handler records success; the otherwise executable target
+ * records failure. Inspect the original CS:IP on the exception stack.
+ */
+static void test_pc_cs_limit(gconstpointer opaque)
+{
+    unsigned kind = GPOINTER_TO_UINT(opaque);
+    static const uint8_t reset_code[] = { 0xea, 0x00, 0xe0, 0x00, 0xf0 };
+    static const uint8_t prologue[] = { 0xfa, 0xbc, 0x00, 0x70 };
+    static const uint8_t jumps[][10] = {
+        { 0x66, 0xea, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00 },
+        { 0x66, 0x9a, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00 },
+        /* push dword selector; push dword offset; retfd appended below */
+        { 0x66, 0x6a, 0x00, 0x66, 0x68, 0x00, 0x00, 0x01, 0x00 },
+    };
+    static const uint8_t handler[] = {
+        0xc6, 0x06, 0x03, 0x05, 0x47, 0xfa, 0xf4, 0xeb, 0xfd,
+    };
+    static const uint8_t bad_target[] = {
+        0xc6, 0x06, 0x03, 0x05, 0x42, 0xfa, 0xf4, 0xeb, 0xfd,
+    };
+    const size_t size = 256 * 1024;
+    g_autofree uint8_t *image = g_malloc(size);
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    GError *error = NULL;
+    QTestState *qts;
+    unsigned offset = size - 0x2000;
+    unsigned fault_ip = 0xe004;
+    unsigned frame_sp = 0x6ffa;
+    int fd;
+    int64_t deadline;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("CS limit execution requires TCG");
+        return;
+    }
+    memset(image, 0xff, size);
+    memcpy(image + size - 16, reset_code, sizeof(reset_code));
+    memcpy(image + offset, prologue, sizeof(prologue));
+    if (kind == 2) {
+        memcpy(image + offset + 4, jumps[kind], 9);
+        image[offset + 13] = 0x66;
+        image[offset + 14] = 0xcb;
+        fault_ip += 9;
+        frame_sp -= 8;
+    } else {
+        memcpy(image + offset + 4, jumps[kind], 8);
+    }
+    fd = g_file_open_tmp("qtest-pc-cs-limit-XXXXXX", &filename, &error);
+    g_assert_no_error(error);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_file_set_contents(filename, (const char *)image, size, &error);
+    g_assert_no_error(error);
+    quoted = g_shell_quote(filename);
+    qts = qtest_initf("-M pc,hpet=off -cpu pentium -smp 1 -nodefaults "
+                      "-accel tcg -S -bios %s", quoted);
+
+    qtest_writel(qts, 13 * 4, 0x00000800); /* #GP real-mode vector */
+    qtest_memwrite(qts, 0x800, handler, sizeof(handler));
+    qtest_memwrite(qts, 0x10000, bad_target, sizeof(bad_target));
+    qtest_writeb(qts, 0x503, 0);
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+    deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+    while (g_get_monotonic_time() < deadline &&
+           !qtest_readb(qts, 0x503)) {
+        g_usleep(1000);
+    }
+    qtest_qmp_assert_success(qts, "{'execute':'stop'}");
+    g_assert_cmphex(qtest_readb(qts, 0x503), ==, 'G');
+    g_assert_cmphex(qtest_readw(qts, frame_sp), ==, fault_ip);
+    g_assert_cmphex(qtest_readw(qts, frame_sp + 2), ==, 0xf000);
+    qtest_quit(qts);
+    unlink(filename);
+}
+
 static void add_firmware_test(const char *testpath,
                               void (*setup_fixture)(FirmwareTestFixture *f,
                                                     gconstpointer test_data))
@@ -2604,6 +2682,12 @@ int main(int argc, char **argv)
                         GUINT_TO_POINTER(2), test_pc_bios_entry);
     qtest_add_data_func("i440fx/firmware/entry-protected-pflash",
                         GUINT_TO_POINTER(3), test_pc_bios_entry);
+    qtest_add_data_func("i440fx/firmware/cs-limit-jmp",
+                        GUINT_TO_POINTER(0), test_pc_cs_limit);
+    qtest_add_data_func("i440fx/firmware/cs-limit-call",
+                        GUINT_TO_POINTER(1), test_pc_cs_limit);
+    qtest_add_data_func("i440fx/firmware/cs-limit-retf",
+                        GUINT_TO_POINTER(2), test_pc_cs_limit);
     add_firmware_test("i440fx/firmware/bios", request_bios);
     add_firmware_test("i440fx/firmware/pflash", request_pflash);
     for (size_t i = 0; i < ARRAY_SIZE(sst_tests); i++) {

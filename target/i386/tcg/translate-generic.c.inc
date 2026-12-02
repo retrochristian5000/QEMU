@@ -1775,6 +1775,26 @@ static void gen_movl_seg(DisasContext *s, X86Seg seg_reg, TCGv src, bool inhibit
     }
 }
 
+/*
+ * Real-mode far transfers retain the cached CS limit. Validate the
+ * offset before changing CS:EIP or committing a return stack update.
+ * Do not use a constant 64 KiB limit: firmware can retain a larger
+ * protected-mode segment cache after clearing CR0.PE.
+ */
+static void gen_check_real_cs_limit(DisasContext *s, TCGv offset)
+{
+    TCGv limit = tcg_temp_new();
+    TCGLabel *valid = gen_new_label();
+
+    gen_update_cc_op(s);
+    gen_update_eip_cur(s);
+    tcg_gen_ld32u_tl(limit, tcg_env,
+                     offsetof(CPUX86State, segs[R_CS].limit));
+    tcg_gen_brcond_tl(TCG_COND_LEU, offset, limit, valid);
+    gen_helper_raise_exception(tcg_env, tcg_constant_i32(EXCP0D_GPF));
+    gen_set_label(valid);
+}
+
 static void gen_far_call(DisasContext *s)
 {
     TCGv_i32 new_cs = tcg_temp_new_i32();
@@ -1801,6 +1821,7 @@ static void gen_far_jmp(DisasContext *s)
         gen_helper_ljmp_protected(tcg_env, new_cs, s->T0,
                                   eip_next_tl(s));
     } else {
+        gen_check_real_cs_limit(s, s->T0);
         gen_op_movl_seg_real(s, R_CS, s->T1);
         gen_op_jmp_v(s, s->T0);
     }

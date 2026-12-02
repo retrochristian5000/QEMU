@@ -3681,7 +3681,8 @@ static void gen_RETF(DisasContext *s, X86DecodedInsn *decode)
          */
         gen_lea_ss_ofs(s, s->A0, cpu_regs[R_ESP], 1 << s->dflag);
         gen_op_ld_v(s, s->dflag, s->T1, s->A0);
-        /* Commit the return address only after both stack reads. */
+        /* Fault before committing either CS:EIP or SP. */
+        gen_check_real_cs_limit(s, s->T0);
         gen_op_jmp_v(s, s->T0);
         gen_op_movl_seg_real(s, R_CS, s->T1);
         /* add stack offset */

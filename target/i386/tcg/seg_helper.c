@@ -1775,6 +1775,12 @@ void helper_lcall_real(CPUX86State *env, uint32_t new_cs, uint32_t new_eip,
 {
     StackAccess sa;
 
+#ifndef TARGET_X86_16BIT
+    /* Match the real-mode IRET limit check, before pushing a frame. */
+    if (new_eip > env->segs[R_CS].limit) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    }
+#endif
     sa.env = env;
     sa.ra = GETPC();
     sa.sp = env->regs[R_ESP];
