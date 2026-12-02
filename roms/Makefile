@@ -47,7 +47,7 @@ riscv64_cross_prefix := $(call find-cross-prefix,riscv64)
 # on PATH. Keep explicit prefixes (including an empty native prefix).
 seabios_tools := gcc cpp as ld objcopy objdump strip
 seabios_complete_prefix = $(if $(shell for tool in $(seabios_tools); do \
-    tool_path=$(command -v "$(1)$tool") && test -x "$tool_path" || exit 1; \
+    tool_path=$$(command -v "$(1)$$tool") && test -x "$$tool_path" || exit 1; \
     done; printf yes),$(1))
 ifeq ($(origin SEABIOS_CROSS_PREFIX),undefined)
 SEABIOS_CROSS_PREFIX := $(or $(firstword $(foreach cc,$(wildcard $(addsuffix /i386-none-elf-gcc,$(path))),$(call seabios_complete_prefix,$(patsubst %gcc,%,$(cc))))),$(x86_64_cross_prefix))
