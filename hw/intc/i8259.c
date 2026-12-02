@@ -294,7 +294,15 @@ static void pic_ioport_write(void *opaque, hwaddr addr64,
                 break;
             case 1: /* end of interrupt */
             case 5:
-                priority = get_priority(s, s->isr);
+                /* Intel 231468-003, p. 15: masked ISR bits are
+                 * excluded from non-specific EOI in Special Mask Mode. */
+                if (s->special_mask &&
+                    object_get_class(OBJECT(s)) ==
+                    object_class_by_name(TYPE_I8259A)) {
+                    priority = get_priority(s, s->isr & ~s->imr);
+                } else {
+                    priority = get_priority(s, s->isr);
+                }
                 if (priority != 8) {
                     irq = (priority + s->priority_add) & 7;
                     s->isr &= ~(1 << irq);
