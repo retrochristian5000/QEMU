@@ -94,7 +94,7 @@ whp_python_homebrew_prepare()
     if [ "${PKG_CONFIG_PATH_FOR_BUILD+x}${PKG_CONFIG_LIBDIR_FOR_BUILD+x}${PKG_CONFIG_SYSROOT_DIR_FOR_BUILD+x}${PKG_CONFIG_PATH+x}${PKG_CONFIG_LIBDIR+x}${PKG_CONFIG_SYSROOT_DIR+x}" != '' ]; then
         return 0
     fi
-    if [ "$python_readline" = readline ] &&
+    if [ "${python_readline:-default}" = readline ] &&
        [ "${LIBREADLINE_CFLAGS+x}${LIBREADLINE_LIBS+x}" = '' ]; then
         if python_brew_readline=$(whp_python_brew_readline); then
             LIBREADLINE_CFLAGS="-I$python_brew_readline/include"
