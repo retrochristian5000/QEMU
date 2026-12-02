@@ -1465,11 +1465,20 @@ static void test_i440fx_dramc(gconstpointer opaque)
     unsigned hfs = fast_bus ? 2 : 1;
 
     g_assert_nonnull(dev);
-    g_assert_cmphex(qpci_config_readb(dev, 0x51) & 3, ==, hfs);
-    qpci_config_writeb(dev, 0x51, 0);
-    g_assert_cmphex(qpci_config_readb(dev, 0x51) & 3, ==, hfs);
+    /* PC8 selects the two upper RAS pins; A7# selects IOQD=1.
+     * Neither strap nor the HFS strap is software writable. */
+    g_assert_cmphex(qpci_config_readw(dev, 0x50) & 0x7f8f, ==,
+                    ((0x40 | hfs) << 8) | 4);
+    qpci_config_writew(dev, 0x50, 0);
+    g_assert_cmphex(qpci_config_readw(dev, 0x50), ==,
+                    ((0x40 | hfs) << 8) | 4);
     qpci_config_writew(dev, 0x50, 0xffff);
-    g_assert_cmphex(qpci_config_readb(dev, 0x51) & 3, ==, hfs);
+    g_assert_cmphex(qpci_config_readw(dev, 0x50), ==,
+                    ((0xc0 | hfs) << 8) | 0x74);
+    qpci_config_writeb(dev, 0x50, 0);
+    qpci_config_writeb(dev, 0x51, 0);
+    g_assert_cmphex(qpci_config_readw(dev, 0x50), ==,
+                    ((0x40 | hfs) << 8) | 4);
 
     /* Exercise every rate and control combination, including reserved
      * encodings whose readback is retained but whose timing is undefined. */
@@ -1483,7 +1492,8 @@ static void test_i440fx_dramc(gconstpointer opaque)
     g_assert_cmphex(qpci_config_readb(dev, 0x56), ==, 0);
     qtest_system_reset(qts);
     g_assert_cmphex(qpci_config_readb(dev, 0x57), ==, 1);
-    g_assert_cmphex(qpci_config_readb(dev, 0x51) & 3, ==, hfs);
+    g_assert_cmphex(qpci_config_readw(dev, 0x50) & 0x7f8f, ==,
+                    ((0x40 | hfs) << 8) | 4);
     g_free(dev);
     qpci_free_pc(bus);
     qtest_quit(qts);

@@ -67,8 +67,12 @@ struct I440FXState {
     char *pci_type;
 };
 
+#define I440FX_PMCCFG_LO 0x50
 #define I440FX_PMCCFG_HI 0x51
-#define I440FX_HFS_MASK 0x03
+#define I440FX_PMCCFG_ELME 0x40 /* PC8: RAS6#/RAS7# enabled */
+#define I440FX_PMCCFG_IOQD 0x04 /* A7# high: four-entry queue */
+#define I440FX_PMCCFG_LO_RW 0x70
+#define I440FX_PMCCFG_HI_RW 0x80
 #define I440FX_HFS_60   0x01
 #define I440FX_HFS_66   0x02
 #define I440FX_DBC      0x53
@@ -195,16 +199,25 @@ static bool i440fx_dram_layout(uint64_t ram, uint8_t *drb, uint16_t *drt)
     return ram == 0;
 }
 
-/* PMCCFG.HFS reflects board straps, not writable software state.
- * Intel 290549-001, sections 2.1.9, 3.2.11 and 3.2.16.
- * Keep the rest of PMCCFG separate from the refresh policy.
+/*
+ * Intel 290549-001, sections 2.1.8 and 3.2.11.
+ * PC8 is strapped high on this eight-row virtual board, so the
+ * multiplexed outputs select RAS6#/RAS7#, not MAB[1:0].
+ * A7# is electrically high at reset (IOQD=1); PC[3:2] selects HFS.
+ * These are board constants, not guest-controlled pins. IOQD describes
+ * the selected strap, not an implementation of bus queue timing.
+ * Preserve software-controlled bits and clear reserved bits.
  */
-static void i440fx_dram_host_frequency(PCIDevice *dev)
+static void i440fx_apply_board_straps(PCIDevice *dev)
 {
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
 
+    dev->config[I440FX_PMCCFG_LO] =
+        (dev->config[I440FX_PMCCFG_LO] & I440FX_PMCCFG_LO_RW) |
+        I440FX_PMCCFG_IOQD;
     dev->config[I440FX_PMCCFG_HI] =
-        (dev->config[I440FX_PMCCFG_HI] & ~I440FX_HFS_MASK) |
+        (dev->config[I440FX_PMCCFG_HI] & I440FX_PMCCFG_HI_RW) |
+        I440FX_PMCCFG_ELME |
         (s->host_bus_66mhz ? I440FX_HFS_66 : I440FX_HFS_60);
 }
 
@@ -232,7 +245,7 @@ static void i440fx_reset_dram_config(PCIDevice *dev)
     uint8_t drb[I440FX_DRB_COUNT];
     uint16_t drt;
 
-    i440fx_dram_host_frequency(dev);
+    i440fx_apply_board_straps(dev);
     dev->config[I440FX_DRAMC] = I440FX_DRAMC_DRR_NORMAL;
     dev->config[I440FX_DRAMT] = 0x10;
     if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size, drb, &drt)) {
@@ -407,7 +420,8 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
         s->skip_legacy_coreboot_ram_size = true;
         dev->wmask[I440FX_DRT] = 0xff;
         dev->wmask[I440FX_DRT + 1] = 0xff;
-        dev->wmask[I440FX_PMCCFG_HI] &= ~I440FX_HFS_MASK;
+        dev->wmask[I440FX_PMCCFG_LO] = I440FX_PMCCFG_LO_RW;
+        dev->wmask[I440FX_PMCCFG_HI] = I440FX_PMCCFG_HI_RW;
         dev->wmask[I440FX_DRAMC] = I440FX_DRAMC_MASK;
         dev->wmask[I440FX_DRAMT] = 0x7f;
         if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
@@ -512,7 +526,7 @@ static int i440fx_post_load(void *opaque, int version_id)
         dev->config[I440FX_ERRCMD] &= I440FX_ERRCMD_MASK;
     }
     if (i440fx_strict_dram_config(d)) {
-        i440fx_dram_host_frequency(dev);
+        i440fx_apply_board_straps(dev);
         dev->config[I440FX_DRAMC] &= I440FX_DRAMC_MASK;
         dev->config[I440FX_DRAMT] &= 0x7f;
     }
