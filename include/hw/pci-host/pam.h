@@ -97,6 +97,11 @@ void init_pam_write_only(PAMMemoryRegion *mem, Object *owner,
                          MemoryRegion *ram, MemoryRegion *system,
                          MemoryRegion *pci, uint32_t start, uint32_t size,
                          AddressSpace *ram_as, AddressSpace *pci_as);
+void init_pam_split(PAMMemoryRegion *mem, Object *owner,
+                    MemoryRegion *ram, MemoryRegion *system,
+                    MemoryRegion *pci, uint32_t start, uint32_t size,
+                    AddressSpace *ram_as, AddressSpace *pci_as,
+                    bool forward_reads, bool forward_writes);
 void pam_update(PAMMemoryRegion *mem, int idx, uint8_t val);
 
 #endif /* QEMU_PAM_H */
