@@ -755,6 +755,12 @@ future A18 or M4 changes. This is provisional and is **not** evidence of
 matching pipeline latencies, cache sizes, or availability of every optional
 Armv9.2-A extension.
 
+The A18 Pro cache-cost estimate is 128 bytes, based on published descriptions
+of its L2 cache topology. The profile audit reports Darwin ``hw.cachelinesize``
+on A18 Pro and flags contradictions. This estimate does not modify the guest
+cache model, page size, instruction availability or the provisional pipeline
+schedule. Native measurements are still needed for performance comparisons.
+
 Native QEMU tuning recognizes both arm64 and arm64e host architecture
 spellings. When the selected compiler reports ``apple-a18-pro``, it tests
 ``-mtune=apple-a18-pro`` under the selected ABI, SDK and deployment target.

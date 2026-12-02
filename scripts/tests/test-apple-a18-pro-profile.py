@@ -14,6 +14,8 @@ PROFILE = ROOT / "toolchains/llvm-project/llvm/lib/Target/AArch64/AArch64Process
 HOST = ROOT / "toolchains/llvm-project/llvm/lib/TargetParser/Host.cpp"
 SCHED = ROOT / "toolchains/llvm-project/llvm/lib/Target/AArch64/AArch64SchedAppleA18Pro.td"
 TARGET = ROOT / "toolchains/llvm-project/llvm/lib/Target/AArch64/AArch64.td"
+SUBTARGET = PROFILE.with_name("AArch64Subtarget.cpp")
+A18_PRO_CACHE_LINE = 128
 A18_PRO_FAMILY = 0x75D4ACB9
 
 # LLVM's feature names mapped to the Darwin sysctls already used by Host.cpp.
@@ -84,6 +86,10 @@ def source_profile():
                r'\s*return\s+"apple-a18-pro";')
     if not re.search(mapping, host):
         raise ValueError("A18 Pro Darwin CPU family mapping changed")
+    subtarget = SUBTARGET.read_text(encoding="utf-8")
+    if not re.search(r"case AppleA18Pro:\s*(?:(?!case ).)*?"
+                     r"CacheLineSize\s*=\s*128\s*;", subtarget, re.S):
+        raise ValueError("A18 Pro cache-cost estimate missing")
     return features
 
 
@@ -98,12 +104,20 @@ def main():
         "profile_features": sorted(features) if features is not None else None,
         "host_family": None,
         "host_isa_features": {},
+        "host_cache_line_bytes": None,
+        "profile_cache_line_bytes": A18_PRO_CACHE_LINE,
+        "cache_line_mismatch": False,
         "contradictions": [],
     }
     if sys.platform == "darwin" and platform.machine() in ("arm64", "arm64e", "aarch64"):
         family = sysctl("hw.cpufamily")
         report["host_family"] = f"0x{family:08x}" if family is not None else None
         if family == A18_PRO_FAMILY:
+            line = sysctl("hw.cachelinesize")
+            report["host_cache_line_bytes"] = line
+            report["cache_line_mismatch"] = (
+                line is not None and line != A18_PRO_CACHE_LINE
+            )
             for feature, key in CHECKS.items():
                 value = sysctl(key)
                 report["host_isa_features"][feature] = value
@@ -112,6 +126,8 @@ def main():
     print(json.dumps(report, indent=2))
     if report["contradictions"]:
         parser.exit(1, "A18 Pro profile contradicts disabled Darwin ISA features\n")
+    if report["cache_line_mismatch"]:
+        parser.exit(1, "A18 Pro cache-cost estimate differs from Darwin hw.cachelinesize\n")
 
 
 if __name__ == "__main__":
