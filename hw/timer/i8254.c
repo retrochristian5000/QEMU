@@ -180,8 +180,14 @@ static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
 static inline void pit_load_count(PITCommonState *pit, PITChannelState *s,
                                   int val)
 {
-    if (val == 0)
+    PITState *ps = PIT(pit);
+
+    /* Undefined decimal digits retain legacy binary behavior. */
+    s->bcd_active = ps->strict_programming && !ps->is_8253 &&
+                    s->bcd && pit_bcd_decode(val);
+    if (val == 0) {
         val = 0x10000;
+    }
     s->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->count = val;
     s->gate_paused = pit_level_gate(pit, s) && !s->gate;
@@ -225,7 +231,7 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
                     }
                     if (!(val & 0x10) && !s->status_latched) {
                         /* status latch */
-                        /* BCD counting and deferred reloads remain TODO. */
+                        /* Deferred reloads remain TODO. */
                         s->status =
                             (pit_get_programmed_out(pit, s,
                                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) << 7) |
