@@ -234,8 +234,11 @@ for host-side source generation. The POSIX seed accepts
 actual Texinfo-to-Info conversion before printing ``--print-seed`` or
 forwarding commands. An invalid explicit choice fails without falling back.
 ``WHP_AUTOMAKE_MAKEINFO_SEED`` is an Automake-only override forwarded to
-the generic seed by ``ensure-automake.py``. No managed Texinfo source
-bootstrap is introduced; the seed only admits an existing build-machine tool.
+the generic seed by ``ensure-automake.py`` only when ``WHP_AUTOMAKE_DOCS=1``.
+The managed Automake installation is tool-only by default; it does not probe
+makeinfo or generate Info manuals, man pages, or the amhello example archive.
+No managed Texinfo source bootstrap is introduced; the seed only admits an
+existing build-machine tool.
 
 Separate three installation roles instead of expanding the final QEMU
 prefix implicitly:
@@ -689,16 +692,15 @@ by the WHP account.
      - ``automake``
      - yes
      - Managed Automake/aclocal fallback. Its Git bootstrap consumes the
-       validated seed sed plus Perl, Autoconf/autom4te, seed GNU Make,
-       and GNU Texinfo ``makeinfo`` for ``doc/local.mk``'s
-       ``info_TEXINFOS``. Other tools such as TeX, yacc, and lex
-       serve optional test paths and are not promoted to mandatory
-       bootstrap dependencies. Automake bundles its own Help2man script.
-       ``ensure-automake.py`` calls ``seeds/makeinfo.sh`` for GNU
-       identity and real Texinfo-conversion validation before source
-       reconciliation, then freezes its pathname in ``MAKEINFO`` and records
-       its identity in the managed marker. The seed owns provider checks,
-       avoiding duplicate Python implementation-specific probing.
+       validated seed sed plus Perl, Autoconf/autom4te, and seed GNU Make.
+       By default it excludes Automake's own Info, man pages and amhello
+       distribution example while preserving auxiliary files and macro data.
+       ``WHP_AUTOMAKE_DOCS=1`` enables documentation, at which point
+       ``ensure-automake.py`` validates GNU Texinfo via ``seeds/makeinfo.sh``
+       before source reconciliation and records the provider in the marker.
+       The example package can then require gzip and other distribution tools.
+       TeX, yacc, and lex remain optional test-path tools. Automake bundles
+       its own Help2man script.
    * - ``toolchains/autoconf``
      - ``autoconf``
      - yes
@@ -3341,7 +3343,7 @@ one tool a dependency of another. The current QEMU ``master`` build follows::
       |
       +--> independent GNU Autoconf/autom4te seed
       |       +--> managed Automake/aclocal [Perl, GNU M4, seed sed,
-      |              seed GNU Make, GNU Texinfo makeinfo, C/SDK]
+      |              seed GNU Make, C/SDK; makeinfo if docs enabled]
       |                 |
       |                 +--> optional managed Gawk (phase order only)
       |                 |
@@ -3388,9 +3390,9 @@ The prerequisite roles are:
   ``seeds/autom4te.sh`` must resolve a coherent *external* GNU Autoconf
   pair. Automake self-hosts its own executables; it still invokes that
   independent pair, native Perl, GNU M4 (``seeds/gnum4.sh``), seed GNU Make,
-  seed sed, and GNU Texinfo ``seeds/makeinfo.sh``. ``makeinfo`` is needed
-  by the selected **Automake** build's Info target; it is *not* a direct
-  requirement of QEMU's documentation-free managed Autoconf install.
+  and seed sed. GNU Texinfo ``seeds/makeinfo.sh`` is required only when
+  ``WHP_AUTOMAKE_DOCS=1`` selects the Automake documentation targets; it is
+  not a root requirement of either tool-only managed Autotools installation.
 * **Direct managed Autoconf gate:** ``scripts/ensure-autoconf.py`` resolves
   the selected ``automake``/``aclocal`` pair, GNU M4, Perl, seed GNU
   Make, sed, AWK, grep, a native C compiler and the selected SDK. Source
