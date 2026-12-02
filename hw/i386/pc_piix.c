@@ -640,6 +640,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_I440FX_PCI_DEVICE, "strict-smram", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-pam-write-only", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-fixed-dram-hole", "on" },
+    { TYPE_I440FX_PCI_DEVICE, "strict-dram-config", "on" },
     { TYPE_I440FX_PCI_HOST_BRIDGE, "strict-confadd", "on" },
 };
 
