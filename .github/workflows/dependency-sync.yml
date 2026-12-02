@@ -37,3 +37,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check mirrored dependency pins
         run: python3 scripts/ci/check-dependency-sync.py
+      - name: Install QEMU Python tooling offline
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qemu-offline-venv"
+          "$RUNNER_TEMP/qemu-offline-venv/bin/python" -m pip uninstall -y setuptools wheel
+          "$RUNNER_TEMP/qemu-offline-venv/bin/python" -B python/scripts/mkvenv.py ensuregroup --dir "$PWD/python/wheels" pythondeps.toml tooling
+          "$RUNNER_TEMP/qemu-offline-venv/bin/python" -m pip check
