@@ -24,6 +24,8 @@
 
 #include "qemu/osdep.h"
 #include "hw/isa/isa.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/audio/model.h"
 #include "qemu/audio.h"
 #include "qemu/module.h"
@@ -57,9 +59,52 @@ struct PCSpkState {
     uint32_t phase;
     uint8_t data_on;
     uint8_t dummy_refresh_clock;
+    bool nmi_control;
+    uint8_t nmi_disable;
+    uint8_t nmi_status;
+    bool nmi_masked;
+    bool nmi_level;
+    qemu_irq nmi_out;
 };
 
 static const char *s_spk = "pcspk";
+
+/* PIIX/PIIX3, Intel 290550-001, section 2.5.5. */
+#define NMISC_DISABLE 0x0c
+#define NMISC_STATUS  0xc0
+
+static void pcspk_nmi_update(PCSpkState *s)
+{
+    bool level = !s->nmi_masked && !!s->nmi_status;
+
+    if (level != s->nmi_level) {
+        s->nmi_level = level;
+        qemu_set_irq(s->nmi_out, level);
+    }
+}
+
+static void pcspk_nmi_source(void *opaque, int n, int level)
+{
+    PCSpkState *s = opaque;
+    /* GPIO indices 0 and 1 represent asserted SERR# and IOCHK#. */
+    unsigned disable = n == 0 ? 0x04 : 0x08;
+    unsigned status = n == 0 ? 0x80 : 0x40;
+
+    if (s->nmi_control && level && !(s->nmi_disable & disable)) {
+        s->nmi_status |= status;
+        pcspk_nmi_update(s);
+    }
+}
+
+static void pcspk_nmi_mask(void *opaque, int n, int level)
+{
+    PCSpkState *s = opaque;
+
+    if (s->nmi_control) {
+        s->nmi_masked = !!level;
+        pcspk_nmi_update(s);
+    }
+}
 
 static void pcspk_callback(void *opaque, int free)
 {
@@ -137,6 +182,9 @@ static uint64_t pcspk_io_read(void *opaque, hwaddr addr,
     val = ch.gate | (s->data_on << 1) |
        pcspk_refresh_bit(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) |
        (ch.out << 5);
+    if (s->nmi_control) {
+        val |= s->nmi_disable | s->nmi_status;
+    }
 
     trace_pcspk_io_read(s->iobase, val);
 
@@ -153,6 +201,16 @@ static void pcspk_io_write(void *opaque, hwaddr addr, uint64_t val,
     pit_get_channel_info(s->pit, 2, &ch);
     trace_pcspk_io_write(s->iobase, val);
 
+    if (s->nmi_control) {
+        s->nmi_disable = val & NMISC_DISABLE;
+        if (s->nmi_disable & 4) {
+            s->nmi_status &= ~0x80;
+        }
+        if (s->nmi_disable & 8) {
+            s->nmi_status &= ~0x40;
+        }
+        pcspk_nmi_update(s);
+    }
     s->data_on = (val >> 1) & 1;
     pit_set_gate(s->pit, 2, gate);
     if (gate && !ch.gate) {
@@ -177,6 +235,10 @@ static void pcspk_initfn(Object *obj)
     PCSpkState *s = PC_SPEAKER(obj);
 
     memory_region_init_io(&s->ioport, OBJECT(s), &pcspk_io_ops, s, "pcspk", 1);
+    qdev_init_gpio_in_named(DEVICE(obj), pcspk_nmi_source, "nmi-source", 2);
+    qdev_init_gpio_in_named(DEVICE(obj), pcspk_nmi_mask, "nmi-mask", 1);
+    qdev_init_gpio_out_named(DEVICE(obj), &s->nmi_out, "nmi", 1);
+    s->nmi_masked = true;
 }
 
 static void pcspk_realizefn(DeviceState *dev, Error **errp)
@@ -203,12 +265,62 @@ static void pcspk_reset(DeviceState *dev)
 
     s->data_on = 0;
     s->dummy_refresh_clock = 0;
+    s->nmi_disable = 0;
+    s->nmi_status = 0;
+    s->nmi_masked = true;
+    pcspk_nmi_update(s);
     s->pit_count = 0;
     s->phase = 0;
     if (s->voice) {
         audio_be_set_active_out(s->audio_be, s->voice, false);
     }
 }
+
+static int pcspk_pre_load(void *opaque)
+{
+    PCSpkState *s = opaque;
+
+    s->nmi_disable = 0;
+    s->nmi_status = 0;
+    s->nmi_masked = true;
+    s->nmi_level = false;
+    return 0;
+}
+
+static bool pcspk_nmi_needed(void *opaque)
+{
+    return PC_SPEAKER(opaque)->nmi_control;
+}
+
+static int pcspk_nmi_post_load(void *opaque, int version_id)
+{
+    PCSpkState *s = opaque;
+
+    if (!s->nmi_control || (s->nmi_disable & ~NMISC_DISABLE) ||
+        (s->nmi_status & ~NMISC_STATUS) ||
+        ((s->nmi_disable & 4) && (s->nmi_status & 0x80)) ||
+        ((s->nmi_disable & 8) && (s->nmi_status & 0x40))) {
+        return -EINVAL;
+    }
+
+    /* CPU interrupt state is migrated separately; do not inject an edge. */
+    s->nmi_level = !s->nmi_masked && !!s->nmi_status;
+    return 0;
+}
+
+static const VMStateDescription vmstate_pcspk_nmi = {
+    .name = "pcspk/nmi-control",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pcspk_nmi_needed,
+    .post_load = pcspk_nmi_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT8(nmi_disable, PCSpkState),
+        VMSTATE_UINT8(nmi_status, PCSpkState),
+        VMSTATE_BOOL(nmi_masked, PCSpkState),
+        VMSTATE_END_OF_LIST()
+    }
+};
 
 static int pcspk_post_load(void *opaque, int version_id)
 {
@@ -230,17 +342,23 @@ static const VMStateDescription vmstate_spk = {
     .name = "pcspk",
     .version_id = 1,
     .minimum_version_id = 1,
+    .pre_load = pcspk_pre_load,
     .post_load = pcspk_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(data_on, PCSpkState),
         VMSTATE_UINT8(dummy_refresh_clock, PCSpkState),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_pcspk_nmi,
+        NULL
     }
 };
 
 static const Property pcspk_properties[] = {
     DEFINE_AUDIO_PROPERTIES(PCSpkState, audio_be),
     DEFINE_PROP_UINT32("iobase", PCSpkState, iobase,  0x61),
+    DEFINE_PROP_BOOL("nmi-control", PCSpkState, nmi_control, false),
     DEFINE_PROP_LINK("pit", PCSpkState, pit, TYPE_PIT_COMMON, PITCommonState *),
 };
 
