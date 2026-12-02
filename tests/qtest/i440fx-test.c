@@ -423,6 +423,82 @@ static void test_i440fx_firmware(FirmwareTestFixture *fixture,
  * vector. A far jump must reload CS and reach the low BIOS alias, not the
  * corresponding high address. The two stores distinguish the stages.
  */
+static void test_pc_bios_decode(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    const size_t size = 256 * 1024;
+    g_autofree char *filename = create_blob_file(size);
+    g_autofree char *quoted = g_shell_quote(filename);
+    QTestState *qts = qtest_initf("-M %s -nodefaults -bios %s",
+                                strict ? "pc" : "generic-pc", quoted);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *host = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    QPCIDevice *piix = qpci_device_find(bus, QPCI_DEVFN(1, 0));
+    const uint64_t upper = 0xffff0000ULL + 0x5a;
+    const uint64_t lower = 0xfffe0000ULL + 0x5a;
+    const uint64_t ext = 0xfffc0000ULL + 0x5a;
+    const uint32_t low_legacy = 0xe005a;
+    const uint8_t upper_byte = firmware_pattern(size - 0x10000 + 0x5a);
+    const uint8_t lower_byte = firmware_pattern(size - 0x20000 + 0x5a);
+    const uint8_t ext_byte = firmware_pattern(0x5a);
+
+    unlink(filename);
+    g_assert_nonnull(host);
+    g_assert_nonnull(piix);
+    g_assert_cmphex(qpci_config_readb(piix, 0x4e), ==,
+                    strict ? 0xc3 : 0x03);
+    g_assert_cmphex(qtest_readb(qts, upper), ==, upper_byte);
+    g_assert_cmphex(qtest_readb(qts, 0xf005a), ==, upper_byte);
+    g_assert_cmphex(qtest_readb(qts, lower), ==, lower_byte);
+    g_assert_cmphex(qtest_readb(qts, low_legacy), ==, lower_byte);
+    g_assert_cmphex(qtest_readb(qts, ext), ==, ext_byte);
+
+    qpci_config_writeb(piix, 0x4e, 0x03);
+    g_assert_cmphex(qtest_readb(qts, upper), ==, upper_byte);
+    g_assert_cmphex(qtest_readb(qts, 0xf005a), ==, upper_byte);
+    if (strict) {
+        g_assert_cmphex(qtest_readb(qts, lower), !=, lower_byte);
+        g_assert_cmphex(qtest_readb(qts, low_legacy), !=, lower_byte);
+        g_assert_cmphex(qtest_readb(qts, ext), !=, ext_byte);
+    } else {
+        g_assert_cmphex(qtest_readb(qts, lower), ==, lower_byte);
+        g_assert_cmphex(qtest_readb(qts, low_legacy), ==, lower_byte);
+        g_assert_cmphex(qtest_readb(qts, ext), ==, ext_byte);
+    }
+
+    /* PAM5 low nibble controls E0000-E3FFF independently of BIOSCS#. */
+    pam_set(host, 10, PAM_RE | PAM_WE);
+    qtest_writeb(qts, low_legacy, 0x96);
+    g_assert_cmphex(qtest_readb(qts, low_legacy), ==, 0x96);
+
+    qpci_config_writew(piix, 0x4e, 0x0043);
+    g_assert_cmphex(qtest_readb(qts, lower), ==, lower_byte);
+    g_assert_cmphex(qtest_readb(qts, low_legacy), ==, 0x96);
+    if (strict) {
+        g_assert_cmphex(qtest_readb(qts, ext), !=, ext_byte);
+    }
+    pam_set(host, 10, 0);
+    g_assert_cmphex(qtest_readb(qts, low_legacy), ==, lower_byte);
+
+    qpci_config_writeb(piix, 0x4e, 0x83);
+    g_assert_cmphex(qtest_readb(qts, ext), ==, ext_byte);
+    if (strict) {
+        g_assert_cmphex(qtest_readb(qts, lower), !=, lower_byte);
+        g_assert_cmphex(qtest_readb(qts, low_legacy), !=, lower_byte);
+    }
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readb(piix, 0x4e), ==,
+                    strict ? 0xc3 : 0x03);
+    g_assert_cmphex(qtest_readb(qts, upper), ==, upper_byte);
+    g_assert_cmphex(qtest_readb(qts, lower), ==, lower_byte);
+    g_assert_cmphex(qtest_readb(qts, low_legacy), ==, lower_byte);
+    g_assert_cmphex(qtest_readb(qts, ext), ==, ext_byte);
+    g_free(piix);
+    g_free(host);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_bios_entry(gconstpointer opaque)
 {
     bool pflash = GPOINTER_TO_INT(opaque);
@@ -2272,6 +2348,10 @@ int main(int argc, char **argv)
         qtest_add_data_func("i440fx/pc-smbus/off", GINT_TO_POINTER(0),
                             test_pc_smbus_option);
     }
+    qtest_add_data_func("i440fx/firmware/xbcs", GINT_TO_POINTER(1),
+                        test_pc_bios_decode);
+    qtest_add_data_func("i440fx/firmware/xbcs-compat", GINT_TO_POINTER(0),
+                        test_pc_bios_decode);
     qtest_add_data_func("i440fx/firmware/entry-rom", GINT_TO_POINTER(0),
                         test_pc_bios_entry);
     qtest_add_data_func("i440fx/firmware/entry-pflash", GINT_TO_POINTER(1),
