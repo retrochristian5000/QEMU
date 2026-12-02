@@ -93,7 +93,8 @@ static void test_i440fx_defaults(gconstpointer opaque)
     /* 3.2.14 */
     g_assert_cmpint(qpci_config_readb(dev, 0x54), ==, 0x00); /* AXC */
     /* 3.2.15 */
-    g_assert_cmpint(qpci_config_readw(dev, 0x55), ==, 0x0000); /* DRT */
+    g_assert_cmpint((qpci_config_readb(dev, 0x55) |
+                     (qpci_config_readb(dev, 0x56) << 8)), ==, 0x0000); /* DRT */
 #ifndef BROKEN
     /* 3.2.16 */
     g_assert_cmpint(qpci_config_readb(dev, 0x57), ==, 0x01); /* DRAMC */
@@ -1161,6 +1162,59 @@ static void test_pc_smram_control(void)
     qtest_quit(qts);
 }
 
+static void test_i440fx_dram_config(gconstpointer opaque)
+{
+    unsigned ram = GPOINTER_TO_UINT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m %uM", ram);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    unsigned first = MIN(ram, 128) / 8;
+    uint16_t drt = ram > 128 ? 0xfff0 : 0xfffc;
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readb(dev, 0x57), ==, 1);
+    g_assert_cmphex(qpci_config_readb(dev, 0x58), ==, 0x10);
+    g_assert_cmphex((qpci_config_readb(dev, 0x55) |
+                     (qpci_config_readb(dev, 0x56) << 8)), ==, drt);
+    g_assert_cmphex(qpci_config_readb(dev, 0x60), ==, first);
+    for (unsigned i = 1; i < 8; i++) {
+        g_assert_cmphex(qpci_config_readb(dev, 0x60 + i), ==, ram / 8);
+        qpci_config_writeb(dev, 0x60 + i, 0);
+        g_assert_cmphex(qpci_config_readb(dev, 0x60 + i), ==, ram / 8);
+    }
+
+    /* Independent FPM, EDO, BEDO and empty row encodings. */
+    qpci_config_writeb(dev, 0x55, 0xe4);
+    qpci_config_writeb(dev, 0x56, 0x1b);
+    g_assert_cmphex(qpci_config_readb(dev, 0x55), ==, 0xe4);
+    g_assert_cmphex(qpci_config_readb(dev, 0x56), ==, 0x1b);
+    qpci_config_writeb(dev, 0x57, 0xff);
+    g_assert_cmphex(qpci_config_readb(dev, 0x57), ==, 0x77);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readb(dev, 0x57), ==, 1);
+    g_assert_cmphex((qpci_config_readb(dev, 0x55) |
+                     (qpci_config_readb(dev, 0x56) << 8)), ==, drt);
+    g_assert_cmphex(qpci_config_readb(dev, 0x67), ==, ram / 8);
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
+static void test_i440fx_dram_compat(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                                "-global i440FX.strict-dram-config=off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readb(dev, 0x57), ==, 4);
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_timing_config(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -1820,6 +1874,11 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/fdhc-compat", GINT_TO_POINTER(0),
                         test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
+    qtest_add_data_func("i440fx/dram/32MiB", GUINT_TO_POINTER(32),
+                        test_i440fx_dram_config);
+    qtest_add_data_func("i440fx/dram/136MiB", GUINT_TO_POINTER(136),
+                        test_i440fx_dram_config);
+    qtest_add_func("i440fx/dram/compat", test_i440fx_dram_compat);
     qtest_add_func("i440fx/pc-shadow-reset", test_pc_shadow_reset);
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
