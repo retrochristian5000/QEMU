@@ -127,7 +127,7 @@ static bool pic_uses_chipset_elcr(PICCommonState *s)
            object_get_class(OBJECT(s)) == object_class_by_name(TYPE_I8259A);
 }
 
-/* Intel 290550-001, sections 2.5.3.2, 2.5.3.9-10 and 3.7.2. */
+/* Intel 290550-001, sections 2.5.3.9-10 and 3.8.2. */
 static inline bool i8259_irq_is_level_triggered(PICCommonState *s, int mask)
 {
     return (!pic_uses_chipset_elcr(s) && s->ltim) || (s->elcr & mask);
