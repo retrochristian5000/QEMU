@@ -20,6 +20,7 @@
 #include "hw/pci/pci_regs.h"
 #include "hw/pci/pci_ids.h"
 #include "qobject/qdict.h"
+#include "qobject/qlist.h"
 
 #define BROKEN 1
 
@@ -1267,6 +1268,85 @@ static void test_pc_a20_wiring(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static char *find_nmi_port61(QTestState *qts)
+{
+    QDict *reply = qtest_qmp(qts,
+        "{'execute':'qom-list','arguments':{'path':'/machine/unattached'}}");
+    QList *children = qdict_get_qlist(reply, "return");
+    const QListEntry *entry;
+    char *path = NULL;
+
+    g_assert_nonnull(children);
+    QLIST_FOREACH_ENTRY(children, entry) {
+        QDict *child = qobject_to(QDict, qlist_entry_obj(entry));
+
+        if (!strcmp(qdict_get_str(child, "type"), "child<isa-pcspk>")) {
+            g_assert_null(path);
+            path = g_strdup_printf("/machine/unattached/%s",
+                                   qdict_get_str(child, "name"));
+        }
+    }
+    qobject_unref(reply);
+    g_assert_nonnull(path);
+    return path;
+}
+
+static void test_pc_nmi_wiring(void)
+{
+    QTestState *qts = qtest_init("-M pc,hpet=off -nodefaults -smp 1");
+    g_autofree char *path = find_nmi_port61(qts);
+
+    qtest_irq_intercept_out_named(qts, path, "nmi");
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xcc, ==, 0);
+    qtest_outb(qts, 0x70, 0x8e);
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 1);
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xc0, ==, 0x80);
+    g_assert_false(qtest_get_irq(qts, 0));
+
+    /* The CMOS index and NMI mask are independent. */
+    qtest_outb(qts, 0x71, 0x5a);
+    qtest_outb(qts, 0x70, 0x0e);
+    g_assert_cmphex(qtest_inb(qts, 0x71), ==, 0x5a);
+    g_assert_true(qtest_get_irq(qts, 0));
+
+    qtest_set_irq_in(qts, path, "nmi-source", 1, 1);
+    qtest_set_irq_in(qts, path, "nmi-source", 1, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xc0, ==, 0xc0);
+    qtest_outb(qts, 0x61, 4);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xcc, ==, 0x44);
+    g_assert_true(qtest_get_irq(qts, 0));
+
+    /* Pending IOCHK# can be rearmed through the global mask. */
+    qtest_outb(qts, 0x70, 0x80);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qtest_outb(qts, 0x70, 0);
+    g_assert_true(qtest_get_irq(qts, 0));
+    qtest_outb(qts, 0x61, 0x0c);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xcc, ==, 0x0c);
+    g_assert_false(qtest_get_irq(qts, 0));
+
+    /* Disabled sources and writes to status bits cannot latch errors. */
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 1);
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 0);
+    qtest_outb(qts, 0x61, 0xcc);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xcc, ==, 0x0c);
+    g_assert_false(qtest_get_irq(qts, 0));
+
+    qtest_outb(qts, 0x61, 0);
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 1);
+    qtest_set_irq_in(qts, path, "nmi-source", 0, 0);
+    g_assert_true(qtest_get_irq(qts, 0));
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xcc, ==, 0);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qtest_set_irq_in(qts, path, "nmi-source", 1, 1);
+    qtest_set_irq_in(qts, path, "nmi-source", 1, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0xc0, ==, 0x40);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qtest_quit(qts);
+}
+
 static void test_i440fx_timing_config(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -1926,6 +2006,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/fdhc-compat", GINT_TO_POINTER(0),
                         test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
+    qtest_add_func("i440fx/pc-nmi-wiring", test_pc_nmi_wiring);
     qtest_add_data_func("i440fx/pc-a20-wiring", GINT_TO_POINTER(1),
                         test_pc_a20_wiring);
     qtest_add_data_func("i440fx/compat-a20-wiring", GINT_TO_POINTER(0),
