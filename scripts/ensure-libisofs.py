@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "21"
+LIBISOFS_BOOTSTRAP_SCHEMA = "22"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -102,6 +102,10 @@ DEPENDENCY_FLAG_ENV = (
     "LIBRARY_PATH",
     "DYLD_LIBRARY_PATH",
     "DYLD_FALLBACK_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "CCC_OVERRIDE_OPTIONS",
+    "COMPILER_PATH",
+    "GCC_EXEC_PREFIX",
     "PKG_CONFIG_PATH",
     "PKG_CONFIG_LIBDIR",
     "PKG_CONFIG_SYSROOT_DIR",
@@ -688,6 +692,7 @@ def libisofs_link_probe(
     link_flags: list[str] | None = None,
     env: dict[str, str] | None = None,
     diagnostics: list[str] | None = None,
+    expected_library: pathlib.Path | None = None,
 ) -> bool:
     version_command = [pkgconf, "--atleast-version=1.1.2", PKG_NAME]
     try:
@@ -707,6 +712,15 @@ def libisofs_link_probe(
         if diagnostics is not None:
             diagnostics.append(str(exc))
         return False
+
+    if expected_library is not None:
+        # Match Meson's managed dependency, rather than letting -lisofs
+        # silently resolve a different SDK or Homebrew library.
+        if static or flags.count("-lisofs") != 1:
+            if diagnostics is not None:
+                diagnostics.append("managed libisofs pkg-config must name -lisofs exactly once")
+            return False
+        flags = [str(expected_library) if flag == "-lisofs" else flag for flag in flags]
 
     source = """#include <sys/types.h>
 #include <sys/stat.h>
@@ -951,7 +965,9 @@ def macos_settings() -> tuple[str, str, str]:
     arch = os.environ.get("WHP_MACOS_ARCH", "auto")
     if arch == "auto":
         machine = platform.machine().lower()
-        if machine in ("arm64", "aarch64"):
+        if machine == "arm64e":
+            arch = "arm64e"
+        elif machine in ("arm64", "aarch64"):
             arch = "arm64"
         elif machine in ("x86_64", "amd64"):
             arch = "x86_64"
@@ -1124,6 +1140,76 @@ def cache_valid(prefix: pathlib.Path, marker: str, shared_prefix: bool = False) 
     return True
 
 
+def validate_installed_link(prefix: pathlib.Path, cc: str, sdkroot: str,
+                            arch: str, deployment: str,
+                            dependency_link_flags: list[str]) -> None:
+    library = find_shared_library(prefix)
+    if library is None:
+        raise RuntimeError(f"missing managed libisofs dylib: {prefix}")
+    verify_macho_library_architecture(library, arch)
+    verify_macho_install_name(library)
+    pc_file = find_pkgconfig_file(prefix)
+    if pc_file is None:
+        raise RuntimeError(
+            f"libisofs bootstrap did not install libisofs-1.pc under {prefix}"
+        )
+    version = installed_version(pc_file)
+    if version_tuple(version) < LIBISOFS_MIN_VERSION:
+        raise RuntimeError(
+            f"bootstrapped libisofs is too old: "
+            f"{version or '<unknown>'} < 1.1.2"
+        )
+
+    pkgconf = pkg_config()
+    if not pkgconf:
+        raise RuntimeError(
+            "pkg-config/pkgconf is required to validate bootstrapped libisofs"
+        )
+    probe_env = os.environ.copy()
+    isolate_dependency_flag_env(probe_env)
+    pc_dir = str(pc_file.parent)
+    # Validate exactly the private install. An inherited pkg-config sysroot or
+    # search path could otherwise make the smoke test pass against another
+    # libisofs or dependency set.
+    probe_env["PKG_CONFIG_PATH"] = pc_dir
+    probe_env["PKG_CONFIG_LIBDIR"] = pc_dir
+    static_flags = pkg_config_flags(pkgconf, static=True, env=probe_env)
+    if "-lz" not in static_flags:
+        raise RuntimeError(
+            "bootstrapped libisofs does not export its zlib dependency"
+        )
+    if "-lpthread" not in static_flags:
+        raise RuntimeError(
+            "bootstrapped libisofs does not export its pthread dependency"
+        )
+    architecture_flags = (
+        [
+            "-arch", arch,
+            "-isysroot", sdkroot,
+            f"-mmacosx-version-min={deployment}",
+        ]
+        if sdkroot else []
+    )
+    probe_diagnostics: list[str] = []
+    if not libisofs_link_probe(
+        cc,
+        pkgconf,
+        static=False,
+        compile_flags=architecture_flags,
+        link_flags=dependency_link_flags,
+        env=probe_env,
+        diagnostics=probe_diagnostics,
+        expected_library=library,
+    ):
+        detail = "\n\n".join(probe_diagnostics) or (
+            "libisofs consumer probe returned failure without diagnostic output"
+        )
+        raise RuntimeError(
+            "bootstrapped libisofs failed post-install consumer validation:\n"
+            + detail
+        )
+
+
 def bootstrap(build_root: pathlib.Path, cc: str, install_prefix: str = "") -> pathlib.Path:
     work_dir = build_root / "bootstrap" / "libisofs"
     with runtime_prefix_context(build_root, work_dir, install_prefix, "libisofs", (PKG_NAME,)) as prefix:
@@ -1242,11 +1328,14 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         workspace_marker += f"INSTALL_PREFIX={prefix}\n"
     marker = marker_text(revision, workspace_marker)
     if incremental and cache_valid(prefix, marker, shared_prefix):
-        library = find_shared_library(prefix)
-        assert library is not None
-        verify_macho_library_architecture(library, arch)
-        verify_macho_install_name(library)
-        return prefix
+        try:
+            validate_installed_link(prefix, cc, sdkroot, arch, deployment,
+                                    dependency_link_flags)
+        except RuntimeError as exc:
+            print(f"WHP libisofs cached link rejected: {exc}", file=sys.stderr)
+            incremental = False
+        else:
+            return prefix
 
     # Migrate only an archive belonging to a previously managed install.
     old_archive = prefix / "lib/libisofs.a"
@@ -1332,70 +1421,8 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     else:
         prune_private_install_metadata(prefix)
         verify_private_install_surface(prefix)
-    library = find_shared_library(prefix)
-    assert library is not None
-    verify_macho_library_architecture(library, arch)
-    verify_macho_install_name(library)
-
-    pc_file = find_pkgconfig_file(prefix)
-    if pc_file is None:
-        raise RuntimeError(
-            f"libisofs bootstrap did not install libisofs-1.pc under {prefix}"
-        )
-    version = installed_version(pc_file)
-    if version_tuple(version) < LIBISOFS_MIN_VERSION:
-        raise RuntimeError(
-            f"bootstrapped libisofs is too old: "
-            f"{version or '<unknown>'} < 1.1.2"
-        )
-
-    pkgconf = pkg_config()
-    if not pkgconf:
-        raise RuntimeError(
-            "pkg-config/pkgconf is required to validate bootstrapped libisofs"
-        )
-    probe_env = os.environ.copy()
-    isolate_dependency_flag_env(probe_env)
-    pc_dir = str(pc_file.parent)
-    # Validate exactly the private install. An inherited pkg-config sysroot or
-    # search path could otherwise make the smoke test pass against another
-    # libisofs or dependency set.
-    probe_env["PKG_CONFIG_PATH"] = pc_dir
-    probe_env["PKG_CONFIG_LIBDIR"] = pc_dir
-    static_flags = pkg_config_flags(pkgconf, static=True, env=probe_env)
-    if "-lz" not in static_flags:
-        raise RuntimeError(
-            "bootstrapped libisofs does not export its zlib dependency"
-        )
-    if "-lpthread" not in static_flags:
-        raise RuntimeError(
-            "bootstrapped libisofs does not export its pthread dependency"
-        )
-    architecture_flags = (
-        [
-            "-arch", arch,
-            "-isysroot", sdkroot,
-            f"-mmacosx-version-min={deployment}",
-        ]
-        if sdkroot else []
-    )
-    probe_diagnostics: list[str] = []
-    if not libisofs_link_probe(
-        cc,
-        pkgconf,
-        static=False,
-        compile_flags=architecture_flags,
-        link_flags=dependency_link_flags,
-        env=probe_env,
-        diagnostics=probe_diagnostics,
-    ):
-        detail = "\n\n".join(probe_diagnostics) or (
-            "libisofs consumer probe returned failure without diagnostic output"
-        )
-        raise RuntimeError(
-            "bootstrapped libisofs failed post-install consumer validation:\n"
-            + detail
-        )
+    validate_installed_link(prefix, cc, sdkroot, arch, deployment,
+                            dependency_link_flags)
 
     # Publish reuse state only after install and validation have succeeded.
     # A failed build therefore cannot bless a new ABI/configuration identity.

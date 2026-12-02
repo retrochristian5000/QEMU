@@ -185,6 +185,26 @@ chmod +x "$out"
             )
 
 
+def test_exact_managed_library_probe() -> None:
+    helper = load_helper_module()
+    library = Path("/managed/lib/libisofs.dylib")
+    diagnostics = []
+    with mock.patch.object(helper, "pkg_config_flags", return_value=["-I/managed/include", "-L/other/lib", "-lisofs"]), \
+         mock.patch.object(helper, "run_text", return_value="") as run:
+        assert helper.libisofs_link_probe("/cc", "/pkgconf", static=False,
+                                         expected_library=library, diagnostics=diagnostics)
+        command = run.call_args_list[1].args[0]
+        assert str(library) in command
+        assert "-lisofs" not in command
+        assert not diagnostics
+    with mock.patch.object(helper, "pkg_config_flags", return_value=["-I/other/include"]), \
+         mock.patch.object(helper, "run_text", return_value="") as run:
+        assert not helper.libisofs_link_probe("/cc", "/pkgconf", static=False,
+                                             expected_library=library, diagnostics=diagnostics)
+        assert run.call_count == 1
+        assert "exactly once" in diagnostics[-1]
+
+
 def test_autotools_utility_isolation() -> None:
     helper = load_helper_module()
     env = {name: f"poison-{name}" for name in helper.AUTOTOOLS_UTILITY_ENV}
@@ -684,7 +704,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "21"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "22"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1219,6 +1239,7 @@ def main() -> int:
     test_gnu_m4_selector()
     test_command_failure_diagnostics()
     test_consumer_probe_materializes_source()
+    test_exact_managed_library_probe()
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
     test_c_standard_policy()
