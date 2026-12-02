@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Boot the pinned SeaBIOS and check Cirrus BAR placement after POST."""
+"""Boot the pinned SeaBIOS and check Cirrus PCI resources and video output."""
 
 import argparse
 import json
@@ -22,8 +22,11 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def qmp(stream, command):
-    stream.write(json.dumps({'execute': command}).encode() + b'\n')
+def qmp(stream, command, arguments=None):
+    request = {'execute': command}
+    if arguments is not None:
+        request['arguments'] = arguments
+    stream.write(json.dumps(request).encode() + b'\n')
     stream.flush()
     while True:
         line = stream.readline()
@@ -78,7 +81,25 @@ def check_regions(busses, aperture):
                         f'Cirrus BAR{index} overlaps {candidate}')
 
 
-def run_case(qemu, bios, vga, machine, model, aperture):
+def check_screen(stream, path):
+    qmp(stream, 'screendump', {'filename': str(path)})
+    magic, dimensions, maximum, pixels = path.read_bytes().split(b'\n', 3)
+    require(magic == b'P6' and maximum == b'255', 'unexpected PPM header')
+    width, height = map(int, dimensions.split())
+    require(width in (640, 720) and height == 400,
+            f'expected VGA 80x25 text mode, got {width}x{height}')
+    require(len(pixels) == width * height * 3, 'truncated framebuffer')
+    # The boot probe writes 80 white X glyphs on a blue background.
+    # Require distinct colors in the text row, not merely a nonempty surface.
+    row = pixels[:width * 16 * 3]
+    colors = {row[i:i + 3] for i in range(0, len(row), 3)}
+    require(any(r == g == b and r >= 0xc0 for r, g, b in colors),
+            'missing bright text foreground')
+    require(any(b > r and b > g for r, g, b in colors),
+            'missing blue text background')
+
+
+def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True):
     with tempfile.TemporaryDirectory(prefix='whp-pci-post-') as tmp:
         root = Path(tmp)
         image = root / 'boot.img'
@@ -86,9 +107,21 @@ def run_case(qemu, bios, vga, machine, model, aperture):
         debug = root / 'bios.log'
         errors = root / 'qemu.log'
         sockpath = root / 'qmp.sock'
-        # 16-bit boot sector: MOV DX,00E9h; MOV AL,'Z'; OUT DX,AL;
-        # CLI; HLT; JMP HLT. A marker proves firmware reached INT 19h boot.
-        sector = bytes.fromhex('ba e9 00 b0 5a ee fa f4 eb fd')
+        # 16-bit probe (assembled with GNU as, .code16):
+        # AH=0Fh: require initial mode 3; AX=7: select mono text;
+        # read CR14 via 3B4/3B5 (0Fh); AX=3: return to color text;
+        # read CR14 via 3D4/3D5 (1Fh); AH=02h: cursor at 0,0;
+        # AH=09h: write 80 X glyphs with attribute 1Fh;
+        # AH=08h: verify character and attribute (AX=1F58h).
+        # Emit Z on success or F on failure, then halt.
+        sector = bytes.fromhex(
+            'fa 31 c0 8e d8 8e d0 bc 00 7c fb b4 0f cd 10 3c'
+            '03 75 46 b8 07 00 cd 10 ba b4 03 b0 14 ee 42 ec'
+            '3c 0f 75 35 b8 03 00 cd 10 ba d4 03 b0 14 ee 42'
+            'ec 3c 1f 75 24 b8 00 02 31 db 31 d2 cd 10 b8 58'
+            '09 bb 1f 00 b9 50 00 cd 10 b8 00 08 31 db cd 10'
+            '3d 58 1f 75 04 b0 5a eb 02 b0 46 ba e9 00 ee fa'
+            'f4 eb fd')
         with image.open('wb') as disk:
             disk.write(sector.ljust(510, b'\0') + b'\x55\xaa')
             disk.truncate(16 * MIB)
@@ -98,7 +131,8 @@ def run_case(qemu, bios, vga, machine, model, aperture):
             '-monitor', 'none', '-serial', 'none',
             '-bios', str(bios), '-boot', 'order=c,menu=off',
             '-drive', f'file={image},format=raw,if=ide',
-            '-device', f'{model},id=cirrus,pci-legacy-decode=on,romfile={vga}',
+            '-device', f'{model},id=cirrus,pci-legacy-decode='\
+                       f'{"on" if legacy_decode else "off"},romfile={vga}',
             '-chardev', f'file,id=boot,path={marker}',
             '-device', 'isa-debugcon,iobase=0xe9,chardev=boot',
             '-chardev', f'file,id=bioslog,path={debug}',
@@ -125,10 +159,13 @@ def run_case(qemu, bios, vga, machine, model, aperture):
                         require('QMP' in greeting, 'invalid QMP greeting')
                         qmp(stream, 'qmp_capabilities')
                         while not marker.exists() or MARKER not in marker.read_bytes():
+                            require(not marker.exists() or b'F' not in marker.read_bytes(),
+                                    'INT 10h / CRTC / text readback probe failed')
                             require(proc.poll() is None, 'QEMU exited during firmware POST')
                             require(time.monotonic() < deadline, 'SeaBIOS boot marker timeout')
                             time.sleep(0.05)
                         check_regions(qmp(stream, 'query-pci'), aperture)
+                        check_screen(stream, root / 'screen.ppm')
                         qmp(stream, 'quit')
                 require(proc.wait(timeout=10) == 0, 'QEMU exited abnormally')
             except Exception as error:
@@ -141,7 +178,8 @@ def run_case(qemu, bios, vga, machine, model, aperture):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=10)
-    print(f'{machine}/{model}: SeaBIOS boot and PCI resources passed')
+    print(f'{machine}/{model} (legacy decode={legacy_decode}): '
+          'SeaBIOS POST, PCI resources, INT 10h and screen passed')
 
 
 def main():
@@ -154,6 +192,8 @@ def main():
                        for p in (args.qemu, args.bios, args.vgabios))
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
+    # Exercise the exact device type and compatibility decoding used by pc.
+    run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False)
     for machine in ('pc', 'pc-i440bx', 'q35'):
         for model, aperture in (('gd5446a-pci', 16 * MIB),
                                 ('gd5446b-pci', 32 * MIB)):
