@@ -30,7 +30,7 @@ lock_dir=
 
 # This interpreter is a host prerequisite, not a QEMU target object. Never let
 # target/guest flags or cross-binutils choices leak into CPython's host build.
-unset CC CXX AR AS LD NM RANLIB STRIP
+unset CC CXX CPP CCC AR AS LD NM RANLIB STRIP
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS CONFIG_SITE
 unset CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS
 unset PYTHONHOME PYTHONPATH
@@ -460,11 +460,75 @@ if [ -n "$python_readline_prefix" ]; then
     export LIBREADLINE_CFLAGS LIBREADLINE_LIBS
 fi
 
+# Resolve native configure tools before computing the installed cache identity.
+# Do not require a package manager or a C++ compiler for a C-only host build.
+python_configure_seeds()
+{
+    SED=$(SED= /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) ||
+        fail 'native sed seed unavailable for bundled Python'
+    GREP=$(/bin/sh "$SEEDS_DIR/grep.sh" --print-seed) ||
+        fail 'native grep seed unavailable for bundled Python'
+    INSTALL=$(/bin/sh "$SEEDS_DIR/install.sh" --print-seed) ||
+        fail 'native install seed unavailable for bundled Python'
+    export SED GREP INSTALL
+
+    # The interpreter may select a different C driver from QEMU itself.
+    # Derive CPP from that driver, not an inherited target CPP.
+    python_cpp=$(WHP_CPP_SEED="$bootstrap_cc" /bin/sh "$SEEDS_DIR/cpp.sh" --print-seed) ||
+        fail 'native C preprocessor unavailable for bundled Python'
+    CPP="$python_cpp -E"
+    if [ "$python_darwin_arch" != native ]; then
+        CPP="$CPP -arch $python_darwin_arch"
+    fi
+    export CPP
+
+    if CXX=$(WHP_CC_SEED="$bootstrap_cc" CC_FOR_BUILD="$bootstrap_cc" \
+        /bin/sh "$SEEDS_DIR/cxx.sh" --print-cxx); then
+        export CXX
+    elif [ -n "${WHP_CXX_SEED:-}${CXX_FOR_BUILD:-}" ]; then
+        fail 'explicit native C++ seed unavailable for bundled Python'
+    else
+        # CPython can build without C++; retain its optional discovery.
+        unset CXX
+    fi
+
+    # Native overrides take precedence over generic Autoconf inputs.
+    # Explicit empty native search paths are significant.
+    if [ -n "${WHP_PKG_CONFIG_SEED:-}${PKG_CONFIG_FOR_BUILD:-}" ]; then
+        unset PKG_CONFIG
+    fi
+    for key in PATH LIBDIR SYSROOT_DIR; do
+        eval 'present=${PKG_CONFIG_'"$key"'_FOR_BUILD+x}'
+        if [ "$present" = x ]; then
+            eval 'PKG_CONFIG_'"$key"'=$PKG_CONFIG_'"$key"'_FOR_BUILD'
+            export "PKG_CONFIG_$key"
+        fi
+    done
+    python_pkg_config_mode=check
+    if selected_pkg_config=$(/bin/sh "$SEEDS_DIR/pkg-config.sh" --print-seed 2>/dev/null); then
+        WHP_PKG_CONFIG_SEED="$selected_pkg_config" \
+            /bin/sh "$SEEDS_DIR/pkg-config.sh" --check >/dev/null ||
+            fail 'native pkg-config metadata probe failed for bundled Python'
+        PKG_CONFIG=$selected_pkg_config
+        export PKG_CONFIG
+        printf 'WHP Python pkg-config seed: %s\n' "$PKG_CONFIG" >&2
+    elif [ -n "${WHP_PKG_CONFIG_SEED:-}${PKG_CONFIG_FOR_BUILD:-}${PKG_CONFIG:-}" ]; then
+        fail 'explicit pkg-config seed unavailable for bundled Python'
+    else
+        unset PKG_CONFIG
+        python_pkg_config_mode=no
+    fi
+}
+
+if [ "$build_mode" = posix ]; then
+    python_configure_seeds
+fi
+
 # Record explicit native library-provider inputs without probing or downloading
 # optional libraries. Preserve the distinction between unset and empty values.
 python_library_inputs()
 {
-    for key in PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \
+    for key in CPP CXX GREP SED INSTALL PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \
         PKG_CONFIG_ALLOW_SYSTEM_CFLAGS PKG_CONFIG_ALLOW_SYSTEM_LIBS \
         CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH \
         LIBFFI_CFLAGS LIBFFI_LIBS ZLIB_CFLAGS ZLIB_LIBS \
@@ -491,6 +555,7 @@ PYTHON_READLINE_PREFIX=$python_readline_prefix
 PYTHON_DARWIN_ARCH=$python_darwin_arch
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
+PYTHON_PKG_CONFIG_MODE=${python_pkg_config_mode:-pcbuild}
 SDKROOT=${SDKROOT:-}
 MACOS_SDK_VERSION=${MACOS_SDK_VERSION:-}
 MACOS_SDK_VERSION_RAW=${MACOS_SDK_VERSION_RAW:-}
@@ -617,7 +682,8 @@ case "$build_mode" in
             AR=$bootstrap_ar
             RANLIB=$bootstrap_ranlib
             export AR RANLIB
-            set -- --prefix="$TOOLCHAIN_DIR" --with-ensurepip=no
+            set -- --prefix="$TOOLCHAIN_DIR" --with-ensurepip=no \
+                "--with-pkg-config=$python_pkg_config_mode"
             if [ "$python_readline" != default ]; then
                 set -- "$@" "--with-readline=$python_readline"
             fi

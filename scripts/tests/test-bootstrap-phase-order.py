@@ -503,11 +503,16 @@ for needle, label in (
 ):
     require(python_bootstrap, needle, label)
 
-if python_bootstrap.index('SDKROOT=$(whp_apple_select_sdk)') > python_bootstrap.index("expected_marker=$(cat"):
-    raise SystemExit("error: Python SDK must be resolved before cache identity")
+if not (python_bootstrap.index("whp_apple_pin_sdk ||") <
+        python_bootstrap.index("    python_configure_seeds\n") <
+        python_bootstrap.index("expected_config=$(cat")):
+    raise SystemExit("error: Python SDK and configure seeds must precede cache identity")
 require(python_bootstrap, "SDKROOT=${SDKROOT:-}", "Python SDK cache identity")
-require(python_bootstrap, "LIBFFI_LIBS=${LIBFFI_LIBS:-}", "Python libffi cache identity")
-require(python_bootstrap, "ZLIB_LIBS=${ZLIB_LIBS:-}", "Python zlib cache identity")
+for seed in ("sed", "grep", "install", "cpp", "cxx", "pkg-config"):
+    require(python_bootstrap, f'$SEEDS_DIR/{seed}.sh', f"Python {seed} seed")
+for key in ("CPP CXX GREP SED INSTALL PKG_CONFIG", "LIBFFI_CFLAGS LIBFFI_LIBS",
+            "ZLIB_CFLAGS ZLIB_LIBS", "PYTHON_PKG_CONFIG_MODE="):
+    require(python_bootstrap, key, "Python configure cache identity")
 
 python_cache_hook = python_bootstrap.index(
     'cached_python=$(python_from_prefix "$TOOLCHAIN_DIR"'
