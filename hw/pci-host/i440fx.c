@@ -32,6 +32,7 @@
 #include "hw/pci-host/i440fx.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/core/sysbus.h"
+#include "hw/core/irq.h"
 #include "qapi/error.h"
 #include "migration/vmstate.h"
 #include "qapi/visitor.h"
@@ -79,6 +80,10 @@ struct I440FXState {
 #define I440FX_MTT      0x70
 #define I440FX_CLT      0x71
 #define I440FX_SMRAM    0x72
+#define I440FX_ERRCMD   0x90
+#define I440FX_ERRSTS   0x91
+#define I440FX_ERRCMD_MASK 0x1b
+#define I440FX_ERRSTS_W1C  0x11
 
 /* Keep it 2G to comply with older win32 guests */
 #define I440FX_PCI_HOST_HOLE64_SIZE_DEFAULT (1ULL << 31)
@@ -223,6 +228,78 @@ static uint8_t i440fx_smram_normalize(uint8_t old, uint8_t value)
     return value;
 }
 
+static bool i440fx_error_reporting(PCII440FXState *s)
+{
+    return s->strict_error_reporting && i440fx_is_native(PCI_DEVICE(s));
+}
+
+static void i440fx_signal_serr(PCII440FXState *s, unsigned enable)
+{
+    PCIDevice *dev = PCI_DEVICE(s);
+
+    if (!(pci_get_word(dev->config + PCI_COMMAND) & PCI_COMMAND_SERR) ||
+        !(dev->config[I440FX_ERRCMD] & enable)) {
+        return;
+    }
+    pci_word_test_and_set_mask(dev->config + PCI_STATUS,
+                               PCI_STATUS_SIG_SYSTEM_ERROR);
+    /* Logical assertion represents the active-low PCI SERR# pulse. */
+    qemu_irq_pulse(s->serr_out);
+}
+
+/*
+ * DBX has already detected an error and supplied the row and severity.
+ * GPIOs 0-7 are correctable errors, 8-15 uncorrectable errors.
+ * Preserve the first row until software clears that class's flag.
+ */
+static void i440fx_dbx_error(void *opaque, int n, int level)
+{
+    PCII440FXState *s = opaque;
+    PCIDevice *dev = PCI_DEVICE(s);
+    unsigned flag = n < 8 ? 1 : 0x10;
+    unsigned shift = n < 8 ? 1 : 5;
+    uint8_t *status = &dev->config[I440FX_ERRSTS];
+
+    if (!level || !i440fx_error_reporting(s) || (*status & flag)) {
+        return;
+    }
+    *status = (*status & ~(7 << shift)) | ((n & 7) << shift) | flag;
+    i440fx_signal_serr(s, n < 8 ? 1 : 2);
+}
+
+/* Already detected host-initiated PCI target abort or PERR# event. */
+static void i440fx_pci_error(void *opaque, int n, int level)
+{
+    PCII440FXState *s = opaque;
+    PCIDevice *dev = PCI_DEVICE(s);
+
+    if (!level || !i440fx_error_reporting(s)) {
+        return;
+    }
+    if (n == 0) {
+        pci_word_test_and_set_mask(dev->config + PCI_STATUS,
+                                   PCI_STATUS_REC_TARGET_ABORT);
+        i440fx_signal_serr(s, 0x10);
+    } else {
+        if (pci_get_word(dev->config + PCI_COMMAND) & PCI_COMMAND_PARITY) {
+            pci_word_test_and_set_mask(dev->config + PCI_STATUS,
+                                       PCI_STATUS_PARITY);
+        }
+        i440fx_signal_serr(s, 0x08);
+    }
+}
+
+static void i440fx_reset_errors(PCIDevice *dev)
+{
+    dev->config[I440FX_ERRCMD] = 0;
+    dev->config[I440FX_ERRSTS] = 0;
+    pci_word_test_and_clear_mask(dev->config + PCI_COMMAND,
+                                 PCI_COMMAND_SERR | PCI_COMMAND_PARITY);
+    pci_word_test_and_clear_mask(dev->config + PCI_STATUS,
+        PCI_STATUS_SIG_SYSTEM_ERROR | PCI_STATUS_REC_TARGET_ABORT |
+        PCI_STATUS_PARITY);
+}
+
 static void i440fx_reset(DeviceState *dev)
 {
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
@@ -235,6 +312,9 @@ static void i440fx_reset(DeviceState *dev)
     }
     if (i440fx_strict_dram_config(s)) {
         i440fx_reset_dram_config(PCI_DEVICE(dev));
+    }
+    if (i440fx_error_reporting(s)) {
+        i440fx_reset_errors(PCI_DEVICE(dev));
     }
     if (i440fx_strict_fixed_dram_hole(s)) {
         PCI_DEVICE(dev)->config[I440FX_FDHC] = 0;
@@ -261,6 +341,23 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
 
     dev->config[I440FX_SMRAM] = 0x02;
+    if (i440fx_error_reporting(s)) {
+        dev->wmask[I440FX_ERRCMD] = I440FX_ERRCMD_MASK;
+        dev->wmask[I440FX_ERRSTS] = 0;
+        dev->w1cmask[I440FX_ERRSTS] = I440FX_ERRSTS_W1C;
+        /* Status is device-generated; command bits gate reporting. */
+        dev->wmask[PCI_COMMAND] |= PCI_COMMAND_PARITY;
+        dev->wmask[PCI_COMMAND + 1] |= PCI_COMMAND_SERR >> 8;
+        pci_word_test_and_set_mask(dev->w1cmask + PCI_STATUS,
+            PCI_STATUS_SIG_SYSTEM_ERROR | PCI_STATUS_REC_TARGET_ABORT |
+            PCI_STATUS_PARITY);
+        qdev_init_gpio_in_named(DEVICE(dev), i440fx_dbx_error,
+                                "dbx-error", 16);
+        qdev_init_gpio_in_named(DEVICE(dev), i440fx_pci_error,
+                                "pci-error", 2);
+        qdev_init_gpio_out_named(DEVICE(dev), &s->serr_out, "serr", 1);
+        i440fx_reset_errors(dev);
+    }
     if (i440fx_strict_dram_config(s)) {
         uint8_t drb[I440FX_DRB_COUNT];
         uint16_t drt;
@@ -361,6 +458,10 @@ static int i440fx_post_load(void *opaque, int version_id)
         /* Older strict profiles could retain reserved MTT bits. */
         dev->config[PCI_LATENCY_TIMER] &= dev->wmask[PCI_LATENCY_TIMER];
         dev->config[I440FX_MTT] &= dev->wmask[I440FX_MTT];
+    }
+    if (i440fx_error_reporting(d)) {
+        /* Config space carries the migrated flags; never replay a pulse. */
+        dev->config[I440FX_ERRCMD] &= I440FX_ERRCMD_MASK;
     }
     if (i440fx_strict_dram_config(d)) {
         dev->config[I440FX_DRAMC] &= I440FX_DRAMC_MASK;
@@ -738,6 +839,8 @@ static const Property i440fx_device_props[] = {
                      strict_fixed_dram_hole, false),
     DEFINE_PROP_BOOL("strict-dram-config", PCII440FXState,
                      strict_dram_config, false),
+    DEFINE_PROP_BOOL("strict-error-reporting", PCII440FXState,
+                     strict_error_reporting, false),
 };
 
 static void i440fx_class_init(ObjectClass *klass, const void *data)
