@@ -52,6 +52,7 @@ class AutomakeRecoveryTest(unittest.TestCase):
             select_bootstrap_ldflags=lambda *args, **kwargs: "",
             explicit_tool=lambda name: None,
             first_line=lambda command: "GNU test tool",
+            perl_runtime_identity=lambda perl: "archname=darwin-thread-multi-2level;ptrsize=8",
             tolerant_identity=lambda command: "seed test tool",
             automake_pair_usable=lambda path: (path / "healthy").is_file(),
             copy_source=lambda rev, path: path.mkdir(parents=True),
@@ -116,10 +117,27 @@ class AutomakeRecoveryTest(unittest.TestCase):
         self.assertEqual(installed, self.prefix)
         self.assertEqual((self.prefix / "healthy").read_text(), "new-suite")
         marker = (self.prefix / ".whp-automake-bootstrap").read_text()
-        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=6\n", marker)
+        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=7\n", marker)
+        self.assertIn("PERL_RUNTIME=archname=darwin-thread-multi-2level;ptrsize=8\n", marker)
         self.assertIn("M4_PATH=/dummy/gnu-m4\n", marker)
         self.assertEqual(len(seen_env), 4)
         self.assertFalse(self.backup.exists())
+
+    def test_perl_runtime_identity_isolated(self):
+        with patch.object(helper, "run_text", return_value="archname=darwin\nptrsize=8") as probe:
+            with patch.dict(helper.os.environ, {"PERL5LIB": "/foreign", "DYLD_LIBRARY_PATH": "/foreign"}):
+                self.assertEqual(helper.perl_runtime_identity("/native/perl"),
+                                 "archname=darwin;ptrsize=8")
+        command = probe.call_args.args[0]
+        self.assertEqual(command[:2], ["/native/perl", "-e"])
+        self.assertIn("threads->create", command[2])
+        self.assertNotIn("PERL5LIB", probe.call_args.kwargs["env"])
+        self.assertNotIn("DYLD_LIBRARY_PATH", probe.call_args.kwargs["env"])
+
+    def test_perl_runtime_identity_reports_native_failure(self):
+        with patch.object(helper, "run_text", side_effect=RuntimeError("XS load failed")):
+            with self.assertRaisesRegex(RuntimeError, "Perl native runtime probe failed.*XS load failed"):
+                helper.perl_runtime_identity("/native/perl")
 
     def test_rejects_unavailable_gnu_m4(self):
         missing = subprocess.CompletedProcess(

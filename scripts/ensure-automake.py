@@ -15,6 +15,7 @@ import hashlib
 import io
 import os
 import pathlib
+import platform
 import shlex
 import shutil
 import subprocess
@@ -33,7 +34,7 @@ from bootstrap_env import (clean_host_environment, select_native_cc,
 SUBMODULE_REL = pathlib.Path("toolchains/automake")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-AUTOMAKE_BOOTSTRAP_SCHEMA = "6"
+AUTOMAKE_BOOTSTRAP_SCHEMA = "7"
 
 
 def run_text(
@@ -107,6 +108,44 @@ def explicit_tool(env_name: str) -> str | None:
     return path
 
 
+def perl_runtime_identity(perl: str) -> str:
+    """Exercise native XS code and record the selected Perl configuration."""
+    program = r"""
+use strict;
+use warnings;
+use Config;
+use Cwd ();
+use POSIX ();
+use Fcntl ();
+my $cwd = Cwd::getcwd();
+die "Cwd::getcwd failed" unless defined $cwd && length $cwd;
+my @host = POSIX::uname();
+die "POSIX::uname failed" unless @host;
+my $flags = Fcntl::O_RDONLY();
+if ($Config{useithreads} eq 'define') {
+    require threads;
+    require Thread::Queue;
+    my $queue = Thread::Queue->new();
+    my $thread = threads->create(sub { $queue->enqueue(42); });
+    $thread->join();
+    die "Perl thread queue failed" unless $queue->dequeue_nb() == 42;
+}
+for my $key (qw(version archname osname osvers useithreads
+                usemultiplicity ptrsize ivsize byteorder)) {
+    print "$key=", ($Config{$key} // ""), "\n";
+}
+"""
+    try:
+        identity = run_text([perl, "-e", program],
+                            env=clean_host_environment(os.environ))
+    except RuntimeError as exc:
+        raise RuntimeError(f"Automake Perl native runtime probe failed: {exc}") from exc
+    if not identity or "archname=" not in identity:
+        raise RuntimeError(f"Automake Perl returned no architecture identity: {perl}")
+    # Config archname is provenance, not proof of a Mach-O CPU subtype.
+    return identity.replace("\n", ";")
+
+
 def select_seed_perl() -> str:
     # A native Perl is required by source generation. Validate it once
     # through the same seed adapter instead of trusting a path-only probe.
@@ -163,7 +202,7 @@ def select_makeinfo() -> str:
     adapter = seed_directory(ROOT) / "makeinfo.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU Texinfo makeinfo seed is missing: {adapter}")
-    env = os.environ.copy()
+    env = clean_host_environment(os.environ)
     specialized = env.get("WHP_AUTOMAKE_MAKEINFO_SEED")
     if specialized:
         env["WHP_MAKEINFO_SEED"] = specialized
@@ -192,6 +231,7 @@ def select_gnu_m4() -> str:
         raise RuntimeError(f"QEMU GNU M4 seed is missing: {adapter}")
     completed = subprocess.run(
         ["/bin/sh", str(adapter), "--print-seed"],
+        env=clean_host_environment(os.environ),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     selected = completed.stdout.strip()
@@ -343,6 +383,7 @@ def automake_pair_usable(prefix: pathlib.Path) -> bool:
             return False
         completed = subprocess.run(
             [str(path), "--version"],
+            env=clean_host_environment(os.environ),
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -388,6 +429,9 @@ def marker_text(
         f"AUTOMAKE_GIT_COMMIT={revision}\n"
         f"SEED_SED={seed}: {tolerant_identity([seed, '--version'])}\n"
         f"PERL={perl}: {first_line([perl, '--version'])}\n"
+        f"PERL_RUNTIME={perl_runtime_identity(perl)}\n"
+        f"HOST_SYSTEM={platform.system()}\n"
+        f"HOST_MACHINE={platform.machine()}\n"
         f"AUTOCONF={autoconf}: {first_line([autoconf, '--version'])}\n"
         f"AUTOM4TE={autom4te}: {first_line([autom4te, '--version'])}\n"
         f"MAKE={make}: {first_line([make, '--version'])}\n"
@@ -416,6 +460,7 @@ def select_seed_autoconf_pair(build_root: pathlib.Path) -> tuple[str, str]:
     for flag in ("--print-seed", "--print-autom4te"):
         completed = subprocess.run(
             ["/bin/sh", str(adapter), flag], text=True,
+            env=clean_host_environment(os.environ),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         )
         candidate = completed.stdout.strip()
@@ -455,7 +500,6 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     autoconf, autom4te = select_seed_autoconf_pair(build_root)
     make = select_gnu_make()
     makeinfo = select_makeinfo()
-    revision = ensure_source()
     sdkroot = select_native_sdk(ROOT)
     if sdkroot:
         # cc.sh validates the same SDK; configure must receive it as well.
@@ -466,6 +510,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         "automake", cc, cflags=bootstrap_cflags
     )
     config_shell = explicit_tool("CONFIG_SHELL") or "/bin/sh"
+    revision = ensure_source()
 
     prefix = build_root / "deps" / "automake"
     work = build_root / "bootstrap" / "automake"
@@ -548,7 +593,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     print(
         f"WHP Automake bootstrap: {revision} -> {prefix} "
-        f"(GNU M4 {m4}, seed sed {seed})",
+        f"(Perl {perl}, GNU M4 {m4}, seed sed {seed})",
         file=sys.stderr,
     )
     # Installed Automake/Perl scripts embed the final prefix; a relocated
