@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Independent installed-Python seed; never builds its own interpreter.
+# Independent installed Python 3 seed; use python2.sh for legacy tools.
 set -eu
 marker=whp-qemu-python-seed-adapter
 if [ "${1:-}" = --whp-python-adapter-probe ]; then
@@ -114,7 +114,7 @@ python_select()
 }
 
 case "${1:-}" in
-    --print-seed|--print-python) python_select ;;
+    --print-seed|--print-python|--print-python3) python_select ;;
     --check)
         chosen=$(python_select) || exit 1
         printf 'WHP Python seed: %s (Python >= 3.9, runtime and venv verified)\n' \
