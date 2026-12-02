@@ -10,6 +10,7 @@ build_targets = (ROOT / "scripts/whp-build/build-targets.bash").read_text(encodi
 targets = (
     "whp-openbios-ppc",
     "whp-seabios-x86",
+    "whp-seabios-vga",
     "whp-seabios-grub",
     "whp-seabios-hybrid-iso",
 )

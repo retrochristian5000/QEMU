@@ -68,7 +68,8 @@ fi
 if [[ "${BUILD_SEABIOS:-0}" == 1 ]]; then
     for target in "${build_target_list[@]}"; do
         if [[ "$target" == qemu-system-i386 || "$target" == qemu-system-x86_64 ]]; then
-            build_target_list+=(whp-seabios-x86)
+            # Keep system and video firmware from the same source revision.
+            build_target_list+=(whp-seabios-x86 whp-seabios-vga)
             break
         fi
     done

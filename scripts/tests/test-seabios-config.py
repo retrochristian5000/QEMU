@@ -208,9 +208,22 @@ class SeaBiosConfigTests(unittest.TestCase):
             self.assertIn('no previous successful cache record', run(1))
             before = [(output / name).stat().st_mtime_ns for name in names]
             self.assertIn('unchanged; reusing', run(1))
-            env['NINJA_STATUS'] = '[%f/%t] '
+            # Outer QEMU scheduling changes must not invoke firmware Make.
+            unrelated = {
+                'NINJA_STATUS': '[%f/%t] ',
+                'NINJA_STATUS_INTERVAL_MS': '900',
+                'WHP_OPENBIOS_EDGE_JOBS': '1',
+                'JOBS': '8',
+                'BUILD_TARGETS': 'qemu-system-x86_64',
+                'QEMU_TARGET_LIST': 'x86_64-softmmu',
+                'QEMU_X86_FAMILY_LINK': '1',
+                'QEMU_HOST_MODULES': 'auto',
+            }
+            original = env.copy()
+            env.update(unrelated)
             self.assertIn('unchanged; reusing', run(1))
-            del env['NINJA_STATUS']
+            env.clear()
+            env.update(original)
             self.assertEqual(before, [(output / name).stat().st_mtime_ns
                                       for name in names])
             (output / names[0]).write_text('corrupt')
@@ -238,6 +251,11 @@ class SeaBiosConfigTests(unittest.TestCase):
             env['WHP_SEABIOS_FORCE_REBUILD'] = '0'
             run(11)
             run(11)
+
+            # Firmware compiler/layout overrides must still invalidate.
+            env['SEABIOS_CLANG_INLINE_PROFILE'] = 'CompactFlat'
+            self.assertIn('firmware inputs or toolchain changed', run(12))
+            run(12)
 
     def test_upi41_rom_staging(self):
         import os

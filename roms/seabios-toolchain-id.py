@@ -60,6 +60,21 @@ def fingerprint(cross_prefix, hostcc):
     return hashlib.sha256(encoded.encode('utf-8')).hexdigest()
 
 
+# These variables control the outer QEMU graph or progress display, not
+# the firmware compiler, linker or Kconfig. Keep unknown variables in the
+# fingerprint so new firmware-specific overrides cannot silently go stale.
+NON_FIRMWARE_ENV = frozenset({
+    'SHLVL', '_', 'PWD', 'OLDPWD', 'WHP_SEABIOS_FORCE_REBUILD',
+    'NINJA_STATUS', 'NINJA_STATUS_INTERVAL_MS', 'WHP_OPENBIOS_EDGE_JOBS',
+    'JOBS', 'BUILD_TARGETS', 'QEMU_TARGET_LIST', 'QEMU_X86_FAMILY_LINK',
+    'QEMU_HOST_MODULES',
+})
+
+
+def firmware_environment(environ):
+    return {k: v for k, v in environ.items() if k not in NON_FIRMWARE_ENV}
+
+
 def build_signature(source, config, mode, make, cross_prefix, hostcc,
                     build_root, output_dir):
     """Cache only clean Git checkouts with known firmware build inputs."""
@@ -99,12 +114,11 @@ def build_signature(source, config, mode, make, cross_prefix, hostcc,
 
     # Keep the source checkout clean: local edits use the normal Make path.
     # Environment overrides can change flags, tools and firmware layout.
-    # Ninja's status format affects display only, not firmware inputs.
-    env = {k: v for k, v in os.environ.items()
-           if k not in ('SHLVL', '_', 'PWD', 'OLDPWD',
-                        'WHP_SEABIOS_FORCE_REBUILD', 'NINJA_STATUS')}
+    env = firmware_environment(os.environ)
     auxiliary = {}
-    for tool in (make, 'python3', 'bash', 'nasm', 'iasl'):
+    # SeaBIOS honors an explicit PYTHON command as well as python3.
+    python = shlex.split(os.environ.get('PYTHON', 'python3'))
+    for tool in (make, 'python3', 'bash', 'nasm', 'iasl', *python[:1]):
         selected = shutil.which(tool)
         auxiliary[tool] = identify_file(Path(selected)) if selected else None
 
