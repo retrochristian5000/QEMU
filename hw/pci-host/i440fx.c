@@ -68,6 +68,8 @@ struct I440FXState {
 #define I440FX_DRAMT    0x58
 #define I440FX_PAM      0x59
 #define I440FX_PAM_SIZE 7
+#define I440FX_FDHC     0x68
+#define I440FX_FDHC_HEN 0xc0
 #define I440FX_MTT      0x70
 #define I440FX_CLT      0x71
 #define I440FX_SMRAM    0x72
@@ -136,6 +138,21 @@ static bool i440fx_strict_smram(PCII440FXState *s)
     return s->strict_smram && i440fx_is_native(PCI_DEVICE(s));
 }
 
+static bool i440fx_strict_fixed_dram_hole(PCII440FXState *s)
+{
+    return s->strict_fixed_dram_hole && i440fx_is_native(PCI_DEVICE(s));
+}
+
+/* Intel 290549-001, section 3.2.20. Reserved HEN=3 selects no hole. */
+static void i440fx_update_fixed_dram_hole(PCII440FXState *s)
+{
+    unsigned hen = (PCI_DEVICE(s)->config[I440FX_FDHC] & I440FX_FDHC_HEN) >> 6;
+
+    for (unsigned i = 0; i < ARRAY_SIZE(s->fixed_dram_hole); i++) {
+        memory_region_set_enabled(&s->fixed_dram_hole[i], hen == i + 1);
+    }
+}
+
 static uint8_t i440fx_smram_normalize(uint8_t old, uint8_t value)
 {
     value &= SMRAM_D_OPEN | SMRAM_D_CLS | SMRAM_D_LCK | SMRAM_G_SMRAME;
@@ -156,6 +173,10 @@ static void i440fx_reset(DeviceState *dev)
     }
     if (s->strict_reserved_config && i440fx_is_native(PCI_DEVICE(dev))) {
         i440fx_clear_reserved_config(PCI_DEVICE(dev));
+    }
+    if (i440fx_strict_fixed_dram_hole(s)) {
+        PCI_DEVICE(dev)->config[I440FX_FDHC] = 0;
+        i440fx_update_memory_mappings(s, PCI_DEVICE(dev)->config[I440FX_SMRAM]);
     }
     if (i440fx_strict_smram(s)) {
         PCI_DEVICE(dev)->config[I440FX_SMRAM] = SMRAM_C_BASE_SEG;
@@ -178,6 +199,10 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
 
     dev->config[I440FX_SMRAM] = 0x02;
+    if (i440fx_strict_fixed_dram_hole(s)) {
+        dev->config[I440FX_FDHC] = 0;
+        dev->wmask[I440FX_FDHC] = I440FX_FDHC_HEN;
+    }
     if (s->strict_timing_config && i440fx_is_native(dev)) {
         dev->wmask[PCI_LATENCY_TIMER] = 0xf8;
         dev->wmask[I440FX_DBC] = 0xff;
@@ -219,6 +244,9 @@ void i440fx_update_memory_mappings(PCII440FXState *d, uint8_t smram)
      * within SMM. The shared SMM address space does not yet model that. */
     memory_region_set_enabled(&d->smram,
                               smram & SMRAM_G_SMRAME);
+    if (i440fx_strict_fixed_dram_hole(d)) {
+        i440fx_update_fixed_dram_hole(d);
+    }
     memory_region_transaction_commit();
 }
 
@@ -237,7 +265,9 @@ static void i440fx_write_config(PCIDevice *dev,
             i440fx_smram_normalize(old_smram, dev->config[I440FX_SMRAM]);
     }
     if (ranges_overlap(address, len, I440FX_PAM, I440FX_PAM_SIZE) ||
-        smram_written) {
+        smram_written ||
+        (i440fx_strict_fixed_dram_hole(d) &&
+         range_covers_byte(address, len, I440FX_FDHC))) {
         i440fx_update_memory_mappings(d, dev->config[I440FX_SMRAM]);
     }
 }
@@ -543,6 +573,31 @@ static void i440fx_pcihost_realize(DeviceState *dev, Error **errp)
     /* setup pci memory mapping */
     pc_pci_as_mapping_init(s->system_memory, s->pci_address_space);
 
+    if (i440fx_strict_fixed_dram_hole(f)) {
+        static const struct {
+            hwaddr base;
+            uint64_t size;
+        } holes[] = {
+            { 512 * KiB, 128 * KiB },
+            { 15 * MiB, 1 * MiB },
+        };
+
+        for (i = 0; i < ARRAY_SIZE(holes); i++) {
+            /* Terminate unmapped PCI accesses rather than exposing DRAM. */
+            memory_region_init_io(&f->fixed_dram_hole[i], OBJECT(d),
+                                  NULL, NULL, "fdhc-hole", holes[i].size);
+            memory_region_init_alias(&f->fixed_dram_pci[i], OBJECT(d),
+                                     "fdhc-pci", s->pci_address_space,
+                                     holes[i].base, holes[i].size);
+            memory_region_add_subregion(&f->fixed_dram_hole[i], 0,
+                                        &f->fixed_dram_pci[i]);
+            memory_region_set_enabled(&f->fixed_dram_hole[i], false);
+            memory_region_add_subregion_overlap(s->system_memory,
+                                               holes[i].base,
+                                               &f->fixed_dram_hole[i], 1);
+        }
+    }
+
     /* if *disabled* show SMRAM to all CPUs */
     memory_region_init_alias(&f->smram_region, OBJECT(d), "smram-region",
                              s->pci_address_space, SMRAM_C_BASE, SMRAM_C_SIZE);
@@ -598,6 +653,8 @@ static const Property i440fx_device_props[] = {
                      strict_smram, false),
     DEFINE_PROP_BOOL("strict-pam-write-only", PCII440FXState,
                      strict_pam_write_only, false),
+    DEFINE_PROP_BOOL("strict-fixed-dram-hole", PCII440FXState,
+                     strict_fixed_dram_hole, false),
 };
 
 static void i440fx_class_init(ObjectClass *klass, const void *data)
