@@ -47,6 +47,17 @@ Supported models are:
   other option bits are preserved but their functions are not emulated.
   This is deliberately distinct from DataPort's LAPM frame size
   (default 256). No MNP framing or BREAK transmission is performed.
+  Compression selection (%C0-3) updates S41 bits 0-1 and S46
+  (136 for %C0/1, 138 for %C2/3). S41 is read-only; S46 accepts
+  136 or 138 independently. The reference default is S41=3, S46=138.
+  Rockwell reliability modes (\N0-5) select asynchronous operating mode
+  and configure S36/S48 according to the Rockwell reference; &Q0/5/6
+  select operating mode independently. Factory negotiation defaults
+  are S36=7, S48=7. These are requested settings, not negotiated links.
+  The archived Zoom V.34X+ (2836) initialization sequence is a regression
+  reference, not a Zoom firmware identity:
+  `Zoom initialization strings <https://www.modemhelp.net/z/zoom.shtml>`_
+  and `Zoom external V.34 command table <https://stason.org/TULARC/pc/modems-telephone-ISDN/U-Z/ZOOM-TELEPHONICS-INC-Modem-Fax-28-8K-EXTERNAL-V-34.html>`_.
   No carrier, fax, voice or TCP line transport is provided by this profile.
   Reference: `Rockwell AT command reference <https://www.loescher-online.de/atcom.html>`_,
   sections 3.2.2, 3.2.4, 3.3.2 and 4.2 (S39 and S40).

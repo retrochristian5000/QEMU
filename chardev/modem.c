@@ -507,6 +507,38 @@ static bool modem_set_flow_control(ModemChardev *modem, int value)
     return true;
 }
 
+/* Rockwell negotiation preferences, not an established link. */
+static bool modem_rockwell_reliable_mode(ModemChardev *modem, int value)
+{
+    switch (value) {
+    case 0:
+    case 1:
+        break;
+    case 2:
+        modem->sreg[36] = 4;
+        modem->sreg[48] = 7;
+        break;
+    case 3:
+        modem->sreg[36] = 7;
+        modem->sreg[48] = 7;
+        break;
+    case 4:
+        modem->sreg[48] = 0;
+        break;
+    case 5:
+        modem->sreg[36] = 4;
+        modem->sreg[48] = 128;
+        break;
+    default:
+        return false;
+    }
+    modem->reliable_mode = value;
+    modem->operating_mode = value == 0 ? MODEM_MODE_ASYNC_BUFFERED :
+                            value == 1 ? MODEM_MODE_DIRECT :
+                            MODEM_MODE_ASYNC_RELIABLE;
+    return true;
+}
+
 static void modem_model_defaults(ModemChardev *modem)
 {
     memset(modem->sreg, 0, sizeof(modem->sreg));
@@ -538,6 +570,9 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->break_mode = 5;
     if (modem->model->rockwell_rc288dpi) {
         modem->sreg[40] = ROCKWELL_S40_DEFAULT;
+        modem->sreg[41] = 3;
+        modem->sreg[46] = 138;
+        modem_rockwell_reliable_mode(modem, 3);
     }
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
@@ -802,7 +837,9 @@ static void modem_report_profile(ModemChardev *modem)
                            modem->echo, modem->quiet, modem->verbose,
                            modem->x_mode, modem->w_mode,
                            modem->carrier_follows_connection,
-                           modem->dtr_mode, modem->compression);
+                           modem->dtr_mode,
+                           modem->model->rockwell_rc288dpi ?
+                           modem->sreg[41] & 3 : modem->compression);
     modem_queue_line(modem, line);
     g_clear_pointer(&line, g_free);
     line = g_strdup_printf("S00:%03d S07:%03d S30:%03d S95:%03d",
@@ -826,6 +863,13 @@ static void modem_report_profile(ModemChardev *modem)
                                            ROCKWELL_S40_MNP_MASK) >>
                                           ROCKWELL_S40_MNP_SHIFT)));
         modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("&Q%d S36:%03d S41:%03d S46:%03d S48:%03d",
+                               modem->operating_mode, modem->sreg[36],
+                               modem->sreg[41], modem->sreg[46],
+                               modem->sreg[48]);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "Negotiation preferences only");
     }
     if (modem->model->paradyne_commands) {
         g_clear_pointer(&line, g_free);
@@ -1588,13 +1632,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 255 ||
                     (modem->model->dataport_3740_line &&
-                     (reg == 76 || reg == 78) && value > 1)) {
+                     (reg == 76 || reg == 78) && value > 1) ||
+                    (modem->model->rockwell_rc288dpi && reg == 46 &&
+                     value != 136 && value != 138)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
                 /* Rockwell bit-mapped status is set by AT commands. */
                 if (!modem->model->rockwell_rc288dpi ||
-                    (reg != 39 && reg != 40)) {
+                    (reg != 39 && reg != 40 && reg != 41)) {
                     modem->sreg[reg] = value;
                 }
             } else {
@@ -1642,7 +1688,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 char operation = p[-1];
 
                 value = modem_parse_number(&p, 0);
-                if (!modem->model->paradyne_commands) {
+                if (modem->model->rockwell_rc288dpi) {
+                    if ((operation == 'M' && value != 0) ||
+                        (value != 0 && value != 5 && value != 6)) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    /* &Q changes operating mode, not S36/S48 policy. */
+                    modem->operating_mode = value;
+                } else if (!modem->model->paradyne_commands) {
                     /* Preserve the pre-existing generic &Q compatibility. */
                     if (operation == 'M') {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -1727,9 +1781,14 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             }
             case 'C':
                 value = modem_parse_number(&p, 0);
-                if (modem->model->paradyne_commands && value > 1) {
+                if ((modem->model->paradyne_commands && value > 1) ||
+                    (modem->model->rockwell_rc288dpi && value > 3)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
+                }
+                if (modem->model->rockwell_rc288dpi) {
+                    modem->sreg[41] = (modem->sreg[41] & ~3) | value;
+                    modem->sreg[46] = (value & 2) ? 138 : 136;
                 }
                 modem->compression = value != 0;
                 break;
@@ -1826,7 +1885,12 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 break;
             case 'N':
                 value = modem_parse_number(&p, 0);
-                if (modem->model->paradyne_commands) {
+                if (modem->model->rockwell_rc288dpi) {
+                    if (!modem_rockwell_reliable_mode(modem, value)) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                } else if (modem->model->paradyne_commands) {
                     if (value > modem->model->max_reliable_mode) {
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;

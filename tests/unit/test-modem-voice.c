@@ -184,6 +184,61 @@ static void test_rockwell_rc288dpi_s40(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_rockwell_zoom_init(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-rockwell-zoom", "rockwell-rc288dpi");
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    /* Archived Zoom V.34X+ (2836) initialization, not an identity match. */
+    reply = modem_command(&fe, &out,
+                          "AT&FW2&C1&D2&K3&Q5%C3\\N3S7=50S46=138S48=7\r");
+    assert_response_contains(reply, "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&Q5 S36:007 S41:003 S46:138 S48:007");
+    assert_response_contains(modem_command(&fe, &out, "AT%C0S41?S46?\r"),
+                             "\r\n000\r\n\r\n136\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT%C1S41?S46?\r"),
+                             "\r\n001\r\n\r\n136\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT%C2S41?S46?\r"),
+                             "\r\n002\r\n\r\n138\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT%C4\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N2\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&Q5 S36:004 S41:002 S46:138 S48:007");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N4S48?\r"),
+                             "\r\n000\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N5S48?\r"),
+                             "\r\n128\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N6\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS46=136S46?\r"),
+                             "\r\n136\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS46=137\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&Q5 S36:007 S41:003 S46:138 S48:007");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "&Q5 S36:004 S41:002 S46:136 S48:128");
+    modem_frontend_cleanup(&fe, chr);
+
+    chr = modem_new("modem-zoom-paradyne-isolation", "att-paradyne-3740");
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT%C3\r"),
+                             "\r\nERROR\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -1842,6 +1897,7 @@ int main(int argc, char **argv)
                     test_rockwell_rc288dpi_flow);
     g_test_add_func("/modem/rockwell/rc288dpi-s40",
                     test_rockwell_rc288dpi_s40);
+    g_test_add_func("/modem/rockwell/zoom-init", test_rockwell_zoom_init);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);
