@@ -35,11 +35,14 @@ struct MPU401UARTState {
     WaveBlasterSynth *synth;
     qemu_irq irq_out;
     QEMUTimer *tx_timer;
+    QEMUTimer *rx_timer;
+    int64_t rx_deadline;
     uint32_t iobase;
     uint32_t irq;
     uint8_t rx[MPU_RX_SIZE];
     unsigned int rx_head;
-    unsigned int rx_count;
+    unsigned int rx_count; /* Includes bytes awaiting serial completion. */
+    unsigned int rx_ready;
     uint8_t tx_byte;
     bool tx_busy;
     bool tx_midi_done;
@@ -51,7 +54,7 @@ struct MPU401UARTState {
 
 static void mpu_update_irq(MPU401UARTState *s)
 {
-    qemu_set_irq(s->irq_out, s->uart && (s->ack_pending || s->rx_count));
+    qemu_set_irq(s->irq_out, s->uart && (s->ack_pending || s->rx_ready));
 }
 
 static void mpu_reset(DeviceState *dev)
@@ -59,6 +62,7 @@ static void mpu_reset(DeviceState *dev)
     MPU401UARTState *s = MPU401_UART(dev);
 
     timer_del(s->tx_timer);
+    timer_del(s->rx_timer);
     s->tx_busy = false;
     s->tx_midi_done = false;
     s->tx_wave_done = false;
@@ -67,6 +71,8 @@ static void mpu_reset(DeviceState *dev)
     s->ack_pending = false;
     s->rx_head = 0;
     s->rx_count = 0;
+    s->rx_ready = 0;
+    s->rx_deadline = 0;
     mpu_update_irq(s);
 }
 
@@ -85,9 +91,26 @@ static int mpu_can_receive(void *opaque)
     return s->uart ? MPU_RX_SIZE - s->rx_count : 0;
 }
 
+/* Expose a raw MIDI byte only after its serial frame has arrived. */
+static void mpu_rx_complete(void *opaque)
+{
+    MPU401UARTState *s = opaque;
+
+    if (!s->uart || s->rx_ready == s->rx_count) {
+        return;
+    }
+    s->rx_ready++;
+    if (s->rx_ready < s->rx_count) {
+        s->rx_deadline += MPU_BYTE_NS;
+        timer_mod(s->rx_timer, s->rx_deadline);
+    }
+    mpu_update_irq(s);
+}
+
 static void mpu_receive(void *opaque, const uint8_t *buf, int size)
 {
     MPU401UARTState *s = opaque;
+    bool idle = s->rx_ready == s->rx_count;
 
     while (size > 0 && s->uart && s->rx_count < MPU_RX_SIZE) {
         unsigned int tail = (s->rx_head + s->rx_count) % MPU_RX_SIZE;
@@ -96,7 +119,10 @@ static void mpu_receive(void *opaque, const uint8_t *buf, int size)
         s->rx_count++;
         size--;
     }
-    mpu_update_irq(s);
+    if (idle && s->rx_ready < s->rx_count) {
+        s->rx_deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS;
+        timer_mod(s->rx_timer, s->rx_deadline);
+    }
 }
 
 /*
@@ -156,16 +182,17 @@ static uint64_t mpu_read(void *opaque, hwaddr addr, unsigned int size)
     uint8_t value = 0xff;
 
     if (addr == 1) {
-        return ((!s->ack_pending && !s->rx_count) ? MPU_RX_EMPTY : 0) |
+        return ((!s->ack_pending && !s->rx_ready) ? MPU_RX_EMPTY : 0) |
                (s->tx_busy ? MPU_TX_BUSY : 0);
     }
     if (s->ack_pending) {
         s->ack_pending = false;
         value = MPU_ACK;
-    } else if (s->rx_count) {
+    } else if (s->rx_ready) {
         value = s->rx[s->rx_head];
         s->rx_head = (s->rx_head + 1) % MPU_RX_SIZE;
         s->rx_count--;
+        s->rx_ready--;
     }
     mpu_update_irq(s);
     qemu_chr_fe_accept_input(&s->chr);
@@ -216,6 +243,7 @@ static void mpu_init(Object *obj)
     qdev_init_gpio_out_named(DEVICE(obj), &s->irq_out, "irq", 1);
     memory_region_init_io(&s->io, obj, &mpu_io_ops, s, TYPE_MPU401_UART, 2);
     s->tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mpu_tx_complete, s);
+    s->rx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mpu_rx_complete, s);
 }
 
 static void mpu_finalize(Object *obj)
@@ -223,6 +251,7 @@ static void mpu_finalize(Object *obj)
     MPU401UARTState *s = MPU401_UART(obj);
 
     timer_free(s->tx_timer);
+    timer_free(s->rx_timer);
 }
 
 static void mpu_realize(DeviceState *dev, Error **errp)
