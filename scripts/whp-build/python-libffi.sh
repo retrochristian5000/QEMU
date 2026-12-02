@@ -113,6 +113,8 @@ whp_python_libffi_build()
     esac
     [ -n "${CXX:-}" ] || fail 'the libffi maintainer build requires a native C++ seed'
     make_cmd=$(resolve_bootstrap_make) || exit 1
+    MAKE=$make_cmd
+    export MAKE
     AR=$(WHP_CC_SEED="$bootstrap_cc" /bin/sh "$SEEDS_DIR/ar.sh" --print-seed) || exit 1
     RANLIB=$(WHP_CC_SEED="$bootstrap_cc" WHP_AR_SEED="$AR" \
         /bin/sh "$SEEDS_DIR/ranlib.sh" --print-seed) || exit 1

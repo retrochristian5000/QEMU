@@ -35,7 +35,8 @@ unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS CONFIG_SITE
 unset CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS
 unset PYTHONHOME PYTHONPATH
 # Configure may invoke Make itself; isolate it before any host tool runs.
-unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL
+# MAKEFILES can preload unrelated recipes; MAKE_COMMAND can redirect submakes.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL MAKEFILES MAKE_COMMAND
 
 cleanup()
 {
@@ -78,6 +79,15 @@ resolve_bootstrap_make()
 
     [ -n "$bootstrap_make" ] && [ -x "$bootstrap_make" ] ||
         fail "GNU Make is required to bootstrap bundled Python; set MAKE_CMD or MAKE"
+    # Resolve relative selections before configure or Make changes directory.
+    case "$bootstrap_make" in
+        /*) ;;
+        */*) bootstrap_make=$(CDPATH= cd -- "${bootstrap_make%/*}" && pwd -P)/${bootstrap_make##*/} ;;
+        *) bootstrap_make=$(pwd -P)/$bootstrap_make ;;
+    esac
+    case "$bootstrap_make" in
+        *[[:space:]]*) fail "GNU Make executable path contains whitespace: $bootstrap_make" ;;
+    esac
 
     make_version=$("$bootstrap_make" --version 2>/dev/null | "$SED" -n '1p')
     case "$make_version" in
@@ -670,6 +680,10 @@ rm -f "$WORK_DIR/.whp-build-identity" "$WORK_DIR/.whp-build-revision"
 case "$build_mode" in
     posix)
         bootstrap_make=$(resolve_bootstrap_make)
+        # Bind recursive $(MAKE) and configure's Make probes to this provider.
+        # An inherited MAKE must not override an explicit MAKE_CMD selection.
+        MAKE=$bootstrap_make
+        export MAKE
         printf 'WHP Python resource limits: native jobs=%s; bytecode jobs=%s\n' \
             "$python_jobs" "$python_compileall_jobs" >&2
 

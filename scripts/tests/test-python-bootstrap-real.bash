@@ -50,13 +50,26 @@ for key in CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CFLAGS_NODIST LDFLAGS_NODIST EXTRA_C
         exit 1
     fi
 done
+# Recursive Make invocations legitimately inherit the new jobserver.
+if [ "${MAKELEVEL:-0}" = 0 ]; then
+    for key in MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKE_COMMAND; do
+        eval 'present=${'"$key"'+yes}'
+        if [ "${present:-}" = yes ]; then
+            printf 'unexpected parent Make environment: %s\n' "$key" >&2
+            exit 1
+        fi
+    done
+fi
 exec "$WHP_TEST_REAL_MAKE" "$@"
 EOF
 chmod +x "$make_probe_dir/make"
+printf '%s\n' '$(error unexpected inherited MAKEFILES)' > "$make_probe_dir/poison.mk"
 python_path="$(
     WHP_TEST_REAL_MAKE="$real_make" MAKE_CMD="$make_probe_dir/make" \
         CFLAGS=-DWHP_WRONG_TARGET CPPFLAGS=-DWHP_WRONG_HEADER \
         CFLAGS_NODIST=-DWHP_WRONG_NODIST EXTRA_CFLAGS=-DWHP_WRONG_EXTRA \
+        MAKEFLAGS=-n GNUMAKEFLAGS=-B MFLAGS=-i MAKE=/bin/false \
+        MAKEFILES="$make_probe_dir/poison.mk" MAKE_COMMAND=/bin/false \
         WHP_PYTHON_BOOTSTRAP_DIR="$cache_root" JOBS="${JOBS:-2}" \
         /bin/sh scripts/bootstrap-python.sh \
         2> >(tee "$bootstrap_log" >&2)
