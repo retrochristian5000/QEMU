@@ -47,7 +47,12 @@ void pit_set_gate(PITCommonState *pit, int channel, int val)
  */
 static uint64_t pit_elapsed_ticks(PITChannelState *s, int64_t current_time)
 {
-    uint64_t elapsed = current_time < s->count_load_time ? 0 :
+    uint64_t elapsed;
+
+    if (s->gate_paused) {
+        current_time = s->gate_stop_time;
+    }
+    elapsed = current_time < s->count_load_time ? 0 :
         (uint64_t)current_time - (uint64_t)s->count_load_time;
 
     return muldiv64(elapsed, PIT_FREQ, NANOSECONDS_PER_SECOND);
@@ -162,7 +167,7 @@ static int64_t pit_transition_time(PITChannelState *s, int64_t current_time,
     uint64_t elapsed_ns, fraction, delay;
     int64_t base;
 
-    if (!timing.ticks_to_edge) {
+    if (s->gate_paused || !timing.ticks_to_edge) {
         return -1;
     }
 
@@ -241,6 +246,8 @@ void pit_reset_common(PITCommonState *pit)
         s->mode = 3;
         s->bcd = 0;
         s->gate = (i != 2);
+        s->gate_paused = false;
+        s->gate_stop_time = 0;
         s->next_transition_time = -1;
         s->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         s->count = 0x10000;
@@ -261,10 +268,52 @@ static void pit_common_realize(DeviceState *dev, Error **errp)
     qdev_set_legacy_instance_id(dev, pit->iobase, 2);
 }
 
+static bool pit_gate_pause_needed(void *opaque)
+{
+    PITChannelState *s = opaque;
+
+    return s->gate_paused;
+}
+
+static int pit_channel_pre_load(void *opaque)
+{
+    PITChannelState *s = opaque;
+
+    s->gate_paused = false;
+    s->gate_stop_time = 0;
+    return 0;
+}
+
+static int pit_gate_pause_post_load(void *opaque, int version_id)
+{
+    PITChannelState *s = opaque;
+
+    if (s->gate || (pit_effective_mode(s) != 0 &&
+                    pit_effective_mode(s) != 4) ||
+        s->gate_stop_time < s->count_load_time) {
+        return -EINVAL;
+    }
+    s->gate_paused = true;
+    return 0;
+}
+
+static const VMStateDescription vmstate_pit_gate_pause = {
+    .name = "pit channel/gate-pause",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pit_gate_pause_needed,
+    .post_load = pit_gate_pause_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_INT64(gate_stop_time, PITChannelState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_pit_channel = {
     .name = "pit channel",
     .version_id = 2,
     .minimum_version_id = 2,
+    .pre_load = pit_channel_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_INT32(count, PITChannelState),
         VMSTATE_UINT16(latched_count, PITChannelState),
@@ -281,6 +330,10 @@ static const VMStateDescription vmstate_pit_channel = {
         VMSTATE_INT64(count_load_time, PITChannelState),
         VMSTATE_INT64(next_transition_time, PITChannelState),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_pit_gate_pause,
+        NULL
     }
 };
 
