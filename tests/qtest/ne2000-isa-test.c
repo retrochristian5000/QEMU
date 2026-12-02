@@ -210,6 +210,36 @@ static void ne2000_dma_word_setup(QTestState *s, uint16_t addr, bool write)
     qtest_outb(s, NE2K_CR, CR_START | (write ? 0x10 : CR_REMOTE_READ));
 }
 
+static void test_ne2000_dma_endian(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-device ne2k_isa,iobase=0x300,irq=9");
+
+    ne2000_dma_word_setup(s, 0x4000, true);
+    qtest_outw(s, NE2K_BASE + 0x10, 0x1234);
+    ne2000_dma_word_setup(s, 0x4002, true);
+    qtest_outw(s, NE2K_BASE + 0x10, 0xabcd);
+
+    /* Inspect the raw bytes, rather than only round-tripping words. */
+    ne2000_dma_word_setup(s, 0x4000, false);
+    qtest_outb(s, NE2K_BASE + 0x0e, 0x48);
+    qtest_outb(s, NE2K_RBCR0, 4);
+    g_assert_cmphex(qtest_inb(s, NE2K_BASE + 0x10), ==, 0x34);
+    g_assert_cmphex(qtest_inb(s, NE2K_BASE + 0x10), ==, 0x12);
+    g_assert_cmphex(qtest_inb(s, NE2K_BASE + 0x10), ==, 0xcd);
+    g_assert_cmphex(qtest_inb(s, NE2K_BASE + 0x10), ==, 0xab);
+
+    ne2000_dma_word_setup(s, 0x4000, false);
+    qtest_outb(s, NE2K_RBCR0, 4);
+    g_assert_cmphex(qtest_inl(s, NE2K_BASE + 0x10), ==, 0xabcd1234);
+
+    /* A DWORD starting at the last PROM word exceeds the decoded range. */
+    ne2000_dma_word_setup(s, 0x001e, false);
+    qtest_outb(s, NE2K_RBCR0, 4);
+    g_assert_cmphex(qtest_inl(s, NE2K_BASE + 0x10), ==, UINT32_MAX);
+    qtest_quit(s);
+}
+
 static void test_ne2000_board_profile(gconstpointer opaque)
 {
     bool original = GPOINTER_TO_INT(opaque);
@@ -244,6 +274,7 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/ne2000/isa/reset-irq", test_reset_irq);
+    qtest_add_func("/ne2000/isa/dma-endian", test_ne2000_dma_endian);
     qtest_add_data_func("/ne2000/isa/generic-profile", GINT_TO_POINTER(0),
                         test_ne2000_board_profile);
     qtest_add_data_func("/ne2000/isa/novell-profile", GINT_TO_POINTER(1),
