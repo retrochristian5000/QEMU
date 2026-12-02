@@ -24,6 +24,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/units.h"
 #include "qapi/error.h"
 #include "hw/dma/i8257.h"
 #include "piix-internal.h"
@@ -75,6 +76,111 @@ static void piix3_init_header(PCIDevice *dev)
     piix3_normalize_header(dev);
 }
 
+/* Intel 290550-001, sections 2.2.9 and 3.1.3. */
+#define PIIX_XBCS           0x4e
+#define PIIX_XBCS_LOWER     0x40
+#define PIIX_XBCS_EXTENDED  0x80
+
+static void piix3_update_bios_decode(PIIXState *s)
+{
+    uint8_t xbcs = s->dev.config[PIIX_XBCS];
+
+    if (!s->bios_decode_wired) {
+        return;
+    }
+    memory_region_transaction_begin();
+    if (s->bios_decode_reset & PIIX_XBCS_LOWER) {
+        memory_region_set_enabled(&s->bios_lower_high,
+                                  !!(xbcs & PIIX_XBCS_LOWER));
+        memory_region_set_enabled(&s->bios_lower_isa,
+                                  !!(xbcs & PIIX_XBCS_LOWER));
+    }
+    if (s->bios_decode_reset & PIIX_XBCS_EXTENDED) {
+        memory_region_set_enabled(&s->bios_extended,
+                                  !!(xbcs & PIIX_XBCS_EXTENDED));
+    }
+    memory_region_transaction_commit();
+}
+
+static void piix3_bios_window(PIIXState *s, MemoryRegion *window,
+                              MemoryRegion *pci_memory, MemoryRegion *bios,
+                              const char *name, uint64_t offset,
+                              uint64_t size, hwaddr base, int priority)
+{
+    memory_region_init_alias(window, OBJECT(s), name, bios, offset, size);
+    memory_region_set_readonly(window, true);
+    memory_region_add_subregion_overlap(pci_memory, base, window, priority);
+}
+
+/*
+ * Split only conventional immutable ROM mappings. The original RAMBlock
+ * remains the common backing store for every alias and the ROM loader.
+ * Leave PAM mappings alone: the northbridge selects PCI or DRAM separately.
+ */
+void piix3_wire_bios_decode(PIIXState *s, MemoryRegion *pci_memory,
+                            MemoryRegion *bios, MemoryRegion *isa_bios)
+{
+    uint64_t size = memory_region_size(bios);
+    const uint64_t bank = 64 * KiB;
+
+    if (!s->strict_bios_decode || s->bios_decode_wired ||
+        !memory_region_is_mapped(bios) ||
+        !memory_region_is_mapped(isa_bios) ||
+        size < bank || size > 512 * KiB || size % bank) {
+        return;
+    }
+
+    memory_region_transaction_begin();
+    memory_region_del_subregion(pci_memory, bios);
+    memory_region_del_subregion(pci_memory, isa_bios);
+
+    /* The upper bank, including the CPU reset vector, is unconditional. */
+    piix3_bios_window(s, &s->bios_upper_high, pci_memory, bios,
+                      "piix3-bios-upper-high", size - bank, bank,
+                      0xffff0000ULL, 0);
+    piix3_bios_window(s, &s->bios_upper_isa, pci_memory, bios,
+                      "piix3-bios-upper-isa", size - bank, bank,
+                      0xf0000, 1);
+    if (size >= 2 * bank) {
+        piix3_bios_window(s, &s->bios_lower_high, pci_memory, bios,
+                          "piix3-bios-lower-high", size - 2 * bank, bank,
+                          0xfffe0000ULL, 0);
+        piix3_bios_window(s, &s->bios_lower_isa, pci_memory, bios,
+                          "piix3-bios-lower-isa", size - 2 * bank, bank,
+                          0xe0000, 1);
+        s->bios_decode_reset |= PIIX_XBCS_LOWER;
+    }
+    if (size > 2 * bank) {
+        piix3_bios_window(s, &s->bios_extended, pci_memory, bios,
+                          "piix3-bios-extended", 0, size - 2 * bank,
+                          0x100000000ULL - size, 0);
+        s->bios_decode_reset |= PIIX_XBCS_EXTENDED;
+    }
+
+    /*
+     * Board compatibility policy, not the silicon reset value: the
+     * existing large BIOS needs its populated banks before early POST.
+     * Keep all installed banks accessible on boot and hardware reset.
+     */
+    s->bios_decode_wired = true;
+    s->dev.config[PIIX_XBCS] |= s->bios_decode_reset;
+    piix3_update_bios_decode(s);
+    memory_region_transaction_commit();
+}
+
+static void piix_config_write(PCIDevice *dev, uint32_t address,
+                              uint32_t val, int len)
+{
+    PIIXState *s = PIIX_PCI_DEVICE(dev);
+    uint8_t old = dev->config[PIIX_XBCS];
+
+    piix_write_config(dev, address, val, len);
+    if ((old ^ dev->config[PIIX_XBCS]) &
+        (PIIX_XBCS_LOWER | PIIX_XBCS_EXTENDED)) {
+        piix3_update_bios_decode(s);
+    }
+}
+
 static void piix_reset(DeviceState *dev)
 {
     PIIXState *d = PIIX_PCI_DEVICE(dev);
@@ -85,7 +191,8 @@ static void piix_reset(DeviceState *dev)
     pci_conf[0x06] = 0x00;
     pci_conf[0x07] = 0x02; /* PCI_status_devsel_medium */
     pci_conf[0x4c] = 0x4d;
-    pci_conf[0x4e] = 0x03;
+    pci_conf[0x4e] = 0x03 | d->bios_decode_reset;
+    piix3_update_bios_decode(d);
     pci_conf[0x4f] = 0x00;
     pci_conf[0x60] = 0x80;
     pci_conf[0x61] = 0x80;
@@ -149,6 +256,7 @@ static int piix_post_load(void *opaque, int version_id)
      * Interrupt state will be deserialized separately through the i8259.
      */
     piix_rebuild_irq_levels(s);
+    piix3_update_bios_decode(s);
     return 0;
 }
 
@@ -429,6 +537,7 @@ static const Property pci_piix_props[] = {
     DEFINE_PROP_BOOL("chipset-dma", PIIXState, chipset_dma, false),
     DEFINE_PROP_BOOL("has-usb", PIIXState, has_usb, true),
     DEFINE_PROP_BOOL("smm-enabled", PIIXState, smm_enabled, false),
+    DEFINE_PROP_BOOL("strict-bios-decode", PIIXState, strict_bios_decode, false),
 };
 
 static void pci_piix_class_init(ObjectClass *klass, const void *data)
@@ -437,7 +546,7 @@ static void pci_piix_class_init(ObjectClass *klass, const void *data)
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
 
-    k->config_write = piix_write_config;
+    k->config_write = piix_config_write;
     device_class_set_legacy_reset(dc, piix_reset);
     dc->desc        = "ISA bridge";
     dc->hotpluggable   = false;
