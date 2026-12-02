@@ -26,6 +26,7 @@
 #include "qemu/units.h"
 #include "qemu/range.h"
 #include "hw/i386/pc.h"
+#include "hw/core/boards.h"
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_host.h"
 #include "hw/pci-host/i440fx.h"
@@ -65,9 +66,14 @@ struct I440FXState {
 };
 
 #define I440FX_DBC      0x53
+#define I440FX_DRT      0x55
+#define I440FX_DRAMC    0x57
+#define I440FX_DRAMC_MASK 0x77
 #define I440FX_DRAMT    0x58
 #define I440FX_PAM      0x59
 #define I440FX_PAM_SIZE 7
+#define I440FX_DRB      0x60
+#define I440FX_DRB_COUNT 8
 #define I440FX_FDHC     0x68
 #define I440FX_FDHC_HEN 0xc0
 #define I440FX_MTT      0x70
@@ -77,8 +83,8 @@ struct I440FXState {
 /* Keep it 2G to comply with older win32 guests */
 #define I440FX_PCI_HOST_HOLE64_SIZE_DEFAULT (1ULL << 31)
 
-/* Older coreboot versions (4.0 and older) read a config register that doesn't
- * exist in real hardware, to get the RAM size from QEMU.
+/* Older coreboot versions (4.0 and older) use the real DRAMC offset
+ * as a QEMU-specific RAM-size handoff. Keep it only for compatibility.
  */
 #define I440FX_COREBOOT_RAM_SIZE 0x57
 
@@ -138,6 +144,59 @@ static bool i440fx_strict_smram(PCII440FXState *s)
     return s->strict_smram && i440fx_is_native(PCI_DEVICE(s));
 }
 
+static bool i440fx_strict_dram_config(PCII440FXState *s)
+{
+    return s->strict_dram_config && i440fx_is_native(PCI_DEVICE(s));
+}
+
+/*
+ * Intel 290549-001, sections 3.2.15-17 and 3.2.19.
+ * DRT selects FPM, EDO, BEDO or empty independently for each row.
+ * Expose synthetic FPM rows only when the installed RAM is representable.
+ * DRB stays fixed until programmable row decoding is implemented.
+ */
+static bool i440fx_dram_layout(uint64_t ram, uint8_t *drb, uint16_t *drt)
+{
+    unsigned boundary = 0;
+
+    if (!ram || ram > GiB || ram % (8 * MiB)) {
+        return false;
+    }
+
+    *drt = 0;
+    for (unsigned i = 0; i < I440FX_DRB_COUNT; i++) {
+        uint64_t row = 128 * MiB;
+
+        while (row > ram && row > 8 * MiB) {
+            row /= 2;
+        }
+        if (ram) {
+            ram -= row;
+            boundary += row / (8 * MiB);
+        } else {
+            *drt |= 3u << (2 * i);
+        }
+        drb[i] = boundary;
+    }
+    return ram == 0;
+}
+
+static void i440fx_reset_dram_config(PCIDevice *dev)
+{
+    uint8_t drb[I440FX_DRB_COUNT];
+    uint16_t drt;
+
+    dev->config[I440FX_DRAMC] = 0x01;
+    dev->config[I440FX_DRAMT] = 0x10;
+    if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size, drb, &drt)) {
+        memcpy(dev->config + I440FX_DRB, drb, sizeof(drb));
+        pci_set_word(dev->config + I440FX_DRT, drt);
+    } else {
+        /* Virtual RAM sizes outside the physical FX layout retain legacy DRB. */
+        pci_set_word(dev->config + I440FX_DRT, 0);
+    }
+}
+
 static bool i440fx_strict_fixed_dram_hole(PCII440FXState *s)
 {
     return s->strict_fixed_dram_hole && i440fx_is_native(PCI_DEVICE(s));
@@ -174,6 +233,9 @@ static void i440fx_reset(DeviceState *dev)
     if (s->strict_reserved_config && i440fx_is_native(PCI_DEVICE(dev))) {
         i440fx_clear_reserved_config(PCI_DEVICE(dev));
     }
+    if (i440fx_strict_dram_config(s)) {
+        i440fx_reset_dram_config(PCI_DEVICE(dev));
+    }
     if (i440fx_strict_fixed_dram_hole(s)) {
         PCI_DEVICE(dev)->config[I440FX_FDHC] = 0;
         i440fx_update_memory_mappings(s, PCI_DEVICE(dev)->config[I440FX_SMRAM]);
@@ -199,6 +261,21 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
 
     dev->config[I440FX_SMRAM] = 0x02;
+    if (i440fx_strict_dram_config(s)) {
+        uint8_t drb[I440FX_DRB_COUNT];
+        uint16_t drt;
+
+        s->skip_legacy_coreboot_ram_size = true;
+        dev->wmask[I440FX_DRT] = 0xff;
+        dev->wmask[I440FX_DRT + 1] = 0xff;
+        dev->wmask[I440FX_DRAMC] = I440FX_DRAMC_MASK;
+        dev->wmask[I440FX_DRAMT] = 0x7f;
+        if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
+                              drb, &drt)) {
+            memset(dev->wmask + I440FX_DRB, 0, I440FX_DRB_COUNT);
+        }
+        i440fx_reset_dram_config(dev);
+    }
     if (i440fx_strict_fixed_dram_hole(s)) {
         dev->config[I440FX_FDHC] = 0;
         dev->wmask[I440FX_FDHC] = I440FX_FDHC_HEN;
@@ -284,6 +361,10 @@ static int i440fx_post_load(void *opaque, int version_id)
         /* Older strict profiles could retain reserved MTT bits. */
         dev->config[PCI_LATENCY_TIMER] &= dev->wmask[PCI_LATENCY_TIMER];
         dev->config[I440FX_MTT] &= dev->wmask[I440FX_MTT];
+    }
+    if (i440fx_strict_dram_config(d)) {
+        dev->config[I440FX_DRAMC] &= I440FX_DRAMC_MASK;
+        dev->config[I440FX_DRAMT] &= 0x7f;
     }
     if (i440fx_strict_smram(d)) {
         uint8_t smram = dev->config[I440FX_SMRAM];
@@ -655,6 +736,8 @@ static const Property i440fx_device_props[] = {
                      strict_pam_write_only, false),
     DEFINE_PROP_BOOL("strict-fixed-dram-hole", PCII440FXState,
                      strict_fixed_dram_hole, false),
+    DEFINE_PROP_BOOL("strict-dram-config", PCII440FXState,
+                     strict_dram_config, false),
 };
 
 static void i440fx_class_init(ObjectClass *klass, const void *data)
