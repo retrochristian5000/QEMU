@@ -588,6 +588,7 @@ static void ps2_reset_keyboard(PS2KbdState *s)
     trace_ps2_reset_keyboard(s);
     s->scan_enabled = 1;
     s->scancode_set = 2;
+    s->need_high_bit = false;
     ps2_reset_queue(ps2);
     ps2_set_ledstate(s, 0);
 }
@@ -1133,7 +1134,9 @@ static void ps2_kbd_reset_hold(Object *obj, ResetType type)
     s->scan_enabled = 1;
     s->translate = 0;
     s->scancode_set = 2;
+    s->need_high_bit = false;
     s->modifiers = 0;
+    ps2_set_ledstate(s, 0);
 }
 
 static void ps2_mouse_reset_hold(Object *obj, ResetType type)

@@ -477,11 +477,17 @@ static void kbd_reset(void *opaque)
     s->mode = KBD_MODE_KBD_INT | KBD_MODE_MOUSE_INT;
     s->status = KBD_STAT_CMD | KBD_STAT_UNLOCKED;
     s->outport = KBD_OUT_RESET | KBD_OUT_A20 | KBD_OUT_ONES;
+    /* Discard incomplete controller commands and all pre-reset data. */
+    s->write_cmd = 0;
     s->pending = 0;
-    kbd_deassert_irq(s);
+    s->obsrc = 0;
+    s->obdata = 0;
+    s->cbdata = 0;
+    s->pending_tmp = 0;
     if (s->throttle_timer) {
         timer_del(s->throttle_timer);
     }
+    kbd_deassert_irq(s);
 }
 
 static uint8_t kbd_outport_default(KBDState *s)

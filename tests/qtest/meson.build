@@ -68,6 +68,8 @@ qtests_i386 = \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['fw_cfg-test'] : []) +                    \
   (config_all_devices.has_key('CONFIG_I440FX') and
    config_all_devices.has_key('CONFIG_PCNET_PCI') ? ['pcnet-profile-test'] : []) + \
+  (config_all_devices.has_key('CONFIG_I440FX') and
+   config_all_devices.has_key('CONFIG_PCKBD') ? ['i8042-reset-test'] : []) + \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['serial-mouse-test'] : []) +              \
   (config_all_devices.has_key('CONFIG_Q35') ? ['e820-test'] : []) +                          \
   (config_all_devices.has_key('CONFIG_FW_CFG_DMA') ? ['vmcoreinfo-test'] : []) +            \
