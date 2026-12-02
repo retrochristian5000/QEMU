@@ -601,6 +601,20 @@ static void ct1741_dma_command(SB16State *s, uint8_t cmd)
     }
 }
 
+static void ct1741_dac_pause(SB16State *s, unsigned int periods)
+{
+    /* Creative Hardware Programming Guide, command 80h (p. 6-20).
+     * Count sampling periods, not PCM bytes. Model the idle-DAC timer. */
+    int rate = s->freq > 0 ? s->freq : 11025;
+    int64_t ticks;
+
+    if (s->time_const >= 0 && s->time_const <= 255) {
+        rate = restrict_sampling_rate(1000000 / (256 - s->time_const));
+    }
+    ticks = ((int64_t)periods * NANOSECONDS_PER_SECOND + rate - 1) / rate;
+    timer_mod(s->aux_ts, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + ticks);
+}
+
 /* Apply completed MCU actions to the board hardware. No host command
  * stream is replayed through the compatibility DSP parser. Validate the
  * private ABI before invoking the shared PCM/DMA engine. */
@@ -660,22 +674,9 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
     case CT1741_ACTION_DIRECT_DAC:
         ct1741_direct_write(s, cmd);
         return;
-    case CT1741_ACTION_DAC_PAUSE: {
-        /* Creative command 80h: count + 1 sampling periods.  Do not
-         * multiply by the previous PCM format's channels or byte width.
-         * This implements the idle-DAC completion timer, not mixing
-         * silence into an active DMA transfer. */
-        unsigned int periods = (args[0] | (args[1] << 8)) + 1;
-        int rate = s->freq > 0 ? s->freq : 11025;
-        int64_t ticks;
-
-        if (s->time_const >= 0 && s->time_const <= 255) {
-            rate = restrict_sampling_rate(1000000 / (256 - s->time_const));
-        }
-        ticks = ((int64_t)periods * NANOSECONDS_PER_SECOND + rate - 1) / rate;
-        timer_mod(s->aux_ts, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + ticks);
+    case CT1741_ACTION_DAC_PAUSE:
+        ct1741_dac_pause(s, (args[0] | (args[1] << 8)) + 1);
         return;
-    }
     case CT1741_ACTION_DMA_ID:
         ct1741_request_dma_id(s, cmd);
         return;
@@ -1132,6 +1133,10 @@ static void complete (SB16State *s)
             break;
 
         case 0x80:
+            if (s->legacy_board) {
+                ct1741_dac_pause(s, dsp_get_lohi(s) + 1);
+                break;
+            }
             {
                 int freq, samples, bytes;
                 int64_t ticks;
@@ -1141,9 +1146,6 @@ static void complete (SB16State *s)
                 bytes = samples << s->fmt_stereo << (s->fmt_bits == 16);
                 ticks = muldiv64(bytes, NANOSECONDS_PER_SECOND, freq);
                 if (ticks < NANOSECONDS_PER_SECOND / 1024) {
-                    if (s->legacy_board) {
-                        s->mixer_regs[0x82] |= 1;
-                    }
                     qemu_irq_raise (s->pic);
                 }
                 else {
