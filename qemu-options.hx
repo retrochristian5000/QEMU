@@ -5228,8 +5228,11 @@ DEF("d", HAS_ARG, QEMU_OPTION_d, \
     QEMU_ARCH_ALL)
 SRST
 ``-d item1[,...]``
-    Enable logging of specified items. Use '-d help' for a list of log
-    items.
+    Enable logging of specified items. By default, selected emulation
+    problems are reported once (``warnings``). An explicit list replaces
+    this default; use ``-d none`` to disable runtime category logging.
+    Use ``-d help`` for a list of log items. Fatal errors and ordinary
+    QEMU warnings are independent of this setting.
 ERST
 
 DEF("D", HAS_ARG, QEMU_OPTION_D, \

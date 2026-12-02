@@ -2701,8 +2701,10 @@ static void qemu_process_early_options(void)
 
     /* Open the logfile at this point and set the log mask if necessary.  */
     {
-        int mask = 0;
-        if (log_mask) {
+        int mask = LOG_WARNINGS;
+        if (log_mask && !strcmp(log_mask, "none")) {
+            mask = 0;
+        } else if (log_mask) {
             mask = qemu_str_to_log_mask(log_mask);
             if (!mask) {
                 qemu_print_log_usage(stdout);

@@ -40,6 +40,7 @@ bool qemu_log_separate(void);
 #define LOG_INVALID_MEM    (1u << 23)
 #define LOG_BUFFERED       (1u << 24)
 #define LOG_ROTATE         (1u << 25)
+#define LOG_WARNINGS       (1u << 26)
 
 /* Lock/unlock output. */
 
@@ -97,6 +98,22 @@ void qemu_log_unlock(FILE *fd);
         if (unlikely(qemu_loglevel_mask(MASK))) {       \
             qemu_log(FMT, ## __VA_ARGS__);              \
         }                                               \
+    } while (0)
+
+/*
+ * Report an actionable emulation warning once per call site in the
+ * default warning mode. Explicit detailed logging retains every event.
+ * The atomic guard is shared across threads and device instances.
+ */
+#define qemu_log_warn_once(MASK, FMT, ...)                           \
+    do {                                                            \
+        static gint warned;                                         \
+        if (unlikely(qemu_loglevel_mask(MASK))) {                    \
+            qemu_log(FMT, ## __VA_ARGS__);                           \
+        } else if (unlikely(qemu_loglevel_mask(LOG_WARNINGS)) &&      \
+                   g_atomic_int_compare_and_exchange(&warned, 0, 1)) { \
+            qemu_log("warning: " FMT, ## __VA_ARGS__);                \
+        }                                                           \
     } while (0)
 
 /* log only if a bit is set on the current loglevel mask

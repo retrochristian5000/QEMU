@@ -216,6 +216,39 @@ static void test_logfile_immediate(gconstpointer data)
     drain_call_rcu();
 }
 
+static void emit_emulation_warning(void)
+{
+    qemu_log_warn_once(LOG_UNIMP, "test emulation warning\n");
+}
+
+static void test_logfile_warnings(gconstpointer data)
+{
+    const char *dir = data;
+    g_autofree char *path = g_build_filename(dir, "qemu_warnings.log", NULL);
+    g_autofree char *detail = g_build_filename(dir, "qemu_detailed.log", NULL);
+    g_autofree char *contents = NULL;
+    g_autofree char *detailed = NULL;
+
+    g_assert_cmpint(qemu_str_to_log_mask("warnings"), ==, LOG_WARNINGS);
+    g_assert_cmpint(qemu_str_to_log_mask("warnings,unimp"), ==,
+                    LOG_WARNINGS | LOG_UNIMP);
+
+    qemu_set_log_filename_flags(path, LOG_WARNINGS, &error_abort);
+    emit_emulation_warning();
+    emit_emulation_warning();
+    qemu_set_log_filename_flags(detail, LOG_UNIMP, &error_abort);
+    emit_emulation_warning();
+    emit_emulation_warning();
+    qemu_set_log_filename_flags(NULL, 0, &error_abort);
+    drain_call_rcu();
+
+    g_assert_true(g_file_get_contents(path, &contents, NULL, NULL));
+    g_assert_cmpstr(contents, ==, "warning: test emulation warning\n");
+    g_assert_true(g_file_get_contents(detail, &detailed, NULL, NULL));
+    g_assert_cmpstr(detailed, ==,
+                    "test emulation warning\ntest emulation warning\n");
+}
+
 /* Remove a directory and all its entries (non-recursive). */
 static void rmdir_full(gchar const *root)
 {
@@ -347,6 +380,8 @@ int main(int argc, char **argv)
                          tmp_path, test_logfile_buffered);
     g_test_add_data_func("/logging/logfile_immediate",
                          tmp_path, test_logfile_immediate);
+    g_test_add_data_func("/logging/logfile_warnings",
+                         tmp_path, test_logfile_warnings);
     g_test_add_data_func("/logging/logfile_rotation",
                          tmp_path, test_logfile_rotation);
 

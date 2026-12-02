@@ -1038,8 +1038,8 @@ static int cirrus_bitblt_cputovideo(CirrusVGAState * s)
 static int cirrus_bitblt_videotocpu(CirrusVGAState * s)
 {
     /* XXX */
-    qemu_log_mask(LOG_UNIMP,
-                  "cirrus: bitblt (video to cpu) is not implemented\n");
+    qemu_log_warn_once(LOG_UNIMP,
+                       "cirrus: bitblt (video to cpu) is not implemented\n");
     return 0;
 }
 
@@ -1129,8 +1129,8 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
          cirrus_blt_mode & (CIRRUS_BLTMODE_MEMSYSSRC |
                             CIRRUS_BLTMODE_MEMSYSDEST))
         == (CIRRUS_BLTMODE_MEMSYSSRC | CIRRUS_BLTMODE_MEMSYSDEST)) {
-        qemu_log_mask(LOG_UNIMP,
-                      "cirrus: bitblt - memory-to-memory copy requested\n");
+        qemu_log_warn_once(LOG_UNIMP,
+                           "cirrus: bitblt - memory-to-memory copy requested\n");
         goto bitblt_ignore;
     }
 
@@ -1326,8 +1326,8 @@ static uint32_t cirrus_get_bpp16_depth(CirrusVGAState * s)
         ret = 16;
         break;                  /* XGA HiColor */
     default:
-        qemu_log_mask(LOG_GUEST_ERROR,
-                      "cirrus: invalid DAC value 0x%x in 16bpp\n",
+        qemu_log_warn_once(LOG_GUEST_ERROR,
+                           "cirrus: invalid DAC value 0x%x in 16bpp\n",
                       (s->cirrus_hidden_dac_data & 0xf));
         ret = 15;               /* XXX */
         break;
@@ -1362,9 +1362,9 @@ static int cirrus_get_bpp(VGACommonState *s1)
             ret = 32;
             break;
         default:
-#ifdef DEBUG_CIRRUS
-            printf("cirrus: unknown bpp - sr7=%x\n", s->vga.sr[0x7]);
-#endif
+            qemu_log_warn_once(LOG_GUEST_ERROR,
+                               "cirrus: unsupported pixel format SR7=0x%02x; "
+                               "using 8bpp\n", s->vga.sr[0x07]);
             ret = 8;
             break;
         }
