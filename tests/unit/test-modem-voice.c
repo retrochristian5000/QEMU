@@ -955,6 +955,46 @@ static void test_dataport_packard_bell_init(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_dataport_rate_policy(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-dataport-rate-policy", opaque);
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J0 S76:000 S78:000");
+    assert_response_contains(modem_command(&fe, &out,
+                                          "AT\\J1S76=1S78=1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\J2\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS76=2\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS78=255\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J1 S76:001 S78:001");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J0 S76:000 S78:000");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J1 S76:001 S78:001");
+    assert_response_contains(modem_command(&fe, &out, "AT\\J\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J0 S76:001 S78:001");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\J1 S76:001 S78:001");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_dataport_reliability_config(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -2023,6 +2063,11 @@ int main(int argc, char **argv)
     g_test_add_data_func("/modem/paradyne/packard-bell-init-3740",
                          "att-paradyne-3740",
                          test_dataport_packard_bell_init);
+    g_test_add_data_func("/modem/paradyne/rate-policy-3711",
+                         "att-paradyne-dataport-3711",
+                         test_dataport_rate_policy);
+    g_test_add_data_func("/modem/paradyne/rate-policy-3740",
+                         "att-paradyne-3740", test_dataport_rate_policy);
     g_test_add_data_func("/modem/paradyne/reliability-config-3711",
                          "att-paradyne-dataport-3711",
                          test_dataport_reliability_config);

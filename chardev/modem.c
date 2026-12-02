@@ -120,6 +120,7 @@ typedef struct ModemStoredProfile {
     int break_mode;
     DataPortHighSpeedMode v34_modulation;
     bool dataport_legacy_rate;
+    bool dataport_baud_adjust;
 } ModemStoredProfile;
 
 struct ModemChardev {
@@ -177,6 +178,7 @@ struct ModemChardev {
     int break_mode;
     DataPortHighSpeedMode v34_modulation;
     bool dataport_legacy_rate;
+    bool dataport_baud_adjust;
 
     int service_class;
     uint8_t fax_dcc[8]; /* Class 2 requested capabilities, not negotiated. */
@@ -581,6 +583,7 @@ static void modem_model_defaults(ModemChardev *modem)
     }
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
+    modem->dataport_baud_adjust = false;
     modem->connect_speed = modem->model->connect_speed;
     modem->service_class = 0;
     memset(modem->fax_dcc, 0, sizeof(modem->fax_dcc));
@@ -636,6 +639,7 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->break_mode = modem->break_mode;
     profile->v34_modulation = modem->v34_modulation;
     profile->dataport_legacy_rate = modem->dataport_legacy_rate;
+    profile->dataport_baud_adjust = modem->dataport_baud_adjust;
 }
 
 static void modem_restore_profile(ModemChardev *modem, unsigned index)
@@ -665,6 +669,7 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->break_mode = profile->break_mode;
     modem->v34_modulation = profile->v34_modulation;
     modem->dataport_legacy_rate = profile->dataport_legacy_rate;
+    modem->dataport_baud_adjust = profile->dataport_baud_adjust;
     modem_update_carrier(modem);
 }
 
@@ -812,6 +817,8 @@ static void modem_report_dataport_help(ModemChardev *modem)
         "\\A0-3 - LAPM maximum information size (64-256)",
         "\\C/%A - Requested auto-reliable buffering/fallback",
         "\\K0-5 - Requested BREAK policy",
+        "\\J0/1 - Requested baud-rate adjustment",
+        "S76/S78 - Requested retrain/automode policy",
         "\\D - CTS policy; \\Q - Flow control; \\X - XON/XOFF handling",
         "&K0/3/4 - Disabled/hardware/software flow control",
         "&C/&D - Carrier/DTR policy",
@@ -909,6 +916,11 @@ static void modem_report_profile(ModemChardev *modem)
                          "FALLBACK CHARACTER: CONFIGURED (NEGOTIATION ONLY)");
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("B%d", modem->bell_modulation);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\J%d S76:%03d S78:%03d",
+                               modem->dataport_baud_adjust,
+                               modem->sreg[76], modem->sreg[78]);
         modem_queue_line(modem, line);
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("&Q%d", modem->operating_mode);
@@ -1655,7 +1667,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 p++;
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 255 ||
-                    (modem->model->dataport_3740_line &&
+                    (modem->model->paradyne_commands &&
                      (reg == 76 || reg == 78) && value > 1) ||
                     (modem->model->rockwell_rc288dpi && reg == 46 &&
                      value != 136 && value != 138)) {
@@ -1894,6 +1906,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 }
                 modem->cts_follows_dtr = value == 1;
                 modem_update_carrier(modem);
+                break;
+            case 'J':
+                value = modem_parse_number(&p, 0);
+                if (!modem->model->paradyne_commands || value > 1) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                /* Requested rate adjustment; transport is not a data pump. */
+                modem->dataport_baud_adjust = value == 1;
                 break;
             case 'K':
                 value = modem_parse_number(&p, 0);

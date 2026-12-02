@@ -237,6 +237,15 @@ profile-scoped Paradyne configuration commands:
   included in stored profiles
 * ``%B<rate>``: select an attested discrete line-speed setting no higher than
   the selected model's maximum; invalid values return ``ERROR``
+* ``\J0`` and ``\J1`` disable or enable requested serial/line rate
+  adjustment (default 0). S76=0/1 enables/disables V.32bis auto-retrain;
+  S78=0/1 enables/disables automatic remote modulation selection.
+  Both registers default to 0 and reject other values on both Express
+  profiles. These settings are saved with user profiles and reported by
+  &V; no actual baud switching, retraining or modulation negotiation
+  is simulated. See the
+  `3711 <https://arvutimuuseum.ee/th99/t/A-B/51462.htm>`_ and
+  `3740 <https://arvutimuuseum.ee/th99/t/A-B/51464.htm>`_ tables.
 * ``AT&V``: inspect the current ``\N``, ``\Q``, and DCE speed settings
 * ``AT&W0`` and ``AT&W1``: save the active data configuration to one
   of two emulated user profiles; bare &W saves profile 0
