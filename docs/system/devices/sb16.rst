@@ -160,7 +160,8 @@ Unsupported ADPCM (16h/17h/1Fh), ADC (24h/2Ch) and DSP MIDI commands
 bytes are consumed without starting playback, recording or UART mode.
 Incomplete commands are discarded on reset; unsupported ADPCM and E2h
 parameters cannot contaminate the following command. MPU-401 UART is
-still a separate interface. This change does not implement DSP MIDI,
+still a separate interface. In the native compatibility parser this
+change does not implement DSP MIDI,
 ADPCM decoding, ADC, DMA identification, independent capture timing,
 direct DAC playback, or cycle-accurate DSP firmware behavior.
 The generic SB16 retains the prior command semantics and migration state.

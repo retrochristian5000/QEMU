@@ -176,15 +176,15 @@ static uint8_t sb16_pending(QTestState *s)
 
 static void test_sb16_firmware_midi(void)
 {
-    const char *font = g_getenv("QTEST_CT1741_FIRMWARE");
+    const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
     static const uint8_t bytes[] = { 0x90, 0x3c, 0x7f, 0xf2, 0xe1 };
     QTestState *s;
 
-    if (!font || !*font) {
+    if (!filename || !*filename) {
         g_test_skip("QTEST_CT1741_FIRMWARE not set");
         return;
     }
-    g_auto(GStrv) parts = g_strsplit(font, ",", -1);
+    g_auto(GStrv) parts = g_strsplit(filename, ",", -1);
     g_autofree char *escaped = g_strjoinv(",,", parts);
     g_autofree char *device = g_strdup_printf(
         "sb16-ct1740,audiodev=snd,midi-chardev=midi,dsp-firmware=%s",
@@ -208,16 +208,42 @@ static void test_sb16_firmware_midi(void)
         g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
         check_midi_capture(s, "midi", "");
         qtest_outb(s, 0x22c, bytes[i]);
-        qtest_clock_step(s, 2000000);
+        /* Wait for the MCU to commit the byte, then observe wire busy. */
+        for (unsigned int j = 0; j < 200 &&
+             !(qtest_inb(s, 0x331) & 0x40); j++) {
+            qtest_clock_step(s, 10000);
+        }
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0xc0);
+        g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0x80);
+        check_midi_capture(s, "midi", "");
+        qtest_clock_step(s, MIDI_FRAME_NS + 1000000);
         check_midi_capture(s, "midi", expected);
-        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
         g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
         g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
     }
     /* An MPU data write outside UART mode remains ignored. */
     qtest_outb(s, 0x330, 0x55);
     qtest_clock_step(s, MIDI_FRAME_NS);
     check_midi_capture(s, "midi", "");
+    /* A DSP reset cancels its own in-flight frame but preserves MPU mode. */
+    enter_uart(s, 0x330);
+    qtest_outb(s, 0x22c, 0x38);
+    qtest_clock_step(s, 1000000);
+    qtest_outb(s, 0x22c, 0x90);
+    for (unsigned int j = 0; j < 200 &&
+         !(qtest_inb(s, 0x331) & 0x40); j++) {
+        qtest_clock_step(s, 10000);
+    }
+    g_assert_cmphex(qtest_inb(s, 0x331), ==, 0xc0);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 1000000);
+    check_midi_capture(s, "midi", "");
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_outb(s, 0x330, 0xf8);
+    qtest_clock_step(s, MIDI_FRAME_NS);
+    check_midi_capture(s, "midi", "+A==");
     qtest_quit(s);
 }
 
