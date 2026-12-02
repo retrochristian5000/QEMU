@@ -244,18 +244,49 @@ static void test_sb16_midi_receive(void)
 
     enter_uart(s, 0x330);
     g_assert_cmphex(sb16_pending(s), ==, 0);
+    qtest_outb(s, 0x22c, 0xf2); /* Keep an unrelated PCM IRQ pending. */
     g_assert_cmpint(send(peer, bytes, sizeof(bytes), 0), ==, sizeof(bytes));
     for (size_t i = 0; i < ARRAY_SIZE(bytes); i++) {
         int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
 
+        /* Poll in small virtual-time increments; socket delivery is async. */
         while (qtest_inb(s, 0x331) & 0x80) {
             g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
             g_usleep(1000);
         }
-        g_assert_cmphex(sb16_pending(s), ==, 4);
+        g_assert_cmphex(sb16_pending(s), ==, 5);
         g_assert_cmphex(qtest_inb(s, 0x330), ==, bytes[i]);
+        g_assert_cmphex(sb16_pending(s), ==, 1);
+
+        /* No second serial frame can finish this soon after the first.
+         * Allow for up to 10 us of polling latency. */
+        qtest_clock_step(s, MIDI_FRAME_NS - 20000);
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+        g_assert_cmphex(sb16_pending(s), ==, 1);
     }
+    qtest_inb(s, 0x22e);
+    g_assert_cmphex(sb16_pending(s), ==, 0);
+
+    /* Reset drops unread receive state, without cancelling a PCM IRQ. */
+    g_assert_cmpint(send(peer, bytes, sizeof(bytes), 0), ==, sizeof(bytes));
+    {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+
+        while (qtest_inb(s, 0x331) & 0x80) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+    }
+    qtest_outb(s, 0x22c, 0xf2);
+    g_assert_cmphex(sb16_pending(s), ==, 5);
+    qtest_outb(s, 0x331, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xfe);
+    qtest_clock_step(s, 3 * MIDI_FRAME_NS);
     g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+    g_assert_cmphex(sb16_pending(s), ==, 1);
+    qtest_inb(s, 0x22e);
     g_assert_cmphex(sb16_pending(s), ==, 0);
     qtest_quit(s);
     close(peer);
