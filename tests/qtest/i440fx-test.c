@@ -1255,6 +1255,50 @@ static void test_pc_pam_write_only(void)
     qtest_quit(qts);
 }
 
+static void test_pc_pam_endian(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults "
+                                "-global i440FX.strict-pam-read-routing=on");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *host = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    const uint32_t addr = 0xf0101;
+    uint8_t rom[15], actual[15];
+    static const uint8_t expected[] = {
+        0xa5, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12,
+        0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01,
+    };
+
+    g_assert_nonnull(host);
+    qtest_memread(qts, addr, rom, sizeof(rom));
+    pam_set(host, 1, PAM_WE);
+    qtest_writeb(qts, addr, 0xa5);
+    qtest_writew(qts, addr + 1, 0x1234);
+    qtest_writel(qts, addr + 3, 0x12345678);
+    qtest_writeq(qts, addr + 7, UINT64_C(0x0123456789abcdef));
+    qtest_memread(qts, addr, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), rom, sizeof(rom));
+
+    pam_set(host, 1, PAM_RE | PAM_WE);
+    qtest_memread(qts, addr, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), expected, sizeof(expected));
+
+    pam_set(host, 1, PAM_RE);
+    g_assert_cmphex(qtest_readb(qts, addr), ==, 0xa5);
+    g_assert_cmphex(qtest_readw(qts, addr + 1), ==, 0x1234);
+    g_assert_cmphex(qtest_readl(qts, addr + 3), ==, 0x12345678);
+    g_assert_cmphex(qtest_readq(qts, addr + 7), ==,
+                    UINT64_C(0x0123456789abcdef));
+    /* A genuinely unaligned dword crosses two earlier write widths. */
+    g_assert_cmphex(qtest_readl(qts, addr + 2), ==, 0x34567812);
+    pam_set(host, 1, 0);
+    qtest_memread(qts, addr, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), rom, sizeof(rom));
+
+    g_free(host);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_shadow_reset(void)
 {
     QTestState *qts = qtest_init("-M pc -m 64M -nodefaults -vga none");
@@ -2320,6 +2364,7 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
+    qtest_add_func("i440fx/pc-pam-endian", test_pc_pam_endian);
     if (qtest_has_device("sst39sf010a")) {
         qtest_add_data_func("i440fx/pc-pam-read-routing", GINT_TO_POINTER(1),
                             test_pc_pam_read_routing);
