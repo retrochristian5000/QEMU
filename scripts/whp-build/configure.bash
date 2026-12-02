@@ -755,6 +755,18 @@ fi
     printf 'OBJCFLAGS=%s\n' "${OBJCFLAGS:-}"
     printf 'CPPFLAGS=%s\n' "${CPPFLAGS:-}"
     printf 'LDFLAGS=%s\n' "${LDFLAGS:-}"
+    printf 'QEMU_HOST_LINKER=%s\n' "${QEMU_HOST_LINKER:-auto}"
+    printf 'NATIVE_LLVM_LDFLAG=%s\n' "${NATIVE_LLVM_LDFLAG:-}"
+    printf 'LD=%s\n' "${LD:-}"
+    if [[ -n "${LD:-}" && -f "$LD" ]]; then
+        printf 'LD_FILE_IDENTITY='
+        "${PYTHON:-python3}" -c '
+import os, sys
+p = os.path.realpath(sys.argv[1])
+s = os.stat(p)
+print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+' "$LD" || return 1
+    fi
     printf 'DEVELOPER_DIR=%s\n' "${DEVELOPER_DIR:-}"
     printf 'SDKROOT=%s\n' "${SDKROOT:-}"
     printf 'MACOS_SDK_VERSION=%s\n' "${MACOS_SDK_VERSION:-}"

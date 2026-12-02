@@ -217,34 +217,6 @@ whp_macos_audit_linker_driver_flags()
         done
     done
 
-    # The CLANG and CLANG++ drivers must actually resolve our selected LLD.
-    # -fuse-ld=lld is not proof: -B or a driver configuration could redirect
-    # one frontend to a different linker, even when LD is correct.
-    if [[ "$linker_kind" == lld && "${WHP_MACOS_ARCH:-auto}" == arm64e ]]; then
-        local driver_var language pipeline
-        local -a driver_command=()
-        for driver_var in CC CXX; do
-            driver_command=()
-            read -r -a driver_command <<< "${!driver_var:-}"
-            [[ -n "${driver_command[0]:-}" ]] || return 1
-            if [[ "$driver_var" == CXX ]]; then
-                language=c++
-            else
-                language=c
-            fi
-            pipeline="$("${driver_command[@]}" -### -arch arm64e \
-                -isysroot "$SDKROOT" \
-                "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
-                -fuse-ld=lld -x "$language" /dev/null -o /dev/null 2>&1)" ||
-                return 1
-            if [[ "$pipeline" != *"$LD"* ]]; then
-                printf 'error: %s resolves a linker other than selected %s\n' \
-                    "$driver_var" "$LD" >&2
-                return 1
-            fi
-        done
-    fi
-
     # The installed LLD must consume authenticated relocations and emit
     # versioned arm64e chained fixups, not merely link main().
     if [[ "$linker_kind" == lld && "${WHP_MACOS_ARCH:-auto}" == arm64e ]]; then
@@ -258,6 +230,52 @@ whp_macos_audit_linker_driver_flags()
             return 1
         fi
     fi
+}
+
+# Validate the final driver command, with the same flag inputs as configure.
+# The compiler's -### output names the linker executable on its own line.
+whp_macos_verify_managed_lld_handoff()
+{
+    [[ "${NATIVE_LLVM_LDFLAG:-}" == -fuse-ld=lld ]] || return 0
+    local driver_var flag_var language pipeline line found
+    local -a driver_command=() compile_flags=() cpp_flags=() link_flags=()
+    if [[ ! -x "${LD:-}" || "$LD" != "${NATIVE_LLVM_DIR:-}/bin/ld64.lld" ]]; then
+        printf 'error: managed Mach-O LLD handoff is missing or inconsistent: %s\n' "${LD:-<unset>}" >&2
+        return 1
+    fi
+    read -r -a cpp_flags <<< "${CPPFLAGS:-}"
+    read -r -a link_flags <<< "${LDFLAGS:-}"
+    for driver_var in CC CXX OBJC; do
+        case "$driver_var" in
+            CC) language=c; flag_var=CFLAGS ;;
+            CXX) language=c++; flag_var=CXXFLAGS ;;
+            OBJC) language=objective-c; flag_var=OBJCFLAGS ;;
+        esac
+        driver_command=()
+        compile_flags=()
+        read -r -a driver_command <<< "${!driver_var:-}"
+        read -r -a compile_flags <<< "${!flag_var:-}"
+        [[ -n "${driver_command[0]:-}" ]] || return 1
+        pipeline="$("${driver_command[@]}" -### -x "$language" \
+            ${cpp_flags[@]+"${cpp_flags[@]}"} ${compile_flags[@]+"${compile_flags[@]}"} \
+            /dev/null ${link_flags[@]+"${link_flags[@]}"} -o /dev/null 2>&1)" || {
+            printf 'error: %s linker driver query failed:\n%s\n' "$driver_var" "$pipeline" >&2
+            return 1
+        }
+        found=0
+        while IFS= read -r line; do
+            # Match the executable, not a mention of LD inside other flags.
+            case "$line" in
+                " \"$LD\" "*|"\"$LD\" "*) found=1 ;;
+            esac
+        done <<< "$pipeline"
+        if [[ "$found" != 1 ]]; then
+            printf 'error: %s did not resolve managed LLD %s:\n%s\n' \
+                "$driver_var" "$LD" "$pipeline" >&2
+            return 1
+        fi
+    done
+    printf 'WHP managed LLD handoff: %s (C, C++, Objective-C)\n' "$LD" >&2
 }
 
 # An explicit arm64e UBSan build must not silently load a plain arm64

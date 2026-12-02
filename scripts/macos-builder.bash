@@ -510,6 +510,10 @@ done
 normalize_macho_thread_flags
 validate_macho_thread_flags
 
+if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
+    whp_macos_verify_managed_lld_handoff || exit 1
+fi
+
 # Do not inject optional input-prefetch workers into global LDFLAGS.
 # They flow into QEMU configure/Meson and third-party link probes, even
 # when a standalone Mach-O LLD probe succeeds.  LLVM_PARALLEL_LINK_JOBS

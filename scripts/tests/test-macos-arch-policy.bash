@@ -337,3 +337,39 @@ grep -Fq "*' -arch '*|*' -arch='*" "$macos_builder"
 grep -Fq "*' -target '*|*' -target='*" "$macos_builder"
 
 printf 'macOS architecture policy tests: passed\n'
+
+
+# Verify all three frontends against the final, absolute linker selection.
+(
+    NATIVE_LLVM_DIR="$TEST_DIR/managed-llvm"
+    mkdir -p "$NATIVE_LLVM_DIR/bin"
+    LD="$NATIVE_LLVM_DIR/bin/ld64.lld"
+    touch "$LD"
+    chmod +x "$LD"
+    NATIVE_LLVM_LDFLAG=-fuse-ld=lld
+    export LD
+    driver="$TEST_DIR/final-driver"
+    cat > "$driver" <<'EOF'
+#!/bin/sh
+case " $* " in
+    *" --ld-path=$LD "*) ;;
+    *) exit 3 ;;
+esac
+printf ' "%s" "-o" "/dev/null"\n' "${TEST_WRONG_LD:-$LD}"
+EOF
+    chmod +x "$driver"
+    CC="$driver" CXX="$driver" OBJC="$driver"
+    CFLAGS="-arch arm64" CXXFLAGS="$CFLAGS" OBJCFLAGS="$CFLAGS"
+    CPPFLAGS=
+    LDFLAGS="-fuse-ld=lld --ld-path=$LD"
+    whp_macos_verify_managed_lld_handoff
+    if TEST_WRONG_LD=/other/ld64.lld whp_macos_verify_managed_lld_handoff; then
+        printf 'error: foreign final linker accepted\n' >&2
+        exit 1
+    fi
+    LDFLAGS="-fuse-ld=lld"
+    if whp_macos_verify_managed_lld_handoff; then
+        printf 'error: missing linker handoff flags accepted\n' >&2
+        exit 1
+    fi
+)
