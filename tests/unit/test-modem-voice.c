@@ -864,6 +864,46 @@ static void test_dataport_aol_flow_control(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_dataport_packard_bell_init(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-packard-bell-init", opaque);
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    /* Cross-OEM command compatibility, not Packard Bell identification. */
+    assert_response_contains(modem_command(&fe, &out, "AT\\Q0\\N0\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&F&C1&D2 \\N3 \\Q3\r");
+    assert_response_contains(reply, "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N3 \\Q3 ");
+    assert_response_contains(reply, "&C1 &D2");
+    assert_response_contains(reply, "&Q5\r\n");
+
+    /* GVC-listed Packard Bell setup uses a different reliability policy. */
+    reply = modem_command(&fe, &out, "AT&FX3&K0\\N6%C0S0=1E0V0&W\r");
+    assert_response_contains(reply, "\r\n0\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATV1\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N6 \\Q0 ");
+    assert_response_contains(reply, "%C0\r\n");
+    assert_response_contains(reply, "S00:001");
+    assert_response_contains(modem_command(&fe, &out, "AT&K3%C1S0=0\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ0\r"),
+                             "\r\n0\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATV1\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N6 \\Q0 ");
+    assert_response_contains(reply, "%C0\r\n");
+    assert_response_contains(reply, "S00:001");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_dataport_reliability_config(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -1926,6 +1966,12 @@ int main(int argc, char **argv)
                          test_dataport_aol_flow_control);
     g_test_add_data_func("/modem/paradyne/aol-flow-control-3740",
                          "att-paradyne-3740", test_dataport_aol_flow_control);
+    g_test_add_data_func("/modem/paradyne/packard-bell-init-3711",
+                         "att-paradyne-dataport-3711",
+                         test_dataport_packard_bell_init);
+    g_test_add_data_func("/modem/paradyne/packard-bell-init-3740",
+                         "att-paradyne-3740",
+                         test_dataport_packard_bell_init);
     g_test_add_data_func("/modem/paradyne/reliability-config-3711",
                          "att-paradyne-dataport-3711",
                          test_dataport_reliability_config);

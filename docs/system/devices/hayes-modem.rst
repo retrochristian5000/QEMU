@@ -109,6 +109,37 @@ For example, the Windows 9x initialization string::
 
 is accepted as a single combined command.
 
+Packard Bell OEM comparison
+---------------------------
+
+Packard Bell sold Aztech ISA audio/modem combinations. A surviving Sound
+II 336SP board has a Rockwell RCV288DPi (R6682-24), R6723-13 controller,
+and R6674-16 speakerphone component. The board's reported firmware is
+RCV336 ACI/SP Flash; the data pump marking alone does not establish its
+line rate or firmware equivalence to DataPort.
+
+Microsoft KB Q177978 lists Packard Bell under MDMGVC.INF in Windows 95,
+alongside GVC and other OEMs. Do not infer a single chipset from the
+manufacturer entry or confuse those serial modems with the later Sound4
+Windows-only modem (KB Q190554).
+
+The archived Sound II 28.8 setup uses the Paradyne-style \Q3 and \N3.
+A separate GVC-listed Packard Bell setup uses \N6 and &K0. Regression
+tests exercise these overlapping command sequences on both DataPort
+profiles without claiming identical reliability semantics or creating
+a Packard Bell firmware identity. The Rockwell reference retains its
+own \N and &K dialect.
+
+References:
+
+* https://mattpilz.com/revisiting-the-packard-bell-platinum-pro-tv-tuner-deep-dive/
+* https://dosdays.co.uk/topics/Manufacturers/aztech/multimedia_audiotel_3200.php
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/177978
+* https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/190/554.HTM
+* https://www.zipcon.net/modems.html
+* https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
+  (Packard Bell table, PDF page 23).
+
 AT&T/Paradyne DataPort Express command profiles
 ------------------------------------------------
 
