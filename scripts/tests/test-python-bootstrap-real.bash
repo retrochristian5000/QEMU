@@ -159,10 +159,15 @@ for input in SDKROOT DEVELOPER_DIR MACOSX_DEPLOYMENT_TARGET PKG_CONFIG_PATH \
     grep -q "^$input=" "$marker"
 done
 
+# A healthy installed cache must not reach GNU Make, even in fork mode.
+# Merely comparing the interpreter path cannot distinguish reuse from rebuild.
 python_path_reused="$(
-    WHP_PYTHON_BOOTSTRAP_DIR="$cache_root" JOBS="${JOBS:-2}" \
-        /bin/sh scripts/bootstrap-python.sh
+    BOOTSTRAP_PYTHON=1 WHP_PYTHON_BOOTSTRAP_CLEAN=0 \
+        MAKE_CMD=/bin/false WHP_PYTHON_BOOTSTRAP_DIR="$cache_root" \
+        JOBS="${JOBS:-2}" /bin/sh scripts/bootstrap-python.sh \
+        2>"$cache_root.reuse.log"
 )"
+grep -Fq 'Reused bundled WHP Python:' "$cache_root.reuse.log"
 [[ "$python_path_reused" == "$python_path" ]] || {
     printf 'error: bundled Python cache path changed: %s != %s\n' \
         "$python_path_reused" "$python_path" >&2

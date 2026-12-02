@@ -539,4 +539,11 @@ if not (python_bootstrap.index("    python_configure_seeds\n") <
         python_bootstrap.index("expected_config=$(cat")):
     raise SystemExit("error: native libffi must precede Python configure identity")
 
+if not (python_bootstrap.index('if whp_python_cache_reuse; then') <
+        python_ar_hook < python_configure_hook):
+    raise SystemExit("error: cached Python must be admitted before build tools")
+if not (python_bootstrap.index('"$bootstrap_make" "$@"') <
+        python_bootstrap.index("whp_python_record_compiled_tree ||") <
+        python_bootstrap.index('"$bootstrap_make" DESTDIR=')):
+    raise SystemExit("error: compiled Python identity must precede installation")
 print("WHP bootstrap phase ordering: verified")

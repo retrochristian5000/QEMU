@@ -549,8 +549,9 @@ export WHP_PYTHON_READLINE
 
 # Explicit PYTHON remains authoritative. Otherwise BOOTSTRAP_PYTHON follows the
 # same auto/force/disable policy as the other WHP-managed dependencies:
-# auto uses a usable host Python and falls back to the pinned fork, 1 forces
-# the fork, and 0 requires a usable host interpreter.
+# auto uses a usable host Python and falls back to the pinned fork, 1 selects
+# the fork (reusing its valid cache), and 0 requires a usable host interpreter.
+# Only WHP_PYTHON_BOOTSTRAP_CLEAN=1 requests a clean native rebuild.
 if [ "$PYTHON_EXPLICIT" = 1 ]; then
     PYTHON=$HOST_PYTHON
 elif [ "$BOOTSTRAP_PYTHON" = 1 ]; then

@@ -39,11 +39,11 @@ unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL
 
 cleanup()
 {
+    if [ -n "$cleanup_path" ]; then
+        rm -rf "$cleanup_path" || printf 'warning: failed to clean Python staging path: %s\n' "$cleanup_path" >&2
+    fi
     if [ -n "$lock_dir" ]; then
         rmdir "$lock_dir" || printf 'warning: failed to release Python bootstrap lock: %s\n' "$lock_dir" >&2
-    fi
-    if [ -n "$cleanup_path" ]; then
-        rm -rf "$cleanup_path"
     fi
 }
 trap cleanup 0
@@ -599,11 +599,9 @@ fi
 lock_dir=$lock_candidate
 unset lock_candidate
 
+. "$SOURCE_DIR/scripts/whp-build/python-cache.sh"
 cached_python=$(python_from_prefix "$TOOLCHAIN_DIR" 2>/dev/null || true)
-if [ "$python_clean" = 0 ] && [ -f "$marker" ] &&
-   [ "$(cat "$marker")" = "$expected_marker" ] &&
-   python_core_usable "$cached_python" "$TOOLCHAIN_DIR" &&
-   ensure_pip "$cached_python"; then
+if whp_python_cache_reuse; then
     printf 'Reused bundled WHP Python: %s\n' "$cached_python" >&2
     printf '%s\n' "$cached_python" >&3
     cleanup_path=
@@ -665,7 +663,8 @@ else
     printf 'Reusing configured WHP Python build tree: %s\n' "$WORK_DIR/build" >&2
 fi
 mkdir -p "$WORK_DIR"
-# Never trust a tree left by an interrupted or unsuccessful rebuild.
+# Never trust a tree left by an interrupted or unsuccessful native compile.
+# Record success again before installation, which has its own failure path.
 rm -f "$WORK_DIR/.whp-build-identity" "$WORK_DIR/.whp-build-revision"
 
 case "$build_mode" in
@@ -734,14 +733,12 @@ case "$build_mode" in
 $python_changed_sources
 EOF
             "$bootstrap_make" "$@"
+            whp_python_record_compiled_tree ||
+                fail 'could not record successful Python native compilation'
             # CPython's compileall workers are independent of GNU Make.
             "$bootstrap_make" DESTDIR="$install_root" install \
                 -j1 "COMPILEALL_OPTS=-j$python_compileall_jobs"
         )
-        if [ "$python_retain_build" = 1 ]; then
-            printf '%s\n' "$expected_build_identity" > "$WORK_DIR/.whp-build-identity"
-            printf '%s\n' "$python_revision" > "$WORK_DIR/.whp-build-revision"
-        fi
         ;;
 
     pcbuild)
@@ -834,7 +831,13 @@ rollback_published_runtime()
             return 1
         fi
     fi
-    rm -rf "$failed_dir" "$WORK_DIR"
+    rm -rf "$failed_dir" || return 1
+    # A runtime health failure invalidates compiled objects. A pip-only
+    # failure does not, provided the native tree was retained.
+    if [ "${1:-discard}" != keep ] || [ "$python_retain_build" = 0 ]; then
+        rm -rf "$WORK_DIR" || return 1
+    fi
+    return 0
 }
 
 installed_python=$(python_from_prefix "$TOOLCHAIN_DIR" 2>/dev/null || true)
@@ -844,7 +847,7 @@ if ! python_core_usable "$installed_python" "$TOOLCHAIN_DIR"; then
     fail 'installed bundled Python failed its semantic health check'
 fi
 if ! ensure_pip "$installed_python"; then
-    rollback_published_runtime ||
+    rollback_published_runtime keep ||
         fail 'installed bundled Python could not bootstrap pip and rollback failed'
     fail 'installed bundled Python could not bootstrap pip'
 fi
