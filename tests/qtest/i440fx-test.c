@@ -1215,6 +1215,58 @@ static void test_i440fx_dram_compat(void)
     qtest_quit(qts);
 }
 
+static void assert_cpu_a20(QTestState *qts, bool enabled)
+{
+    g_autofree char *regs = qtest_hmp(qts, "info registers");
+
+    g_assert_nonnull(strstr(regs, enabled ? "A20=1" : "A20=0"));
+}
+
+static void set_keyboard_a20(QTestState *qts, bool enabled)
+{
+    qtest_outb(qts, 0x64, 0xd1);
+    qtest_outb(qts, 0x60, enabled ? 0x03 : 0x01);
+}
+
+static void test_pc_a20_wiring(gconstpointer opaque)
+{
+    bool combined = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M %s -nodefaults -smp 1",
+                                 combined ? "pc" : "generic-pc");
+
+    set_keyboard_a20(qts, false);
+    qtest_outb(qts, 0x92, 0);
+    assert_cpu_a20(qts, false);
+    set_keyboard_a20(qts, true);
+    qtest_outb(qts, 0x92, 0);
+    assert_cpu_a20(qts, combined);
+    qtest_outb(qts, 0x92, 2);
+    set_keyboard_a20(qts, false);
+    assert_cpu_a20(qts, combined);
+    qtest_outb(qts, 0x92, 0);
+    assert_cpu_a20(qts, false);
+
+    /* Both enabled, then disable only the fast source. */
+    qtest_outb(qts, 0x92, 2);
+    set_keyboard_a20(qts, true);
+    assert_cpu_a20(qts, true);
+    qtest_outb(qts, 0x92, 0);
+    assert_cpu_a20(qts, combined);
+
+    if (combined) {
+        set_keyboard_a20(qts, false);
+        assert_cpu_a20(qts, false);
+        qtest_system_reset(qts);
+        assert_cpu_a20(qts, true);
+        /* The reset keyboard output is high even without a GPIO event. */
+        qtest_outb(qts, 0x92, 0);
+        assert_cpu_a20(qts, true);
+        set_keyboard_a20(qts, false);
+        assert_cpu_a20(qts, false);
+    }
+    qtest_quit(qts);
+}
+
 static void test_i440fx_timing_config(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -1874,6 +1926,10 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/fdhc-compat", GINT_TO_POINTER(0),
                         test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
+    qtest_add_data_func("i440fx/pc-a20-wiring", GINT_TO_POINTER(1),
+                        test_pc_a20_wiring);
+    qtest_add_data_func("i440fx/compat-a20-wiring", GINT_TO_POINTER(0),
+                        test_pc_a20_wiring);
     qtest_add_data_func("i440fx/dram/32MiB", GUINT_TO_POINTER(32),
                         test_i440fx_dram_config);
     qtest_add_data_func("i440fx/dram/136MiB", GUINT_TO_POINTER(136),
