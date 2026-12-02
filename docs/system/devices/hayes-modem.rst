@@ -156,6 +156,46 @@ References:
 * https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
   (Packard Bell table, PDF page 23).
 
+AT&T/Paradyne chipset evidence
+-------------------------------
+
+Keep the original DataPort, DataPort PCX and DataPort Express product
+families distinct. The Navas modem FAQ identifies the original DataPort
+as AT&T technology and the Express as a Rockwell-derived design. This
+is family-level evidence, not a board-level parts list.
+
+* Express 3715-A1-202 (external, 14.4 kbit/s): HylaFAX's
+  att-dpexpress-2 configuration matches a Rockwell 144DPi fax model
+  identifier and records ATI1 firmware level 091394, checksum 182050,
+  version V1.15.07 SA. These are evidence for that firmware only.
+  The same configuration uses &R, \D and \Q for serial flow control.
+* Express 3711 (internal ISA, 14.4 kbit/s): the TH99 entry for the
+  external 3715 directs readers to the 3711 command table. This
+  corroborates command compatibility, not identical silicon or ROM.
+* Express 3740 (external) and 3741 (internal ISA), 28.8 kbit/s:
+  the 3741 TH99 entry refers to the 3740 command table. Both list
+  V.34 and Rockwell V.FC. RC288DPi is a candidate, not a verified
+  part number for either board.
+* PCX 3705/3706: the 1995 AT&T user guide explicitly describes the
+  Rockwell Protocol Interface (RPI), which offloads compression and
+  error control to the host. RPI support does not identify the
+  physical DSP or prove that Express modems use host-side processing.
+* DataPort 3710, DataPort 2001 and KeepInTouch 3760-series: separate
+  comparison targets, with no verified common chip assignment here.
+
+Do not transplant the 3715 firmware checksum, ATI responses or model
+identity into the 3711 or 3740. Obtain readable board markings or
+model-specific identification transcripts before selecting a physical
+DSP or controller. The RC288DPi reference profile remains separate.
+
+References:
+
+* https://modemfaq.navasgroup.com/faq_f.htm
+* https://fossies.org/linux/misc/hylafax-6.0.7.tar.gz/hylafax-6.0.7/config/att-dpexpress-2
+* https://www.elhvb.com/mobokive/th99/t/A-B/51463.htm
+* https://www.elhvb.com/mobokive/th99/t/A-B/51465.htm
+* https://www.manualslib.com/manual/800651/AtAndt-Dataport-Pcx-Modem.html
+
 AT&T/Paradyne DataPort Express command profiles
 ------------------------------------------------
 
