@@ -308,6 +308,8 @@ for invalid_triple in \
     arm64-unknown-linux-gnu \
     arm64--darwin24.0.0 \
     arm64-apple-ios18.0 \
+    arm64e-apple-ios18.0 \
+    arm64e-unknown-linux-gnu \
     arm64-apple-macosish15.0 \
     arm64-unknown-darwin24.0.0-ios \
     arm64-pc-macosx15.0-simulator \
@@ -336,6 +338,8 @@ done
 for valid_triple in \
     arm64-apple-darwin24.0.0 \
     arm64-apple-macosx15.0 \
+    arm64e-apple-macosx27.2 \
+    arm64e-apple-darwin24.0.0 \
     arm64-unknown-darwin24.0.0 \
     arm64-pc-darwin24.0.0 \
     arm64-unknown-macosx15.0; do
@@ -344,7 +348,12 @@ for valid_triple in \
          CC="$CLANG" CXX="$CLANGXX" OBJC="$CLANG" \
          CC_FOR_BUILD="$CLANG" CXX_FOR_BUILD="$CLANGXX" \
          bash --noprofile --norc -c \
-             'source "$1/scripts/macos-compiler-policy.bash"' _ "$SOURCE_DIR" \
+             'source "$1/scripts/macos-compiler-policy.bash" &&
+              [[ "$MACOS_CC_TARGET_TRIPLE" == "$TEST_TARGET_TRIPLE" &&
+                 "$MACOS_CXX_TARGET_TRIPLE" == "$TEST_TARGET_TRIPLE" &&
+                 "$MACOS_OBJC_TARGET_TRIPLE" == "$TEST_TARGET_TRIPLE" &&
+                 "$MACOS_BUILD_CC_TARGET_TRIPLE" == "$TEST_TARGET_TRIPLE" &&
+                 "$MACOS_BUILD_CXX_TARGET_TRIPLE" == "$TEST_TARGET_TRIPLE" ]]' _ "$SOURCE_DIR" \
              >"$valid_target_output" 2>&1; then
         printf 'error: rejected well-formed Darwin target: %s\n' "$valid_triple" >&2
         cat "$valid_target_output" >&2
@@ -352,6 +361,19 @@ for valid_triple in \
     fi
     grep -Fq "$valid_triple" "$valid_target_output"
 done
+
+# Family admission must not allow an x86_64 compiler on an ARM host.
+wrong_family_output="$TEST_DIR/wrong-family.log"
+if TEST_TARGET_TRIPLE=x86_64-apple-macosx27.2 \
+   CC="$CLANG" CXX="$CLANGXX" OBJC="$CLANG" \
+   CC_FOR_BUILD="$CLANG" CXX_FOR_BUILD="$CLANGXX" \
+   bash --noprofile --norc -c \
+       'source "$1/scripts/macos-compiler-policy.bash"' _ "$SOURCE_DIR" \
+       >"$wrong_family_output" 2>&1; then
+    printf 'error: accepted x86_64 compiler on ARM host\n' >&2
+    exit 1
+fi
+grep -Fq 'target architecture does not match the macOS host' "$wrong_family_output"
 
 # The compiler's default triple is not enough: inherited compile flags
 # must not override the selected macOS target after that identity check.
