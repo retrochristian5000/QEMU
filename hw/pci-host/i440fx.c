@@ -37,6 +37,7 @@
 #include "migration/vmstate.h"
 #include "qapi/visitor.h"
 #include "qemu/error-report.h"
+#include "qemu/log.h"
 #include "qom/object.h"
 
 /*
@@ -66,10 +67,18 @@ struct I440FXState {
     char *pci_type;
 };
 
+#define I440FX_PMCCFG_HI 0x51
+#define I440FX_HFS_MASK 0x03
+#define I440FX_HFS_60   0x01
+#define I440FX_HFS_66   0x02
 #define I440FX_DBC      0x53
 #define I440FX_DRT      0x55
 #define I440FX_DRAMC    0x57
 #define I440FX_DRAMC_MASK 0x77
+#define I440FX_DRAMC_DRR  0x07
+#define I440FX_DRAMC_DRR_DISABLED 0
+#define I440FX_DRAMC_DRR_NORMAL   1
+#define I440FX_DRAMC_DRR_FAST     7
 #define I440FX_DRAMT    0x58
 #define I440FX_PAM      0x59
 #define I440FX_PAM_SIZE 7
@@ -186,12 +195,45 @@ static bool i440fx_dram_layout(uint64_t ram, uint8_t *drb, uint16_t *drt)
     return ram == 0;
 }
 
+/* PMCCFG.HFS reflects board straps, not writable software state.
+ * Intel 290549-001, sections 2.1.9, 3.2.11 and 3.2.16.
+ * Keep the rest of PMCCFG separate from the refresh policy.
+ */
+static void i440fx_dram_host_frequency(PCIDevice *dev)
+{
+    PCII440FXState *s = I440FX_PCI_DEVICE(dev);
+
+    dev->config[I440FX_PMCCFG_HI] =
+        (dev->config[I440FX_PMCCFG_HI] & ~I440FX_HFS_MASK) |
+        (s->host_bus_66mhz ? I440FX_HFS_66 : I440FX_HFS_60);
+}
+
+/* Reserved rate encodings have undefined hardware behavior. Retain their
+ * config readback, diagnose them, and do not invent memory corruption.
+ * Refresh timing/arbitration itself is not yet simulated.
+ */
+static void i440fx_dramc_changed(PCIDevice *dev, uint8_t old)
+{
+    uint8_t rate = dev->config[I440FX_DRAMC] & I440FX_DRAMC_DRR;
+
+    if (rate == (old & I440FX_DRAMC_DRR)) {
+        return;
+    }
+    if (rate != I440FX_DRAMC_DRR_DISABLED &&
+        rate != I440FX_DRAMC_DRR_NORMAL &&
+        rate != I440FX_DRAMC_DRR_FAST) {
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "i440FX: reserved DRAMC refresh rate %u\n", rate);
+    }
+}
+
 static void i440fx_reset_dram_config(PCIDevice *dev)
 {
     uint8_t drb[I440FX_DRB_COUNT];
     uint16_t drt;
 
-    dev->config[I440FX_DRAMC] = 0x01;
+    i440fx_dram_host_frequency(dev);
+    dev->config[I440FX_DRAMC] = I440FX_DRAMC_DRR_NORMAL;
     dev->config[I440FX_DRAMT] = 0x10;
     if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size, drb, &drt)) {
         memcpy(dev->config + I440FX_DRB, drb, sizeof(drb));
@@ -365,6 +407,7 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
         s->skip_legacy_coreboot_ram_size = true;
         dev->wmask[I440FX_DRT] = 0xff;
         dev->wmask[I440FX_DRT + 1] = 0xff;
+        dev->wmask[I440FX_PMCCFG_HI] &= ~I440FX_HFS_MASK;
         dev->wmask[I440FX_DRAMC] = I440FX_DRAMC_MASK;
         dev->wmask[I440FX_DRAMT] = 0x7f;
         if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
@@ -431,9 +474,14 @@ static void i440fx_write_config(PCIDevice *dev,
     PCII440FXState *d = I440FX_PCI_DEVICE(dev);
 
     uint8_t old_smram = dev->config[I440FX_SMRAM];
+    uint8_t old_dramc = dev->config[I440FX_DRAMC];
     bool smram_written = range_covers_byte(address, len, I440FX_SMRAM);
 
     pci_default_write_config(dev, address, val, len);
+    if (i440fx_strict_dram_config(d) &&
+        range_covers_byte(address, len, I440FX_DRAMC)) {
+        i440fx_dramc_changed(dev, old_dramc);
+    }
     if (smram_written && i440fx_strict_smram(d)) {
         dev->config[I440FX_SMRAM] =
             i440fx_smram_normalize(old_smram, dev->config[I440FX_SMRAM]);
@@ -464,6 +512,7 @@ static int i440fx_post_load(void *opaque, int version_id)
         dev->config[I440FX_ERRCMD] &= I440FX_ERRCMD_MASK;
     }
     if (i440fx_strict_dram_config(d)) {
+        i440fx_dram_host_frequency(dev);
         dev->config[I440FX_DRAMC] &= I440FX_DRAMC_MASK;
         dev->config[I440FX_DRAMT] &= 0x7f;
     }
@@ -845,6 +894,8 @@ static const Property i440fx_device_props[] = {
                      strict_fixed_dram_hole, false),
     DEFINE_PROP_BOOL("strict-dram-config", PCII440FXState,
                      strict_dram_config, false),
+    DEFINE_PROP_BOOL("host-bus-66mhz", PCII440FXState,
+                     host_bus_66mhz, true),
     DEFINE_PROP_BOOL("strict-error-reporting", PCII440FXState,
                      strict_error_reporting, false),
 };
