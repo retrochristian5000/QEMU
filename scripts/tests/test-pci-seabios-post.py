@@ -104,7 +104,7 @@ def check_screen(stream, path):
 
 
 def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
-             default_profile=False):
+             default_profile=False, cpu=None):
     with tempfile.TemporaryDirectory(prefix='whp-pci-post-') as tmp:
         root = Path(tmp)
         image = root / 'boot.img'
@@ -144,6 +144,8 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
             '-device', 'isa-debugcon,iobase=0x402,chardev=bioslog',
             '-qmp', f'unix:{sockpath},server=on,wait=off',
         ]
+        if cpu:
+            command.extend(['-cpu', cpu])
         if default_profile:
             # Do not override the machine firmware or default VGA selection.
             # Stage the exact pinned artifacts under their normal names.
@@ -184,7 +186,17 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
                             require(not marker.exists() or b'F' not in marker.read_bytes(),
                                     'INT 10h / CRTC / text readback probe failed')
                             require(proc.poll() is None, 'QEMU exited during firmware POST')
-                            require(time.monotonic() < deadline, 'SeaBIOS boot marker timeout')
+                            if time.monotonic() >= deadline:
+                                qmp(stream, 'stop')
+                                for monitor_command in ('info registers',
+                                                        'xp /4bx 0x40',
+                                                        'xp /16hx 0xb8000'):
+                                    try:
+                                        print(qmp(stream, 'human-monitor-command',
+                                                  {'command-line': monitor_command}))
+                                    except (RuntimeError, OSError) as diagnostic:
+                                        print(f'{monitor_command}: {diagnostic}')
+                                raise RuntimeError('SeaBIOS boot marker timeout')
                             time.sleep(0.05)
                         firmware_log = errors if default_profile else debug
                         output = firmware_log.read_bytes()
@@ -367,11 +379,28 @@ def main():
     parser.add_argument('--qemu', type=Path, required=True)
     parser.add_argument('--bios', type=Path, required=True)
     parser.add_argument('--vgabios', type=Path, required=True)
+    parser.add_argument('--model', choices=('gd5446-pci', 'gd5446a-pci',
+                                            'gd5446b-pci'),
+                        help='run only the selected explicit device')
+    parser.add_argument('--machine', default='pc',
+                        help='machine for the focused device test')
+    parser.add_argument('--cpu', help='CPU for the focused device test')
+    parser.add_argument('--legacy-decode', choices=('off', 'on', 'both'),
+                        default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
     qemu, bios, vga = (p.resolve(strict=True)
                        for p in (args.qemu, args.bios, args.vgabios))
-    require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
+    if args.model:
+        require(bios.stat().st_size in (64 * 1024, 128 * 1024, 256 * 1024),
+                'expected a 64, 128 or 256 KiB SeaBIOS')
+        aperture = (16 if args.model == 'gd5446a-pci' else 32) * MIB
+        for decode in (False, True):
+            if args.legacy_decode in ('both', 'on' if decode else 'off'):
+                run_case(qemu, bios, vga, args.machine, args.model, aperture,
+                         decode, cpu=args.cpu)
+        return
+    require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     check_real_mode_interrupt_log(qemu)
     check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
@@ -382,6 +411,8 @@ def main():
         for model, aperture in (('gd5446a-pci', 16 * MIB),
                                 ('gd5446b-pci', 32 * MIB)):
             run_case(qemu, bios, vga, machine, model, aperture)
+            if model == 'gd5446b-pci':
+                run_case(qemu, bios, vga, machine, model, aperture, False)
 
 
 if __name__ == '__main__':
