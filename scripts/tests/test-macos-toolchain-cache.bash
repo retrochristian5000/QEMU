@@ -213,7 +213,8 @@ fi
 for pair in \
     'arm64-apple-darwin24.0.0 aarch64-apple-macosx15.0' \
     'aarch64-apple-macosx15.0 arm64-apple-darwin24' \
-    'arm64-apple-macos15.0 aarch64-apple-macosx15.0.0'; do
+    'arm64-apple-macos15.0 aarch64-apple-macosx15.0.0' \
+    'arm64e-apple-darwin24.0.0 arm64e-apple-macosx15.0'; do
     read -r configured unconfigured <<< "$pair"
     output="$TEST_DIR/abi-equivalent.out"
     if ! run_verifier "$output" "TEST_CONFIG_TARGET=$configured" \
@@ -226,6 +227,8 @@ done
 
 for pair in \
     'arm64-apple-darwin24.0.0 arm64-apple-macosx15.1' \
+    'arm64e-apple-macosx15.0 arm64-apple-macosx15.0' \
+    'arm64-apple-macosx15.0 arm64e-apple-macosx15.0' \
     'arm64-apple-macosx15.0 arm64-apple-ios15.0' \
     'arm64-apple-macosx15.0 arm64-unknown-apple-macosx15.0'; do
     read -r configured unconfigured <<< "$pair"

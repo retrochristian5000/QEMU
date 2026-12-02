@@ -281,6 +281,13 @@ printf 'WHP native LLVM LLDB: %s (ASan replay: %s)\n' \
     "$([[ "$NATIVE_LLVM_ASAN_AUTO_DEBUG" == 1 ]] && printf enabled || printf disabled)" >&2
 
 case "$host_arch" in
+    arm64e)
+        [[ "$host_os" == macos ]] || { printf 'error: arm64e native host requires macOS\n' >&2; exit 1; }
+        host_tag=aarch64
+        darwin_cmake_arch=arm64
+        llvm_target=AArch64
+        smoke_macro=__aarch64__
+        ;;
     arm64|aarch64)
         host_tag=aarch64
         darwin_cmake_arch=arm64

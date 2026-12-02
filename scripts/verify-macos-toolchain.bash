@@ -11,7 +11,7 @@ source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
 : "${SDKROOT:?SDKROOT is required}"
 
 case "$(uname -m)" in
-    arm64|aarch64) host_arch=arm64 ;;
+    arm64|aarch64|arm64e) host_arch=arm64 ;;
     x86_64|amd64) host_arch=x86_64 ;;
     *)
         printf 'error: unsupported macOS process architecture: %s\n' "$(uname -m)" >&2
@@ -69,6 +69,7 @@ trap cleanup EXIT
 canonical_arch_from_triple()
 {
     case "$1" in
+        arm64e-*) printf 'arm64e\n' ;;
         arm64-*|aarch64-*) printf 'arm64\n' ;;
         x86_64-*|amd64-*) printf 'x86_64\n' ;;
         *) return 1 ;;
@@ -331,7 +332,10 @@ write_identity()
               "${QUERY_CMD[@]}" -dumpmachine 2>/dev/null || true)"
     target="$(printf '%s\n' "$target" | first_line)"
     target_arch="$(canonical_arch_from_triple "$target" 2>/dev/null || true)"
-    if [[ "$target_arch" != "$expected_arch" ]]; then
+    # Default target ABI and executing CPU family are separate. The
+    # explicit -arch link probes below remain authoritative for output ABI.
+    if [[ "$target_arch" != "$expected_arch" &&
+          ! ( "$expected_arch" == arm64 && "$target_arch" == arm64e ) ]]; then
         printf '%s\n' \
             "error: $role targets '$target', expected $expected_arch macOS." \
             "command: $command_string" >&2
@@ -374,7 +378,7 @@ write_identity()
                     'set MACOS_ALLOW_COMPILER_CONFIG=1 only when this is intentional.' >&2
                 exit 1
             fi
-        elif [[ "$no_default_arch" != "$expected_arch" ]]; then
+        elif [[ "$no_default_arch" != "$target_arch" ]]; then
             printf 'error: %s has an invalid no-config target: %s\n' \
                 "$role" "$no_default_target" >&2
             exit 1
@@ -386,6 +390,7 @@ write_identity()
         printf '%s_DRIVER=%s\n' "$role" "$DRIVER_PATH"
         printf '%s_VERSION=%s\n' "$role" "$version"
         printf '%s_TARGET_TRIPLE=%s\n' "$role" "$target"
+        printf '%s_TARGET_ARCH=%s\n' "$role" "$target_arch"
         printf '%s_RESOURCE_DIR=%s\n' "$role" "$resource_dir"
         printf '%s_DEFAULT_CONFIG=%s\n' "$role" "$default_config_state"
         printf '%s_NO_DEFAULT_CONFIG_TARGET=%s\n' "$role" "$no_default_target"
@@ -457,7 +462,7 @@ compile_build_probe()
 int main(void) { return 0; }
 SOURCE
     set_command "$CC_FOR_BUILD"
-    "${COMPILER_CMD[@]}" -isysroot "$SDKROOT" -x c "$source" -o "$output"
+    "${COMPILER_CMD[@]}" -arch "$host_arch" -isysroot "$SDKROOT" -x c "$source" -o "$output"
     require_output_arch "$role" "$output" "$host_arch"
 }
 
