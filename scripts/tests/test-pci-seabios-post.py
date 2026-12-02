@@ -284,7 +284,16 @@ def check_real_mode_interrupt_log(qemu):
                         if 'x86 real-mode: v=05 kind=software' in line]
             bound = [line for line in output.splitlines()
                      if 'x86 real-mode: v=05 kind=#BR' in line]
+            operands = [line for line in output.splitlines()
+                        if 'x86 real-mode BOUND16: addr=' in line]
             expected = 2 if detailed else 1
+            require(len(operands) == expected,
+                    f'incorrect BOUND operand trace counts: {operands}')
+            for line in operands:
+                address = line.split('addr=')[1].split()[0]
+                require(int(address, 16) == 0xf0200
+                        and 'index=2 low=0 high=1' in line,
+                        f'wrong BOUND operands: {line}')
             require(len(software) == len(bound) == expected,
                     f'incorrect vector 5 trace counts: {software}, {bound}')
             for line, ip in zip(software, (0x18, 0x1a)):

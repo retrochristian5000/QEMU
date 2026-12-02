@@ -22,6 +22,7 @@
 #include "exec/helper-proto.h"
 #include "accel/tcg/cpu-ldst.h"
 #include "qemu/int128.h"
+#include "qemu/log.h"
 #include "qemu/atomic128.h"
 #include "tcg/tcg.h"
 #include "helper-tcg.h"
@@ -34,6 +35,11 @@ void helper_boundw(CPUX86State *env, target_ulong a0, int v)
     high = cpu_ldsw_le_data_ra(env, a0 + 2, GETPC());
     v = (int16_t)v;
     if (v < low || v > high) {
+        if (!(env->cr[0] & CR0_PE_MASK)) {
+            qemu_log_warn_once(CPU_LOG_INT,
+                               "x86 real-mode BOUND16: addr=" TARGET_FMT_lx
+                               " index=%d low=%d high=%d\n", a0, v, low, high);
+        }
         if (env->hflags & HF_MPX_EN_MASK) {
             env->bndcs_regs.sts = 0;
         }
@@ -48,6 +54,11 @@ void helper_boundl(CPUX86State *env, target_ulong a0, int v)
     low = cpu_ldl_le_data_ra(env, a0, GETPC());
     high = cpu_ldl_le_data_ra(env, a0 + 4, GETPC());
     if (v < low || v > high) {
+        if (!(env->cr[0] & CR0_PE_MASK)) {
+            qemu_log_warn_once(CPU_LOG_INT,
+                               "x86 real-mode BOUND32: addr=" TARGET_FMT_lx
+                               " index=%d low=%d high=%d\n", a0, v, low, high);
+        }
         if (env->hflags & HF_MPX_EN_MASK) {
             env->bndcs_regs.sts = 0;
         }
