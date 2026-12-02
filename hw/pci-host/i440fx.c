@@ -797,7 +797,10 @@ static void i440fx_pcihost_realize(DeviceState *dev, Error **errp)
     object_property_add_const_link(qdev_get_machine(), "smram",
                                    OBJECT(&f->smram));
 
-    if (f->strict_pam_write_only && i440fx_is_native(d)) {
+    bool forward_reads = f->strict_pam_write_only && i440fx_is_native(d);
+    bool forward_writes = f->strict_pam_read_routing && i440fx_is_native(d);
+
+    if (forward_reads || forward_writes) {
         address_space_init(&s->pam_ram_as, s->ram_memory, "pam-dram");
         address_space_init(&s->pam_pci_as, s->pci_address_space, "pam-pci");
         s->pam_spaces_initialized = true;
@@ -807,11 +810,12 @@ static void i440fx_pcihost_realize(DeviceState *dev, Error **errp)
                            : PAM_BIOS_BASE;
         uint32_t size = i ? PAM_EXPAN_SIZE : PAM_BIOS_SIZE;
 
-        init_pam_write_only(&f->pam_regions[i], OBJECT(d), s->ram_memory,
-                            s->system_memory, s->pci_address_space, start,
-                            size,
-                            s->pam_spaces_initialized ? &s->pam_ram_as : NULL,
-                            s->pam_spaces_initialized ? &s->pam_pci_as : NULL);
+        init_pam_split(&f->pam_regions[i], OBJECT(d), s->ram_memory,
+                       s->system_memory, s->pci_address_space, start,
+                       size,
+                       s->pam_spaces_initialized ? &s->pam_ram_as : NULL,
+                       s->pam_spaces_initialized ? &s->pam_pci_as : NULL,
+                       forward_reads, forward_writes);
     }
 
     if (!f->skip_legacy_coreboot_ram_size) {
@@ -835,6 +839,8 @@ static const Property i440fx_device_props[] = {
                      strict_smram, false),
     DEFINE_PROP_BOOL("strict-pam-write-only", PCII440FXState,
                      strict_pam_write_only, false),
+    DEFINE_PROP_BOOL("strict-pam-read-routing", PCII440FXState,
+                     strict_pam_read_routing, false),
     DEFINE_PROP_BOOL("strict-fixed-dram-hole", PCII440FXState,
                      strict_fixed_dram_hole, false),
     DEFINE_PROP_BOOL("strict-dram-config", PCII440FXState,
