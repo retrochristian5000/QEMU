@@ -43,6 +43,8 @@ typedef struct PITChannelState {
     uint8_t bcd; /* not supported */
     uint8_t gate; /* timer start */
     int64_t count_load_time;
+    int64_t gate_stop_time;
+    bool gate_paused;
     /* irq handling */
     int64_t next_transition_time;
     QEMUTimer *irq_timer;
