@@ -16,6 +16,8 @@ MIB = 1024 * 1024
 RAM = 64 * MIB
 PCI_END = 0xfec00000
 MARKER = b'Z'
+ROM_CAPACITY = {'sst39sf010a': 128 * 1024, 'sst39sf020a': 256 * 1024,
+                'sst39sf040': 512 * 1024}
 
 
 def require(condition, message):
@@ -103,8 +105,36 @@ def check_screen(stream, path):
             'missing blue text background')
 
 
+def check_rom_storage(stream, root, bios, rom_chip):
+    """Inspect the reset-state array and legacy alias before executing POST."""
+    image = bios.read_bytes()
+    capacity = ROM_CAPACITY.get(rom_chip, len(image))
+    require(len(image) <= capacity, 'BIOS exceeds selected ROM capacity')
+    expected = b'\xff' * (capacity - len(image)) + image
+    dump = root / 'rom-before-post.bin'
+    qmp(stream, 'pmemsave', {
+        'val': (1 << 32) - capacity,
+        'size': capacity,
+        'filename': str(dump),
+    })
+    actual = dump.read_bytes()
+    if actual != expected:
+        first = next((i for i, (a, b) in enumerate(zip(actual, expected))
+                      if a != b), min(len(actual), len(expected)))
+        raise RuntimeError(f'{rom_chip}: high ROM mismatch at chip offset {first:#x}')
+    alias_size = min(capacity, 128 * 1024)
+    qmp(stream, 'pmemsave', {
+        'val': 0x100000 - alias_size,
+        'size': alias_size,
+        'filename': str(dump),
+    })
+    require(dump.read_bytes() == expected[-alias_size:],
+            f'{rom_chip}: legacy BIOS alias differs from high ROM tail')
+    print(f'{rom_chip}: {capacity // 1024} KiB array and ISA alias verified')
+
+
 def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
-             default_profile=False, cpu=None):
+             default_profile=False, cpu=None, rom_chip='auto'):
     with tempfile.TemporaryDirectory(prefix='whp-pci-post-') as tmp:
         root = Path(tmp)
         image = root / 'boot.img'
@@ -146,6 +176,10 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
         ]
         if cpu:
             command.extend(['-cpu', cpu])
+        if not default_profile:
+            command.append('-S')
+            if rom_chip != 'auto':
+                command[command.index('-machine') + 1] += f',rom-chip={rom_chip}'
         if default_profile:
             # Do not override the machine firmware or default VGA selection.
             # Stage the exact pinned artifacts under their normal names.
@@ -182,6 +216,10 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
                         greeting = json.loads(stream.readline())
                         require('QMP' in greeting, 'invalid QMP greeting')
                         qmp(stream, 'qmp_capabilities')
+                        if not default_profile:
+                            check_rom_storage(stream, root, bios, rom_chip)
+                            qmp(stream, 'cont')
+                            deadline = time.monotonic() + 30
                         while not marker.exists() or MARKER not in marker.read_bytes():
                             require(not marker.exists() or b'F' not in marker.read_bytes(),
                                     'INT 10h / CRTC / text readback probe failed')
@@ -230,12 +268,12 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
                     if log.exists():
                         print(f'--- {log.name} ---')
                         print(log.read_bytes()[-16384:].decode(errors='replace'))
-                raise RuntimeError(f'{machine}/{model}: {error}') from error
+                raise RuntimeError(f'{machine}/{model}/{rom_chip}: {error}') from error
             finally:
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=10)
-    print(f'{machine}/{model} (legacy decode={legacy_decode}): '
+    print(f'{machine}/{model}/{rom_chip} (legacy decode={legacy_decode}): '
           'SeaBIOS POST, PCI resources, INT 10h and screen passed')
 
 
@@ -385,20 +423,27 @@ def main():
     parser.add_argument('--machine', default='pc',
                         help='machine for the focused device test')
     parser.add_argument('--cpu', help='CPU for the focused device test')
+    parser.add_argument('--rom-chip', choices=('auto', *ROM_CAPACITY),
+                        default='auto', help='system ROM backend for focused test')
     parser.add_argument('--legacy-decode', choices=('off', 'on', 'both'),
                         default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
     qemu, bios, vga = (p.resolve(strict=True)
                        for p in (args.qemu, args.bios, args.vgabios))
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
+    if args.rom_chip != 'auto' and not args.model:
+        parser.error('--rom-chip requires --model')
     if args.model:
+        if args.rom_chip != 'auto':
+            require(bios.stat().st_size <= ROM_CAPACITY[args.rom_chip],
+                    'BIOS exceeds selected ROM capacity')
         require(bios.stat().st_size in (64 * 1024, 128 * 1024, 256 * 1024),
                 'expected a 64, 128 or 256 KiB SeaBIOS')
         aperture = (16 if args.model == 'gd5446a-pci' else 32) * MIB
         for decode in (False, True):
             if args.legacy_decode in ('both', 'on' if decode else 'off'):
                 run_case(qemu, bios, vga, args.machine, args.model, aperture,
-                         decode, cpu=args.cpu)
+                         decode, cpu=args.cpu, rom_chip=args.rom_chip)
         return
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     check_real_mode_interrupt_log(qemu)
@@ -407,6 +452,10 @@ def main():
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,
              default_profile=True)
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False)
+    # Exercise exact-fit and larger flash arrays with the same 256 KiB BIOS.
+    for chip in ('sst39sf020a', 'sst39sf040'):
+        run_case(qemu, bios, vga, 'pc', 'gd5446b-pci', 32 * MIB, False,
+                 rom_chip=chip)
     for machine in ('pc', 'pc-i440bx', 'q35'):
         for model, aperture in (('gd5446a-pci', 16 * MIB),
                                 ('gd5446b-pci', 32 * MIB)):
