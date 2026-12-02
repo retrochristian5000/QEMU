@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "24"
+LIBISOFS_BOOTSTRAP_SCHEMA = "25"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -111,6 +111,9 @@ DEPENDENCY_FLAG_ENV = (
     "PKG_CONFIG_LIBDIR",
     "PKG_CONFIG_SYSROOT_DIR",
     "CONFIG_SITE",
+    "DESTDIR",
+    "_lt_pkgdatadir",
+    "LIBTOOLIZE_OPTIONS",
     "CONFIG_CACHE",
     "CACHE_FILE",
     "build_alias",
@@ -426,6 +429,24 @@ def isolate_dependency_flag_env(env: dict[str, str]) -> None:
     for name in tuple(env):
         if name in DEPENDENCY_FLAG_ENV or name.startswith(AUTOCONF_CACHE_PREFIXES):
             env.pop(name, None)
+
+def libtoolize_data_marker(libtoolize: str) -> str:
+    # The GNU Libtool version banner can remain unchanged across fork
+    # revisions. Track the managed installation supplying the macro data.
+    tool = pathlib.Path(libtoolize).resolve()
+    prefix = tool.parent.parent
+    marker = prefix / ".whp-libtool-bootstrap"
+    if not marker.is_file():
+        return ""
+    digest = hashlib.sha256()
+    for path in (marker, tool, prefix / "share/aclocal/libtool.m4",
+                 prefix / "share/libtool/build-aux/ltmain.sh"):
+        if not path.is_file():
+            raise RuntimeError(f"incomplete managed Libtool data handoff: {path}")
+        digest.update(path.read_bytes())
+        digest.update(b"\x00")
+    return f"LIBTOOLIZE_DATA_SHA256={digest.hexdigest()}\n"
+
 
 def libisofs_target_marker(cc: str, env: dict[str, str]) -> str:
     # The selected SDK/ABI remains authoritative. Driver queries are cache
@@ -1377,6 +1398,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         env["LDFLAGS"],
     )
     workspace_marker += libisofs_target_marker(cc, env)
+    workspace_marker += libtoolize_data_marker(libtoolize)
     if shared_prefix:
         if (prefix / ".whp-libisofs-bootstrap").is_symlink():
             raise RuntimeError("refusing symlinked libisofs bootstrap marker")

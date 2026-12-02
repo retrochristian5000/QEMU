@@ -223,6 +223,28 @@ def test_managed_pkg_config_handoff() -> None:
             raise SystemExit("error: foreign libisofs include directory admitted")
 
 
+def test_libtoolize_data_handoff() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        prefix = Path(tmp)
+        tool = prefix / "bin/libtoolize"
+        macro = prefix / "share/aclocal/libtool.m4"
+        aux = prefix / "share/libtool/build-aux/ltmain.sh"
+        for path in (tool, macro, aux, prefix / ".whp-libtool-bootstrap"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("initial")
+        initial = helper.libtoolize_data_marker(str(tool))
+        macro.write_text("updated")
+        assert helper.libtoolize_data_marker(str(tool)) != initial
+        aux.unlink()
+        try:
+            helper.libtoolize_data_marker(str(tool))
+        except RuntimeError as exc:
+            assert str(aux) in str(exc)
+        else:
+            raise SystemExit("error: incomplete Libtool data handoff accepted")
+
+
 def test_libisofs_triple_cache_boundary() -> None:
     helper = load_helper_module()
     env = {
@@ -754,7 +776,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "24"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "25"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1294,6 +1316,7 @@ def main() -> int:
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
     test_libisofs_triple_cache_boundary()
+    test_libtoolize_data_handoff()
     test_c_standard_policy()
     test_cpp_define_policy()
     test_qemu_bootstrap_source_pruning()
