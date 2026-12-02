@@ -646,6 +646,7 @@ static void pc_hardware_machine_options(MachineClass *m)
 
     pc_hardware_common_options(m);
     pcmc->honor_piix_smbus = true;
+    pcmc->default_bios_debug = true;
     compat_props_add(m->compat_props, pc_desktop_defaults,
                      G_N_ELEMENTS(pc_desktop_defaults));
     ObjectClass *oc = OBJECT_CLASS(m);

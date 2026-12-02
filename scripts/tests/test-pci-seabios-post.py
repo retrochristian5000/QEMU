@@ -156,6 +156,10 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
             command[index:index + 2] = ['-L', str(firmware_dir)]
             index = command.index('-device')
             del command[index:index + 2]
+            # Exercise the default host-log receiver rather than a dedicated
+            # 0x402 chardev. The explicit cases below still test that override.
+            index = command.index(f'file,id=bioslog,path={debug}') - 1
+            del command[index:index + 4]
             command += ['-nic', 'none', '-parallel', 'none']
         with errors.open('wb') as stderr:
             proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
@@ -182,6 +186,19 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
                             require(proc.poll() is None, 'QEMU exited during firmware POST')
                             require(time.monotonic() < deadline, 'SeaBIOS boot marker timeout')
                             time.sleep(0.05)
+                        firmware_log = errors if default_profile else debug
+                        output = firmware_log.read_bytes()
+                        for message in (b'SeaBIOS (version ',
+                                        b'POST: enabling BIOS shadow RAM',
+                                        b'POST: BIOS shadow RAM setup returned',
+                                        b'POST: starting VGA option ROM',
+                                        b'POST: VGA option ROM scan returned',
+                                        b'POST: invoking INT 19h boot'):
+                            require(message in output,
+                                    f'missing firmware milestone {message!r}')
+                        if not default_profile:
+                            require(b'SeaBIOS: SeaBIOS (version ' not in errors.read_bytes(),
+                                    'default firmware log duplicated explicit debugcon')
                         check_regions(qmp(stream, 'query-pci'), aperture,
                                       default_profile)
                         if default_profile:

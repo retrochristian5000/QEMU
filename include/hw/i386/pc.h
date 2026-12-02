@@ -29,6 +29,10 @@ typedef struct PCMachineState {
 
     /* State for other subsystems/APIs: */
     Notifier machine_done;
+    MemoryRegion bios_debug_io;
+    char bios_debug_line[256];
+    unsigned bios_debug_len;
+    unsigned bios_debug_bytes;
     uint16_t isa_ne2000_irq_mask;
     uint16_t isa_reserved_irq_mask;
 
@@ -107,6 +111,7 @@ struct PCMachineClass {
     const char *default_serial_type;
     const char *default_fdc_type;
     bool default_chipset_controllers;
+    bool default_bios_debug;
     bool honor_piix_smbus;
     bool laptop;
 

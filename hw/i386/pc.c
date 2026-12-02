@@ -51,6 +51,7 @@
 #include "hw/xen/xen.h"
 #include "qobject/qlist.h"
 #include "qemu/error-report.h"
+#include "qemu/log.h"
 #include "hw/acpi/acpi.h"
 #include "hw/acpi/pc-hotplug.h"
 #include "acpi-build.h"
@@ -1111,6 +1112,61 @@ DeviceState *pc_vga_init(ISABus *isa_bus, PCIBus *pci_bus)
     return dev;
 }
 
+/*
+ * SeaBIOS probes 0x402 for the debugcon signature 0xe9. Keep this
+ * fallback below real devices, including an explicitly supplied debugcon.
+ * Bound guest-controlled output and avoid consuming any serial backend.
+ */
+#define BIOS_DEBUG_LIMIT (64 * KiB)
+
+static uint64_t pc_bios_debug_read(void *opaque, hwaddr addr, unsigned size)
+{
+    return qemu_loglevel_mask(LOG_WARNINGS) ? 0xe9 : 0xff;
+}
+
+static void pc_bios_debug_write(void *opaque, hwaddr addr, uint64_t data,
+                                unsigned size)
+{
+    PCMachineState *pcms = opaque;
+    unsigned char ch = data;
+
+    if (!qemu_loglevel_mask(LOG_WARNINGS)) {
+        pcms->bios_debug_len = 0;
+        return;
+    }
+    if (pcms->bios_debug_bytes >= BIOS_DEBUG_LIMIT) {
+        return;
+    }
+    pcms->bios_debug_bytes++;
+    if (ch != '\r' && ch != '\n') {
+        pcms->bios_debug_line[pcms->bios_debug_len++] =
+            (ch >= 0x20 && ch <= 0x7e) ? ch : '?';
+    }
+    if (ch == '\n' ||
+        pcms->bios_debug_len == sizeof(pcms->bios_debug_line) - 1 ||
+        pcms->bios_debug_bytes == BIOS_DEBUG_LIMIT) {
+        pcms->bios_debug_line[pcms->bios_debug_len] = '\0';
+        if (pcms->bios_debug_len) {
+            qemu_log_mask(LOG_WARNINGS, "SeaBIOS: %s\n",
+                          pcms->bios_debug_line);
+        }
+        pcms->bios_debug_len = 0;
+    }
+    if (pcms->bios_debug_bytes == BIOS_DEBUG_LIMIT) {
+        qemu_log_mask(LOG_WARNINGS,
+                      "warning: BIOS debug output limit reached; "
+                      "use explicit isa-debugcon for further messages\n");
+    }
+}
+
+static const MemoryRegionOps pc_bios_debug_ops = {
+    .read = pc_bios_debug_read,
+    .write = pc_bios_debug_write,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+    .endianness = DEVICE_LITTLE_ENDIAN,
+};
+
 static const MemoryRegionOps ioport80_io_ops = {
     .write = ioport80_write,
     .read = ioport80_read,
@@ -1225,6 +1281,13 @@ void pc_basic_device_init(struct PCMachineState *pcms,
     memory_region_init_io(ioportF0_io, OBJECT(pcms), &ioportF0_io_ops, NULL,
                           "ioportF0", 1);
     memory_region_add_subregion(isa_bus->address_space_io, 0xf0, ioportF0_io);
+
+    if (PC_MACHINE_GET_CLASS(pcms)->default_bios_debug) {
+        memory_region_init_io(&pcms->bios_debug_io, OBJECT(pcms),
+                              &pc_bios_debug_ops, pcms, "bios-debug", 1);
+        memory_region_add_subregion_overlap(isa_bus->address_space_io,
+                                            0x402, &pcms->bios_debug_io, -1);
+    }
 
     /*
      * Check if an HPET shall be created.
@@ -1939,6 +2002,8 @@ static void pc_machine_reset(MachineState *machine, ResetType type)
     CPUState *cs;
     X86CPU *cpu;
 
+    PC_MACHINE(machine)->bios_debug_len = 0;
+    PC_MACHINE(machine)->bios_debug_bytes = 0;
     qemu_devices_reset(type);
 
     /* Reset APIC after devices have been reset to cancel
