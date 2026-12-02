@@ -120,15 +120,17 @@ static void pic_update_irq(PICCommonState *s)
     }
 }
 
-/*
- * The standalone 8259A selects edge/level triggering chip-wide in ICW1
- * (LTIM). PC chipset ELCR extensions select triggering per input instead.
- * Preserve the existing combined model until each machine selects its
- * actual hardware profile.
- */
+/* The named PC chipset PIC uses ELCR instead of standalone LTIM. */
+static bool pic_uses_chipset_elcr(PICCommonState *s)
+{
+    return s->elcr_addr != UINT32_MAX &&
+           object_get_class(OBJECT(s)) == object_class_by_name(TYPE_I8259A);
+}
+
+/* Intel 290550-001, sections 2.5.3.2, 2.5.3.9-10 and 3.7.2. */
 static inline bool i8259_irq_is_level_triggered(PICCommonState *s, int mask)
 {
-    return s->ltim || (s->elcr & mask);
+    return (!pic_uses_chipset_elcr(s) && s->ltim) || (s->elcr & mask);
 }
 
 /* set irq level. If an edge is detected, then the IRR is set to 1 */
@@ -265,11 +267,22 @@ static void pic_ioport_write(void *opaque, hwaddr addr64,
 
     if (addr == 0) {
         if (val & 0x10) {
-            pic_init_reset(s);
+            if (pic_uses_chipset_elcr(s)) {
+                uint8_t inputs = s->last_irr;
+
+                /* ICW1 resets edge latches, not the physical input levels. */
+                pic_reset_common(s);
+                s->last_irr = inputs;
+                s->irr = inputs & s->elcr;
+                s->ltim = 0;
+                pic_update_irq(s);
+            } else {
+                pic_init_reset(s);
+                s->ltim = val & 8;
+            }
             s->init_state = 1;
             s->init4 = val & 1;
             s->single_mode = val & 2;
-            s->ltim = val & 8;
         } else if (val & 0x08) {
             if (val & 0x04) {
                 s->poll = 1;
@@ -398,7 +411,22 @@ static void elcr_ioport_write(void *opaque, hwaddr addr,
                               uint64_t val, unsigned size)
 {
     PICCommonState *s = opaque;
+    uint8_t old = s->elcr;
+    uint8_t level;
+
     s->elcr = val & s->elcr_mask;
+    if (!pic_uses_chipset_elcr(s)) {
+        return;
+    }
+
+    /*
+     * For live reprogramming, newly level-sensitive requests follow the
+     * sampled input. Preserve existing requests when returning to edge
+     * mode, without manufacturing another rising edge.
+     */
+    level = s->elcr & ~old;
+    s->irr = (s->irr & ~level) | (s->last_irr & level);
+    pic_update_irq(s);
 }
 
 static uint64_t elcr_ioport_read(void *opaque, hwaddr addr,
