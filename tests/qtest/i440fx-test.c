@@ -1347,6 +1347,97 @@ static void test_pc_nmi_wiring(void)
     qtest_quit(qts);
 }
 
+static void inject_fx_error(QTestState *qts, const char *path,
+                            const char *source, unsigned index)
+{
+    qtest_set_irq_in(qts, path, source, index, 1);
+    qtest_set_irq_in(qts, path, source, index, 0);
+}
+
+static void test_pc_serr(void)
+{
+    QTestState *qts = qtest_init("-M pc,hpet=off -nodefaults");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    QDict *reply = qtest_qmp(qts,
+        "{'execute':'qom-list','arguments':{'path':'/machine/unattached'}}");
+    QList *children = qdict_get_qlist(reply, "return");
+    const QListEntry *entry;
+    g_autofree char *pmc = NULL;
+    g_autofree char *nmi = find_nmi_port61(qts);
+
+    g_assert_nonnull(children);
+    QLIST_FOREACH_ENTRY(children, entry) {
+        QDict *child = qobject_to(QDict, qlist_entry_obj(entry));
+
+        if (!strcmp(qdict_get_str(child, "type"), "child<i440FX>")) {
+            g_assert_null(pmc);
+            pmc = g_strdup_printf("/machine/unattached/%s",
+                                  qdict_get_str(child, "name"));
+        }
+    }
+    qobject_unref(reply);
+    g_assert_nonnull(pmc);
+    g_assert_nonnull(dev);
+    qtest_irq_intercept_out_named(qts, nmi, "nmi");
+    qtest_outb(qts, 0x70, 0x80);
+
+    qpci_config_writeb(dev, 0x90, 0xff);
+    g_assert_cmphex(qpci_config_readb(dev, 0x90), ==, 0x1b);
+    qpci_config_writeb(dev, 0x91, 0xff);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0);
+
+    /* Global SERRE is clear: latch row 2, but do not signal SERR#. */
+    inject_fx_error(qts, pmc, "dbx-error", 2);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0x05);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0x80, ==, 0);
+    inject_fx_error(qts, pmc, "dbx-error", 3);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0x05);
+    qpci_config_writeb(dev, 0x91, 1);
+
+    /* Enable reporting and latch an uncorrectable error in row 3. */
+    qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_SERR);
+    inject_fx_error(qts, pmc, "dbx-error", 11);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91) & 0xf0, ==, 0x70);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS) &
+                    PCI_STATUS_SIG_SYSTEM_ERROR, ==, PCI_STATUS_SIG_SYSTEM_ERROR);
+    g_assert_cmphex(qtest_inb(qts, 0x61) & 0x80, ==, 0x80);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qtest_outb(qts, 0x70, 0);
+    g_assert_true(qtest_get_irq(qts, 0));
+
+    /* Clear motherboard latch independently of northbridge status. */
+    qtest_outb(qts, 0x61, 4);
+    qtest_outb(qts, 0x61, 0);
+    g_assert_false(qtest_get_irq(qts, 0));
+    inject_fx_error(qts, pmc, "dbx-error", 12);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91) & 0xf0, ==, 0x70);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qpci_config_writeb(dev, 0x91, 0x10);
+    inject_fx_error(qts, pmc, "dbx-error", 12);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91) & 0xf0, ==, 0x90);
+    g_assert_true(qtest_get_irq(qts, 0));
+
+    qtest_outb(qts, 0x61, 4);
+    qtest_outb(qts, 0x61, 0);
+    qpci_config_writew(dev, PCI_STATUS, PCI_STATUS_SIG_SYSTEM_ERROR);
+    qpci_config_writeb(dev, 0x90, 0);
+    inject_fx_error(qts, pmc, "pci-error", 0);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS) &
+                    PCI_STATUS_REC_TARGET_ABORT, ==, PCI_STATUS_REC_TARGET_ABORT);
+    g_assert_false(qtest_get_irq(qts, 0));
+    qpci_config_writeb(dev, 0x90, 0x10);
+    inject_fx_error(qts, pmc, "pci-error", 0);
+    g_assert_true(qtest_get_irq(qts, 0));
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readb(dev, 0x90), ==, 0);
+    g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0);
+    g_assert_false(qtest_get_irq(qts, 0));
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_timing_config(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -2007,6 +2098,7 @@ int main(int argc, char **argv)
                         test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
     qtest_add_func("i440fx/pc-nmi-wiring", test_pc_nmi_wiring);
+    qtest_add_func("i440fx/pc-serr", test_pc_serr);
     qtest_add_data_func("i440fx/pc-a20-wiring", GINT_TO_POINTER(1),
                         test_pc_a20_wiring);
     qtest_add_data_func("i440fx/compat-a20-wiring", GINT_TO_POINTER(0),
