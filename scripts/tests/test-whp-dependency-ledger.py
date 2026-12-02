@@ -152,7 +152,7 @@ def main() -> int:
             "error: cached LLVM toolchain requires rebuild-only CMake/Ninja"
         )
     for option in (
-        '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args"',
+        '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins"',
         '"-DRUNTIMES_CMAKE_ARGS=$darwin_runtimes_cmake_args"',
         'llvm_enable_runtimes=compiler-rt',
         '-DLLVM_ENABLE_LTO=OFF',

@@ -9,7 +9,7 @@ assert "darwin_runtime_native_arch_only=OFF" in script
 assert "darwin_runtime_native_arch_only=ON" in script
 assert "-DCOMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=ON" in script
 assert 'darwin_runtimes_cmake_args="$darwin_external_cmake_args"' in script
-assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args"' in script
+assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins"' in script
 assert '"-DRUNTIMES_CMAKE_ARGS=$darwin_runtimes_cmake_args"' in script
 assert "COMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=$darwin_runtime_native_arch_only" in script
 assert "scripts/tests/compiler_rt_archive_abi.py" in script
@@ -29,6 +29,8 @@ if darwin_utils.is_file():
     cmake = darwin_utils.read_text(encoding="utf-8")
     assert "lipo_flags -arch ${LIB_ARCH}" in cmake
     assert "lipo_flags -arch ${arch} " not in cmake
+assert "COMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins" in script
+assert "compiler-rt builtins lack required arm64 compatibility slice" in script
 assert "BOOTSTRAP_SCHEMA=15" in script
 assert "darwin_cmake_arch=arm64e" in script
 assert "darwin_cmake_arch=arm64" in script

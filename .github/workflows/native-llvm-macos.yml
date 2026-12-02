@@ -682,6 +682,7 @@ jobs:
           grep -Eq '^WHP host: macOS \(Darwin/arm64\)$' native-llvm.log
           grep -Fq 'WHP native LLVM macOS arch: arm64e' native-llvm.log
           grep -Fxq 'BOOTSTRAP_SCHEMA=15' "$marker"
+          grep -Fxq 'COMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=ON' "$marker"
           grep -Fxq 'HOST=aarch64-apple-darwin' "$marker"
           grep -Fxq 'HOST_OS=macos' "$marker"
           grep -Fxq 'HOST_KERNEL=Darwin' "$marker"
