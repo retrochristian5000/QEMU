@@ -498,9 +498,26 @@ static void handle_a20_line_change(void *opaque, int irq, int level)
 {
     X86CPU *cpu = opaque;
 
-    /* XXX: send to all CPUs ? */
-    /* XXX: add logic to handle multiple A20 line sources */
+    /* Compatibility profiles retain the historical single-source update. */
     x86_cpu_set_a20(cpu, level);
+}
+
+/*
+ * PC boards combine keyboard and fast A20 enables. Read the other
+ * source's existing device state, rather than duplicating migrated state.
+ * The GPIO level is authoritative for the source currently being written.
+ */
+static void handle_combined_a20(void *opaque, int irq, int level)
+{
+    PCMachineState *pcms = opaque;
+    bool other;
+
+    if (irq == 0) {
+        other = port92_get_a20(pcms->a20_port92);
+    } else {
+        other = !!(I8042(pcms->a20_i8042)->kbd.outport & 2);
+    }
+    x86_cpu_set_a20(X86_CPU(first_cpu), level || other);
 }
 
 #define NE2000_NB_MAX 6
@@ -1251,7 +1268,13 @@ static void pc_superio_init(PCMachineState *pcms, ISABus *isa_bus,
     }
     port92 = isa_create_simple(isa_bus, TYPE_PORT92);
 
-    a20_line = qemu_allocate_irqs(handle_a20_line_change, first_cpu, 2);
+    if (PC_MACHINE_GET_CLASS(pcms)->combined_a20) {
+        pcms->a20_i8042 = i8042;
+        pcms->a20_port92 = port92;
+        a20_line = qemu_allocate_irqs(handle_combined_a20, pcms, 2);
+    } else {
+        a20_line = qemu_allocate_irqs(handle_a20_line_change, first_cpu, 2);
+    }
     qdev_connect_gpio_out_named(DEVICE(i8042),
                                 I8042_A20_LINE, 0, a20_line[0]);
     qdev_connect_gpio_out_named(DEVICE(port92),
