@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import tempfile
 import time
@@ -47,9 +48,12 @@ def devices(busses):
                 yield from devices([bridge])
 
 
-def check_regions(busses, aperture):
+def check_regions(busses, aperture, default_profile=False):
     cards = list(devices(busses))
-    matches = [card for card in cards if card['qdev_id'] == 'cirrus']
+    matches = [card for card in cards
+               if (card['id']['vendor'] == 0x1013
+                   and card['id']['device'] == 0x00b8)
+               if default_profile or card['qdev_id'] == 'cirrus']
     require(len(matches) == 1, 'expected exactly one Cirrus VGA device')
     card = matches[0]
     require(card['id']['vendor'] == 0x1013
@@ -99,7 +103,8 @@ def check_screen(stream, path):
             'missing blue text background')
 
 
-def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True):
+def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True,
+             default_profile=False):
     with tempfile.TemporaryDirectory(prefix='whp-pci-post-') as tmp:
         root = Path(tmp)
         image = root / 'boot.img'
@@ -139,9 +144,22 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True):
             '-device', 'isa-debugcon,iobase=0x402,chardev=bioslog',
             '-qmp', f'unix:{sockpath},server=on,wait=off',
         ]
+        if default_profile:
+            # Do not override the machine firmware or default VGA selection.
+            # Stage the exact pinned artifacts under their normal names.
+            firmware_dir = root / 'firmware'
+            firmware_dir.mkdir()
+            shutil.copyfile(bios, firmware_dir / 'bios-256k.bin')
+            shutil.copyfile(vga, firmware_dir / 'vgabios-cirrus.bin')
+            command.remove('-nodefaults')
+            index = command.index('-bios')
+            command[index:index + 2] = ['-L', str(firmware_dir)]
+            index = command.index('-device')
+            del command[index:index + 2]
+            command += ['-nic', 'none', '-parallel', 'none']
         with errors.open('wb') as stderr:
             proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
-                                    stderr=stderr)
+                                    stderr=stderr, cwd=root)
             try:
                 deadline = time.monotonic() + 30
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -164,7 +182,17 @@ def run_case(qemu, bios, vga, machine, model, aperture, legacy_decode=True):
                             require(proc.poll() is None, 'QEMU exited during firmware POST')
                             require(time.monotonic() < deadline, 'SeaBIOS boot marker timeout')
                             time.sleep(0.05)
-                        check_regions(qmp(stream, 'query-pci'), aperture)
+                        check_regions(qmp(stream, 'query-pci'), aperture,
+                                      default_profile)
+                        if default_profile:
+                            dump = root / 'system-rom.bin'
+                            qmp(stream, 'pmemsave', {
+                                'val': (1 << 32) - bios.stat().st_size,
+                                'size': bios.stat().st_size,
+                                'filename': str(dump),
+                            })
+                            require(dump.read_bytes() == bios.read_bytes(),
+                                    'default system ROM differs from pinned SeaBIOS')
                         check_screen(stream, root / 'screen.ppm')
                         qmp(stream, 'quit')
                 require(proc.wait(timeout=10) == 0, 'QEMU exited abnormally')
@@ -192,7 +220,9 @@ def main():
                        for p in (args.qemu, args.bios, args.vgabios))
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     require(vga.stat().st_size > 0, 'empty SeaVGABIOS')
-    # Exercise the exact device type and compatibility decoding used by pc.
+    # Exercise actual machine defaults first, then explicit device selection.
+    run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,
+             default_profile=True)
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False)
     for machine in ('pc', 'pc-i440bx', 'q35'):
         for model, aperture in (('gd5446a-pci', 16 * MIB),

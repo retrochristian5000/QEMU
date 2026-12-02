@@ -25,6 +25,7 @@
 #include "qemu/cutils.h"
 #include "qemu/units.h"
 #include "qemu/datadir.h"
+#include "qemu/log.h"
 #include "qapi/error.h"
 #include "system/numa.h"
 #include "system/system.h"
@@ -1061,7 +1062,21 @@ static void load_bios_from_file(X86MachineState *x86ms, const char *bios_name,
                                 char *filename, int bios_size,
                                 bool isapc_ram_fw)
 {
-    ssize_t ret;
+    /*
+     * Read the already-resolved path, not a second firmware-name lookup.
+     * Allow one extra byte to detect a file that grew after the size probe.
+     */
+    g_autofree uint8_t *image = g_malloc((size_t)bios_size + 1);
+    if (load_image_size(filename, image, (size_t)bios_size + 1) != bios_size) {
+        error_report("PC BIOS '%s': image '%s' changed size or could not be read",
+                     bios_name, filename);
+        exit(EXIT_FAILURE);
+    }
+
+    /* Report provenance even when the guest never reaches POST. */
+    qemu_log_mask(LOG_WARNINGS,
+                  "PC BIOS: %s (%d bytes, mapped at 0x%08x)\n",
+                  filename, bios_size, (uint32_t)(-bios_size));
 
     /* BIOS load */
     if (machine_require_guest_memfd(MACHINE(x86ms))) {
@@ -1083,23 +1098,25 @@ static void load_bios_from_file(X86MachineState *x86ms, const char *bios_name,
          * Just go for a straight file load instead.
          */
         void *ptr = memory_region_get_ram_ptr(&x86ms->bios);
-        if (load_image_size(filename, ptr, bios_size) != bios_size) {
-            goto bios_error;
-        }
+        memcpy(ptr, image, bios_size);
         x86_firmware_configure(0x100000000ULL - bios_size, ptr, bios_size);
     } else {
-        memory_region_set_readonly(&x86ms->bios, !isapc_ram_fw);
-        ret = rom_add_file_fixed(bios_name, (uint32_t)(-bios_size), -1);
-        if (ret != 0) {
-            goto bios_error;
+        const uint8_t *reset = image + bios_size - 16;
+        bool all_zero = true, all_ff = true;
+
+        for (int i = 0; i < 16; i++) {
+            all_zero &= reset[i] == 0;
+            all_ff &= reset[i] == 0xff;
         }
+        if (all_zero || all_ff) {
+            qemu_log_mask(LOG_WARNINGS,
+                          "warning: PC BIOS '%s' has a blank x86 reset vector\n",
+                          filename);
+        }
+
+        memory_region_set_readonly(&x86ms->bios, !isapc_ram_fw);
+        rom_add_blob_fixed(filename, image, bios_size, (uint32_t)(-bios_size));
     }
-
-    return;
-
- bios_error:
-    fprintf(stderr, "qemu: could not load PC BIOS '%s'\n", bios_name);
-    exit(1);
 }
 
 void x86_bios_rom_reload(X86MachineState *x86ms)
