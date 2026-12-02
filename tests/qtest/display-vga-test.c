@@ -1327,20 +1327,23 @@ static void test_gd5446b_crtc_font_address(void)
     for (unsigned i = 0; i < 16; i++) {
         qtest_writeb(qts, base + i, 0x40 + i);
     }
+    unsigned pattern = 0x40;
     for (unsigned dw = 0; dw < 2; dw++) {
         for (unsigned byte = 0; byte < 2; byte++) {
             cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f | (dw << 6));
             cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3 | (byte << 6));
             for (unsigned i = 0; i < 16; i++) {
-                g_assert_cmphex(qtest_readb(qts, base + i), ==, 0x40 + i);
-                qtest_writeb(qts, base + i, 0x40 + i);
+                g_assert_cmphex(qtest_readb(qts, base + i), ==, pattern + i);
+                qtest_writeb(qts, base + i, pattern + 16 + i);
+            }
+            pattern += 16;
+            /* Read in the reference mode to verify writes independently. */
+            cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f);
+            cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3);
+            for (unsigned i = 0; i < 16; i++) {
+                g_assert_cmphex(qtest_readb(qts, base + i), ==, pattern + i);
             }
         }
-    }
-    cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f);
-    cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3);
-    for (unsigned i = 0; i < 16; i++) {
-        g_assert_cmphex(qtest_readb(qts, base + i), ==, 0x40 + i);
     }
     qtest_quit(qts);
 }
