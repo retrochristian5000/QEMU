@@ -18,7 +18,7 @@ def check_history(module, expected):
     value = "whp-readline-probe"
     module.add_history(value)
     after = module.get_current_history_length()
-    item = module.get_history_item(before + 1)
+    item = module.get_history_item(before + 1) if after == before + 1 else None
     if after != before + 1 or item != value:
         raise RuntimeError(
             f"readline history probe failed for {actual} ({version}): "
