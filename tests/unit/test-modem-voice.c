@@ -140,6 +140,50 @@ static void test_rockwell_rc288dpi_flow(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_rockwell_rc288dpi_s40(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-rockwell-s40", "rockwell-rc288dpi");
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATS40?\r"),
+                             "\r\n105\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\A0S40?\r"),
+                             "\r\n041\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\A2S40?\r"),
+                             "\r\n169\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\A3S40?\r"),
+                             "\r\n233\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\K2S40?\r"),
+                             "\r\n209\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS40=0S40?\r"),
+                             "\r\n209\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\A4\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\K6\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS40?\r"),
+                             "\r\n209\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "REQUESTED MNP BLOCK SIZE:256");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&FS40?\r"),
+                             "\r\n105\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\A3 \\K2 S40:209");
+    modem_frontend_cleanup(&fe, chr);
+
+    chr = modem_new("modem-paradyne-s40-isolation", "att-paradyne-3740");
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT\\A3\\K2S40?\r"),
+                             "\r\n000\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_generic_data_identity(void)
 {
     ModemOutput out = { 0 };
@@ -1796,6 +1840,8 @@ int main(int argc, char **argv)
                     test_paradyne_3740_legacy_name);
     g_test_add_func("/modem/rockwell/rc288dpi-flow",
                     test_rockwell_rc288dpi_flow);
+    g_test_add_func("/modem/rockwell/rc288dpi-s40",
+                    test_rockwell_rc288dpi_s40);
     g_test_add_func("/modem/generic/data-identity", test_generic_data_identity);
     g_test_add_func("/modem/identity-isolation",
                     test_modem_identity_isolation);

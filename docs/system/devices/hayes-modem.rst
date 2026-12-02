@@ -39,9 +39,21 @@ Supported models are:
   with the DataPort profiles. ``S39?`` reports 0, 3 or 4 respectively;
   direct writes to S39 are accepted without changing this read-only status.
   ``&W0/1``, ``&Y0/1``, ``Z0/1`` and ``&F`` manage emulated profiles.
+  S40 bits 6-7 select the requested MNP block size (``\A0`` through
+  ``\A3``, 64 through 256 bytes, default 128); bits 3-5 select the
+  BREAK policy (``\K0`` through ``\K5``, default 5). These fields are
+  read-only status, saved with the profile, and are reported by ``&V``.
+  The reference S40 factory value is 105 (non-MNP 10 table entry);
+  other option bits are preserved but their functions are not emulated.
+  This is deliberately distinct from DataPort's LAPM frame size
+  (default 256). No MNP framing or BREAK transmission is performed.
   No carrier, fax, voice or TCP line transport is provided by this profile.
   Reference: `Rockwell AT command reference <https://www.loescher-online.de/atcom.html>`_,
-  sections 3.2.2 and 4.2 (flow control and S39).
+  sections 3.2.2, 3.2.4, 3.3.2 and 4.2 (S39 and S40).
+  Compare the `Microcom DeskPorte 28.8S <https://arvutimuuseum.ee/th99/t/M-O/51616.htm>`_,
+  `SupraFAXModem 288i <https://arvutimuuseum.ee/th99/t/C-D/53804.htm>`_
+  and `DataPort Express 3740 <https://arvutimuuseum.ee/th99/t/A-B/51464.htm>`_
+  hardware command tables.
 
 ``att-paradyne-dataport-3711``
   AT&T/Paradyne DataPort Express 3711 command profile. The historical 3711

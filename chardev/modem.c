@@ -57,6 +57,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(ModemChardev, CHARDEV_MODEM)
 #define MODEM_XON 0x11
 #define MODEM_XOFF 0x13
 
+/* RC288 reference S40: preserve unrelated option bits. */
+#define ROCKWELL_S40_BREAK_MASK 0x38
+#define ROCKWELL_S40_BREAK_SHIFT 3
+#define ROCKWELL_S40_MNP_MASK 0xc0
+#define ROCKWELL_S40_MNP_SHIFT 6
+#define ROCKWELL_S40_DEFAULT 0x69
+
 #define MODEM_INPUT_LINES (CHR_TIOCM_DTR | CHR_TIOCM_RTS)
 #define MODEM_OUTPUT_LINES \
     (CHR_TIOCM_CTS | CHR_TIOCM_DSR | CHR_TIOCM_CAR | CHR_TIOCM_RI)
@@ -529,6 +536,9 @@ static void modem_model_defaults(ModemChardev *modem)
                           modem->model->rockwell_rc288dpi ? 3 : 0);
     modem->lapm_frame_size = 256;
     modem->break_mode = 5;
+    if (modem->model->rockwell_rc288dpi) {
+        modem->sreg[40] = ROCKWELL_S40_DEFAULT;
+    }
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
     modem->connect_speed = modem->model->connect_speed;
@@ -803,6 +813,18 @@ static void modem_report_profile(ModemChardev *modem)
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("&K%d S39:%03d &Y%u", modem->sreg[39],
                                modem->sreg[39], modem->powerup_profile);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\A%d \\K%d S40:%03d",
+                               (modem->sreg[40] & ROCKWELL_S40_MNP_MASK) >>
+                               ROCKWELL_S40_MNP_SHIFT,
+                               modem->break_mode, modem->sreg[40]);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("REQUESTED MNP BLOCK SIZE:%d",
+                               64 * (1 + ((modem->sreg[40] &
+                                           ROCKWELL_S40_MNP_MASK) >>
+                                          ROCKWELL_S40_MNP_SHIFT)));
         modem_queue_line(modem, line);
     }
     if (modem->model->paradyne_commands) {
@@ -1570,8 +1592,9 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
-                /* Rockwell S39 is a read-only command status register. */
-                if (!modem->model->rockwell_rc288dpi || reg != 39) {
+                /* Rockwell bit-mapped status is set by AT commands. */
+                if (!modem->model->rockwell_rc288dpi ||
+                    (reg != 39 && reg != 40)) {
                     modem->sreg[reg] = value;
                 }
             } else {
@@ -1754,12 +1777,19 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             switch (*p++) {
             case 'A':
                 value = modem_parse_number(&p, -1);
-                if (!modem->model->paradyne_commands ||
+                if ((!modem->model->paradyne_commands &&
+                     !modem->model->rockwell_rc288dpi) ||
                     value < 0 || value > 3) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
-                modem->lapm_frame_size = 64 * (value + 1);
+                if (modem->model->rockwell_rc288dpi) {
+                    modem->sreg[40] =
+                        (modem->sreg[40] & ~ROCKWELL_S40_MNP_MASK) |
+                        (value << ROCKWELL_S40_MNP_SHIFT);
+                } else {
+                    modem->lapm_frame_size = 64 * (value + 1);
+                }
                 break;
             case 'C':
                 value = modem_parse_number(&p, 0);
@@ -1781,12 +1811,18 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 break;
             case 'K':
                 value = modem_parse_number(&p, 0);
-                if (!modem->model->paradyne_commands || value > 5) {
+                if ((!modem->model->paradyne_commands &&
+                     !modem->model->rockwell_rc288dpi) || value > 5) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
-                /* Configuration only: TCP has no serial BREAK channel. */
+                /* Configuration only: no line-side BREAK is simulated. */
                 modem->break_mode = value;
+                if (modem->model->rockwell_rc288dpi) {
+                    modem->sreg[40] =
+                        (modem->sreg[40] & ~ROCKWELL_S40_BREAK_MASK) |
+                        (value << ROCKWELL_S40_BREAK_SHIFT);
+                }
                 break;
             case 'N':
                 value = modem_parse_number(&p, 0);
