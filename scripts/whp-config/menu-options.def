@@ -69,6 +69,7 @@ MACOS_ENABLE_COREAUDIO|Host features|CoreAudio|choice|auto|auto,y,n|
 MACOS_ENABLE_GTK|Host features|GTK|choice|auto|auto,y,n|
 MACOS_ENABLE_PA|Host features|PulseAudio|choice|auto|auto,y,n|
 QEMU_ENABLE_SDL|QEMU features|SDL graphical display|choice|auto|auto,y,n|Display
+QEMU_ENABLE_GETTEXT|QEMU features|GTK interface translations (NLS)|choice|n|auto,y,n|Display
 QEMU_ENABLE_CURSES|QEMU features|Terminal (curses) display|choice|auto|auto,y,n|Display
 QEMU_ENABLE_OPENGL|QEMU features|OpenGL rendering|choice|auto|auto,y,n|Display
 QEMU_ENABLE_SDL_AUDIO|QEMU features|SDL3 host audio backend|choice|auto|auto,y,n|Host audio

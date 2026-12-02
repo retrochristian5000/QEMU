@@ -4312,7 +4312,7 @@ subdir('pyvenv')
 if host_os != 'emscripten'
   subdir('tests')
 endif
-if gtk.found()
+if gtk.found() and not get_option('gettext').disabled()
   subdir('po')
 endif
 

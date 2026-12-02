@@ -253,6 +253,7 @@ def qemu_feature_configure_args(values: Dict[str, str]) -> List[str]:
         + {'auto': 'auto', 'y': 'enabled', 'n': 'disabled'}[values[key]]
         for key in (
             'QEMU_ENABLE_SDL',
+            'QEMU_ENABLE_GETTEXT',
             'QEMU_ENABLE_CURSES',
             'QEMU_ENABLE_OPENGL',
             'QEMU_ENABLE_SDL_AUDIO',

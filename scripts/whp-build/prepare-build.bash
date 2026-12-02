@@ -605,6 +605,7 @@ whp_add_qemu_feature_args()
     local pair variable feature state
     for pair in \
         QEMU_ENABLE_SDL:sdl \
+        QEMU_ENABLE_GETTEXT:gettext \
         QEMU_ENABLE_CURSES:curses \
         QEMU_ENABLE_OPENGL:opengl \
         QEMU_ENABLE_SDL_AUDIO:sdl_audio \
@@ -617,7 +618,11 @@ whp_add_qemu_feature_args()
         QEMU_ENABLE_DMG:dmg; do
         variable="${pair%%:*}"
         feature="${pair#*:}"
-        state="${!variable:-auto}"
+        if [[ "$variable" == QEMU_ENABLE_GETTEXT ]]; then
+            state="${!variable:-0}"
+        else
+            state="${!variable:-auto}"
+        fi
         whp_normalize_tristate_variable state || {
             printf 'error: invalid %s: %s\n' "$variable" "${!variable:-}" >&2
             return 1

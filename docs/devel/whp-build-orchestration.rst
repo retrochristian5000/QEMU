@@ -194,6 +194,18 @@ Use ``-NoSourceUpdate`` as the PowerShell spelling of a one-run
 ``WHP_SOURCE_UPDATE=0`` override.  All other WHP environment variables and
 positional targets are passed through to ``build.sh``.
 
+QEMU GTK translations
+---------------------
+
+``QEMU_ENABLE_GETTEXT`` controls QEMU's GTK message catalogs in both
+menuconfig frontends. The WHP default is ``n`` (disabled); ``auto`` uses
+available gettext tools and ``y`` requires them when GTK is built.
+Both build adapters pass the explicit Meson feature value on reconfigure.
+Disabling catalogs skips the gettext tool checks without disabling GTK,
+GLib locale handling, or any required runtime ``libintl`` dependency.
+This switch does not change NLS in separately built dependencies or
+remove Autotools source-generation prerequisites such as ``autopoint``.
+
 QEMU dependency downloads
 -------------------------
 

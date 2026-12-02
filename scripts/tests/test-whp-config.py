@@ -240,6 +240,7 @@ class WhpConfigTests(unittest.TestCase):
         portable = load_portable_build_module()
         keys = (
             'QEMU_ENABLE_SDL',
+            'QEMU_ENABLE_GETTEXT',
             'QEMU_ENABLE_CURSES',
             'QEMU_ENABLE_OPENGL',
             'QEMU_ENABLE_SDL_AUDIO',
@@ -269,7 +270,8 @@ class WhpConfigTests(unittest.TestCase):
         )
         for key in keys:
             option = mod.OPTION_BY_KEY[key]
-            self.assertEqual(option.default, 'auto')
+            self.assertEqual(option.default,
+                             'n' if key == 'QEMU_ENABLE_GETTEXT' else 'auto')
             self.assertEqual(option.choices, ('auto', 'y', 'n'))
             self.assertEqual(schema[key][1:],
                              [option.section, option.label, option.kind,
@@ -282,7 +284,7 @@ class WhpConfigTests(unittest.TestCase):
             values.update(dict.fromkeys(keys, state))
             assignments = mod.shell_assignments(mod.ConfigState(values), {})
             for key in keys:
-                if state == 'auto':
+                if state == 'auto' and key != 'QEMU_ENABLE_GETTEXT':
                     self.assertNotIn(f"{key}=", assignments)
                 else:
                     self.assertIn(f"{key}='{shell_state}'", assignments)
@@ -299,7 +301,16 @@ class WhpConfigTests(unittest.TestCase):
                 env=env, text=True, capture_output=True, check=True,
             )
             self.assertEqual(result.stdout.splitlines(), expected)
+        values = mod.default_values()
+        self.assertIn('-Dgettext=disabled', portable.qemu_feature_configure_args(values))
+        self.assertIn("QEMU_ENABLE_GETTEXT='0'", mod.shell_assignments(mod.ConfigState(values), {}))
         env = dict(os.environ, **dict.fromkeys(keys, 'auto'))
+        env.pop('QEMU_ENABLE_GETTEXT')
+        result = subprocess.run(
+            ['bash', '-c', script, 'feature-test', str(common)],
+            env=env, text=True, capture_output=True, check=True,
+        )
+        self.assertIn('-Dgettext=disabled', result.stdout.splitlines())
         env[keys[0]] = 'invalid'
         result = subprocess.run(
             ['bash', '-c', script, 'feature-test', str(common)],
