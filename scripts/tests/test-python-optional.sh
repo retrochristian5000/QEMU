@@ -4,7 +4,7 @@ set -eu
 root=$(CDPATH= cd -P -- "$(dirname "$0")/../.." && pwd)
 . "$root/scripts/whp-build/python-optional.sh"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-unset WHP_PYTHON_READLINE WHP_PYTHON_DBM WHP_PYTHON_READLINE_PREFIX
+unset WHP_PYTHON_READLINE WHP_PYTHON_DBM WHP_PYTHON_READLINE_PREFIX WHP_PYTHON_ZSTD
 unset LIBREADLINE_CFLAGS LIBREADLINE_LIBS LIBEDIT_CFLAGS LIBEDIT_LIBS GDBM_CFLAGS GDBM_LIBS
 build_mode=posix
 whp_python_optional_policy
@@ -19,4 +19,10 @@ whp_python_optional_policy
 if (build_mode=pcbuild; WHP_PYTHON_DBM=no; whp_python_optional_policy); then exit 1; fi
 if (WHP_PYTHON_READLINE=bad; whp_python_optional_policy); then exit 1; fi
 if (WHP_PYTHON_DBM=bad; whp_python_optional_policy); then exit 1; fi
+[ "$python_zstd" = auto ]
+(WHP_PYTHON_ZSTD=yes; whp_python_optional_policy; [ "$python_zstd" = yes ])
+(WHP_PYTHON_ZSTD=no; whp_python_optional_policy; [ "$python_zstd" = no ])
+if (WHP_PYTHON_ZSTD=bad; whp_python_optional_policy); then exit 1; fi
+if (build_mode=pcbuild; WHP_PYTHON_ZSTD=no; whp_python_optional_policy); then exit 1; fi
+if (build_mode=pcbuild; WHP_PYTHON_ZSTD=yes; whp_python_optional_policy); then exit 1; fi
 printf '%s\n' 'optional Python dependency policy: passed'

@@ -4,6 +4,14 @@ whp_python_optional_policy()
 {
     python_readline=${WHP_PYTHON_READLINE:-auto}
     python_dbm=${WHP_PYTHON_DBM:-auto}
+    python_zstd=${WHP_PYTHON_ZSTD:-auto}
+    case "$python_zstd" in
+        auto|yes|no) ;;
+        *) fail 'WHP_PYTHON_ZSTD must be auto, yes, or no' ;;
+    esac
+    if [ "$build_mode" != posix ] && [ "$python_zstd" != auto ]; then
+        fail 'explicit WHP_PYTHON_ZSTD selection requires the POSIX Python bootstrap'
+    fi
     case "$python_readline" in
         auto)
             if [ "$build_mode" != posix ] ||

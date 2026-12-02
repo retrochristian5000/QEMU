@@ -175,6 +175,21 @@ assert callback(41) == 42
         "$candidate" -I -B -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("_dbm", "_gdbm"))' ||
             return 1
     fi
+    case "$python_zstd" in
+        yes)
+            "$candidate" -I -B -c '
+from compression import zstd
+data = b"whp-python-zstd"
+if zstd.decompress(zstd.compress(data)) != data:
+    raise SystemExit("zstd round trip failed")
+' || return 1 ;;
+        no)
+            "$candidate" -I -B -c '
+import importlib.util
+if importlib.util.find_spec("_zstd") is not None:
+    raise SystemExit("zstd unexpectedly enabled")
+' || return 1 ;;
+    esac
     if [ "$python_allocator" = mimalloc ]; then
         # Isolated mode verifies the compiled default, not PYTHONMALLOC.
         allocator_stats=$("$candidate" -I -B -c 'import sys; sys._debugmallocstats()' 2>&1) || return 1
@@ -588,6 +603,10 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 $(python_library_inputs)
 EOF
 )
+# Explicit zstd selection belongs only to this native host interpreter.
+if [ "$python_zstd" != auto ]; then
+    expected_config=$(printf '%s\nPYTHON_ZSTD=%s' "$expected_config" "$python_zstd")
+fi
 # Preserve existing cache identity when the native DBM default is selected.
 if [ "$python_dbm" = no ]; then
     expected_config=$(printf '%s\nPYTHON_DBM=no' "$expected_config")
@@ -720,6 +739,9 @@ case "$build_mode" in
                 "--with-pkg-config=$python_pkg_config_mode"
             if [ "$python_readline" != default ]; then
                 set -- "$@" "--with-readline=$python_readline"
+            fi
+            if [ "$python_zstd" != auto ]; then
+                set -- "$@" "--with-zstd=$python_zstd"
             fi
             if [ "$python_dbm" = no ]; then
                 set -- "$@" --with-dbmliborder=
