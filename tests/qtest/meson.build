@@ -59,6 +59,8 @@ qtests_i386 = \
   (config_all_devices.has_key('CONFIG_FDC_ISA') ? ['fdc-test'] : []) +                      \
   (config_all_devices.has_key('CONFIG_EISA_BUS') ? ['eisa-test'] : []) +                    \
   (config_all_devices.has_key('CONFIG_OPTI_486WB') ? ['opti-486wb-test'] : []) +             \
+  (config_all_devices.has_key('CONFIG_I8259') and
+   config_all_devices.has_key('CONFIG_I440FX') ? ['i8259-test'] : []) + \
   (config_all_devices.has_key('CONFIG_I8254') and                                        \
    config_all_devices.has_key('CONFIG_I440FX') ? ['i8254-test', 'piix-dma-test', 'piix-config-test'] : []) +                  \
   (config_all_devices.has_key('CONFIG_I440FX') and
