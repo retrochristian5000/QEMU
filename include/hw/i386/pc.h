@@ -44,6 +44,8 @@ typedef struct PCMachineState {
     char *ide_hd_model;
     char *ide_cd_model;
     ISADevice *pcspk;
+    ISADevice *a20_i8042;
+    ISADevice *a20_port92;
     DeviceState *iommu;
     BusState *idebus[MAX_IDE_BUS];
 
@@ -111,6 +113,7 @@ struct PCMachineClass {
     const char *default_serial_type;
     const char *default_fdc_type;
     bool default_chipset_controllers;
+    bool combined_a20;
     bool default_bios_debug;
     bool honor_piix_smbus;
     bool laptop;
@@ -223,6 +226,8 @@ void pc_i8259_create_model(ISABus *isa_bus, qemu_irq *i8259_irqs,
 #define PORT92_A20_LINE "a20"
 
 #define TYPE_PORT92 "port92"
+
+bool port92_get_a20(ISADevice *dev);
 
 /* pc_sysfw.c */
 void pc_system_flash_create(PCMachineState *pcms);
