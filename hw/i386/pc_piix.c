@@ -635,6 +635,7 @@ static void pc_set_ide_cd_model(Object *obj, const char *value, Error **errp)
 }
 
 static GlobalProperty pc_desktop_defaults[] = {
+    { "PIIX4_PM", "strict-pm-timer", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-shadow-reset", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-smram", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-pam-write-only", "on" },

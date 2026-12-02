@@ -1249,6 +1249,55 @@ static void test_pc_smbus_option(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_pc_pm_timer_reset(void)
+{
+    QTestState *qts = qtest_init("-M pc,acpi=on -nodefaults");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(1, 3));
+    const uint16_t base = 0x600;
+    const uint32_t mask = 0xffffff;
+    const uint64_t hz = 3579545;
+    const uint64_t ns_per_sec = 1000000000;
+    uint32_t before, after;
+    uint64_t ticks, ns;
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readl(dev, PCI_VENDOR_ID), ==, 0x71138086);
+    for (unsigned int pass = 0; pass < 2; pass++) {
+        qpci_config_writel(dev, 0x40, base | 1);
+        qpci_config_writeb(dev, 0x80, 1);
+
+        /* Reset must not fabricate an already elapsed timer event. */
+        g_assert_cmphex(qtest_inw(qts, base) & 1, ==, 0);
+        before = qtest_inl(qts, base + 8);
+        g_assert_cmphex(before & ~mask, ==, 0);
+
+        /* At 1 ms the 3.579545 MHz clock advances 3579 or 3580 ticks. */
+        qtest_clock_step(qts, 1000000);
+        after = qtest_inl(qts, base + 8);
+        g_assert_cmpuint((after - before) & mask, >=, 3579);
+        g_assert_cmpuint((after - before) & mask, <=, 3580);
+
+        /* Move well past the next bit-23 edge but before the following
+         * edge. The status latch must set even with its IRQ disabled. */
+        ticks = 0x800000 - (after & 0x7fffff);
+        ns = (ticks * ns_per_sec + hz - 1) / hz + 1000000;
+        qtest_clock_step(qts, ns);
+        g_assert_cmphex(qtest_inw(qts, base) & 1, ==, 1);
+        qtest_outw(qts, base, 1);
+        g_assert_cmphex(qtest_inw(qts, base) & 1, ==, 0);
+        qtest_clock_step(qts, 1000000);
+        g_assert_cmphex(qtest_inw(qts, base) & 1, ==, 0);
+
+        /* Second pass tests reset after virtual time has advanced. */
+        qtest_system_reset(qts);
+    }
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix4_pm_io_decode(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -1791,6 +1840,7 @@ int main(int argc, char **argv)
     }
     if (qtest_has_device("PIIX4_PM")) {
         qtest_add_func("i440fx/piix4-pm-io-decode", test_piix4_pm_io_decode);
+        qtest_add_func("i440fx/pc-pm-timer-reset", test_pc_pm_timer_reset);
         qtest_add_data_func("i440fx/pc-smbus/on", GINT_TO_POINTER(1),
                             test_pc_smbus_option);
         qtest_add_data_func("i440fx/pc-smbus/off", GINT_TO_POINTER(0),

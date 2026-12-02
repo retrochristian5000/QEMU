@@ -309,6 +309,12 @@ static void piix4_pm_reset(DeviceState *dev)
     acpi_pm1_evt_reset(&s->ar);
     acpi_pm1_cnt_reset(&s->ar);
     acpi_pm_tmr_reset(&s->ar);
+    if (s->strict_pm_timer) {
+        /* Intel 82371AB 7.2.1/7.2.4: TMROF_STS is clear on reset
+         * and is set on the next transition of bit 23, not at reset.
+         * The free-running virtual clock need not restart at zero. */
+        acpi_pm_tmr_calc_overflow_time(&s->ar);
+    }
     acpi_gpe_reset(&s->ar);
     acpi_update_sci(&s->ar, s->irq);
 
@@ -617,6 +623,7 @@ static const Property piix4_pm_properties[] = {
                      acpi_memory_hotplug.is_enabled, true),
     DEFINE_PROP_BOOL("strict-io-decode", PIIX4PMState, strict_io_decode,
                      false),
+    DEFINE_PROP_BOOL("strict-pm-timer", PIIX4PMState, strict_pm_timer, false),
     DEFINE_PROP_BOOL("strict-acpi1-fadt", PIIX4PMState, strict_acpi1_fadt,
                      false),
     DEFINE_PROP_BOOL("smm-compat", PIIX4PMState, smm_compat, false),
