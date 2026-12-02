@@ -25,6 +25,11 @@ struct Port92State {
     qemu_irq a20_out;
 };
 
+bool port92_get_a20(ISADevice *dev)
+{
+    return !!(PORT92(dev)->outport & 2);
+}
+
 static void port92_write(void *opaque, hwaddr addr, uint64_t val,
                          unsigned size)
 {
