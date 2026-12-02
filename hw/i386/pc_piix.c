@@ -345,6 +345,18 @@ static void pc_init1(MachineState *machine, const char *host_type,
     pc_basic_device_init(pcms, isa_bus, x86ms->gsi, x86ms->rtc,
                          !MACHINE_CLASS(pcmc)->no_floppy, 0x4);
 
+    if (qdev_is_realized(DEVICE(pcms->pcspk)) &&
+        object_property_get_bool(OBJECT(pcms->pcspk), "nmi-control",
+                                 &error_abort) &&
+        !strcmp(pci_type, TYPE_I440FX_PCI_DEVICE)) {
+        PCIDevice *pmc = pci_find_device(pcms->pcibus, 0, PCI_DEVFN(0, 0));
+
+        if (pmc && I440FX_PCI_DEVICE(pmc)->strict_error_reporting) {
+            qdev_connect_gpio_out_named(DEVICE(pmc), "serr", 0,
+                qdev_get_gpio_in_named(DEVICE(pcms->pcspk), "nmi-source", 0));
+        }
+    }
+
     pc_nic_init(pcmc, isa_bus, pcms->pcibus);
 
     if (pcms->pcmcia_enabled) {
@@ -643,6 +655,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_I440FX_PCI_DEVICE, "strict-pam-write-only", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-fixed-dram-hole", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-dram-config", "on" },
+    { TYPE_I440FX_PCI_DEVICE, "strict-error-reporting", "on" },
     { TYPE_I440FX_PCI_HOST_BRIDGE, "strict-confadd", "on" },
 };
 
