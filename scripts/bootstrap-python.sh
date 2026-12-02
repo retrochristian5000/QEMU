@@ -501,7 +501,7 @@ if [ -n "$python_readline_prefix" ]; then
         fail 'select a Readline prefix or LIBREADLINE_CFLAGS/LIBREADLINE_LIBS, not both'
     fi
     LIBREADLINE_CFLAGS="-I$python_readline_prefix/include"
-    LIBREADLINE_LIBS="-L$python_readline_prefix/lib -lreadline -Wl,-rpath,$python_readline_prefix/lib"
+    LIBREADLINE_LIBS="$python_readline_prefix/lib/$readline_shared -Wl,-rpath,$python_readline_prefix/lib"
     export LIBREADLINE_CFLAGS LIBREADLINE_LIBS
 fi
 

@@ -43,6 +43,21 @@ C
     printf '%s\n' "$keg" "$library"
 )
 
+# GNU Readline is keg-only on macOS; the SDK's -lreadline may be libedit.
+# Only resolve a keg for an explicitly selected GNU backend with no overrides.
+whp_python_brew_readline()
+(
+    keg=$(whp_python_brew_query --prefix --installed readline 2>/dev/null) || exit 1
+    case "$keg" in "$python_brew_prefix"/opt/*|"$python_brew_prefix"/Cellar/*) ;; *) exit 1 ;; esac
+    keg=$(CDPATH= cd -P -- "$keg" && pwd -P) || exit 1
+    case "$keg" in "$python_brew_prefix"/Cellar/*|"$python_brew_prefix"/opt/*) ;; *) exit 1 ;; esac
+    case "$keg" in *[!a-zA-Z0-9_./+-]*) exit 1 ;; esac
+    [ -r "$keg/include/readline/readline.h" ] &&
+        [ -r "$keg/include/readline/history.h" ] &&
+        [ -f "$keg/lib/libreadline.dylib" ] || exit 1
+    printf '%s\n' "$keg"
+)
+
 whp_python_homebrew_prepare()
 {
     [ "$host_kernel" = Darwin ] || return 0
@@ -78,6 +93,15 @@ whp_python_homebrew_prepare()
     # Do not append host paths to an explicitly selected sysroot or libdir.
     if [ "${PKG_CONFIG_PATH_FOR_BUILD+x}${PKG_CONFIG_LIBDIR_FOR_BUILD+x}${PKG_CONFIG_SYSROOT_DIR_FOR_BUILD+x}${PKG_CONFIG_PATH+x}${PKG_CONFIG_LIBDIR+x}${PKG_CONFIG_SYSROOT_DIR+x}" != '' ]; then
         return 0
+    fi
+    if [ "$python_readline" = readline ] &&
+       [ "${LIBREADLINE_CFLAGS+x}${LIBREADLINE_LIBS+x}" = '' ]; then
+        if python_brew_readline=$(whp_python_brew_readline); then
+            LIBREADLINE_CFLAGS="-I$python_brew_readline/include"
+            LIBREADLINE_LIBS="$python_brew_readline/lib/libreadline.dylib -Wl,-rpath,$python_brew_readline/lib"
+            export LIBREADLINE_CFLAGS LIBREADLINE_LIBS
+            printf 'WHP Python GNU Readline provider: %s\n' "$python_brew_readline" >&2
+        fi
     fi
     if [ -z "${WHP_PKG_CONFIG_SEED:-}${PKG_CONFIG_FOR_BUILD:-}${PKG_CONFIG:-}" ]; then
         for python_brew_pc in "$python_brew_prefix/bin/pkg-config" "$python_brew_prefix/bin/pkgconf"; do

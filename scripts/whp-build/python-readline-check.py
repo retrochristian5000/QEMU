@@ -2,15 +2,22 @@
 """Check a managed interpreter's readline backend without terminal I/O."""
 import importlib.util
 import sys
+import sysconfig
 
 
 def check_history(module, expected):
     actual = getattr(module, "backend", None)
     version = getattr(module, "_READLINE_LIBRARY_VERSION", "unknown")
     if actual != expected:
+        flags = sysconfig.get_config_var("MODULE_READLINE_LDFLAGS")
+        location = getattr(module, "__file__", "built-in")
         raise RuntimeError(
             f"readline backend mismatch: expected {expected!r}, "
-            f"loaded {actual!r} (library {version!r})"
+            f"loaded {actual!r} (library {version!r}); "
+            f"module={location!r}, configured linker flags={flags!r}. "
+            "Select WHP_PYTHON_READLINE=editline for libedit, "
+            "or provide an actual GNU Readline installation via "
+            "WHP_PYTHON_READLINE_PREFIX."
         )
     # Older libedit builds may not expose clear_history(). Work relative
     # to the existing history length in this disposable interpreter.

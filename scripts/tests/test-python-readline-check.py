@@ -34,6 +34,13 @@ class ReadlineProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "readline.*editline"):
             check_history(OldLibedit(), "readline")
 
+    def test_reverse_mismatch_is_rejected(self):
+        module = OldLibedit()
+        module.backend = "readline"
+        module._READLINE_LIBRARY_VERSION = "8.2"
+        with self.assertRaisesRegex(RuntimeError, "editline.*readline"):
+            check_history(module, "editline")
+
     def test_bad_history_reports_library_and_length(self):
         module = OldLibedit()
         module.add_history = lambda value: None
