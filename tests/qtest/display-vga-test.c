@@ -1276,6 +1276,38 @@ static void cirrus_crtc_write(QTestState *qts, uint8_t index, uint8_t value)
     qtest_outb(qts, VGA_CRT_DC, value);
 }
 
+static void test_gd5446b_crtc_legacy(void)
+{
+    QTestState *qts = qtest_init("-M pc -vga none "
+                                "-device gd5446b-pci,romfile=");
+
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x00, 0x5f);
+    cirrus_crtc_write(qts, 0x07, 0x21);
+    cirrus_crtc_write(qts, 0x11, 0x80);
+    cirrus_crtc_write(qts, 0x00, 0x12);
+    cirrus_crtc_write(qts, 0x07, 0xff);
+    g_assert_cmphex(vga_crtc_read(qts, 0x00), ==, 0x5f);
+    g_assert_cmphex(vga_crtc_read(qts, 0x07), ==, 0x31);
+
+    /* Inactive monochrome ports must not unlock the color CRTC. */
+    qtest_outw(qts, 0x3b4, 0x0011);
+    g_assert_cmphex(vga_crtc_read(qts, 0x11), ==, 0x80);
+
+    /* Relocate to monochrome, then unlock and change timing. */
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_ENB_MEM_ACCESS);
+    qtest_outw(qts, 0x3b4, 0x0011);
+    qtest_outw(qts, 0x3b4, 0x2d00);
+    qtest_outw(qts, 0x3d4, 0x1200);
+    qtest_outb(qts, 0x3b4, 0);
+    g_assert_cmphex(qtest_inb(qts, 0x3b5), ==, 0x2d);
+
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    g_assert_cmphex(vga_crtc_read(qts, 0x00), ==, 0x2d);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_overlay_registers(void)
 {
     const uint32_t config = 0x80002000U;
@@ -1699,6 +1731,8 @@ int main(int argc, char **argv)
                                 "gd5446a-pci", test_cirrus_pci_identity);
         }
         if (qtest_has_device("gd5446b-pci")) {
+            qtest_add_func("/display/pci/cirrus-gd5446b-crtc-legacy",
+                           test_gd5446b_crtc_legacy);
             qtest_add_func("/display/pci/cirrus-gd5446b-bank-reset",
                            test_gd5446b_bank_reset);
             qtest_add_func("/display/pci/cirrus-gd5446b-pc97",
