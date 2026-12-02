@@ -246,6 +246,20 @@ profile-scoped Paradyne configuration commands:
   is simulated. See the
   `3711 <https://arvutimuuseum.ee/th99/t/A-B/51462.htm>`_ and
   `3740 <https://arvutimuuseum.ee/th99/t/A-B/51464.htm>`_ tables.
+* ``\G0/1`` configures requested modem-port flow control (default 0),
+  independently of the local ``\Q`` or ``&K`` setting. ``\T0-255``
+  records an inactivity timeout in minutes (0 disables it). Both
+  settings are stored with user profiles and displayed by &V.
+  Neither line-side flow control nor timeout enforcement is implemented.
+  S30 is not aliased to \T without model-specific evidence.
+  IBM's Aptiva handbook, table 14, independently documents the command
+  overlap (https://www.manualslib.com/manual/1694658/Ibm-Aptiva.html?page=179).
+  Compare the Express 3711 and 3740 tables at
+  https://arvutimuuseum.ee/th99/t/P-R/53811.htm and
+  https://arvutimuuseum.ee/th99/t/P-R/53813.htm.
+  The archived IBM Aptiva 14.4 initialization string is a regression
+  reference (https://manuals.plus/m/fda28b3b6c3e56c01267ee634e3081cf0bdc78909dc43910a0aa9ea8c8346ccb),
+  not a claim of identical firmware or chipset.
 * ``AT&V``: inspect the current ``\N``, ``\Q``, and DCE speed settings
 * ``AT&W0`` and ``AT&W1``: save the active data configuration to one
   of two emulated user profiles; bare &W saves profile 0

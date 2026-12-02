@@ -955,6 +955,53 @@ static void test_dataport_packard_bell_init(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_dataport_ibm_init(gconstpointer opaque)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-ibm-init", opaque);
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\G0 \\T0");
+    /* IBM Aptiva 14.4 initialization, not an IBM firmware identity. */
+    assert_response_contains(modem_command(&fe, &out,
+        "AT&D2&C1X4V1Q0S7=70\\G0\\N3\\Q3\\J0\r"),
+        "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out,
+                                          "AT\\G1\\T255S30=7\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\G2\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT\\T256\r"),
+                             "\r\nERROR\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\G1 \\T255");
+    assert_response_contains(reply, "\\Q3 ");
+    assert_response_contains(reply, "S30:007");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1&Y1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\G0 \\T0");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\G1 \\T255");
+    assert_response_contains(modem_command(&fe, &out, "AT\\G\\T\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\G0 \\T0");
+    assert_response_contains(reply, "\\Q3 ");
+    assert_response_contains(reply, "S30:007");
+    qemu_modem_hardware_reset(chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "\\G1 \\T255");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_dataport_rate_policy(gconstpointer opaque)
 {
     ModemOutput out = { 0 };
@@ -2063,6 +2110,11 @@ int main(int argc, char **argv)
     g_test_add_data_func("/modem/paradyne/packard-bell-init-3740",
                          "att-paradyne-3740",
                          test_dataport_packard_bell_init);
+    g_test_add_data_func("/modem/paradyne/ibm-init-3711",
+                         "att-paradyne-dataport-3711",
+                         test_dataport_ibm_init);
+    g_test_add_data_func("/modem/paradyne/ibm-init-3740",
+                         "att-paradyne-3740", test_dataport_ibm_init);
     g_test_add_data_func("/modem/paradyne/rate-policy-3711",
                          "att-paradyne-dataport-3711",
                          test_dataport_rate_policy);

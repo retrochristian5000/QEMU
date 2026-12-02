@@ -121,6 +121,8 @@ typedef struct ModemStoredProfile {
     DataPortHighSpeedMode v34_modulation;
     bool dataport_legacy_rate;
     bool dataport_baud_adjust;
+    bool dataport_line_flow;
+    int dataport_idle_minutes;
 } ModemStoredProfile;
 
 struct ModemChardev {
@@ -179,6 +181,8 @@ struct ModemChardev {
     DataPortHighSpeedMode v34_modulation;
     bool dataport_legacy_rate;
     bool dataport_baud_adjust;
+    bool dataport_line_flow;
+    int dataport_idle_minutes;
 
     int service_class;
     uint8_t fax_dcc[8]; /* Class 2 requested capabilities, not negotiated. */
@@ -584,6 +588,8 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
     modem->dataport_baud_adjust = false;
+    modem->dataport_line_flow = false;
+    modem->dataport_idle_minutes = 0;
     modem->connect_speed = modem->model->connect_speed;
     modem->service_class = 0;
     memset(modem->fax_dcc, 0, sizeof(modem->fax_dcc));
@@ -640,6 +646,8 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->v34_modulation = modem->v34_modulation;
     profile->dataport_legacy_rate = modem->dataport_legacy_rate;
     profile->dataport_baud_adjust = modem->dataport_baud_adjust;
+    profile->dataport_line_flow = modem->dataport_line_flow;
+    profile->dataport_idle_minutes = modem->dataport_idle_minutes;
 }
 
 static void modem_restore_profile(ModemChardev *modem, unsigned index)
@@ -670,6 +678,8 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->v34_modulation = profile->v34_modulation;
     modem->dataport_legacy_rate = profile->dataport_legacy_rate;
     modem->dataport_baud_adjust = profile->dataport_baud_adjust;
+    modem->dataport_line_flow = profile->dataport_line_flow;
+    modem->dataport_idle_minutes = profile->dataport_idle_minutes;
     modem_update_carrier(modem);
 }
 
@@ -818,6 +828,8 @@ static void modem_report_dataport_help(ModemChardev *modem)
         "\\C/%A - Requested auto-reliable buffering/fallback",
         "\\K0-5 - Requested BREAK policy",
         "\\J0/1 - Requested baud-rate adjustment",
+        "\\G0/1 - Requested modem-port flow control",
+        "\\T0-255 - Requested inactivity timeout (minutes)",
         "S76/S78 - Requested retrain/automode policy",
         "\\D - CTS policy; \\Q - Flow control; \\X - XON/XOFF handling",
         "&K0/3/4 - Disabled/hardware/software flow control",
@@ -921,6 +933,11 @@ static void modem_report_profile(ModemChardev *modem)
         line = g_strdup_printf("\\J%d S76:%03d S78:%03d",
                                modem->dataport_baud_adjust,
                                modem->sreg[76], modem->sreg[78]);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\G%d \\T%d",
+                               modem->dataport_line_flow,
+                               modem->dataport_idle_minutes);
         modem_queue_line(modem, line);
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("&Q%d", modem->operating_mode);
@@ -1907,6 +1924,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 modem->cts_follows_dtr = value == 1;
                 modem_update_carrier(modem);
                 break;
+            case 'G':
+                value = modem_parse_number(&p, 0);
+                if (!modem->model->paradyne_commands || value > 1) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                /* Line-side preference, independent of local flow control. */
+                modem->dataport_line_flow = value == 1;
+                break;
             case 'J':
                 value = modem_parse_number(&p, 0);
                 if (!modem->model->paradyne_commands || value > 1) {
@@ -1961,6 +1987,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 }
                 modem->flow_control_mode = value;
                 modem->dte_rx_paused = false;
+                break;
+            case 'T':
+                value = modem_parse_number(&p, 0);
+                if (!modem->model->paradyne_commands || value > 255) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                /* Configuration only; no inactivity timer is armed. */
+                modem->dataport_idle_minutes = value;
                 break;
             case 'V':
                 value = modem_parse_number(&p, 0);
