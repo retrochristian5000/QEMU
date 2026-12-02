@@ -67,13 +67,117 @@ static unsigned pic_isr(QTestState *s, unsigned base)
     return qtest_inb(s, base);
 }
 
-static void init_pic(QTestState *s, unsigned base, bool master)
+static void init_pic_icw1(QTestState *s, unsigned base, bool master,
+                          uint8_t icw1)
 {
-    qtest_outb(s, base, 0x11);
+    qtest_outb(s, base, icw1);
     qtest_outb(s, base + 1, master ? 0x20 : 0x28);
     qtest_outb(s, base + 1, master ? 4 : 2);
     qtest_outb(s, base + 1, 1);
     qtest_outb(s, base + 1, 0);
+}
+
+static void init_pic(QTestState *s, unsigned base, bool master)
+{
+    init_pic_icw1(s, base, master, 0x11);
+}
+
+static unsigned pic_irr(QTestState *s, unsigned base)
+{
+    qtest_outb(s, base, OCW3_IRR);
+    return qtest_inb(s, base);
+}
+
+static void test_elcr(gconstpointer opaque)
+{
+    bool master = GPOINTER_TO_INT(opaque);
+    unsigned base = master ? 0x20 : 0xa0;
+    unsigned port = master ? 0x4d0 : 0x4d1;
+    const unsigned irq = 3;
+    const unsigned bit = 1 << irq;
+    QTestState *s = qtest_init("-M pc,hpet=off,pit=off,"
+                              "chipset-controllers=on -nodefaults");
+    g_autofree char *path = find_pic(s, master, true);
+
+    init_pic(s, 0x20, true);
+    init_pic(s, 0xa0, false);
+    qtest_irq_intercept_out(s, path);
+    g_assert_cmphex(qtest_inb(s, port), ==, 0);
+    qtest_outb(s, port, 0xff);
+    g_assert_cmphex(qtest_inb(s, port), ==, master ? 0xf8 : 0xde);
+    qtest_outb(s, port, 0);
+
+    /* A deasserted edge request must not survive a switch to level. */
+    pulse_irq(s, path, irq);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, bit);
+    g_assert_true(qtest_get_irq(s, 0));
+    qtest_outb(s, port, bit);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+    g_assert_false(qtest_get_irq(s, 0));
+
+    /* A level interrupt repeats after EOI until its input is lowered. */
+    qtest_set_irq_in(s, path, NULL, irq, 1);
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, bit);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_outb(s, base, 0x20);
+    g_assert_true(qtest_get_irq(s, 0));
+    qtest_set_irq_in(s, path, NULL, irq, 0);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+    g_assert_false(qtest_get_irq(s, 0));
+
+    /* An acknowledged edge remains high without a new edge. */
+    qtest_outb(s, port, 0);
+    qtest_set_irq_in(s, path, NULL, irq, 1);
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    qtest_outb(s, base, 0x20);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_outb(s, port, bit);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, bit);
+    g_assert_true(qtest_get_irq(s, 0));
+
+    /* Returning to edge mode preserves one request, not repeated IRQs. */
+    qtest_outb(s, port, 0);
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    qtest_outb(s, base, 0x20);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_set_irq_in(s, path, NULL, irq, 0);
+    pulse_irq(s, path, irq);
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    qtest_outb(s, base, 0x20);
+
+    /* ICW1 must not erase an asserted level or override the ELCR. */
+    qtest_outb(s, port, bit);
+    qtest_set_irq_in(s, path, NULL, irq, 1);
+    init_pic_icw1(s, base, master, 0x19);
+    g_assert_cmphex(qtest_inb(s, port), ==, bit);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, bit);
+    qtest_set_irq_in(s, path, NULL, irq, 0);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+
+    /* Local IR0 is always edge-triggered (system IRQ0 or IRQ8). */
+    pulse_irq(s, path, 0);
+    g_assert_cmphex(pic_irr(s, base) & 1, ==, 1);
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80);
+    qtest_outb(s, base, 0x20);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, port), ==, 0);
+    qtest_quit(s);
+}
+
+static void test_elcr_compat(void)
+{
+    QTestState *s = qtest_init("-M pc,hpet=off,pit=off,"
+                              "chipset-controllers=off -nodefaults");
+    g_autofree char *path = find_pic(s, true, false);
+
+    init_pic_icw1(s, 0x20, true, 0x19);
+    /* Legacy combined model continues to honor bank-wide LTIM. */
+    pulse_irq(s, path, 0);
+    g_assert_cmphex(pic_irr(s, 0x20) & 1, ==, 0);
+    qtest_quit(s);
 }
 
 typedef struct PICMaskTest {
@@ -159,5 +263,8 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < ARRAY_SIZE(cases); i++) {
         qtest_add_data_func(names[i], &cases[i], test_special_mask_eoi);
     }
+    qtest_add_data_func("/i8259/master/elcr", GINT_TO_POINTER(1), test_elcr);
+    qtest_add_data_func("/i8259/slave/elcr", GINT_TO_POINTER(0), test_elcr);
+    qtest_add_func("/i8259/compat/elcr", test_elcr_compat);
     return g_test_run();
 }
