@@ -33,6 +33,9 @@ def fingerprint(cross_prefix, hostcc):
     tools = [compiler, *(cross_prefix + name for name in
                         ('cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip'))]
     tools.extend(shlex.split(hostcc)[:1])
+    # An explicitly selected NASM is part of the firmware compiler identity.
+    if os.environ.get('BIOS_IRQ_ASM') == 'nasm':
+        tools.extend(shlex.split(os.environ.get('NASM', 'nasm'))[:1])
     identities = {}
     for tool in tools:
         selected = shutil.which(tool)

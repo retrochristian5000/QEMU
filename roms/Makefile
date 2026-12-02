@@ -206,6 +206,10 @@ export SEABIOS_CLANG_ELF_SPLIT ?= 0
 export SEABIOS_CLANG_INLINE_PROFILE ?= Default
 export SEABIOS_CLANG_PADDING_PROFILE ?= Default
 SEABIOS_LAYOUT_PACK ?= 0
+# Share the same IRQ assembler selection with the nested SeaBIOS build.
+export BIOS_IRQ_ASM ?= gas
+export NASM ?= nasm
+export NASMFLAGS ?=
 # CompactFlat fits the isapc ROM in the controlled Clang CI measurement.
 # Limit the default change to this firmware variant.
 ifeq ($(origin SEABIOS_CLANG_INLINE_PROFILE),file)
@@ -228,7 +232,8 @@ seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
     OBJCOPY="$(SEABIOS_BUILD_CROSS_PREFIX)objcopy" \
     OBJDUMP="$(SEABIOS_BUILD_CROSS_PREFIX)objdump" STRIP="$(SEABIOS_BUILD_CROSS_PREFIX)strip" \
     KCONFIG_CONFIG="$(SEABIOS_BUILD_ROOT)/$*/.config" \
-    OUT="$(SEABIOS_BUILD_ROOT)/$*/" BIOS_CPU="$(SEABIOS_CPU_PROFILE)"
+    OUT="$(SEABIOS_BUILD_ROOT)/$*/" BIOS_CPU="$(SEABIOS_CPU_PROFILE)" \
+    BIOS_IRQ_ASM="$(BIOS_IRQ_ASM)"
 
 build-seabios-config-%: config.%
 	@set -e; \
@@ -254,6 +259,9 @@ build-seabios-config-%: config.%
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
+			"irq_asm=$(BIOS_IRQ_ASM)" \
+			"nasm=$(NASM)" \
+			"nasmflags=$(NASMFLAGS)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" | cmp -s - "$$stamp"; then \
 			exit 0; \
 		fi; \
@@ -276,6 +284,9 @@ build-seabios-config-%: config.%
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
+			"irq_asm=$(BIOS_IRQ_ASM)" \
+			"nasm=$(NASM)" \
+			"nasmflags=$(NASMFLAGS)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" > "$$tmp"; \
 		mv "$$tmp" "$$stamp"
 	+@if test ! -f "$(SEABIOS_BUILD_ROOT)/$*/.config" || \

@@ -77,6 +77,28 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential binutils clang-18 lld-18 nasm python3 qemu-system-x86
 
+      - name: Verify NASM IRQ object ABI and production BIOS layout
+        run: |
+          set -eu
+          python3 roms/seabios/scripts/test-irq-trampolines.py
+          python3 roms/seabios/scripts/test-irq-entry.py
+          root="$RUNNER_TEMP/whp-seabios-nasm-irq"
+          make -C roms build-seabios-config-seabios-256k \
+              SEABIOS_CROSS_PREFIX= BIOS_IRQ_ASM=nasm "SEABIOS_BUILD_ROOT=$root"
+          image="$root/seabios-256k/bios.bin"
+          test "$(wc -c < "$image")" -eq 262144
+          python3 - "$image" <<'PY'
+          import pathlib
+          import sys
+          rom = pathlib.Path(sys.argv[1]).read_bytes()
+          # entry_02 must stay in the final 64 KiB ROM segment at E2C3.
+          entry = rom[-65536 + 0xe2c3: -65536 + 0xe2c3 + 37]
+          assert entry[:22] == bytes.fromhex(
+              'fa fc 66 50 66 51 66 52 06 1e 8c d0 8e d8 66 54 '
+              '66 0f b7 e4 66 e8')
+          assert entry[26:] == bytes.fromhex('66 5c 1f 07 66 5a 66 59 66 58 cf')
+          PY
+
       - name: Verify default IDE option ROM build and checksums
         run: python3 scripts/tests/test-ide-optionrom.py --clang clang-18 --lld ld.lld-18
 
