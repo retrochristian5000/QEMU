@@ -30,6 +30,8 @@ struct PCII440FXState {
     PAMMemoryRegion pam_regions[PAM_REGIONS_COUNT];
     MemoryRegion smram_region;
     MemoryRegion smram, low_smram;
+    MemoryRegion fixed_dram_hole[2];
+    MemoryRegion fixed_dram_pci[2];
     /* Other chipsets may use offset 0x57 for a real register. */
     bool skip_legacy_coreboot_ram_size;
     bool strict_timing_config;
@@ -37,6 +39,7 @@ struct PCII440FXState {
     bool strict_shadow_reset;
     bool strict_smram;
     bool strict_pam_write_only;
+    bool strict_fixed_dram_hole;
 };
 
 void i440fx_update_memory_mappings(PCII440FXState *d, uint8_t smram);
