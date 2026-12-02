@@ -677,6 +677,11 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
     case CT1741_ACTION_DAC_PAUSE:
         ct1741_dac_pause(s, (args[0] | (args[1] << 8)) + 1);
         return;
+    case CT1741_ACTION_MIDI_OUT:
+        if (s->mpu && mpu401_uart_dsp_write(DEVICE(s->mpu), cmd)) {
+            return;
+        }
+        break;
     case CT1741_ACTION_DMA_ID:
         ct1741_request_dma_id(s, cmd);
         return;
@@ -1250,6 +1255,9 @@ static void reset (SB16State *s)
         ct1741_cancel_dma_id(s);
         s->dma_id_value = 0xaa;
         s->dma_id_mask = 0x96;
+        if (s->mpu) {
+            mpu401_uart_dsp_reset(DEVICE(s->mpu));
+        }
         /* DSP reset is not a reset of the separate MPU UART. */
         s->mixer_regs[0x82] &= 4;
         qemu_set_irq(s->pic, !!(s->mixer_regs[0x82] & 4));
@@ -1290,6 +1298,12 @@ static void reset (SB16State *s)
     }
 }
 
+static bool sb16_firmware_busy(SB16State *s)
+{
+    return ct1741_fw_busy(s->firmware) ||
+           (s->mpu && mpu401_uart_dsp_busy(DEVICE(s->mpu)));
+}
+
 static void dsp_write(void *opaque, uint32_t nport, uint32_t val)
 {
     SB16State *s = opaque;
@@ -1304,7 +1318,7 @@ static void dsp_write(void *opaque, uint32_t nport, uint32_t val)
                 s->out_data_len = 0; /* MCU owns the reset response. */
             }
             ct1741_fw_reset(s->firmware, val & 1);
-        } else if (iport == 0x0c) {
+        } else if (iport == 0x0c && !sb16_firmware_busy(s)) {
             ct1741_fw_write(s->firmware, val);
         }
         return;
@@ -1398,7 +1412,7 @@ static uint32_t dsp_read(void *opaque, uint32_t nport)
         case 0x0a:
             return ct1741_fw_read(s->firmware);
         case 0x0c:
-            return ct1741_fw_busy(s->firmware) ? 0x80 : 0;
+            return sb16_firmware_busy(s) ? 0x80 : 0;
         case 0x0e:
         case 0x0f:
             /* Both IRQ acknowledgements still belong to board hardware. */

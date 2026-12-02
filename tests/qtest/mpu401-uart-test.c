@@ -174,6 +174,53 @@ static uint8_t sb16_pending(QTestState *s)
     return qtest_inb(s, 0x225) & 7;
 }
 
+static void test_sb16_firmware_midi(void)
+{
+    const char *font = g_getenv("QTEST_CT1741_FIRMWARE");
+    static const uint8_t bytes[] = { 0x90, 0x3c, 0x7f, 0xf2, 0xe1 };
+    QTestState *s;
+
+    if (!font || !*font) {
+        g_test_skip("QTEST_CT1741_FIRMWARE not set");
+        return;
+    }
+    g_auto(GStrv) parts = g_strsplit(font, ",", -1);
+    g_autofree char *escaped = g_strjoinv(",,", parts);
+    g_autofree char *device = g_strdup_printf(
+        "sb16-ct1740,audiodev=snd,midi-chardev=midi,dsp-firmware=%s",
+        escaped);
+    g_autofree char *arg = g_shell_quote(device);
+
+    s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                    "-chardev ringbuf,id=midi,size=4096 -device %s", arg);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 1000000);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+
+    /* MPU mode is never entered: the DSP owns these command frames. */
+    for (size_t i = 0; i < ARRAY_SIZE(bytes); i++) {
+        g_autofree char *expected = g_base64_encode(bytes + i, 1);
+
+        g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
+        qtest_outb(s, 0x22c, 0x38);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
+        check_midi_capture(s, "midi", "");
+        qtest_outb(s, 0x22c, bytes[i]);
+        qtest_clock_step(s, 2000000);
+        check_midi_capture(s, "midi", expected);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+    }
+    /* An MPU data write outside UART mode remains ignored. */
+    qtest_outb(s, 0x330, 0x55);
+    qtest_clock_step(s, MIDI_FRAME_NS);
+    check_midi_capture(s, "midi", "");
+    qtest_quit(s);
+}
+
 static void test_sb16_shared_irq(gconstpointer opaque)
 {
     unsigned int base = GPOINTER_TO_UINT(opaque);
@@ -316,6 +363,8 @@ int main(int argc, char **argv)
     if (qtest_has_machine("pc") && qtest_has_device("mpu401-uart-compat")) {
         qtest_add_func("/mpu401/tx", test_mpu_tx);
         if (qtest_has_device("sb16-ct1740")) {
+            qtest_add_func("/mpu401/sb16/firmware-midi",
+                           test_sb16_firmware_midi);
             qtest_add_func("/mpu401/sb16/soundfont-error",
                            test_sb16_soundfont_error);
 #ifdef CONFIG_FSYNTH

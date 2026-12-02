@@ -18,4 +18,9 @@ bool mpu401_uart_attach_waveblaster(DeviceState *dev, AudioBackend *be,
                                    const char *soundfont,
                                    const uint8_t *mixer_regs, Error **errp);
 
+/* Non-UART SB-MIDI uses the board's shared physical serial output. */
+bool mpu401_uart_dsp_busy(DeviceState *dev);
+bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value);
+void mpu401_uart_dsp_reset(DeviceState *dev);
+
 #endif

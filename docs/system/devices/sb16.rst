@@ -226,7 +226,20 @@ Reference: MIDI 1.0 specification (IEC 63035:2017), hardware interface:
 https://www.iteh.fr/catalog/standards/iec/052f3858-43e7-4455-98fa-fe62ce6f7bb2/iec-63035-2017
  No intelligent MPU-401 mode,
 host synthesizer, MIDI message interpretation, electrical signaling,
-or separate SB-MIDI DSP mode is provided.
+or DSP MIDI input/UART modes are provided by the MPU interface.
+
+The optional CT1741 firmware implements non-UART SB-MIDI command 38h
+using private mailbox action 12. The DSP accepts a single raw byte and
+uses the existing 320-microsecond serial transmitter and its configured
+MIDI/Wave Blaster destinations without entering MPU UART mode. DSP write
+status remains busy until its byte completes, including backend retries.
+A DSP byte arriving during an MPU transmission waits in one pending slot.
+DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
+output. Machine reset cancels both. These arbitration rules are explicit
+emulation conventions, not measured CT1741 behavior. DSP MIDI input,
+timestamping and DSP UART modes remain unimplemented. The native DSP
+compatibility parser still only consumes 38h parameters. Reference:
+Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes

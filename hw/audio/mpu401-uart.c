@@ -45,6 +45,9 @@ struct MPU401UARTState {
     unsigned int rx_ready;
     uint8_t tx_byte;
     bool tx_busy;
+    bool tx_dsp;
+    bool dsp_pending;
+    uint8_t dsp_byte;
     bool tx_midi_done;
     bool tx_wave_done;
     bool tx_synth_done;
@@ -57,16 +60,40 @@ static void mpu_update_irq(MPU401UARTState *s)
     qemu_set_irq(s->irq_out, s->uart && (s->ack_pending || s->rx_ready));
 }
 
-static void mpu_reset(DeviceState *dev)
+static void mpu_tx_start(MPU401UARTState *s, uint8_t value, bool dsp)
 {
-    MPU401UARTState *s = MPU401_UART(dev);
-
-    timer_del(s->tx_timer);
-    timer_del(s->rx_timer);
-    s->tx_busy = false;
+    s->tx_byte = value;
     s->tx_midi_done = false;
     s->tx_wave_done = false;
     s->tx_synth_done = false;
+    s->tx_busy = true;
+    s->tx_dsp = dsp;
+    timer_mod(s->tx_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS);
+}
+
+static void mpu_tx_next(MPU401UARTState *s)
+{
+    s->tx_busy = false;
+    s->tx_dsp = false;
+    if (s->dsp_pending) {
+        s->dsp_pending = false;
+        mpu_tx_start(s, s->dsp_byte, true);
+    }
+}
+
+static void mpu_reset(DeviceState *dev, bool whole_board)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    if (whole_board) {
+        s->dsp_pending = false;
+    }
+    if (whole_board || !s->tx_dsp) {
+        timer_del(s->tx_timer);
+        mpu_tx_next(s);
+    }
+    timer_del(s->rx_timer);
     s->uart = false;
     s->ack_pending = false;
     s->rx_head = 0;
@@ -80,7 +107,7 @@ static void mpu_device_reset(DeviceState *dev)
 {
     MPU401UARTState *s = MPU401_UART(dev);
 
-    mpu_reset(dev);
+    mpu_reset(dev, true);
     waveblaster_synth_reset(s->synth);
 }
 
@@ -173,7 +200,42 @@ static void mpu_tx_complete(void *opaque)
                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS);
         return;
     }
-    s->tx_busy = false;
+    mpu_tx_next(s);
+}
+
+/* SB-MIDI shares the serial output, not the MPU command or IRQ state. */
+bool mpu401_uart_dsp_busy(DeviceState *dev)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    return s->tx_dsp || s->dsp_pending;
+}
+
+bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    if (mpu401_uart_dsp_busy(dev)) {
+        return false;
+    }
+    if (s->tx_busy) {
+        s->dsp_pending = true;
+        s->dsp_byte = value;
+    } else {
+        mpu_tx_start(s, value, true);
+    }
+    return true;
+}
+
+void mpu401_uart_dsp_reset(DeviceState *dev)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    s->dsp_pending = false;
+    if (s->tx_dsp) {
+        timer_del(s->tx_timer);
+        mpu_tx_next(s);
+    }
 }
 
 static uint64_t mpu_read(void *opaque, hwaddr addr, unsigned int size)
@@ -206,7 +268,7 @@ static void mpu_write(void *opaque, hwaddr addr, uint64_t value,
 
     if (addr == 1) {
         if (value == 0xff) {
-            mpu_reset(DEVICE(s));
+            mpu_reset(DEVICE(s), false);
             s->ack_pending = true;
         } else if (!s->uart && value == 0x3f) {
             s->uart = true;
@@ -219,13 +281,7 @@ static void mpu_write(void *opaque, hwaddr addr, uint64_t value,
     if (!s->uart || s->tx_busy) {
         return;
     }
-    s->tx_byte = value;
-    s->tx_midi_done = false;
-    s->tx_wave_done = false;
-    s->tx_synth_done = false;
-    s->tx_busy = true;
-    timer_mod(s->tx_timer,
-              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS);
+    mpu_tx_start(s, value, false);
 }
 
 static const MemoryRegionOps mpu_io_ops = {
@@ -298,7 +354,7 @@ static void mpu_unrealize(DeviceState *dev)
     MPU401UARTState *s = MPU401_UART(dev);
 
     qemu_chr_fe_set_handlers(&s->chr, NULL, NULL, NULL, NULL, NULL, NULL, false);
-    mpu_reset(dev);
+    mpu_reset(dev, true);
     g_clear_pointer(&s->synth, waveblaster_synth_free);
     memory_region_del_subregion(isa_address_space_io(ISA_DEVICE(dev)), &s->io);
 }
