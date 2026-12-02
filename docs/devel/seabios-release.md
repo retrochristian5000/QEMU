@@ -34,3 +34,25 @@ The CI release includes the pinned SeaBIOS source archive with its license
 notices; the QEMU release tag identifies the corresponding QEMU ROM build
 rules, configurations and IDE option ROM source. CI publishes only after
 all ROMs pass the packaging checks.
+
+## Pinned controller firmware compiler
+
+CI initializes the nested `roms/seabios/toolchains/sdcc` gitlink and builds
+the MCS-51 host compiler, assembler, linker, runtime and makebin from that
+revision. It does not install the distribution's SDCC package. The SeaBIOS
+pin transitively identifies SDCC; the release includes its exact source
+archive and revision link. A compiler failure prevents publishing a new
+bundle. It does not change the local x86-only source-build requirements.
+
+For a local source build using the same SDCC fork:
+
+```sh
+git submodule update --init roms/seabios
+git -C roms/seabios submodule update --init toolchains/sdcc
+sdcc_bin=$(roms/seabios/scripts/bootstrap-sdcc.sh "$PWD/build/whp-sdcc")
+PATH="$sdcc_bin:$PATH" SEABIOS_PROVIDER=source ./build.sh
+```
+
+The dedicated prefix is outside SeaBIOS. For offline builds, initialize the
+nested dependency and install its host prerequisites before disconnecting.
+The existing system-SDCC path remains available.
