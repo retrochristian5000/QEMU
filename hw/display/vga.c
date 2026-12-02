@@ -838,8 +838,10 @@ uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr)
         addr &= ~1;
     }
 
-    /* Doubleword/word mode.  See comment in vga_mem_writeb */
-    if (s->cr[VGA_CRTC_UNDERLINE] & VGA_CR14_DW) {
+    /* Sequential plane access is independent of CRTC display scaling. */
+    if ((s->cr[VGA_CRTC_UNDERLINE] & VGA_CR14_DW) &&
+        ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) ||
+         (s->gr[VGA_GFX_MODE] & VGA_GR05_HOST_ODD_EVEN))) {
         addr >>= 2;
     } else if ((s->gr[VGA_GFX_MODE] & VGA_GR05_HOST_ODD_EVEN) &&
                (s->cr[VGA_CRTC_MODE] & VGA_CR17_WORD_BYTE) == 0) {
@@ -938,7 +940,9 @@ void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val)
      * word mode bit.  The odd/even read bit is 0 when reading font data,
      * and the odd/even write bit is 1 when writing it.
      */
-    if (s->cr[VGA_CRTC_UNDERLINE] & VGA_CR14_DW) {
+    if ((s->cr[VGA_CRTC_UNDERLINE] & VGA_CR14_DW) &&
+        ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) ||
+         !(sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_SEQ_MODE))) {
         addr >>= 2;
     } else if ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_SEQ_MODE) == 0 &&
                (s->cr[VGA_CRTC_MODE] & VGA_CR17_WORD_BYTE) == 0) {

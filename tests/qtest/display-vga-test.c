@@ -1308,6 +1308,43 @@ static void test_gd5446b_crtc_legacy(void)
     qtest_quit(qts);
 }
 
+static void test_gd5446b_crtc_font_address(void)
+{
+    QTestState *qts = qtest_init("-M pc -vga none "
+                                "-device gd5446b-pci,romfile=");
+    const uint32_t base = VGA_LEGACY_MEM_BASE + 0x820;
+
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 0x06, 0x12);
+    vga_seq_write(qts, 0x07, 0);
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 4);
+    vga_gfx_write(qts, VGA_GFX_PLANE_READ, 2);
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+
+    /* Font plane bytes must not depend on the CRTC display address size. */
+    cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f);
+    cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3);
+    for (unsigned i = 0; i < 16; i++) {
+        qtest_writeb(qts, base + i, 0x40 + i);
+    }
+    for (unsigned dw = 0; dw < 2; dw++) {
+        for (unsigned byte = 0; byte < 2; byte++) {
+            cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f | (dw << 6));
+            cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3 | (byte << 6));
+            for (unsigned i = 0; i < 16; i++) {
+                g_assert_cmphex(qtest_readb(qts, base + i), ==, 0x40 + i);
+                qtest_writeb(qts, base + i, 0x40 + i);
+            }
+        }
+    }
+    cirrus_crtc_write(qts, VGA_CRTC_UNDERLINE, 0x1f);
+    cirrus_crtc_write(qts, VGA_CRTC_MODE, 0xa3);
+    for (unsigned i = 0; i < 16; i++) {
+        g_assert_cmphex(qtest_readb(qts, base + i), ==, 0x40 + i);
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_overlay_registers(void)
 {
     const uint32_t config = 0x80002000U;
@@ -1733,6 +1770,8 @@ int main(int argc, char **argv)
         if (qtest_has_device("gd5446b-pci")) {
             qtest_add_func("/display/pci/cirrus-gd5446b-crtc-legacy",
                            test_gd5446b_crtc_legacy);
+            qtest_add_func("/display/pci/cirrus-gd5446b-crtc-font-address",
+                           test_gd5446b_crtc_font_address);
             qtest_add_func("/display/pci/cirrus-gd5446b-bank-reset",
                            test_gd5446b_bank_reset);
             qtest_add_func("/display/pci/cirrus-gd5446b-pc97",
