@@ -1321,9 +1321,64 @@ static void test_ct1740_dma_conflict(gconstpointer data)
     g_test_trap_assert_stderr("*sb16: CT1740 ISA DMA channels*unavailable*");
 }
 
+static void test_ct2230_resources(void)
+{
+    QTestState *s = qtest_init(
+        "-M pc -nodefaults -audiodev none,id=snd "
+        "-audiodev none,id=snd2 "
+        "-device sb16-ct2230,id=card,audiodev=snd,gameport=off,mpu-iobase=0x300 "
+        "-device sb16-ct2230,audiodev=snd2,gameport=off,mpu-iobase=0x330,"
+        "iobase=0x240,irq=7,dma=3,dma16=7");
+
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_outb(s, 0x22c, 0xe1);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 4);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 13);
+
+    /* Move both channels, then prove the released pair is reusable. */
+    mixer_write(s, 0x220, 0x81, 0x41);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x41);
+    mixer_write(s, 0x240, 0x81, 0x22);
+    g_assert_cmphex(mixer_read(s, 0x240, 0x81), ==, 0x22);
+    /* Low channel free, high channel owned: reject the whole write. */
+    mixer_write(s, 0x220, 0x81, 0x28);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x41);
+    mixer_write(s, 0x220, 0x81, 0x43);
+    mixer_write(s, 0x220, 0x81, 0x01);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x41);
+
+    mixer_write(s, 0x220, 0x80, 4); /* IRQ7 belongs to the second card. */
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    mixer_write(s, 0x220, 0x80, 8);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+    mixer_write(s, 0x220, 0x80, 3);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+
+    /* Pending completion IRQ blocks resource changes. */
+    qtest_outb(s, 0x22c, 0xf2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 1, ==, 1);
+    mixer_write(s, 0x220, 0x80, 2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+    qtest_inb(s, 0x22e);
+    mixer_write(s, 0x220, 0, 0);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x41);
+    qtest_system_reset(s);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x41);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    if (qtest_has_machine("pc") && qtest_has_device("sb16-ct2230")) {
+        qtest_add_func("/ct2230/resources", test_ct2230_resources);
+    }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct1740")) {
         qtest_add_data_func("/ct1740/default", GUINT_TO_POINTER(0),
                             test_ct1740_probe);

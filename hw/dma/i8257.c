@@ -454,6 +454,32 @@ static bool i8257_dma_channel_available(IsaDma *obj, int nchan)
            d->regs[nchan & 3].transfer_handler == i8257_phony_handler;
 }
 
+static bool i8257_dma_rebind_channel(IsaDma *obj, int oldchan, int newchan,
+                                     IsaDmaTransferHandler handler,
+                                     void *opaque)
+{
+    I8257State *d = I8257(obj);
+    I8257Regs *old, *next;
+
+    if (oldchan < 0 || oldchan > 7 || oldchan == 4 ||
+        (oldchan >> 2) != d->dshift ||
+        !i8257_dma_channel_available(obj, newchan)) {
+        return false;
+    }
+    old = &d->regs[oldchan & 3];
+    next = &d->regs[newchan & 3];
+    if (old->transfer_handler != handler || old->opaque != opaque ||
+        (d->status & ((0x10 << (oldchan & 3)) |
+                      (0x10 << (newchan & 3)))) || d->running) {
+        return false;
+    }
+    next->transfer_handler = handler;
+    next->opaque = opaque;
+    old->transfer_handler = i8257_phony_handler;
+    old->opaque = NULL;
+    return true;
+}
+
 static void i8257_dma_register_channel(IsaDma *obj, int nchan,
                                        IsaDmaTransferHandler transfer_handler,
                                        void *opaque)
@@ -719,6 +745,7 @@ static void i8257_class_init(ObjectClass *klass, const void *data)
     idc->release_DREQ = i8257_dma_release_DREQ;
     idc->schedule = i8257_dma_schedule;
     idc->channel_available = i8257_dma_channel_available;
+    idc->rebind_channel = i8257_dma_rebind_channel;
     idc->register_channel = i8257_dma_register_channel;
     /* Reason: needs to be wired up by isa_bus_dma() to work */
     dc->user_creatable = false;

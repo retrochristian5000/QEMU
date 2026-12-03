@@ -57,6 +57,13 @@ static const SB16LegacyBoard boards[] = {
         .fw_name = "creative-ct1790",
         .versions = { 0x040b },
         .vmstate = { .name = "creative-ct1790", .unmigratable = true },
+    }, {
+        .type = "sb16-ct2230",
+        .model = "CT2230",
+        .desc = "Creative Sound Blaster 16 MultiCD CT2230 (experimental PCM/MIDI)",
+        .fw_name = "creative-ct2230",
+        .versions = { 0x040d, 0x040b },
+        .vmstate = { .name = "creative-ct2230", .unmigratable = true },
     },
 };
 

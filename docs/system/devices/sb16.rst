@@ -129,8 +129,8 @@ References:
 * https://www.vogons.org/viewtopic.php?t=49764
 * https://www.elhvb.com/mobokive/th99/i/C-D/53584.htm
 
-CT2230 component architecture (research target)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+CT2230 component architecture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Sound Blaster 16 denotes a board family, not a single ASIC. Creative's
 Hardware Programming Guide, figure 1-5, separates the first-generation
@@ -159,12 +159,33 @@ jumper-selected I/O and feature settings (Creative's Auto Init
 configuration, distinct from ISA PnP and DSP auto-init DMA transfers).
 The current named CT17xx implementation instead keeps resources fixed
 and does not implement OPL3, the CSP, or storage controllers.
-Consequently CT2230 is not registered as a new QOM device in this
-research pass. A future profile should reuse the CT1741 DSP and
-CT1745 mixer, but implement resource reassignment with conflict
-checking and rollback, CT1747 FM decode and audio routing, and
-board-specific connector population. Do not change the existing sb16
-alias or claim a fully implemented board by adding its model name.
+The experimental ``sb16-ct2230`` device now defaults to DSP 4.13
+and accepts 4.11. It uses the shared compatibility DSP and mixer,
+with distinct resource policy. For example::
+
+    -audiodev none,id=snd -device sb16-ct2230,audiodev=snd
+
+Registers 80h and 81h may change the actual IRQ route and DMA
+callback ownership while idle. Exactly one low DMA channel (0, 1,
+3) and one high channel (5, 6, 7) must be selected; IRQ bits select
+9 (IRQ2), 5, 7 or 10. These are the shared SB16 documented register
+choices, not a verified exhaustive CT2230 revision-specific matrix.
+Invalid masks, occupied DMA channels, active or paused transfers,
+DMA identification, direct playback and pending IRQs reject changes.
+DMA rebinding checks both destinations, verifies callback ownership
+and restores the old low channel if the second move fails. The
+guest programs DMA controller address/count/mode registers separately.
+IRQ reassignment checks other realized ISA devices exposing an IRQ
+property, not PCI routing or arbitrary hidden IRQ consumers. ACPI
+and firmware IRQ reservations remain boot snapshots; system software
+must coordinate conflicts after boot. Resource selections survive
+mixer, DSP and machine reset as a model policy, not a measured
+power-on reset sequence. Low-only 16-bit DMA is unsupported.
+
+The OPL3 probe remains opt-in and silent; actual FM synthesis,
+CSP, Multi-CD storage controllers and external DSP firmware remain
+unsupported on this profile. No ISA PnP identity is claimed.
+The existing sb16 alias still selects CT1740. Migration is disabled.
 
 References:
 

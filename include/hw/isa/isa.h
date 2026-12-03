@@ -45,6 +45,10 @@ struct IsaDmaClass {
     void (*schedule)(IsaDma *obj);
     /* Optional preflight: correct controller width and no existing owner. */
     bool (*channel_available)(IsaDma *obj, int nchan);
+    /* Move an idle channel registration within the same controller.
+     * Reject wrong owner, occupied destination or outstanding DREQ. */
+    bool (*rebind_channel)(IsaDma *obj, int oldchan, int newchan,
+                           IsaDmaTransferHandler handler, void *opaque);
     void (*register_channel)(IsaDma *obj, int nchan,
                              IsaDmaTransferHandler transfer_handler,
                              void *opaque);

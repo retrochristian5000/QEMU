@@ -71,6 +71,7 @@ struct SB16State {
     uint8_t isa_slot_width;
     bool gameport_enabled;
     bool legacy_board; /* Immutable board policy, set during realization. */
+    bool software_resources; /* CT2230, not ISA PnP. */
     ISADevice *gameport;
     ISADevice *mpu;
     uint32_t mpu_iobase;
@@ -1786,6 +1787,79 @@ static void mixer_write_indexb(void *opaque, uint32_t nport, uint32_t val)
     s->mixer_nreg = val;
 }
 
+static int SB_read_DMA(void *opaque, int nchan, int dma_pos, int dma_len);
+
+/* A boot-time ACPI/PnP IRQ inventory is not a live resource allocator. */
+static bool sb16_reconfigure_irq(SB16State *s, uint8_t value)
+{
+    ISABus *bus = isa_bus_from_device(ISA_DEVICE(s));
+    int irq = irq_of_magic(value & 0x0f);
+    BusChild *kid;
+
+    if (irq < 0 || !bus->irqs_in || !bus->irqs_in[irq]) {
+        return false;
+    }
+    if (irq == s->irq) {
+        return true;
+    }
+    QTAILQ_FOREACH(kid, &BUS(bus)->children, sibling) {
+        DeviceState *child = DEVICE(kid->child);
+
+        if (child != DEVICE(s) && child->realized &&
+            object_property_find(OBJECT(child), "irq") &&
+            object_property_get_uint(OBJECT(child), "irq", NULL) == irq) {
+            return false;
+        }
+    }
+    s->pic = isa_bus_get_irq(bus, irq);
+    s->irq = irq;
+    s->mixer_regs[0x80] = magic_of_irq(irq);
+    return true;
+}
+
+static bool sb16_reconfigure_dma(SB16State *s, uint8_t value)
+{
+    IsaDmaClass *low = ISADMA_GET_CLASS(s->isa_dma);
+    IsaDmaClass *high = ISADMA_GET_CLASS(s->isa_hdma);
+    unsigned int lo = value & 0x0b, hi = value & 0xe0;
+    unsigned int dma, hdma;
+
+    /* Require exactly one channel in each group. Low-only 16-bit
+     * transfers are not implemented by the current PCM engine. */
+    if (!lo || (lo & (lo - 1)) || !hi || (hi & (hi - 1))) {
+        return false;
+    }
+    dma = ctz32(lo);
+    hdma = ctz32(hi);
+    if ((dma != s->dma &&
+         (!low->rebind_channel || !low->channel_available ||
+          !low->channel_available(s->isa_dma, dma))) ||
+        (hdma != s->hdma &&
+         (!high->rebind_channel || !high->channel_available ||
+          !high->channel_available(s->isa_hdma, hdma)))) {
+        return false;
+    }
+    if (dma != s->dma &&
+        !low->rebind_channel(s->isa_dma, s->dma, dma, SB_read_DMA, s)) {
+        return false;
+    }
+    if (hdma != s->hdma &&
+        !high->rebind_channel(s->isa_hdma, s->hdma, hdma, SB_read_DMA, s)) {
+        if (dma != s->dma) {
+            bool restored = low->rebind_channel(s->isa_dma, dma, s->dma,
+                                                SB_read_DMA, s);
+
+            /* No callbacks or clock advance occur between these moves. */
+            g_assert(restored);
+        }
+        return false;
+    }
+    s->dma = dma;
+    s->hdma = hdma;
+    s->mixer_regs[0x81] = lo | hi;
+    return true;
+}
+
 static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
 {
     SB16State *s = opaque;
@@ -1800,6 +1874,20 @@ static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
     if (s->legacy_board && (s->mixer_nreg == 0x80 || s->mixer_nreg == 0x81)) {
         uint8_t mask = s->mixer_nreg == 0x80 ? 0x0f : 0xeb;
 
+        if (s->software_resources) {
+            if ((val & mask) == s->mixer_regs[s->mixer_nreg]) {
+                return;
+            }
+            if (s->dma_running || s->dma_paused || s->dma_id_pending ||
+                s->direct_active || (sb16_irq_status(s) & 7) ||
+                !(s->mixer_nreg == 0x80 ?
+                  sb16_reconfigure_irq(s, val) :
+                  sb16_reconfigure_dma(s, val))) {
+                qemu_log_mask(LOG_GUEST_ERROR,
+                              "sb16: rejected CT2230 resource change\n");
+            }
+            return;
+        }
         if ((val & mask) != s->mixer_regs[s->mixer_nreg]) {
             qemu_log_mask(LOG_UNIMP, "sb16: fixed-jumper profile does not support changing "
                           "IRQ/DMA after realization\n");
@@ -2465,6 +2553,12 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
     IsaDmaClass *k;
 
     s->legacy_board = sb16_legacy_model(OBJECT(dev)) != NULL;
+    s->software_resources = !strcmp(object_get_typename(OBJECT(dev)),
+                                    "sb16-ct2230");
+    if (s->software_resources && s->dsp_firmware) {
+        error_setg(errp, "sb16: CT2230 requires the compatibility DSP");
+        return;
+    }
     if (s->legacy_board) {
         /* This profile models the full AT-slot connection, not a reduced
          * 8-bit-slot adaptation. Slot width is not PCM sample width. */
