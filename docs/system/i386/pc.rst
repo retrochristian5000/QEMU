@@ -971,6 +971,51 @@ existing header behavior. Older PIIX3 migration streams with
 generic header values are normalized on load; cross-version
 migration requires validation.
 
+PIIX3 interrupt controller I/O aliasing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Windows 95/98 can list ports 0022h-003Fh as "In use by unknown
+device" in the Computer Properties I/O resource view. The same
+reservation appears in the contemporary Sony VAIO PCV-E204 System
+Reference (System I/O Address Map). A reservation alone does not
+establish that an additional peripheral is present or responds to
+every port in that interval.
+
+Intel 82371FB/82371SB datasheet (290550-001, May 1996), Table 5,
+specifies the master and slave PIC command/mask decode as
+001x xx00/001x xx01 and 101x xx00/101x xx01 in the low address
+byte, respectively, with the upper byte zero. Thus the canonical
+pairs 20h/21h and A0h/A1h have mirrors every four bytes up to
+3Ch/3Dh and BCh/BDh. Addresses ending in binary 10 or 11 are
+not PIC registers; in particular B2h/B3h are APM registers on PIIX3.
+
+The present software PIC realization maps only its two canonical
+ports and the separate ELCR. PIIX ACPI PNP0000 _CRS and the pinned
+SeaBIOS fixed PNP0000 node describe 20h-21h, A0h-A1h, 4D0h-4D1h
+and cascade IRQ2. They do not claim the missing aliases. The
+Windows reservation is therefore not evidence of a hidden SB16
+device or a broad firmware descriptor in these source paths.
+
+Future chipset-specific alias support should reuse the same PIC
+state, leave the holes unclaimed by the PIC, and coordinate ACPI
+and non-ACPI PnP resource publication with actual address decoding.
+Preserve generic/versioned machine compatibility and test the
+interaction with APM and board-specific configuration ports.
+Do not add a second interrupt controller or reserve the entire
+0022h-003Fh interval as a PIC resource.
+
+For diagnosis, HMP ``info mtree``, ``info qtree`` and
+``info pic`` distinguish the runtime port map, device ownership
+and controller state. A running guest's ACPI mode and exact
+Windows resource database still need to be checked before
+attributing the displayed entry to any particular firmware table.
+Do not write arbitrary PIC ports in a running guest.
+
+References:
+
+* https://dtsheet.com/doc/492211/intel-sb82371 (Table 5, pp. 27-28)
+* https://www.manualslib.com/manual/231247/Sony-Vaio-Pcv-E204.html
+
 PIIX DMA controller registers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
