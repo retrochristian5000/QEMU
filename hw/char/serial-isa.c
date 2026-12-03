@@ -275,6 +275,14 @@ static void ns16450_class_init(ObjectClass *klass, const void *data)
     DEVICE_CLASS(klass)->desc = "National Semiconductor NS16450 ISA UART";
 }
 
+/* National Semiconductor AN-491 (July 1987), section 2.0:
+ * PC COM interrupts pass through the OUT2-controlled board buffer.
+ */
+static void ns16550a_init(Object *obj)
+{
+    ISA_SERIAL(obj)->state.isa_out2_gate = true;
+}
+
 static void ns16550a_class_init(ObjectClass *klass, const void *data)
 {
     DEVICE_CLASS(klass)->desc = "National Semiconductor 16550A ISA UART";
@@ -297,6 +305,7 @@ static const TypeInfo ns16450_info = {
 static const TypeInfo ns16550a_info = {
     .name = TYPE_NS16550A,
     .parent = TYPE_ISA_SERIAL,
+    .instance_init = ns16550a_init,
     .class_init = ns16550a_class_init,
 };
 

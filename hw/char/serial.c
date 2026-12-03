@@ -144,7 +144,9 @@ static void serial_update_irq(SerialState *s)
 
     s->iir = tmp_iir | (s->iir & 0xF0);
 
-    if (tmp_iir != UART_IIR_NO_INT) {
+    /* PC ISA interrupt buffer: OUT2 gates delivery, not the IIR. */
+    if (tmp_iir != UART_IIR_NO_INT &&
+        (!s->isa_out2_gate || (s->mcr & UART_MCR_OUT2))) {
         qemu_irq_raise(s->irq);
     } else {
         qemu_irq_lower(s->irq);
@@ -509,6 +511,7 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
                     serial_update_tiocm(s);
                 }
                 serial_update_msl(s);
+                serial_update_irq(s);
                 break;
             }
 
@@ -530,6 +533,7 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
                 /* Resume external reception after leaving diagnostic loopback. */
                 qemu_chr_fe_accept_input(&s->chr);
             }
+            serial_update_irq(s);
         }
         break;
     case 5:
@@ -947,7 +951,7 @@ static void serial_reset(void *opaque)
     s->msr = UART_MSR_DCD | UART_MSR_DSR | UART_MSR_CTS;
     /* Preserve the reset divisor; LCR=0 selects 5N1 until programmed. */
     s->divider = 0x0C;
-    s->mcr = UART_MCR_OUT2;
+    s->mcr = s->isa_out2_gate ? 0 : UART_MCR_OUT2;
     s->scr = 0;
     s->tsr_retry = 0;
     s->poll_msl = 0;

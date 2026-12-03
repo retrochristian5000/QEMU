@@ -1,0 +1,56 @@
+/*
+ * PC NS16550A OUT2 interrupt gate regression.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "qemu/osdep.h"
+#include "libqtest.h"
+
+#define COM1 0x3f8
+#define IER (COM1 + 1)
+#define IIR (COM1 + 2)
+#define MCR (COM1 + 4)
+
+static void test_out2(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M %s -nodefaults -serial null",
+                               strict ? "pc" : "generic-pc");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    g_assert_cmphex(qtest_inb(s, MCR), ==, strict ? 0 : 8);
+    qtest_outb(s, MCR, 0);
+    qtest_outb(s, IER, 2); /* THRE interrupt */
+    g_assert_cmpint(qtest_get_irq(s, 4), ==, !strict);
+
+    /* IIR is independent of the external gate; reading THRE acknowledges. */
+    g_assert_cmphex(qtest_inb(s, IIR) & 0xf, ==, 2);
+    g_assert_false(qtest_get_irq(s, 4));
+    qtest_outb(s, IER, 0);
+    qtest_outb(s, IER, 2);
+    qtest_outb(s, MCR, 8);
+    g_assert_true(qtest_get_irq(s, 4));
+
+    /* Closing and reopening the gate must preserve the pending source. */
+    qtest_outb(s, MCR, 0);
+    g_assert_cmpint(qtest_get_irq(s, 4), ==, !strict);
+    qtest_outb(s, MCR, 8);
+    g_assert_true(qtest_get_irq(s, 4));
+    g_assert_cmphex(qtest_inb(s, IIR) & 0xf, ==, 2);
+    g_assert_false(qtest_get_irq(s, 4));
+
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, MCR), ==, strict ? 0 : 8);
+    g_assert_cmphex(qtest_inb(s, IER), ==, 0);
+    g_assert_false(qtest_get_irq(s, 4));
+    qtest_quit(s);
+}
+
+int main(int argc, char **argv)
+{
+    g_test_init(&argc, &argv, NULL);
+    qtest_add_data_func("/serial/irq/ns16550a-out2", GINT_TO_POINTER(1),
+                        test_out2);
+    qtest_add_data_func("/serial/irq/generic-compat", GINT_TO_POINTER(0),
+                        test_out2);
+    return g_test_run();
+}
