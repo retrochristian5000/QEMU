@@ -30,7 +30,7 @@ static void test_ct1740_probe(gconstpointer data)
     unsigned int dma_mask = (1U << dma) | (1U << hdma);
     QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
                                "-device sb16-ct1740,audiodev=snd,iobase=0x%x,"
-                               "irq=%u,dma=%u,dma16=%u", base, irq, dma, hdma);
+                               "irq=%u,dma=%u,dma16=%u,isa-slot-width=16", base, irq, dma, hdma);
 
     qtest_outb(s, base + 6, 1);
     qtest_outb(s, base + 6, 0);
@@ -958,6 +958,26 @@ static void test_ct1740_invalid(gconstpointer data)
     g_test_trap_assert_stderr("*sb16: CT1740*");
 }
 
+static void test_ct1740_dma_conflict(gconstpointer data)
+{
+    bool high = GPOINTER_TO_INT(data);
+
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_initf(
+            "-M pc -nodefaults -audiodev none,id=snd "
+            "-audiodev none,id=snd2 "
+            "-device sb16-ct1740,audiodev=snd,gameport=off,mpu-iobase=0x300 "
+            "-device sb16-ct1740,audiodev=snd2,gameport=off,mpu-iobase=0x330,"
+            "iobase=0x240,irq=7,dma=%u,dma16=%u",
+            high ? 3 : 1, high ? 5 : 7);
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*sb16: CT1740 ISA DMA channels*unavailable*");
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -1008,6 +1028,12 @@ int main(int argc, char **argv)
                             GUINT_TO_POINTER(7), test_ct1740_dma_terminal_count);
         qtest_add_data_func("/ct1740/no-emu8000", "sb16-ct1740",
                             test_sb16_no_emu8000);
+        qtest_add_data_func("/ct1740/invalid-slot-width", "isa-slot-width=8",
+                            test_ct1740_invalid);
+        qtest_add_data_func("/ct1740/dma-conflict/low", GINT_TO_POINTER(0),
+                            test_ct1740_dma_conflict);
+        qtest_add_data_func("/ct1740/dma-conflict/high", GINT_TO_POINTER(1),
+                            test_ct1740_dma_conflict);
         qtest_add_data_func("/ct1740/invalid-base", "iobase=0x230",
                             test_ct1740_invalid);
         qtest_add_data_func("/ct1740/invalid-irq", "irq=3",

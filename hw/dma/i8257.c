@@ -443,6 +443,17 @@ static void i8257_dma_bh(void *opaque)
     i8257_dma_run(d);
 }
 
+static bool i8257_dma_channel_available(IsaDma *obj, int nchan)
+{
+    I8257State *d = I8257(obj);
+
+    /* AT channels 0-3 are byte channels; 5-7 are word channels.
+     * Channel 4 is cascade, not an expansion-card DMA request. */
+    return nchan >= 0 && nchan <= 7 && nchan != 4 &&
+           (nchan >> 2) == d->dshift &&
+           d->regs[nchan & 3].transfer_handler == i8257_phony_handler;
+}
+
 static void i8257_dma_register_channel(IsaDma *obj, int nchan,
                                        IsaDmaTransferHandler transfer_handler,
                                        void *opaque)
@@ -707,6 +718,7 @@ static void i8257_class_init(ObjectClass *klass, const void *data)
     idc->hold_DREQ = i8257_dma_hold_DREQ;
     idc->release_DREQ = i8257_dma_release_DREQ;
     idc->schedule = i8257_dma_schedule;
+    idc->channel_available = i8257_dma_channel_available;
     idc->register_channel = i8257_dma_register_channel;
     /* Reason: needs to be wired up by isa_bus_dma() to work */
     dc->user_creatable = false;

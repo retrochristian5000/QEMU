@@ -25,6 +25,28 @@ Example::
 
     -audiodev none,id=snd -device sb16-ct1740,audiodev=snd
 
+ISA attachment
+~~~~~~~~~~~~~~
+
+Creative's Sound Blaster 16 User's Guide, installation step 4 (p. 1-2),
+specifies a 16-bit expansion slot. The named CT17xx profiles represent
+the full AT-style ISA attachment; ``isa-slot-width=16`` is the default.
+An explicit 8-bit slot declaration is rejected rather than advertising
+high DMA resources on a reduced connector. The property declares the
+supported attachment, not a physical slot index or electrical simulator.
+Some original hardware can transfer 16-bit PCM through low DMA; that
+reduced configuration is outside this profile's current scope.
+
+Before realizing a named board, check the low and high DMA controllers
+for the correct channel group and an unclaimed callback, and check the
+ISA IRQ route. In particular, two SB16s with different I/O bases cannot
+reuse the same DMA channel. Other legacy ISA devices still use unchecked
+registration, so a later unrelated device can still overwrite a channel;
+this is not a bus-wide resource allocator. The generic profile is unchanged.
+
+Reference: Creative Sound Blaster 16 User's Guide, pp. 1-2 to 1-3:
+https://datassette.s3.us-west-004.backblazeb2.com/manuais/sound_blaster_16_users_guide.pdf
+
 The current profile holds IRQ and DMA assignments fixed, and the
 mixer's 80h and 81h readback cannot drift away from the wired resources.
 This is a fixed-resource implementation boundary, not a claim that

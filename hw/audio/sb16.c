@@ -67,6 +67,7 @@ struct SB16State {
     uint32_t hdma;
     uint32_t port;
     uint32_t ver;
+    uint8_t isa_slot_width;
     bool gameport_enabled;
     bool legacy_board; /* Immutable board policy, set during realization. */
     ISADevice *gameport;
@@ -2140,6 +2141,13 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
 
     s->legacy_board = sb16_legacy_model(OBJECT(dev)) != NULL;
     if (s->legacy_board) {
+        /* This profile models the full AT-slot connection, not a reduced
+         * 8-bit-slot adaptation. Slot width is not PCM sample width. */
+        if (s->isa_slot_width != 16) {
+            error_setg(errp, "sb16: %s requires a 16-bit ISA slot",
+                       sb16_legacy_model(OBJECT(dev)));
+            return;
+        }
         if (!sb16_legacy_validate(OBJECT(dev), s->port, s->irq, s->dma,
                                   s->hdma, s->ver, s->mpu_iobase, errp)) {
             return;
@@ -2172,6 +2180,25 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         return;
     }
 
+    if (s->legacy_board) {
+        IsaDmaClass *low = ISADMA_GET_CLASS(s->isa_dma);
+        IsaDmaClass *high = ISADMA_GET_CLASS(s->isa_hdma);
+
+        if (!low->channel_available ||
+            !low->channel_available(s->isa_dma, s->dma) ||
+            !high->channel_available ||
+            !high->channel_available(s->isa_hdma, s->hdma)) {
+            error_setg(errp, "sb16: %s ISA DMA channels %u/%u are "
+                       "unavailable (wrong width or already assigned)",
+                       sb16_legacy_model(OBJECT(dev)), s->dma, s->hdma);
+            return;
+        }
+        if (!bus->irqs_in || !bus->irqs_in[s->irq]) {
+            error_setg(errp, "sb16: %s has no ISA IRQ %u route",
+                       sb16_legacy_model(OBJECT(dev)), s->irq);
+            return;
+        }
+    }
     s->pic = isa_bus_get_irq(bus, s->irq);
 
     /* Fail before creating DSP timers or registering DMA callbacks. */
@@ -2245,6 +2272,7 @@ static const Property sb16_properties[] = {
 };
 
 static const Property sb16_legacy_midi_properties[] = {
+    DEFINE_PROP_UINT8("isa-slot-width", SB16State, isa_slot_width, 16),
     DEFINE_PROP_UINT32("mpu-iobase", SB16State, mpu_iobase, 0x330),
     DEFINE_PROP_STRING("midi-chardev", SB16State, midi_chardev),
     DEFINE_PROP_STRING("waveblaster-chardev", SB16State, waveblaster_chardev),

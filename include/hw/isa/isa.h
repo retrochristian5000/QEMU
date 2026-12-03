@@ -43,6 +43,8 @@ struct IsaDmaClass {
     void (*hold_DREQ)(IsaDma *obj, int nchan);
     void (*release_DREQ)(IsaDma *obj, int nchan);
     void (*schedule)(IsaDma *obj);
+    /* Optional preflight: correct controller width and no existing owner. */
+    bool (*channel_available)(IsaDma *obj, int nchan);
     void (*register_channel)(IsaDma *obj, int nchan,
                              IsaDmaTransferHandler transfer_handler,
                              void *opaque);
