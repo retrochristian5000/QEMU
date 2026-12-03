@@ -46,6 +46,8 @@ typedef struct PITChannelState {
     int64_t count_load_time;
     int64_t gate_stop_time;
     bool gate_paused;
+    bool trigger_wait; /* Modes 1/5 await the initial GATE edge. */
+    int32_t trigger_reload; /* Pending CR, zero if already transferred. */
     /* irq handling */
     int64_t next_transition_time;
     QEMUTimer *irq_timer;

@@ -551,6 +551,51 @@ static void test_level_gate(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_hardware_trigger(gconstpointer opaque)
+{
+    unsigned mode = GPOINTER_TO_UINT(opaque);
+    bool strobe = mode == 5;
+    QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
+
+    qtest_outb(s, 0x61, 0);
+    qtest_outb(s, PIT_CONTROL, 0xb0 | (mode << 1));
+    qtest_outb(s, 0x42, 5);
+    qtest_outb(s, 0x42, 0);
+    qtest_clock_step(s, 50000);
+    g_assert_cmphex(read_status(s, 2) & 0xc0, ==, 0xc0);
+
+    qtest_outb(s, 0x61, 1);
+    g_assert_cmphex(read_status(s, 2) & 0x40, ==, 0);
+    g_assert_cmpuint(read_channel2_count(s), ==, 5);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, strobe);
+    qtest_clock_step(s, 2000);
+    g_assert_cmpuint(read_channel2_count(s), ==, 3);
+
+    /* Rewriting CR must not disturb the in-flight counting element. */
+    qtest_outb(s, 0x42, 9);
+    qtest_outb(s, 0x42, 0);
+    g_assert_cmphex(read_status(s, 2) & 0x40, ==, 0x40);
+    g_assert_cmpuint(read_channel2_count(s), ==, 3);
+    qtest_outb(s, 0x61, 0);
+    qtest_clock_step(s, 2300);
+    g_assert_cmpint(!!(qtest_inb(s, 0x61) & 0x20), ==, !strobe);
+    qtest_clock_step(s, 1000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x20, ==, 0x20);
+
+    /* The next rising edge transfers the replacement divisor. */
+    qtest_outb(s, 0x61, 1);
+    g_assert_cmpuint(read_channel2_count(s), ==, 9);
+    g_assert_cmphex(read_status(s, 2) & 0x40, ==, 0);
+    qtest_clock_step(s, 2000);
+    qtest_outb(s, 0x61, 0);
+    qtest_outb(s, 0x61, 1);
+    g_assert_cmpuint(read_channel2_count(s), ==, 9);
+
+    qtest_system_reset(s);
+    g_assert_cmphex(read_status(s, 2) & 0x40, ==, 0);
+    qtest_quit(s);
+}
+
 static void load_bcd(QTestState *s, unsigned mode, uint16_t divisor)
 {
     qtest_outb(s, PIT_CONTROL, 0x31 | (mode << 1));
@@ -677,6 +722,10 @@ int main(int argc, char **argv)
     qtest_add_func("/i8254/bcd/compat", test_bcd_compat);
     qtest_add_func("/i8254/mode3/constant-output", test_constant_periodic_output);
     qtest_add_func("/i8254/mode4/strobe", test_mode4_strobe);
+    qtest_add_data_func("/i8254/mode1/trigger", GUINT_TO_POINTER(1),
+                        test_hardware_trigger);
+    qtest_add_data_func("/i8254/mode5/trigger", GUINT_TO_POINTER(5),
+                        test_hardware_trigger);
     qtest_add_data_func("/i8254/mode0/gate", GUINT_TO_POINTER(0),
                         test_level_gate);
     qtest_add_data_func("/i8254/mode4/gate", GUINT_TO_POINTER(4),

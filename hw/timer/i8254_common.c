@@ -49,6 +49,9 @@ static uint64_t pit_elapsed_ticks(PITChannelState *s, int64_t current_time)
 {
     uint64_t elapsed;
 
+    if (s->trigger_wait) {
+        return 0;
+    }
     if (s->gate_paused) {
         current_time = s->gate_stop_time;
     }
@@ -119,6 +122,10 @@ static PITTiming pit_timing_elapsed(PITChannelState *s, uint64_t ticks)
     unsigned count = pit_reload_count(s);
     unsigned phase, high_ticks;
     PITTiming timing = { .out = 1 };
+
+    if (s->trigger_wait) {
+        return timing;
+    }
 
     switch (pit_effective_mode(s)) {
     default:
@@ -295,6 +302,8 @@ void pit_reset_common(PITCommonState *pit)
         s->gate = (i != 2);
         s->gate_paused = false;
         s->gate_stop_time = 0;
+        s->trigger_wait = false;
+        s->trigger_reload = 0;
         s->next_transition_time = -1;
         s->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         s->count = 0x10000;
@@ -328,6 +337,8 @@ static int pit_channel_pre_load(void *opaque)
 
     s->gate_paused = false;
     s->gate_stop_time = 0;
+    s->trigger_wait = false;
+    s->trigger_reload = 0;
     return 0;
 }
 
@@ -356,6 +367,38 @@ static const VMStateDescription vmstate_pit_gate_pause = {
     }
 };
 
+static bool pit_trigger_needed(void *opaque)
+{
+    PITChannelState *s = opaque;
+
+    return s->trigger_wait || s->trigger_reload;
+}
+
+static int pit_trigger_post_load(void *opaque, int version_id)
+{
+    PITChannelState *s = opaque;
+    unsigned mode = pit_effective_mode(s);
+
+    if ((mode != 1 && mode != 5) || s->gate_paused ||
+        s->trigger_reload < 0 || s->trigger_reload > 0x10000) {
+        return -EINVAL;
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_pit_trigger = {
+    .name = "pit channel/hardware-trigger",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pit_trigger_needed,
+    .post_load = pit_trigger_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(trigger_wait, PITChannelState),
+        VMSTATE_INT32(trigger_reload, PITChannelState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_pit_channel = {
     .name = "pit channel",
     .version_id = 2,
@@ -380,6 +423,7 @@ static const VMStateDescription vmstate_pit_channel = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_pit_gate_pause,
+        &vmstate_pit_trigger,
         NULL
     }
 };

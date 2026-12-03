@@ -59,6 +59,16 @@ struct PITClass {
 };
 
 static void pit_irq_timer_update(PITChannelState *s, int64_t current_time);
+static void pit_apply_count(PITCommonState *pit, PITChannelState *s, int val);
+
+static bool pit_hardware_trigger(PITCommonState *pit, PITChannelState *s)
+{
+    PITState *ps = PIT(pit);
+    unsigned mode = pit_effective_mode(s);
+
+    return ps->strict_programming && !ps->is_8253 &&
+           (mode == 1 || mode == 5);
+}
 
 /*
  * The existing migrated null-count bits also identify a channel waiting
@@ -155,9 +165,17 @@ static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
     case 1:
     case 5:
         if (sc->gate < val) {
-            /* restart counting on rising edge */
-            sc->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-            pit_irq_timer_update(sc, sc->count_load_time);
+            /* A hardware trigger transfers CR to the counting element. */
+            if (pit_hardware_trigger(s, sc)) {
+                int count = sc->trigger_reload ? sc->trigger_reload : sc->count;
+
+                sc->trigger_reload = 0;
+                sc->trigger_wait = false;
+                pit_apply_count(s, sc, count);
+            } else {
+                sc->count_load_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                pit_irq_timer_update(sc, sc->count_load_time);
+            }
         }
         break;
     case 2:
@@ -177,8 +195,8 @@ static void pit_set_channel_gate(PITCommonState *s, PITChannelState *sc,
     sc->gate = val;
 }
 
-static inline void pit_load_count(PITCommonState *pit, PITChannelState *s,
-                                  int val)
+static void pit_apply_count(PITCommonState *pit, PITChannelState *s,
+                            int val)
 {
     PITState *ps = PIT(pit);
 
@@ -193,6 +211,16 @@ static inline void pit_load_count(PITCommonState *pit, PITChannelState *s,
     s->gate_paused = pit_level_gate(pit, s) && !s->gate;
     s->gate_stop_time = s->gate_paused ? s->count_load_time : 0;
     pit_irq_timer_update(s, s->count_load_time);
+}
+
+static void pit_load_count(PITCommonState *pit, PITChannelState *s, int val)
+{
+    if (pit_hardware_trigger(pit, s)) {
+        /* Intel 231164-005: a new CR takes effect only on a trigger. */
+        s->trigger_reload = val ? val : 0x10000;
+        return;
+    }
+    pit_apply_count(pit, s, val);
 }
 
 /* if already latched, do not latch again */
@@ -235,8 +263,8 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
                         s->status =
                             (pit_get_programmed_out(pit, s,
                                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) << 7) |
-                            ((pit->pending_initial_count & (1U << channel))
-                             ? 0x40 : 0) |
+                            (((pit->pending_initial_count & (1U << channel)) ||
+                              s->trigger_reload) ? 0x40 : 0) |
                             (s->rw_mode << 4) |
                             (s->mode << 1) |
                             s->bcd;
@@ -262,6 +290,8 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
 
                 s->mode = (val >> 1) & 7;
                 s->bcd = val & 1;
+                s->trigger_reload = 0;
+                s->trigger_wait = pit_hardware_trigger(pit, s);
                 s->gate_paused = false;
                 s->gate_stop_time = 0;
                 if (pit_waiting_for_count(pit, s)) {
