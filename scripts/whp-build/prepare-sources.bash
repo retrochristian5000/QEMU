@@ -216,7 +216,7 @@ whp_prepare_sources()
             elif [[ "${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}" == fork &&
                     "$BOOTSTRAP_POWERPC_TOOLCHAIN" == 1 &&
                     -z "${OPENBIOS_CROSS_COMPILE:-}" ]]; then
-                powerpc_source_submodules+=(toolchains/gcc)
+                powerpc_source_submodules+=(toolchains/binutils-gdb toolchains/gcc)
             fi
             source_prepare_failed=0
             if ! "${GIT:-git}" -C "$SOURCE_DIR" submodule sync -- "${powerpc_source_submodules[@]}" ||

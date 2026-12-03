@@ -55,6 +55,8 @@ GCC_SHA256="${POWERPC_GCC_SHA256:-a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec0
 # bootstrap callers retain the release default.
 gcc_source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
 gcc_revision=
+binutils_revision=
+binutils_submodule="$SOURCE_DIR/toolchains/binutils-gdb"
 gcc_submodule="$SOURCE_DIR/toolchains/gcc"
 case "$gcc_source_mode" in
     fork)
@@ -73,6 +75,23 @@ case "$gcc_source_mode" in
             printf 'error: GCC submodule lacks pinned revision %s; initialize/fetch the gitlink\n' "$gcc_revision" >&2
             exit 1
         fi
+        binutils_gitlink="$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/binutils-gdb)"
+        if [[ ! "$binutils_gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/binutils-gdb$ ]]; then
+            printf 'error: missing pinned Binutils-GDB gitlink\n' >&2
+            exit 1
+        fi
+        binutils_revision="${BASH_REMATCH[1]}"
+        if [[ ! -e "$binutils_submodule/.git" ]]; then
+            git -C "$SOURCE_DIR" submodule update --init -- toolchains/binutils-gdb
+        fi
+        if ! git -C "$binutils_submodule" cat-file -e "$binutils_revision:bfd/version.m4" 2>/dev/null; then
+            printf 'error: Binutils-GDB submodule lacks pinned revision %s\n' "$binutils_revision" >&2
+            exit 1
+        fi
+        BINUTILS_VERSION="fork-$binutils_revision"
+        BINUTILS_SHA256=not-an-archive
+        printf 'PowerPC Binutils-GDB fork: %s (%s)\n' "$binutils_revision" \
+            "$(git -C "$binutils_submodule" show "$binutils_revision:bfd/version.m4")"
         GCC_VERSION="fork-$gcc_revision"
         GCC_SHA256=not-an-archive
         printf 'PowerPC GCC fork: %s (%s)\n' "$gcc_revision" \
@@ -405,7 +424,7 @@ toolchain_is_usable()
 
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=9
+BOOTSTRAP_SCHEMA=10
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -415,6 +434,7 @@ GNU_CONFIGURE_BUILD_TRIPLET=$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET
 GNU_CONFIGURE_HOST_TRIPLET=$TOOLCHAIN_CONFIGURE_HOST_TRIPLET
 TARGET=$TOOLCHAIN_TARGET
 BINUTILS_VERSION=$BINUTILS_VERSION
+BINUTILS_SOURCE_REVISION=$binutils_revision
 BINUTILS_SHA256=$BINUTILS_SHA256
 HOST_ZLIB=$host_zlib
 GCC_VERSION=$GCC_VERSION
@@ -850,10 +870,31 @@ gcc_src="$TOOLCHAIN_WORK_DIR/gcc-$GCC_VERSION"
 binutils_build="$TOOLCHAIN_WORK_DIR/build-binutils-$BINUTILS_VERSION"
 gcc_build="$TOOLCHAIN_WORK_DIR/build-gcc-$GCC_VERSION"
 
-bootstrap_stage="downloading and verifying binutils"
-download_and_verify "$BINUTILS_URL" "$binutils_tar" "$BINUTILS_SHA256"
-bootstrap_stage="extracting binutils"
-extract_archive "$binutils_tar" "$binutils_src"
+if [[ "$gcc_source_mode" == fork ]]; then
+    bootstrap_stage="checking GNU fork parser generators"
+    source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+    whp_select_seed_directory "$SOURCE_DIR"
+    YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"
+    BISON="$YACC"
+    export YACC BISON
+    if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
+        printf 'error: GNU forks require Flex 2.x\n' >&2
+        exit 1
+    fi
+    bootstrap_stage="exporting pinned Binutils-GDB fork"
+    if [[ ! -f "$binutils_src/.whp-extracted" ]]; then
+        rm -rf "$binutils_src"
+        mkdir -p "$binutils_src"
+        git -C "$binutils_submodule" archive "$binutils_revision" |
+            tar -xf - -C "$binutils_src"
+        touch "$binutils_src/.whp-extracted"
+    fi
+else
+    bootstrap_stage="downloading and verifying binutils"
+    download_and_verify "$BINUTILS_URL" "$binutils_tar" "$BINUTILS_SHA256"
+    bootstrap_stage="extracting binutils"
+    extract_archive "$binutils_tar" "$binutils_src"
+fi
 validate_source_triplets "$binutils_src" binutils
 
 stage_root="$TOOLCHAIN_WORK_DIR/install-root.$$"
@@ -910,16 +951,7 @@ if [[ "$gcc_source_mode" == fork ]]; then
         (cd "$gcc_src" && ./contrib/gcc_update --touch)
         touch "$gcc_src/.whp-extracted"
     fi
-    bootstrap_stage="checking GCC fork parser generators"
-    source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
-    whp_select_seed_directory "$SOURCE_DIR"
-    YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"
-    BISON="$YACC"
-    export YACC BISON
-    if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
-        printf 'error: GCC fork requires Flex 2.x\n' >&2
-        exit 1
-    fi
+
 else
     bootstrap_stage="downloading and verifying GCC"
     download_and_verify "$GCC_URL" "$gcc_tar" "$GCC_SHA256"

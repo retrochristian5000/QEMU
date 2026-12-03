@@ -121,7 +121,7 @@ endianness, image-size, and PROM-range checks remain mandatory in every mode.
 Source modes
 ------------
 
-The default build uses the GNU Binutils release followed by the pinned GCC fork::
+The default build uses the pinned Binutils-GDB fork followed by the pinned GCC fork::
 
   ./build.sh
 
@@ -192,7 +192,8 @@ Pinned fork source mode
 -----------------------
 
 The GNU OpenBIOS default now builds the GCC fork at the QEMU
-``toolchains/gcc`` gitlink, after the existing Binutils release stage.
+``toolchains/gcc`` gitlink, after the Binutils-GDB fork at
+``toolchains/binutils-gdb`` is built and qualified.
 Use ``POWERPC_TOOLCHAIN_SOURCE_MODE=release`` to select the previous
 release compiler. GCC fork changes require an explicit gitlink advance;
 the submodule branch tip and uncommitted edits are not build inputs.

@@ -69,6 +69,10 @@ run_explicit_clang_case()
     grep -Fx -- "prepare $ROOT roms/openbios" "$git_log"
     grep -Fx -- "prepare $ROOT toolchains/llvm-project" "$git_log"
     grep -Fq 'compiler=clang ' "$bash_log"
+    if grep -Eq 'toolchains/(binutils-gdb|gcc)' "$git_log"; then
+        printf 'error: Clang firmware lane prepared GNU fork sources\n' >&2
+        exit 1
+    fi
 }
 
 run_default_gcc_case()
@@ -80,7 +84,8 @@ run_default_gcc_case()
 
     whp_prepare_sources
 
-    grep -Fx -- "-C $ROOT submodule sync -- roms/openbios toolchains/gcc" "$git_log"
+    grep -Fx -- "-C $ROOT submodule sync -- roms/openbios toolchains/binutils-gdb toolchains/gcc" "$git_log"
+    grep -Fx -- "prepare $ROOT toolchains/binutils-gdb" "$git_log"
     grep -Fx -- "prepare $ROOT toolchains/gcc" "$git_log"
     grep -Fx -- "prepare $ROOT roms/openbios" "$git_log"
     if grep -Fq 'toolchains/llvm-project' "$git_log"; then

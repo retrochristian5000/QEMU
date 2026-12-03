@@ -214,7 +214,7 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``9`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``10`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.
@@ -277,8 +277,8 @@ Pinned GCC fork
 ---------------
 
 OpenBIOS defaults to ``POWERPC_TOOLCHAIN_SOURCE_MODE=fork`` with GNU
-Binutils 2.44 (verified release archive) and the exact GCC gitlink at
-``toolchains/gcc``. The bootstrap exports committed files into its own
+the exact Binutils-GDB and GCC gitlinks at
+``toolchains/binutils-gdb`` and ``toolchains/gcc``. The bootstrap exports committed files into its own
 revision-specific work directory, refreshes generated-file timestamps,
 and checks the C++14 host and Bison/Flex requirements. It does not alter
 or build inside the GCC checkout. The fork's prerequisite helper retains
@@ -287,3 +287,23 @@ both compiler and firmware cache identities. Use ``release`` to retain
 GCC 14.2.0, or ``git`` for the separate upstream Git adapter. LLVM
 remains opt-in. The GNU core's direct standalone release default remains
 for older callers; OpenBIOS passes fork mode explicitly.
+
+
+Pinned Binutils-GDB fork
+------------------------
+
+Fork mode uses the combined repository at
+``https://github.com/retrochristian5000/binutils-gdb`` and exports the
+exact committed tree to an isolated, revision-specific work directory.
+The Binutils revision participates in the installed toolchain marker
+and Meson ROM cache. Bison and Flex are resolved before either GNU
+source build. Binutils is configured for the same freestanding target
+as GCC, staged, and qualified before GCC starts. The release fallback
+still uses the verified Binutils 2.44 and GCC 14.2.0 archives.
+
+The combined source retains GDB, gdbserver and simulator code. The
+firmware bootstrap continues to pass ``--disable-gdb``,
+``--disable-gdbserver`` and ``--disable-sim`` to avoid adding debugger
+dependencies to a ROM build. A separate debugger build must provide
+its own host prerequisites, including the pinned GDB's C++17 requirement.
+The GDB source pin does not imply a built or validated debugger.

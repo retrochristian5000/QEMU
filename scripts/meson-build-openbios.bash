@@ -291,6 +291,7 @@ openbios_cache_signature="$({
     else
         if [[ "$source_mode" == fork && -z "${OPENBIOS_CROSS_COMPILE:-}" &&
               "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
+            printf 'BINUTILS_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/binutils-gdb)"
             printf 'GCC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
         fi
         for script in bootstrap-powerpc-toolchain.bash \

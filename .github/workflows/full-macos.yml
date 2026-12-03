@@ -198,7 +198,7 @@ jobs:
         run: test "$(uname -m)" = arm64
 
       - name: Initialize pinned firmware and LLVM sources
-        run: git submodule update --init --depth 1 roms/openbios toolchains/llvm-project toolchains/gcc
+        run: git submodule update --init --depth 1 roms/openbios toolchains/llvm-project toolchains/binutils-gdb toolchains/gcc
 
       - name: Check PowerPC LLVM assembler wiring
         run: bash scripts/tests/test-powerpc-llvm-assembler-wiring.bash
