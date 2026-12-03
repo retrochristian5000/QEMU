@@ -200,6 +200,65 @@ static void test_midi_return(void)
     g_assert_cmpint(pcm[1], ==, -32768);
 }
 
+static void test_capture(void)
+{
+    uint8_t regs[256] = { 0 };
+    CT1745Inputs inputs = {
+        .mic = 100, .cd = { 200, -300 },
+        .line = { 400, -500 }, .midi = { 600, -700 },
+    };
+    const int16_t sources[] = { 100, -300, 200, -500, 400, -700, 600 };
+    int16_t out[2];
+
+    ct1745_reset(regs);
+    memset(regs + 0x34, 0xf8, 7);
+    for (unsigned int mask = 0; mask < 128; mask++) {
+        int sum = 0;
+
+        for (size_t i = 0; i < ARRAY_SIZE(sources); i++) {
+            if (mask & (1U << i)) {
+                sum += sources[i];
+            }
+        }
+        ct1745_write(regs, 0x3d, mask);
+        ct1745_write(regs, 0x3e, 0x7f ^ mask);
+        ct1745_capture(regs, &inputs, out);
+        g_assert_cmpint(out[0], ==, sum);
+        g_assert_cmpint(out[1], ==, -200 - sum);
+    }
+
+    /* Reverse stereo; output-stage controls must not affect the ADC. */
+    ct1745_write(regs, 0x3d, 0x08);
+    ct1745_write(regs, 0x3e, 0x10);
+    ct1745_write(regs, 0x30, 0);
+    ct1745_write(regs, 0x41, 0xc0);
+    ct1745_capture(regs, &inputs, out);
+    g_assert_cmpint(out[0], ==, -500);
+    g_assert_cmpint(out[1], ==, 400);
+
+    ct1745_write(regs, 0x3f, 0x40);
+    ct1745_capture(regs, &inputs, out);
+    g_assert_cmpint(out[0], ==, -997);
+    g_assert_cmpint(out[1], ==, 400);
+
+    /* Fixed +20 dB mic mode, distinct from unmodeled dynamic AGC. */
+    ct1745_write(regs, 0x3f, 0);
+    ct1745_write(regs, 0x3d, 1);
+    ct1745_write(regs, 0x43, 1);
+    ct1745_capture(regs, &inputs, out);
+    g_assert_cmpint(out[0], ==, 1000);
+
+    inputs.line[0] = 32767;
+    inputs.line[1] = -32768;
+    ct1745_write(regs, 0x3d, 0x10);
+    ct1745_write(regs, 0x3e, 0x08);
+    ct1745_write(regs, 0x3f, 0xc0);
+    ct1745_write(regs, 0x40, 0xc0);
+    ct1745_capture(regs, &inputs, out);
+    g_assert_cmpint(out[0], ==, 32767);
+    g_assert_cmpint(out[1], ==, -32768);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -208,5 +267,6 @@ int main(int argc, char **argv)
     g_test_add_func("/ct1745/pcm/tone", test_tone);
     g_test_add_func("/ct1745/pcm/speaker-softclip", test_speaker_softclip);
     g_test_add_func("/ct1745/midi/return", test_midi_return);
+    g_test_add_func("/ct1745/capture/routing", test_capture);
     return g_test_run();
 }

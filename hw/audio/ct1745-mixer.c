@@ -200,6 +200,48 @@ void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames)
     }
 }
 
+/*
+ * Figure 4-5: attenuate individual sources, sum the selected signals
+ * independently, then apply the ADC input gain. Keep the sum wide.
+ * Mic AGC is not modeled; bit 0 of 43h selects fixed +20 dB when set.
+ */
+void ct1745_capture(const uint8_t regs[256], const CT1745Inputs *inputs,
+                    int16_t out[2])
+{
+    const int16_t samples[] = {
+        inputs->mic, inputs->cd[1], inputs->cd[0],
+        inputs->line[1], inputs->line[0], inputs->midi[1], inputs->midi[0],
+    };
+    static const uint8_t volume[] = {
+        0x3a, 0x37, 0x36, 0x39, 0x38, 0x35, 0x34,
+    };
+    int64_t source[ARRAY_SIZE(samples)];
+
+    for (size_t i = 0; i < ARRAY_SIZE(samples); i++) {
+        unsigned int level = 31 + (regs[volume[i]] >> 3);
+
+        source[i] = (int64_t)samples[i] * pcm_gain[level];
+        if (!i && (regs[0x43] & 1)) {
+            source[i] *= 10;
+        }
+    }
+    for (unsigned int ch = 0; ch < 2; ch++) {
+        unsigned int select = regs[0x3d + ch];
+        unsigned int gain = 3 * (regs[0x3f + ch] >> 6);
+        int64_t sum = 0;
+
+        for (size_t i = 0; i < ARRAY_SIZE(source); i++) {
+            if (select & (1U << i)) {
+                sum += source[i];
+            }
+        }
+        /* Divide before multiplying to bound intermediate products. */
+        sum = sum / (1 << 16) * pcm_gain[62 + gain] /
+              (INT64_C(1) << 32);
+        out[ch] = pcm_output(sum, false);
+    }
+}
+
 /* One-pole digital shelves, not a measured CT1745 analog response.
  * Filter states use Q8 samples; the coefficient is Q16. */
 static unsigned int tone_alpha(unsigned int rate, unsigned int omega)

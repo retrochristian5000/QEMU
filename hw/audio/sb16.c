@@ -83,6 +83,9 @@ struct SB16State {
     CT1741DAC direct_dac;
     CT1745ToneState tone;
     bool speaker_softclip;
+    bool capture_line_in;
+    SWVoiceIn *capture_voice;
+    CT1745Inputs capture_inputs;
     bool direct_active;
     IsaDma *isa_dma;
     IsaDma *isa_hdma;
@@ -342,6 +345,60 @@ static void ct1741_compat_dma_id(SB16State *s, uint8_t challenge)
     s->dma_id_value += challenge ^ s->dma_id_mask;
     s->dma_id_mask = (s->dma_id_mask >> 2) | (s->dma_id_mask << 6);
     ct1741_request_dma_id(s, s->dma_id_value);
+}
+
+/* Host capture is explicitly enabled and opened only on a guest ADC read. */
+static void sb16_capture_callback(void *opaque, int avail)
+{
+    SB16State *s = opaque;
+    int16_t samples[512 * 2];
+    size_t bytes = MIN((size_t)MAX(avail, 0), sizeof(samples));
+    size_t frames;
+
+    bytes -= bytes % (2 * sizeof(int16_t));
+    if (!bytes || !s->capture_voice) {
+        return;
+    }
+    frames = audio_be_read(s->audio_be, s->capture_voice, samples, bytes) /
+             (2 * sizeof(int16_t));
+    if (frames) {
+        s->capture_inputs.line[0] = samples[2 * (frames - 1)];
+        s->capture_inputs.line[1] = samples[2 * (frames - 1) + 1];
+    }
+}
+
+static void sb16_capture_stop(SB16State *s)
+{
+    if (s->capture_voice) {
+        audio_be_set_active_in(s->audio_be, s->capture_voice, false);
+        audio_be_close_in(s->audio_be, s->capture_voice);
+        s->capture_voice = NULL;
+    }
+    s->capture_inputs = (CT1745Inputs) { 0 };
+}
+
+static uint8_t sb16_direct_adc(SB16State *s)
+{
+    const struct audsettings as = {
+        .freq = 44100,
+        .nchannels = 2,
+        .fmt = AUDIO_FORMAT_S16,
+        .big_endian = HOST_BIG_ENDIAN,
+    };
+    int16_t out[2];
+
+    if (s->capture_line_in && !s->capture_voice) {
+        s->capture_voice = audio_be_open_in(s->audio_be, NULL, "sb16-line-in",
+                                           s, sb16_capture_callback, &as);
+        if (s->capture_voice) {
+            audio_be_set_active_in(s->audio_be, s->capture_voice, true);
+        } else {
+            qemu_log_mask(LOG_GUEST_ERROR, "sb16: unable to open line input\n");
+        }
+    }
+    ct1745_capture(s->mixer_regs, &s->capture_inputs, out);
+    /* Direct ADC is unsigned 8-bit mono from the left input mixer. */
+    return ((int32_t)out[0] + 32768) / 256;
 }
 
 static void ct1741_stop_direct(SB16State *s)
@@ -841,7 +898,11 @@ static void command (SB16State *s, uint8_t cmd)
             dma_cmd8 (s, DMA8_AUTO, -1);
             break;
 
-        case 0x20:              /* Direct ADC, Juice/PL */
+        case 0x20:              /* Direct ADC */
+            if (s->legacy_board) {
+                dsp_out_data(s, sb16_direct_adc(s));
+                break;
+            }
             dsp_out_data (s, 0xff);
             goto warn;
 
@@ -1308,6 +1369,7 @@ static void legacy_reset (SB16State *s)
 static void reset (SB16State *s)
 {
     if (s->legacy_board) {
+        sb16_capture_stop(s);
         ct1741_stop_direct(s);
         ct1741_cancel_dma_id(s);
         s->tone = (CT1745ToneState) { 0 };
@@ -2165,6 +2227,7 @@ static void sb16_unrealize(DeviceState *dev)
 {
     SB16State *s = SB16(dev);
 
+    sb16_capture_stop(s);
     ct1741_stop_direct(s);
     ct1741_cancel_dma_id(s);
     ct1741_fw_free(s->firmware);
@@ -2252,6 +2315,12 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         return;
     }
 
+    if (s->capture_line_in && s->dsp_firmware) {
+        error_setg(errp, "sb16: capture-line-in requires the compatibility DSP");
+        sb16_remove_mpu(s);
+        sb16_remove_gameport(s);
+        return;
+    }
     if (s->dsp_cpu && !s->dsp_firmware) {
         error_setg(errp, "sb16: dsp-cpu requires dsp-firmware");
         sb16_remove_mpu(s);
@@ -2321,6 +2390,7 @@ static const Property sb16_legacy_midi_properties[] = {
     DEFINE_PROP_STRING("dsp-firmware", SB16State, dsp_firmware),
     DEFINE_PROP_STRING("dsp-cpu", SB16State, dsp_cpu),
     DEFINE_PROP_BOOL("speaker-softclip", SB16State, speaker_softclip, false),
+    DEFINE_PROP_BOOL("capture-line-in", SB16State, capture_line_in, false),
 };
 
 void sb16_legacy_add_midi_properties(DeviceClass *dc)

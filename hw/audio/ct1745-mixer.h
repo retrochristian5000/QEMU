@@ -10,6 +10,18 @@ bool ct1745_write(uint8_t regs[256], uint8_t reg, uint8_t value);
 /* Apply CT1745 MIDI/master/output gain to native-endian stereo frames. */
 void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames);
 
+/* Source order matches input selector bits 0 through 6. */
+typedef struct CT1745Inputs {
+    int16_t mic;
+    int16_t cd[2];
+    int16_t line[2];
+    int16_t midi[2];
+} CT1745Inputs;
+
+/* Mono ADC callers use out[0]; all samples are native-endian signed PCM. */
+void ct1745_capture(const uint8_t regs[256], const CT1745Inputs *inputs,
+                    int16_t out[2]);
+
 typedef struct CT1745ToneState {
     int64_t treble_lp[2];
     int64_t bass_lp[2];

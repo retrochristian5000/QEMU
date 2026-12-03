@@ -149,11 +149,45 @@ masked compatibility shims for legacy software, not native CT1745 controls.
 DSP-only reset preserves the mixer; machine reset restores its defaults
 and clears the selected mixer index. The fixed ISA resource configuration
 survives both resets. The generic SB16 retains its historical register and
-reset behavior. The PCM output path is described below; capture routing,
-AGC and tone filtering are not implemented by these register changes.
+reset behavior. The PCM output and direct ADC paths are described below;
+dynamic microphone AGC remains unimplemented.
 
 Reference: Creative Sound Blaster Series Hardware Programming Guide,
 chapter 4, CT1745 mixer, pp. 4-12 through 4-17.
+
+Input mixer and direct ADC
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The CT1745 capture helper implements the input topology in Creative's
+Hardware Programming Guide, figure 4-5 (p. 4-14). Bits 0 through 6
+of each input selector (3Dh left, 3Eh right) select mic, CD right,
+CD left, line right, line left, MIDI right and MIDI left respectively.
+Individual source attenuators precede summation; the independent ADC
+gains 3Fh/40h provide 0, 6, 12 or 18 dB. Summation uses wide integer
+intermediates with saturation at the final S16 boundary. Master,
+output gain and speaker distortion do not affect capture.
+Microphone fixed +20 dB gain (43h bit 0 set) is implemented in the
+helper; automatic gain control is not modeled.
+
+Native named profiles implement DSP command 20h as unsigned 8-bit
+mono from the left input mixer, with no DMA request or completion IRQ.
+With no connected input, the result is 80h (silence). An optional
+``capture-line-in=on`` property maps the configured host audio backend's
+stereo input to the virtual line connector. This is disabled by default;
+a guest direct ADC command opens capture lazily and DSP/machine reset
+or unrealize closes it. The host input may be a microphone depending
+on backend configuration. The callback retains the most recent complete
+stereo frame at 44100 Hz; this is a sample-and-hold approximation,
+not a sample-accurate ADC clock. The other connector sources remain
+silent at the device integration boundary. They are represented in
+the independently tested routing helper for future integration.
+The generic board is unchanged. Host capture with external DSP
+firmware is explicitly rejected until the mailbox supports ADC data.
+Legacy and SB16 DMA recording commands remain unsupported.
+
+Reference: Creative Hardware Programming Guide, figure 4-5 and
+pp. 4-16 through 4-17:
+https://pdos.csail.mit.edu/6.828/2018/readings/hardware/SoundBlaster.pdf
 
 CT1741 DSP command handling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

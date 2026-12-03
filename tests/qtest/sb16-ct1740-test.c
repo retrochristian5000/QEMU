@@ -1088,6 +1088,30 @@ static void test_ct1740_speaker_softclip(void)
     }
 }
 
+static void test_ct1740_direct_adc(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device sb16,id=card,audiodev=snd");
+
+    g_assert_false(qtest_qom_get_bool(s, "/machine/peripheral/card",
+                                      "capture-line-in"));
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    for (unsigned int mask = 0; mask < 128; mask++) {
+        mixer_write(s, 0x220, 0x3d, mask);
+        qtest_outb(s, 0x22c, 0x20);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0x80);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0x80);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 7, ==, 0);
+    }
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_outb(s, 0x22c, 0x20);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0x80);
+    qtest_quit(s);
+}
+
 static void test_ct1740_alias(void)
 {
     static const char *const names[] = { "sb16", "sb16-ct1740" };
@@ -1159,6 +1183,7 @@ int main(int argc, char **argv)
         qtest_add_data_func("/ct1740/machine-reset", "sb16-ct1740",
                             test_sb16_machine_reset);
         qtest_add_func("/ct1740/alias", test_ct1740_alias);
+        qtest_add_func("/ct1740/direct-adc", test_ct1740_direct_adc);
         qtest_add_func("/ct1740/speaker-softclip", test_ct1740_speaker_softclip);
         qtest_add_data_func("/ct1740/firmware/8052", "intel-8052",
                             test_ct1740_firmware);
