@@ -262,12 +262,12 @@ void mpu401_uart_dsp_poll(DeviceState *dev)
     qemu_chr_fe_accept_input(&s->chr);
 }
 
-void mpu401_uart_dsp_timestamp(DeviceState *dev)
+void mpu401_uart_dsp_uart_enter(DeviceState *dev, bool timestamp)
 {
     MPU401UARTState *s = MPU401_UART(dev);
 
     s->dsp_saved_poll = s->dsp_poll;
-    s->dsp_timestamp = true;
+    s->dsp_timestamp = timestamp;
     s->dsp_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     if (!s->uart) {
         mpu_rx_clear(s);

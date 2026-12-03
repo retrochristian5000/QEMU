@@ -22,6 +22,7 @@ enum {
     CT1741_ACTION_MIDI_OUT,
     CT1741_ACTION_MIDI_POLL,
     CT1741_ACTION_MIDI_TIMESTAMP,
+    CT1741_ACTION_MIDI_UART,
 };
 typedef void (*CT1741Action)(void *opaque, uint8_t action,
                              const uint8_t args[4]);

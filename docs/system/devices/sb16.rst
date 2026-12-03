@@ -238,7 +238,7 @@ A DSP byte arriving during an MPU transmission waits in one pending slot.
 DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
 output. Machine reset cancels both. These arbitration rules are explicit
 emulation conventions, not measured CT1741 behavior. DSP interrupt-driven
-MIDI input and other DSP UART modes remain unimplemented. The native DSP
+MIDI input and interrupt-driven DSP UART modes remain unimplemented. The native DSP
 compatibility parser still only consumes 38h parameters. Reference:
 Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
@@ -273,6 +273,17 @@ DMA ID state; the earlier polling mode is restored if enabled.
 Machine reset remains a full reset. Concurrent PCM/DSP UART behavior
 and the timestamp epoch have not been verified against physical hardware.
 See Creative Hardware Programming Guide, pp. 5-3–5-4, 6-12–6-13.
+
+Firmware-backed command 34h (polled SB-MIDI UART) uses action 15 and
+the same serial transport and warm UART exit as 36h, but delivers a
+single raw MIDI byte through the normal DSP read latch. Timestamp
+generation and four-byte packet commits are disabled in 34h mode.
+Writes remain raw MIDI until reset; no MIDI interrupt is generated.
+Entering either UART mode saves the prior DSP polling mode and
+discards queued DSP-owned frames, retaining MPU-owned data. This
+queue transition is an emulation convention, not verified hardware
+behavior. See Creative Hardware Programming Guide, pp. 5-3–5-4 and
+6-12. Interrupt-driven commands 31h, 35h and 37h remain unsupported.
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes

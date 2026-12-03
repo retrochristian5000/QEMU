@@ -685,8 +685,10 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
         ct1741_dac_pause(s, (args[0] | (args[1] << 8)) + 1);
         return;
     case CT1741_ACTION_MIDI_TIMESTAMP:
+    case CT1741_ACTION_MIDI_UART:
         if (s->mpu) {
-            mpu401_uart_dsp_timestamp(DEVICE(s->mpu));
+            mpu401_uart_dsp_uart_enter(DEVICE(s->mpu),
+                                      action == CT1741_ACTION_MIDI_TIMESTAMP);
             return;
         }
         break;

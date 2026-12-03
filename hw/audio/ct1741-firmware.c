@@ -28,6 +28,7 @@ struct CT1741Firmware {
     uint8_t packet_count;
     uint8_t packet_written;
     bool midi_uart;
+    bool midi_timestamp;
     bool uart_exit_pending;
     bool midi_input_ready;
     uint8_t args[4];
@@ -93,13 +94,14 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
         if (addr == 0x010b && value == 0) {
             s->uart_exit_pending = false;
             s->midi_uart = false;
+            s->midi_timestamp = false;
             s->processing = false;
             s->args_written = 0;
             s->midi_input_ready = false;
         }
         return;
     }
-    if (addr >= 0x010c && addr <= 0x010f && s->midi_uart &&
+    if (addr >= 0x010c && addr <= 0x010f && s->midi_timestamp &&
         !s->output_full && !s->packet_count) {
         unsigned int index = addr - 0x010c;
 
@@ -130,8 +132,10 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
         s->args_written |= 1U << index;
     } else if (addr == 0x0100) {
         if (s->args_written == 0x0f && s->action) {
-            if (value == CT1741_ACTION_MIDI_TIMESTAMP) {
+            if (value == CT1741_ACTION_MIDI_TIMESTAMP ||
+                value == CT1741_ACTION_MIDI_UART) {
                 s->midi_uart = true;
+                s->midi_timestamp = value == CT1741_ACTION_MIDI_TIMESTAMP;
             }
             s->action(s->action_opaque, value, s->args);
         }
@@ -239,6 +243,7 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
         s->packet_pos = 0;
         s->packet_written = 0;
         s->midi_uart = false;
+        s->midi_timestamp = false;
         s->uart_exit_pending = false;
         s->input = 0;
         s->output = 0xff;

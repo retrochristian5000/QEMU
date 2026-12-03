@@ -378,8 +378,9 @@ static void test_sb16_firmware_midi_poll(void)
     rmdir(dir);
 }
 
-static void test_sb16_firmware_midi_timestamp(void)
+static void test_sb16_firmware_midi_uart(gconstpointer opaque)
 {
+    unsigned int mode = GPOINTER_TO_UINT(opaque);
     const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
     static const uint8_t bytes[] = { 0x90, 0x30, 0xff, 0xf2 };
     g_autofree char *dir = NULL;
@@ -419,7 +420,7 @@ static void test_sb16_firmware_midi_timestamp(void)
     qtest_clock_step(s, 1000000);
     qtest_outb(s, 0x22c, 0x5a);
     qtest_clock_step(s, 1000000);
-    qtest_outb(s, 0x22c, 0x36);
+    qtest_outb(s, 0x22c, mode);
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
     g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
@@ -437,14 +438,18 @@ static void test_sb16_firmware_midi_timestamp(void)
         g_assert_cmphex(sb16_pending(s), ==, 0);
         g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
         g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xff);
-        uint32_t stamp = qtest_inb(s, 0x22a);
-        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0x80);
-        stamp |= (uint32_t)qtest_inb(s, 0x22a) << 8;
-        stamp |= (uint32_t)qtest_inb(s, 0x22a) << 16;
-        g_assert_cmpuint(stamp, >=, 260);
-        g_assert_cmpuint(stamp, >=, previous);
-        previous = stamp;
+        if (mode == 0x36) {
+            uint32_t stamp = qtest_inb(s, 0x22a);
+
+            g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0x80);
+            stamp |= (uint32_t)qtest_inb(s, 0x22a) << 8;
+            stamp |= (uint32_t)qtest_inb(s, 0x22a) << 16;
+            g_assert_cmpuint(stamp, >=, 260);
+            g_assert_cmpuint(stamp, >=, previous);
+            previous = stamp;
+        }
         g_assert_cmphex(qtest_inb(s, 0x22a), ==, bytes[i]);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
     }
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
@@ -613,8 +618,12 @@ int main(int argc, char **argv)
             qtest_add_func("/mpu401/sb16/receive", test_sb16_midi_receive);
             qtest_add_func("/mpu401/sb16/firmware-midi-poll",
                            test_sb16_firmware_midi_poll);
-            qtest_add_func("/mpu401/sb16/firmware-midi-timestamp",
-                           test_sb16_firmware_midi_timestamp);
+            qtest_add_data_func("/mpu401/sb16/firmware-midi-timestamp",
+                                GUINT_TO_POINTER(0x36),
+                                test_sb16_firmware_midi_uart);
+            qtest_add_data_func("/mpu401/sb16/firmware-midi-uart",
+                                GUINT_TO_POINTER(0x34),
+                                test_sb16_firmware_midi_uart);
 #endif
             qtest_add_data_func("/mpu401/sb16/default", GUINT_TO_POINTER(0x330),
                                 test_sb16_shared_irq);
