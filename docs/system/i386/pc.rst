@@ -1510,3 +1510,46 @@ References:
 
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/250534
 * https://kernel.org/doc/html/v6.5/PCI/acpi-info.html
+
+
+Intel 440FX chipset identity
+----------------------------
+
+Intel's VS440FX Technical Product Specification (281812-003,
+October 1996, section 1.7) describes the 82440FX PCIset as the
+82441FX PMC, 82442FX DBX, and 82371SB PIIX3. The DBX is a companion
+data-path chip, not an independently enumerable PCI function.
+Its modeled behavior belongs to the host-bridge implementation.
+
+The hardware-oriented ``pc`` profile defaults to the 82441FX PCI
+host bridge (8086:1237) and PIIX3 ISA/IDE/USB functions
+(8086:7000/7010/7020). When ACPI is enabled, QEMU adds the PIIX4
+power-management function (8086:7113) at function 3 of the same
+slot. This is a compatibility extension, not an authentic 82371SB
+function. The explicit ``x-south-bridge=piix4`` choice is a different
+southbridge configuration and does not turn the FX PMC into a BX.
+
+To examine the original chipset's PCI topology, use a separate
+test guest with::
+
+    -M pc,x-south-bridge=piix3,acpi=off,usb=on
+
+This disables the ACPI extension, including the virtual PM1 control
+port used by the current SeaBIOS APM power-off implementation.
+It is not a complete recreation of an Intel VS440FX motherboard
+and does not guarantee authentic APM behavior. Do not change ACPI
+mode on an existing Windows 98 installation merely to change the
+displayed chipset name. Windows may have selected different hardware
+enumeration paths at setup time.
+
+The piix-config qtests check the PMC and PIIX3 function identities,
+absence of an extra DBX PCI function, and the conditional PIIX4 PM
+function before and after reset. Remaining work includes the PMC
+Turbo Reset Control register (PCI offset 93h), DBX buffering and
+the board-level reset signal topology. Intel 290549-001 section 3.2.26
+recommends using PIIX3 I/O port CF9h for hard reset on this pairing.
+
+References:
+
+* https://www.infania.net/misc/moboarchive/Intel/VS440FX_28181203.pdf
+* https://www.bitsavers.org/components/intel/_dataSheets/290549-001_440FX_PCIset_82441FX_82442FX_Prelim_199605.pdf
