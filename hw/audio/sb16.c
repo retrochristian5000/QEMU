@@ -1556,6 +1556,11 @@ static void reset_mixer (SB16State *s)
 {
     int i;
 
+    if (s->legacy_board) {
+        ct1745_reset(s->mixer_regs);
+        return;
+    }
+
     memset (s->mixer_regs, 0xff, 0x7f);
     memset (s->mixer_regs + 0x83, 0xff, sizeof (s->mixer_regs) - 0x83);
 
@@ -1579,9 +1584,6 @@ static void reset_mixer (SB16State *s)
 
     for (i = 0x30; i < 0x48; i++) {
         s->mixer_regs[i] = 0x20;
-    }
-    if (s->legacy_board) {
-        ct1745_reset(s->mixer_regs);
     }
 }
 
@@ -1613,8 +1615,12 @@ static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
         return;
     }
 
-    if (s->legacy_board &&
-        ct1745_write(s->mixer_regs, s->mixer_nreg, val)) {
+    if (s->legacy_board && s->mixer_nreg != 0x82) {
+        if (!ct1745_write(s->mixer_regs, s->mixer_nreg, val)) {
+            qemu_log_mask(LOG_UNIMP,
+                          "sb16: unimplemented mixer register 0x%02x\n",
+                          s->mixer_nreg);
+        }
         return;
     }
 
@@ -2104,6 +2110,10 @@ static void sb16_firmware_reset(DeviceState *dev)
     timer_del(s->aux_ts);
     s->mixer_regs[0x82] = 0;
     qemu_irq_lower(s->pic);
+    if (s->legacy_board) {
+        reset_mixer(s);
+        s->mixer_nreg = 0;
+    }
     reset(s);
     s->can_write = 1;
     s->audio_free = 0;

@@ -138,10 +138,19 @@ write the corresponding five-bit volume controls at 30h through 39h.
 Three-bit microphone register 0Ah shares the control at 3Ah. Compatibility
 writes clear the extra precision bits; this is a deterministic mapping
 convention, not a verified measurement of low-bit hardware behavior.
-Reset restores documented volume, routing, gain and tone register defaults
-without changing ISA resource assignments or IRQ state. This corrects
-guest register readback only; analog gain, filtering and routing are
-not implemented by these changes. The generic SB16 remains unchanged.
+A write of any byte to register 00h restores the documented mixer control
+defaults without changing ISA resource assignments or pending IRQ state.
+Reading 00h returns zero as a deterministic emulation convention, not a
+measured hardware value. Unimplemented indices ignore writes and read FFh;
+this is also a modeling convention, not verified silicon readback.
+The older CT1335-only controls 02h, 06h and 08h are not CT1745 volume aliases.
+The CT1345 filter/source (0Ch) and stereo/filter (0Eh) registers remain
+masked compatibility shims for legacy software, not native CT1745 controls.
+DSP-only reset preserves the mixer; machine reset restores its defaults
+and clears the selected mixer index. The fixed ISA resource configuration
+survives both resets. The generic SB16 retains its historical register and
+reset behavior. The PCM output path is described below; capture routing,
+AGC and tone filtering are not implemented by these register changes.
 
 Reference: Creative Sound Blaster Series Hardware Programming Guide,
 chapter 4, CT1745 mixer, pp. 4-12 through 4-17.

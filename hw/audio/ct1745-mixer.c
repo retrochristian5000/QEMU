@@ -32,7 +32,13 @@ static void ct1745_sync_pair(uint8_t regs[256],
 
 void ct1745_reset(uint8_t regs[256])
 {
-    /* Reset only mixer controls; leave ISA resources and IRQ state intact. */
+    /* Unimplemented indices read as 0xff; preserve board resources. */
+    memset(regs, 0xff, 0x80);
+    memset(regs + 0x83, 0xff, 0x100 - 0x83);
+    regs[0x00] = 0;
+    /* Legacy SB Pro controls retained for compatibility only. */
+    regs[0x0c] = 0;
+    regs[0x0e] = 0;
     memset(regs + 0x30, 0, 0x18);
     memset(regs + 0x30, 0xc0, 6); /* 24 of 31: master, voice, MIDI */
     regs[0x3c] = 0x1f;
@@ -68,6 +74,15 @@ bool ct1745_write(uint8_t regs[256], uint8_t reg, uint8_t value)
     }
 
     switch (reg) {
+    case 0x00:
+        ct1745_reset(regs);
+        return true;
+    case 0x0c:
+        regs[reg] = value & 0x2e;
+        return true;
+    case 0x0e:
+        regs[reg] = value & 0x22;
+        return true;
     case 0x0a:
         regs[0x0a] = value & 7;
         regs[0x3a] = (value & 7) << 5;

@@ -250,9 +250,62 @@ static void test_ct1745_mixer(gconstpointer data)
     g_assert_cmphex(mixer_read(s, 0x220, 0x3c), ==, 0x1f);
     g_assert_cmphex(mixer_read(s, 0x220, 0x3d), ==, 0x15);
     g_assert_cmphex(mixer_read(s, 0x220, 0x3e), ==, 0x0b);
-    mixer_write(s, 0x220, 0x44, 0xff);
-    g_assert_cmphex(mixer_read(s, 0x220, 0x44), ==, 0xf0);
-    mixer_write(s, 0x220, 0, 0);
+    /* Exercise every non-volume control's implemented bits. */
+    static const struct {
+        uint8_t reg, mask, initial;
+    } controls[] = {
+        { 0x0c, 0x2e, 0 }, { 0x0e, 0x22, 0 },
+        { 0x3b, 0xc0, 0 }, { 0x3c, 0x1f, 0x1f },
+        { 0x3d, 0x7f, 0x15 }, { 0x3e, 0x7f, 0x0b },
+        { 0x3f, 0xc0, 0 }, { 0x40, 0xc0, 0 },
+        { 0x41, 0xc0, 0 }, { 0x42, 0xc0, 0 },
+        { 0x43, 0x01, 0 },
+        { 0x44, 0xf0, 0x80 }, { 0x45, 0xf0, 0x80 },
+        { 0x46, 0xf0, 0x80 }, { 0x47, 0xf0, 0x80 },
+    };
+    static const uint8_t absent[] = { 0x02, 0x06, 0x08, 0x29, 0x48,
+                                      0x7f, 0x83, 0xff };
+
+    for (size_t i = 0; i < ARRAY_SIZE(controls); i++) {
+        uint8_t reg = controls[i].reg;
+
+        g_assert_cmphex(mixer_read(s, 0x220, reg), ==, controls[i].initial);
+        mixer_write(s, 0x220, reg, 0xff);
+        g_assert_cmphex(mixer_read(s, 0x220, reg), ==, controls[i].mask);
+        mixer_write(s, 0x220, reg, 0);
+        g_assert_cmphex(mixer_read(s, 0x220, reg), ==, 0);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(absent); i++) {
+        g_assert_cmphex(mixer_read(s, 0x220, absent[i]), ==, 0xff);
+        mixer_write(s, 0x220, absent[i], 0x55);
+        g_assert_cmphex(mixer_read(s, 0x220, absent[i]), ==, 0xff);
+    }
+
+    /* DSP-only reset must leave mixer controls alone. */
+    mixer_write(s, 0x220, 0x30, 0xa8);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x30), ==, 0xa8);
+
+    /* A mixer reset accepts any byte and does not acknowledge DSP IRQs. */
+    qtest_outb(s, 0x22c, 0xf2);
+    qtest_outb(s, 0x22c, 0xf3);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 3);
+    mixer_write(s, 0x220, 0x82, 0);
+    mixer_write(s, 0x220, 0, 0xa5);
+    g_assert_cmphex(mixer_read(s, 0x220, 0), ==, 0);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 3);
+    for (size_t i = 0; i < ARRAY_SIZE(controls); i++) {
+        g_assert_cmphex(mixer_read(s, 0x220, controls[i].reg), ==,
+                        controls[i].initial);
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(absent); i++) {
+        g_assert_cmphex(mixer_read(s, 0x220, absent[i]), ==, 0xff);
+    }
+    qtest_inb(s, 0x22e);
+    qtest_inb(s, 0x22f);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
     g_assert_cmphex(mixer_read(s, 0x220, 0x22), ==, 0xcc);
     g_assert_cmphex(mixer_read(s, 0x220, 0x44), ==, 0x80);
     g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
@@ -511,6 +564,12 @@ static void test_sb16_machine_reset(gconstpointer data)
     qtest_outb(s, 0x22c, 0xf3);
     g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, !=, 0);
 
+    if (named) {
+        mixer_write(s, 0x220, 0x30, 0x78);
+        mixer_write(s, 0x220, 0x3c, 0);
+        mixer_write(s, 0x220, 0x47, 0xf0);
+    }
+
     /* Leave a DSP command incomplete across a warm reset. */
     qtest_outb(s, 0x22c, 0x41);
     qtest_outb(s, 0x22c, 0x56);
@@ -522,6 +581,12 @@ static void test_sb16_machine_reset(gconstpointer data)
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 5);
 
     if (named) {
+        g_assert_cmphex(mixer_read(s, 0x220, 0x30), ==, 0xc0);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x3c), ==, 0x1f);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x47), ==, 0x80);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+
         /* A masked DMA identification must not survive a system reset. */
         qtest_writeb(s, 0x1000, 0x11);
         dma_id_program(s, 0x1000);
