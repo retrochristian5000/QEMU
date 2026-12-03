@@ -206,6 +206,10 @@ static void pci_piix_ide_realize(PCIDevice *dev, Error **errp)
 
     bmdma_setup_bar(d);
     pci_register_bar(dev, 4, PCI_BASE_ADDRESS_SPACE_IO, &d->bmdma_bar);
+    if (d->piix3_strict_bmiba) {
+        /* Intel [1]: BMIBA bits 31:16 and 3:1 are reserved. */
+        pci_set_long(dev->wmask + PCI_BASE_ADDRESS_4, 0x0000fff0);
+    }
 
     for (unsigned i = 0; i < 2; i++) {
         if (!pci_piix_init_bus(d, i, errp)) {
@@ -225,6 +229,10 @@ static void pci_piix_ide_exitfn(PCIDevice *dev)
     }
 }
 
+static const Property piix3_ide_properties[] = {
+    DEFINE_PROP_BOOL("strict-bmiba", PCIIDEState, piix3_strict_bmiba, false),
+};
+
 /* NOTE: for the PIIX3, the IRQs and IOports are hardcoded */
 static void piix3_ide_class_init(ObjectClass *klass, const void *data)
 {
@@ -237,6 +245,7 @@ static void piix3_ide_class_init(ObjectClass *klass, const void *data)
     k->exit = pci_piix_ide_exitfn;
     k->vendor_id = PCI_VENDOR_ID_INTEL;
     k->device_id = PCI_DEVICE_ID_INTEL_82371SB_1;
+    device_class_set_props(dc, piix3_ide_properties);
     dc->desc = "Intel 82371SB PIIX3 PCI IDE controller";
     k->class_id = PCI_CLASS_STORAGE_IDE;
     set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);

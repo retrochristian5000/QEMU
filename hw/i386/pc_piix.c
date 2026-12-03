@@ -695,6 +695,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_I440FX_PCI_HOST_BRIDGE, "strict-confadd", "on" },
     { TYPE_PIIX3_DEVICE, "strict-bios-decode", "on" },
     { TYPE_PIIX3_DEVICE, "strict-reset-control", "on" },
+    { "piix3-ide", "strict-bmiba", "on" },
 };
 
 static void pc_hardware_machine_options(MachineClass *m)

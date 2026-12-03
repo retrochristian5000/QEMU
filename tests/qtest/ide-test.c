@@ -2099,6 +2099,55 @@ static void test_pc_hda_controller_identity(void)
     qtest_quit(qts);
 }
 
+/* Probe, assign and relocate the PIIX3 16-byte BMIBA I/O window. */
+static void test_piix3_bmiba(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
+                                                     IDE_PCI_FUNC));
+    const uint16_t base = 0xc100, relocated = 0xc200;
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readl(dev, PCI_BASE_ADDRESS_4), ==, 1);
+    qpci_config_writew(dev, PCI_COMMAND, 0);
+    qpci_config_writel(dev, PCI_BASE_ADDRESS_4, UINT32_MAX);
+    g_assert_cmphex(qpci_config_readl(dev, PCI_BASE_ADDRESS_4), ==, 0xfff1);
+
+    /* Reserved high address bits must not affect the decoded base. */
+    qpci_config_writel(dev, PCI_BASE_ADDRESS_4, 0xabcdc10f);
+    g_assert_cmphex(qpci_config_readl(dev, PCI_BASE_ADDRESS_4), ==, base | 1);
+    g_assert_cmphex(qtest_inb(qts, base), ==, 0xff);
+    qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_IO);
+    g_assert_cmphex(qtest_inb(qts, base), ==, 0);
+
+    /* Both channels share the BAR but keep independent register state. */
+    qtest_outb(qts, base, BM_CMD_READ);
+    qtest_outl(qts, base + 4, 0x1234567b);
+    qtest_outl(qts, base + 12, 0x87654323);
+    g_assert_cmphex(qtest_inb(qts, base), ==, BM_CMD_READ);
+    g_assert_cmphex(qtest_inb(qts, base + 8), ==, 0);
+    g_assert_cmphex(qtest_inl(qts, base + 4), ==, 0x12345678);
+    g_assert_cmphex(qtest_inl(qts, base + 12), ==, 0x87654320);
+
+    qpci_config_writel(dev, PCI_BASE_ADDRESS_4, relocated);
+    g_assert_cmphex(qtest_inb(qts, base), ==, 0xff);
+    g_assert_cmphex(qtest_inb(qts, relocated), ==, BM_CMD_READ);
+    g_assert_cmphex(qtest_inl(qts, relocated + 12), ==, 0x87654320);
+    qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_MASTER);
+    g_assert_cmphex(qtest_inb(qts, relocated), ==, 0xff);
+
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readl(dev, PCI_BASE_ADDRESS_4), ==, 1);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_COMMAND) &
+                    (PCI_COMMAND_IO | PCI_COMMAND_MASTER), ==, 0);
+    g_assert_cmphex(qtest_inb(qts, relocated), ==, 0xff);
+
+    free_pci_device(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix4_timing_registers(void)
 {
     QTestState *qts = qtest_init("-M pc,x-south-bridge=piix4-isa "
@@ -2256,6 +2305,7 @@ int main(int argc, char **argv)
     if (qtest_has_machine("pc") && qtest_has_device("piix3-ide")) {
         qtest_add_func("/ide/piix3/hda-controller-identity",
                        test_pc_hda_controller_identity);
+        qtest_add_func("/ide/piix3/bmiba", test_piix3_bmiba);
     }
     qtest_add_func("/ide/piix/bmdma-access-width",
                    test_piix_bmdma_access_width);
