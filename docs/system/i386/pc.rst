@@ -1460,3 +1460,25 @@ References:
 
 * https://www.ardent-tool.com/docs/pdf/ps2_50-60_techref_ch6_keyboard.pdf
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/183318
+
+
+CMOS shutdown and resume codes
+------------------------------
+
+The hardware-oriented ``pc`` profile enables the RTC's
+``strict-shutdown-code`` property. The Motorola MC146818A RESET input
+does not clear CMOS RAM. The firmware, rather than the RTC device,
+consumes the PC/AT shutdown byte at index 0Fh, including OS-written
+05h and 0Ah return-vector requests. QEMU reserves FEh as its virtual
+S3 wakeup convention: strict mode writes it during a wakeup reset,
+not at suspend entry, and clears a stale FEh on an ordinary cold
+reset. Historical machine profiles retain their previous behavior.
+Snapshot-load reset does not rewrite the strict-mode shutdown byte.
+
+The RTC qtests under ``/rtc/shutdown-code`` cover strict and legacy
+reset behavior and the PIIX4 S3 wakeup path. They do not execute
+SeaBIOS's return-vector handler; end-to-end firmware restart and
+Windows 98 APM behavior require separate validation.
+
+References: Motorola MC146818A technical data, RESET input; IBM
+PC AT Technical Reference (March 1984), shutdown status byte.

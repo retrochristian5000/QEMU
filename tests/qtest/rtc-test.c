@@ -737,6 +737,58 @@ static void test_periodic_flag(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_shutdown_code(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    static const uint8_t codes[] = { 0, 5, 0x0a, 0x0b, 0x0c, 0xfe };
+    QTestState *s = qtest_initf("-M pc -nodefaults -rtc clock=vm "
+                               "-global mc146818rtc.strict-shutdown-code=%s",
+                               strict ? "on" : "off");
+
+    /* CMOS RAM survives reset, but the virtual S3 marker must not. */
+    for (unsigned i = 0; i < G_N_ELEMENTS(codes); i++) {
+        uint8_t code = codes[i];
+        uint8_t expected = strict ? (code == 0xfe ? 0 : code) :
+                                   (code == 0xfe ? code : 0);
+
+        rtc_write_reg(s, 0x0f, code);
+        rtc_write_reg(s, 0x3e, 0x5a);
+        g_assert_cmphex(rtc_read_reg(s, 0x0f), ==, code);
+        qtest_system_reset(s);
+        g_assert_cmphex(rtc_read_reg(s, 0x0f), ==, expected);
+        g_assert_cmphex(rtc_read_reg(s, 0x3e), ==, 0x5a);
+    }
+    qtest_quit(s);
+}
+
+static void test_shutdown_code_wakeup(void)
+{
+    QTestState *s = qtest_init("-M pc,acpi=on -nodefaults -rtc clock=vm");
+    const uint32_t config = 0x80000b00U;
+    const uint16_t pm_base = 0xb000;
+
+    /* Map the PIIX4 PM function's I/O registers without executing POST. */
+    qtest_outl(s, 0xcf8, config);
+    g_assert_cmphex(qtest_inl(s, 0xcfc), ==, 0x71138086);
+    qtest_outl(s, 0xcf8, config | 4);
+    qtest_outw(s, 0xcfc, 1);
+    qtest_outl(s, 0xcf8, config | 0x40);
+    qtest_outl(s, 0xcfc, pm_base | 1);
+    qtest_outl(s, 0xcf8, config | 0x80);
+    qtest_outb(s, 0xcfc, 1);
+
+    rtc_write_reg(s, 0x0f, 0x0a);
+    qtest_outw(s, pm_base + 4, 0x2400); /* S3, SLP_EN */
+    qtest_qmp_eventwait(s, "SUSPEND");
+    g_assert_cmphex(rtc_read_reg(s, 0x0f), ==, 0x0a);
+    qtest_qmp_assert_success(s, "{'execute':'system_wakeup'}");
+    qtest_qmp_eventwait(s, "WAKEUP");
+    g_assert_cmphex(rtc_read_reg(s, 0x0f), ==, 0xfe);
+    qtest_system_reset(s);
+    g_assert_cmphex(rtc_read_reg(s, 0x0f), ==, 0);
+    qtest_quit(s);
+}
+
 static void test_explicit_rtc(void)
 {
     QTestState *s = qtest_init("-machine microvm,rtc=off -nodefaults "
@@ -787,6 +839,11 @@ int main(int argc, char **argv)
     qtest_add_func("/rtc/update/uip-stuck", uip_stuck);
     qtest_add_func("/rtc/misc/fuzz-registers", fuzz_registers);
     qtest_add_func("/rtc/periodic/interrupt", periodic_timer);
+    qtest_add_data_func("/rtc/shutdown-code/strict", GINT_TO_POINTER(1),
+                        test_shutdown_code);
+    qtest_add_data_func("/rtc/shutdown-code/compat", GINT_TO_POINTER(0),
+                        test_shutdown_code);
+    qtest_add_func("/rtc/shutdown-code/wakeup", test_shutdown_code_wakeup);
     qtest_add_data_func("/rtc/periodic/pf-without-pie", GINT_TO_POINTER(1),
                         test_periodic_flag);
     qtest_add_data_func("/rtc/periodic/pf-compat", GINT_TO_POINTER(0),

@@ -26,6 +26,7 @@ struct MC146818RtcState {
     uint8_t cmos_data[128];
     uint8_t cmos_index;
     bool strict_periodic_flag;
+    bool strict_shutdown_code;
     bool nmi_mask_output;
     qemu_irq nmi_mask_irq;
     uint8_t isairq;

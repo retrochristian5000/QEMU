@@ -877,13 +877,15 @@ static const VMStateDescription vmstate_rtc = {
     }
 };
 
-/* set CMOS shutdown status register (index 0xF) as S3_resume(0xFE)
-   BIOS will read it and start S3 resume at POST Entry */
+/* Historical machines publish the S3 marker as soon as they suspend.
+ * The strict PC profile publishes it only on actual wakeup reset. */
 static void rtc_notify_suspend(Notifier *notifier, void *data)
 {
     MC146818RtcState *s = container_of(notifier, MC146818RtcState,
                                        suspend_notifier);
-    mc146818rtc_set_cmos_data(s, 0xF, 0xFE);
+    if (!s->strict_shutdown_code) {
+        mc146818rtc_set_cmos_data(s, 0x0f, 0xfe);
+    }
 }
 
 static const MemoryRegionOps cmos_ops = {
@@ -1034,6 +1036,8 @@ static const Property mc146818rtc_properties[] = {
     DEFINE_PROP_UINT8("irq", MC146818RtcState, isairq, RTC_ISA_IRQ),
     DEFINE_PROP_BOOL("strict-periodic-flag", MC146818RtcState,
                      strict_periodic_flag, false),
+    DEFINE_PROP_BOOL("strict-shutdown-code", MC146818RtcState,
+                     strict_shutdown_code, false),
     DEFINE_PROP_BOOL("nmi-mask-output", MC146818RtcState,
                      nmi_mask_output, false),
     DEFINE_PROP_LOSTTICKPOLICY("lost_tick_policy", MC146818RtcState,
@@ -1044,10 +1048,22 @@ static void rtc_reset_enter(Object *obj, ResetType type)
 {
     MC146818RtcState *s = MC146818_RTC(obj);
 
-    /* Reason: VM do suspend self will set 0xfe
-     * Reset any values other than 0xfe(Guest suspend case) */
-    if (s->cmos_data[0x0f] != 0xfe) {
-        s->cmos_data[0x0f] = 0x00;
+    /*
+     * MC146818A RESET leaves CMOS RAM intact. The PC/AT BIOS consumes
+     * the shutdown byte after a processor reset; do not erase it here.
+     * FEh is a QEMU/firmware convention, not a hardware shutdown code.
+     * Publish it only on real S3 wakeup, and discard it on cold reset.
+     */
+    if (s->strict_shutdown_code) {
+        if (type == RESET_TYPE_WAKEUP) {
+            s->cmos_data[0x0f] = 0xfe;
+        } else if (type == RESET_TYPE_COLD &&
+                   s->cmos_data[0x0f] == 0xfe) {
+            s->cmos_data[0x0f] = 0;
+        }
+    } else if (s->cmos_data[0x0f] != 0xfe) {
+        /* Retain historical machine compatibility. */
+        s->cmos_data[0x0f] = 0;
     }
 
     s->cmos_data[RTC_REG_B] &= ~(REG_B_PIE | REG_B_AIE | REG_B_SQWE);

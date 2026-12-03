@@ -686,6 +686,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { "PIIX4_PM", "strict-pm-timer", "on" },
     { "mc146818rtc", "nmi-mask-output", "on" },
     { "mc146818rtc", "strict-periodic-flag", "on" },
+    { "mc146818rtc", "strict-shutdown-code", "on" },
     { "isa-pcspk", "nmi-control", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-shadow-reset", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-smram", "on" },
