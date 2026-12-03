@@ -256,6 +256,8 @@ openbios_cache_signature="$({
     printf 'OPENBIOS_TOKE=%s\n' "${OPENBIOS_TOKE:-}"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "${OPENBIOS_CROSS_COMPILE:-}"
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%s\n' "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
+    printf 'POWERPC_GCC_MATH_MODE=%s\n' "${POWERPC_GCC_MATH_MODE:-auto}"
+    printf 'POWERPC_GCC_MATH_PREFIX=%s\n' "${POWERPC_GCC_MATH_PREFIX:-}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' "$source_mode"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$compiler_mode"
     printf 'POWERPC_TOOLCHAIN_TARGET=%s\n' "$POWERPC_TOOLCHAIN_TARGET"
@@ -296,7 +298,8 @@ openbios_cache_signature="$({
         fi
         for script in bootstrap-powerpc-toolchain.bash \
                       bootstrap-powerpc-toolchain-host.bash \
-                      bootstrap-powerpc-toolchain-git.bash; do
+                      bootstrap-powerpc-toolchain-git.bash \
+                      whp-build/gcc-host-math.bash; do
             printf 'POWERPC_SCRIPT=%s:%s\n' "$script" \
                 "$(whp_openbios_file_signature "$SCRIPT_DIR/$script")"
         done
@@ -321,6 +324,8 @@ cross_prefix="${OPENBIOS_CROSS_COMPILE:-}"
 if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
     printf 'PowerPC firmware compiler: %s\n' "$compiler_mode"
     "${openbios_clean_env[@]}" \
+        POWERPC_GCC_MATH_MODE="${POWERPC_GCC_MATH_MODE:-auto}" \
+        POWERPC_GCC_MATH_PREFIX="${POWERPC_GCC_MATH_PREFIX:-}" \
         POWERPC_TOOLCHAIN_SOURCE_MODE="$source_mode" \
         POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
         POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \

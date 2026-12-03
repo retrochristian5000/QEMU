@@ -375,3 +375,24 @@ MAKEINFO=true policy and do not require the fork-only controls.
 This is a compiler-only bootstrap: no target libc, C++ runtime or libgcc
 archive is built here. OpenBIOS supplies its own runtime as appropriate;
 other consumers requiring libgcc must qualify it separately.
+
+Host math prerequisites
+-----------------------
+
+The GNU bootstrap defaults to ``POWERPC_GCC_MATH_MODE=auto``. It probes
+native GMP, MPFR and MPC together using the host C++ compiler, headers,
+linker and a runnable executable. On macOS it checks Homebrew's gmp, mpfr
+and libmpc prefixes before the compiler's default paths. A successful probe
+skips GCC's prerequisite downloader and uses the installed libraries.
+Otherwise the existing bundled-source fallback is retained. Set
+``POWERPC_GCC_MATH_MODE=system`` to require installed libraries, or
+``POWERPC_GCC_MATH_MODE=bundled`` to force the existing source build.
+``POWERPC_GCC_MATH_PREFIX`` explicitly selects a common native prefix and
+fails if that installation cannot be used. The toolchain marker includes
+the selected paths and reported runtime versions. These libraries are host
+compiler dependencies, not PowerPC firmware dependencies; they must remain
+available for the resulting compiler to run.
+
+For standalone GCC fork builds, ``contrib/download_prerequisites --no-math``
+skips the three math archives while leaving other optional package choices
+unchanged. GCC configure still validates the installed prerequisites.

@@ -433,9 +433,14 @@ toolchain_is_usable()
     esac
 }
 
+source "$SCRIPT_DIR/whp-build/gcc-host-math.bash"
+whp_gcc_math_select
+printf 'GCC host math: %s\n' "$gcc_math_identity"
+
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=13
+BOOTSTRAP_SCHEMA=14
+GCC_HOST_MATH=$gcc_math_identity
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -1001,6 +1006,17 @@ else
         "$gcc_src/contrib/download_prerequisites"
     rm -f "$gcc_src/contrib/download_prerequisites.bak"
 fi
+if [[ "$gcc_math_kind" == system ]]; then
+    # Only remove downloader-created links in the private exported tree.
+    for library in gmp mpfr mpc; do
+        if [[ -L "$gcc_src/$library" ]]; then
+            rm -f "$gcc_src/$library"
+        elif [[ -e "$gcc_src/$library" ]]; then
+            printf 'error: unexpected in-tree GCC math source: %s\n' "$gcc_src/$library" >&2
+            exit 1
+        fi
+    done
+else
 (
     cd "$gcc_src"
     if CONFIG_SHELL="$config_shell" SHELL="$config_shell" \
@@ -1016,6 +1032,7 @@ fi
         exit "$status"
     fi
 )
+fi
 
 target_tool_env=(
     "AR_FOR_TARGET=$staged_toolchain/bin/${TOOLCHAIN_TARGET}-ar"
@@ -1044,6 +1061,7 @@ mkdir -p "$gcc_build"
         --with-build-time-tools="$staged_toolchain/$TOOLCHAIN_TARGET/bin" \
         --with-sysroot \
         "${host_configure_args[@]}" \
+        ${gcc_math_args[@]+"${gcc_math_args[@]}"} \
         --with-cpu=604 \
         --with-newlib \
         --without-headers \
