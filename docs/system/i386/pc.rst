@@ -1381,6 +1381,44 @@ in KB Q140730 and Q182604:
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/140730
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/182604
 
+Configuration Manager (CONFIGMG.VXD)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The Windows 9x Configuration Manager coordinates enumerators and
+resource arbitrators. Compare PCI configuration space, PCI BIOS
+services, motherboard PnP nodes, and (when present) ACPI AML rather
+than inferring device identity from its legacy I/O addresses.
+
+The experimental SeaBIOS runtime PnP interface is opt-in and is not
+published when ACPI is present. Its fixed motherboard nodes depend on
+the realized QEMU inventory in ``etc/isa-pnp-core-v1``. The PCI root
+node reserves CF8-CFF; the ISA root does not claim the entire I/O
+space. The Cirrus expansion card must be enumerated through PCI, not
+invented as another motherboard PnP node. This follows the Plug and
+Play BIOS Specification 1.0A sections 4.1, 4.2 and 4.5.2.
+
+The firmware regression suite now checks the PCI root resource
+descriptor in the same boot as GD5446B PCI enumeration, including
+invalid current/boot control flags and a segment-crossing output
+buffer. Run with a ROM built using CONFIG_PNPBIOS_RUNTIME=y::
+
+    python3 roms/seabios/scripts/test-isa-pnp.py \\
+        --qemu /path/to/qemu-system-i386 --bios /path/to/bios.bin
+
+This is not a Windows driver execution test. ACPI resource methods
+(_CRS, _PRS, _PRT), PCI IRQ routing and optional ESCD storage need
+separate checks; do not enable runtime PnP alongside ACPI just to
+make another device visible. On an existing guest, inspect Device
+Manager by connection and resources, and the hardware enumeration
+registry keys without deleting entries or modifying the disk image.
+
+References:
+
+* https://www.osdever.net/documents/PNPBIOSSpecification-v1.0a.pdf
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/140730
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/262557
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/195218
+
 Do not change PCI or CRTC identity merely to force a particular driver.
 Verify register semantics against the appropriate chip manual before
 extending hardware support. No Microsoft driver binary is required by
