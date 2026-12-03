@@ -155,11 +155,31 @@ static int32_t pcm_decode(const uint8_t *src, bool wide, bool is_signed)
     return ((int32_t)(is_signed ? (*src ^ 0x80) : *src) - 128) * 256;
 }
 
-static int16_t pcm_scale(int32_t sample, uint32_t gain)
+/*
+ * Illustrative speaker amplifier soft knee, in normalized S16 units.
+ * Linear to 75% full scale; a quadratic joins the saturation rail
+ * with zero slope at 125%. The line path retains hard S16 clipping.
+ */
+static int16_t pcm_output(int64_t sample, bool speaker_softclip)
 {
-    int64_t scaled = (int64_t)sample * gain / (1 << 24);
+    const int64_t knee = 24576;
+    const int64_t span = 8192;
+    int64_t magnitude, over;
 
-    return CLAMP(scaled, -32768, 32767);
+    if (!speaker_softclip) {
+        return CLAMP(sample, -32768, 32767);
+    }
+
+    /* Bound the magnitude before squaring, including extreme overdrive. */
+    magnitude = sample < 0 ? -MAX(sample, -40960) : MIN(sample, 40960);
+    if (magnitude > knee) {
+        over = magnitude - knee;
+        magnitude -= over * over / (4 * span);
+    }
+
+    /* Symmetric rails for the nonlinear path. */
+    magnitude = MIN(magnitude, 32767);
+    return sample < 0 ? -magnitude : magnitude;
 }
 
 /* One-pole digital shelves, not a measured CT1745 analog response.
@@ -184,7 +204,7 @@ static int64_t tone_delta(uint8_t reg)
            (1 << 24);
 }
 
-static int16_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
+static int64_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
                         unsigned int channel, int32_t sample,
                         unsigned int treble_alpha, unsigned int bass_alpha,
                         int64_t treble_delta, int64_t bass_delta)
@@ -193,7 +213,7 @@ static int16_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
                        (regs[0x32 + channel] >> 3);
     unsigned int post = 3 * (regs[0x41 + channel] >> 6);
     int64_t x = (int64_t)sample * pcm_gain[pre] / 65536;
-    int64_t low, scaled;
+    int64_t low;
 
     /* Master/voice attenuation, treble, bass, then output gain. */
     low = tone_lowpass(x, &tone->treble_lp[channel], treble_alpha);
@@ -202,16 +222,16 @@ static int16_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
     x += low * bass_delta / (1 << 24);
     if (!treble_delta && !bass_delta) {
         /* Retain bit-exact neutral PCM behavior, including rounding. */
-        return pcm_scale(sample, ct1745_pcm_gain(regs, channel));
+        return (int64_t)sample * ct1745_pcm_gain(regs, channel) /
+               (1 << 24);
     }
-    scaled = x * pcm_gain[62 + post] / (INT64_C(1) << 32);
-    return CLAMP(scaled, -32768, 32767);
+    return x * pcm_gain[62 + post] / (INT64_C(1) << 32);
 }
 
 size_t ct1745_pcm_render(const uint8_t regs[256], CT1745ToneState *tone,
                          unsigned int rate, const uint8_t *src,
                          size_t frames, bool wide, bool is_signed,
-                         bool stereo, uint8_t *dst)
+                         bool stereo, bool speaker_softclip, uint8_t *dst)
 {
     size_t width = wide ? 2 : 1;
     unsigned int treble_alpha = tone_alpha(rate, 18850);
@@ -226,12 +246,13 @@ size_t ct1745_pcm_render(const uint8_t regs[256], CT1745ToneState *tone,
         int32_t l = pcm_decode(src, wide, is_signed);
         int32_t r = stereo ? pcm_decode(src + width, wide, is_signed) : l;
 
-        stw_le_p(dst, (uint16_t)pcm_tone(regs, tone, 0, l,
-                                       treble_alpha, bass_alpha,
-                                       treble[0], bass[0]));
-        stw_le_p(dst + 2, (uint16_t)pcm_tone(regs, tone, 1, r,
-                                           treble_alpha, bass_alpha,
-                                           treble[1], bass[1]));
+        int64_t left = pcm_tone(regs, tone, 0, l, treble_alpha, bass_alpha,
+                                treble[0], bass[0]);
+        int64_t right = pcm_tone(regs, tone, 1, r, treble_alpha, bass_alpha,
+                                 treble[1], bass[1]);
+
+        stw_le_p(dst, (uint16_t)pcm_output(left, speaker_softclip));
+        stw_le_p(dst + 2, (uint16_t)pcm_output(right, speaker_softclip));
         src += width * (stereo ? 2 : 1);
         dst += 4;
     }

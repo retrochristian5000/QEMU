@@ -20,21 +20,20 @@ static void test_formats(void)
 
     ct1745_reset(regs);
     memset(regs + 0x30, 0xf8, 4);
-    g_assert_cmpuint(ct1745_pcm_render(regs, &tone, 44100, u8, 3, false, false, false,
-                                      out), ==, 12);
+    g_assert_cmpuint(ct1745_pcm_render(regs, &tone, 44100, u8, 3, false, false, false, false, out), ==, 12);
     g_assert_cmpint(sample(out), ==, -32768);
     g_assert_cmpint(sample(out + 2), ==, -32768);
     g_assert_cmpint(sample(out + 4), ==, 0);
     g_assert_cmpint(sample(out + 6), ==, 0);
     g_assert_cmpint(sample(out + 8), ==, 32512);
     g_assert_cmpint(sample(out + 10), ==, 32512);
-    ct1745_pcm_render(regs, &tone, 44100, s8, 1, false, true, true, out);
+    ct1745_pcm_render(regs, &tone, 44100, s8, 1, false, true, true, false, out);
     g_assert_cmpint(sample(out), ==, -32768);
     g_assert_cmpint(sample(out + 2), ==, 32512);
-    ct1745_pcm_render(regs, &tone, 44100, s16, 1, true, true, true, out);
+    ct1745_pcm_render(regs, &tone, 44100, s16, 1, true, true, true, false, out);
     g_assert_cmpint(sample(out), ==, -32768);
     g_assert_cmpint(sample(out + 2), ==, 32767);
-    ct1745_pcm_render(regs, &tone, 44100, u16, 1, true, false, true, out);
+    ct1745_pcm_render(regs, &tone, 44100, u16, 1, true, false, true, false, out);
     g_assert_cmpint(sample(out), ==, -32768);
     g_assert_cmpint(sample(out + 2), ==, 32767);
 }
@@ -47,17 +46,17 @@ static void test_gain(void)
     const uint8_t src[] = { 0x00, 0x40 };
 
     ct1745_reset(regs);
-    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, false, out);
     /* Reset voice and master each attenuate by 14 dB. */
     g_assert_cmpint(sample(out), ==, 652);
     g_assert_cmpint(sample(out + 2), ==, 652);
     g_assert_true(ct1745_write(regs, 0x30, 0xf8));
     g_assert_true(ct1745_write(regs, 0x32, 0xf8));
-    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, false, out);
     g_assert_cmpint(sample(out), ==, 16384);
     g_assert_cmpint(sample(out + 2), ==, 652);
     g_assert_true(ct1745_write(regs, 0x41, 0xc0));
-    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, false, false, out);
     g_assert_cmpint(sample(out), ==, 32767);
     g_assert_cmpint(sample(out + 2), ==, 652);
 }
@@ -76,7 +75,7 @@ static void test_tone(void)
     /* Both neutral codes preserve the old exact PCM path. */
     ct1745_write(regs, 0x44, 0x70);
     ct1745_write(regs, 0x46, 0x70);
-    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, false, out);
     g_assert_cmpint(sample(out + 511 * 4), ==, 2048);
     g_assert_cmpint(sample(out + 511 * 4 + 2), ==, 2048);
 
@@ -84,13 +83,12 @@ static void test_tone(void)
     ct1745_write(regs, 0x46, 0xf0);
     ct1745_write(regs, 0x47, 0x00);
     tone = (CT1745ToneState) { 0 };
-    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, false, out);
     g_assert_cmpint(sample(out + 511 * 4), >, 10000);
     g_assert_cmpint(sample(out + 511 * 4 + 2), <, 420);
     g_assert_cmpint(sample(out + 511 * 4 + 2), >, 390);
-    ct1745_pcm_render(regs, &split, 44100, src, 127, true, true, false, other);
-    ct1745_pcm_render(regs, &split, 44100, src + 254, 385, true, true, false,
-                      other + 508);
+    ct1745_pcm_render(regs, &split, 44100, src, 127, true, true, false, false, other);
+    ct1745_pcm_render(regs, &split, 44100, src + 254, 385, true, true, false, false, other + 508);
     g_assert_cmpmem(out, sizeof(out), other, sizeof(other));
 
     /* Alternating samples exercise treble independently of bass. */
@@ -102,16 +100,70 @@ static void test_tone(void)
         stw_le_p(src + i * 2, i & 1 ? 2048 : (uint16_t)-2048);
     }
     tone = (CT1745ToneState) { 0 };
-    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, out);
+    ct1745_pcm_render(regs, &tone, 44100, src, 512, true, true, false, false, out);
     g_assert_cmpint(sample(out + 511 * 4), >, 8000);
     g_assert_cmpint(sample(out + 511 * 4 + 2), <, 1000);
     g_assert_cmpint(sample(out + 511 * 4 + 2), >, 0);
 
     /* A sample-rate change discards stale filter history. */
     split = (CT1745ToneState) { 0 };
-    ct1745_pcm_render(regs, &tone, 22050, src, 512, true, true, false, out);
-    ct1745_pcm_render(regs, &split, 22050, src, 512, true, true, false, other);
+    ct1745_pcm_render(regs, &tone, 22050, src, 512, true, true, false, false, out);
+    ct1745_pcm_render(regs, &split, 22050, src, 512, true, true, false, false, other);
     g_assert_cmpmem(out, sizeof(out), other, sizeof(other));
+}
+
+static void test_speaker_softclip(void)
+{
+    uint8_t regs[256] = { 0 }, src[4], out[4];
+    CT1745ToneState tone = { 0 };
+    int previous = 0;
+
+    ct1745_reset(regs);
+    memset(regs + 0x30, 0xf8, 4);
+    /* Exhaustive positive S16 ramp with opposite-polarity stereo. */
+    for (int i = 0; i <= 32767; i++) {
+        int y;
+
+        stw_le_p(src, i);
+        stw_le_p(src + 2, (uint16_t)-i);
+        ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, true,
+                          true, out);
+        y = sample(out);
+        g_assert_cmpint(y, >=, previous);
+        g_assert_cmpint(y, <=, i);
+        g_assert_cmpint(sample(out + 2), ==, -y);
+        if (i <= 24576) {
+            g_assert_cmpint(y, ==, i);
+        }
+        previous = y;
+    }
+    g_assert_cmpint(previous, ==, 30720);
+
+    /* Amplifier operates before conversion to S16, not after clipping. */
+    ct1745_write(regs, 0x41, 0x40);
+    stw_le_p(src, 18000);
+    stw_le_p(src + 2, 1234);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, true,
+                      false, out);
+    g_assert_cmpint(sample(out), ==, 32767);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, true,
+                      true, out);
+    g_assert_cmpint(sample(out), ==, 31991);
+    g_assert_cmpint(sample(out + 2), ==, 1234);
+
+    ct1745_write(regs, 0x41, 0xc0);
+    ct1745_write(regs, 0x42, 0xc0);
+    stw_le_p(src, 32767);
+    stw_le_p(src + 2, 0x8000);
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, true,
+                      true, out);
+    g_assert_cmpint(sample(out), ==, 32767);
+    g_assert_cmpint(sample(out + 2), ==, -32767);
+    memset(src, 0, sizeof(src));
+    ct1745_pcm_render(regs, &tone, 44100, src, 1, true, true, true,
+                      true, out);
+    g_assert_cmpint(sample(out), ==, 0);
+    g_assert_cmpint(sample(out + 2), ==, 0);
 }
 
 int main(int argc, char **argv)
@@ -120,5 +172,6 @@ int main(int argc, char **argv)
     g_test_add_func("/ct1745/pcm/formats", test_formats);
     g_test_add_func("/ct1745/pcm/gain", test_gain);
     g_test_add_func("/ct1745/pcm/tone", test_tone);
+    g_test_add_func("/ct1745/pcm/speaker-softclip", test_speaker_softclip);
     return g_test_run();
 }

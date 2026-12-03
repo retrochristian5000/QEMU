@@ -18,6 +18,6 @@ typedef struct CT1745ToneState {
 size_t ct1745_pcm_render(const uint8_t regs[256], CT1745ToneState *tone,
                          unsigned int rate, const uint8_t *src,
                          size_t frames, bool wide, bool is_signed,
-                         bool stereo, uint8_t *dst);
+                         bool stereo, bool speaker_softclip, uint8_t *dst);
 
 #endif

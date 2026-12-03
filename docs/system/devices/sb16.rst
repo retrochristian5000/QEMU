@@ -793,6 +793,35 @@ DMA completion. Set ``QTEST_CT1741_FIRMWARE`` to the built ROM and
 ``QTEST_CT1741_WAV=1`` with the WAV backend enabled. It uses synthetic
 samples, not an external audio file, and leaves normal builds unchanged.
 
+Speaker amplifier distortion
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Named fixed-jumper boards accept the optional host-side property
+``speaker-softclip=on`` (default off). It applies a deterministic,
+memoryless symmetric soft knee after mixer gain and tone processing,
+before final S16 conversion, to both DMA and direct DAC PCM. The default
+path retains the previous bit-exact hard clipping behavior. The generic
+SB16 does not expose this property. The setting survives hardware resets
+and introduces no guest-visible register or random noise.
+
+The illustrative transfer is linear through 75 percent of normalized
+full scale, then quadratic up to a flat rail at 125 percent input.
+The knee has continuous slope at both boundaries in the ideal curve;
+integer rounding and symmetric +/-32767 rails bound the digital result.
+This is not a calibrated THD curve: no mapping from PCM amplitude to
+watts, specific amplifier supply/load, frequency-dependent distortion,
+alias suppression, or thermal behavior is claimed. Physical line-out
+bypasses the power amplifier. The optional curve is motivated by
+STMicroelectronics TEA2025 datasheet, Doc ID 1523 Rev 4, pp. 1 and 4,
+especially figure 8 (THD versus output power):
+https://www.st.com/resource/en/datasheet/tea2025.pdf .
+The datasheet does not establish a particular CT1740 PCB's operating point.
+
+Unit tests cover the exhaustive positive S16 ramp, opposite-polarity
+symmetry, monotonicity, linear region, pre-clipping overdrive, independent
+channels, saturation and silence. The QTest checks property defaults,
+explicit enablement and retention across reset.
+
 Direct DAC output
 ~~~~~~~~~~~~~~~~~
 

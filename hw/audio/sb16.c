@@ -82,6 +82,7 @@ struct SB16State {
     bool dsp_midi_irq; /* Shares guest status bit 0 with 8-bit PCM. */
     CT1741DAC direct_dac;
     CT1745ToneState tone;
+    bool speaker_softclip;
     bool direct_active;
     IsaDma *isa_dma;
     IsaDma *isa_hdma;
@@ -1709,14 +1710,16 @@ static size_t sb16_mix_write(SB16State *s, const uint8_t *src,
     size_t bytes, accepted;
 
     bytes = ct1745_pcm_render(s->mixer_regs, &next, rate, src, frames,
-                              wide, is_signed, stereo, rendered);
+                              wide, is_signed, stereo, s->speaker_softclip,
+                              rendered);
     accepted = MIN(audio_be_write(s->audio_be, s->voice, rendered, bytes),
                    bytes) / 4;
     if (accepted == frames) {
         s->tone = next;
     } else if (accepted) {
         ct1745_pcm_render(s->mixer_regs, &s->tone, rate, src, accepted,
-                          wide, is_signed, stereo, rendered);
+                          wide, is_signed, stereo, s->speaker_softclip,
+                          rendered);
     }
     return accepted;
 }
@@ -2317,6 +2320,7 @@ static const Property sb16_legacy_midi_properties[] = {
     DEFINE_PROP_STRING("waveblaster-soundfont", SB16State, waveblaster_soundfont),
     DEFINE_PROP_STRING("dsp-firmware", SB16State, dsp_firmware),
     DEFINE_PROP_STRING("dsp-cpu", SB16State, dsp_cpu),
+    DEFINE_PROP_BOOL("speaker-softclip", SB16State, speaker_softclip, false),
 };
 
 void sb16_legacy_add_midi_properties(DeviceClass *dc)

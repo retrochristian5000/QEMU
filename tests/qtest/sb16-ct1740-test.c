@@ -1072,6 +1072,22 @@ static void test_ct1740_output_specs(QTestState *s)
     }
 }
 
+static void test_ct1740_speaker_softclip(void)
+{
+    for (unsigned int enabled = 0; enabled < 2; enabled++) {
+        QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                                   "-device sb16,id=card,audiodev=snd%s",
+                                   enabled ? ",speaker-softclip=on" : "");
+
+        g_assert_cmpint(qtest_qom_get_bool(s, "/machine/peripheral/card",
+                                         "speaker-softclip"), ==, enabled);
+        qtest_system_reset(s);
+        g_assert_cmpint(qtest_qom_get_bool(s, "/machine/peripheral/card",
+                                         "speaker-softclip"), ==, enabled);
+        qtest_quit(s);
+    }
+}
+
 static void test_ct1740_alias(void)
 {
     static const char *const names[] = { "sb16", "sb16-ct1740" };
@@ -1143,6 +1159,7 @@ int main(int argc, char **argv)
         qtest_add_data_func("/ct1740/machine-reset", "sb16-ct1740",
                             test_sb16_machine_reset);
         qtest_add_func("/ct1740/alias", test_ct1740_alias);
+        qtest_add_func("/ct1740/speaker-softclip", test_ct1740_speaker_softclip);
         qtest_add_data_func("/ct1740/firmware/8052", "intel-8052",
                             test_ct1740_firmware);
         qtest_add_data_func("/ct1740/firmware/80c52", "intel-80c52",
