@@ -558,6 +558,68 @@ static void test_acpi_root_uid_distinct(void)
     qtest_quit(s);
 }
 
+typedef struct BoardPortCase {
+    const char *options;
+    bool present;
+    bool reserved;
+} BoardPortCase;
+
+static const BoardPortCase board_port_cases[] = {
+    { "pc,acpi=on,vmport=off", true, true },
+    { "pc,acpi=on,vmport=off,i8042=off", false, false },
+    { "pc,acpi=on,vmport=off -global port92.acpi-reserve=off", true, false },
+};
+
+static void test_board_port92(gconstpointer opaque)
+{
+    const BoardPortCase *test = opaque;
+    QTestState *s = qtest_initf("-M %s -nodefaults", test->options);
+    QFWCFG *fw_cfg = pc_fw_cfg_init(s);
+    uint8_t first;
+    size_t len = qfw_cfg_get_file(fw_cfg, "etc/acpi/tables", &first, 1);
+    g_autofree uint8_t *tables = NULL;
+    static const uint8_t identity[] = {
+        'S', 'C', 'T', 'A', 0x08, '_', 'H', 'I', 'D', 0x0c,
+        0x41, 0xd0, 0x0c, 0x02,
+        0x08, '_', 'U', 'I', 'D', 0x0a, 0x92,
+        0x08, '_', 'C', 'R', 'S',
+    };
+    static const uint8_t resource[] = {
+        0x47, 0x01, 0x92, 0x00, 0x92, 0x00, 0x01, 0x01, 0x79, 0x00,
+    };
+    unsigned matches = 0;
+    size_t end;
+
+    g_assert_cmpuint(len, >=, 64 + 36);
+    g_assert_cmpuint(len, <=, 16 * MiB);
+    tables = g_malloc(len);
+    g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/acpi/tables",
+                                      tables, len), ==, len);
+    g_assert_cmpmem(tables + 64, 4, "DSDT", 4);
+    end = 64 + (size_t)ldl_le_p(tables + 68);
+    g_assert_cmpuint(end, >=, 64 + 36);
+    g_assert_cmpuint(end, <=, len);
+    for (size_t i = 64 + 36; i + sizeof(identity) <= end; i++) {
+        if (!memcmp(tables + i, identity, sizeof(identity))) {
+            /* BufferOp, one-byte PkgLength, BytePrefix, size, descriptors. */
+            size_t pos = i + sizeof(identity);
+            g_assert_cmpuint(end - pos, >=, 4 + sizeof(resource));
+            g_assert_cmphex(tables[pos], ==, 0x11);
+            g_assert_cmphex(tables[pos + 2], ==, 0x0a);
+            g_assert_cmphex(tables[pos + 3], ==, sizeof(resource));
+            g_assert_cmpmem(tables + pos + 4, sizeof(resource),
+                            resource, sizeof(resource));
+            matches++;
+        }
+    }
+    g_assert_cmpuint(matches, ==, test->reserved ? 1 : 0);
+    /* Avoid bit 0 (reset); compare actual I/O decode with AML presence. */
+    qtest_outb(s, 0x92, 2);
+    g_assert_cmphex(qtest_inb(s, 0x92), ==, test->present ? 2 : 0xff);
+    pc_fw_cfg_uninit(fw_cfg);
+    qtest_quit(s);
+}
+
 typedef struct SerialCidCase {
     const char *machine;
     const char *device;
@@ -834,6 +896,14 @@ int main(int argc, char **argv)
         }
     }
     qtest_add_func("fw_cfg/signature", test_fw_cfg_signature);
+    if (qtest_has_machine("pc") && qtest_has_device("PIIX4_PM")) {
+        for (size_t i = 0; i < G_N_ELEMENTS(board_port_cases); i++) {
+            g_autofree char *name =
+                g_strdup_printf("fw_cfg/board-port92/case-%zu", i);
+
+            qtest_add_data_func(name, &board_port_cases[i], test_board_port92);
+        }
+    }
     if (qtest_has_machine("pc") && qtest_has_device("i8042")) {
         for (size_t j = 0; j < G_N_ELEMENTS(mouse_profiles); j++) {
             g_autofree char *name = g_strdup_printf("fw_cfg/ps2-mouse/%s",

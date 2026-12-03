@@ -10,6 +10,8 @@
 #include "system/runstate.h"
 #include "migration/vmstate.h"
 #include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/acpi/acpi_aml_interface.h"
 #include "hw/isa/isa.h"
 #include "hw/i386/pc.h"
 #include "trace.h"
@@ -22,6 +24,7 @@ struct Port92State {
 
     MemoryRegion io;
     uint8_t outport;
+    bool acpi_reserve;
     qemu_irq a20_out;
 };
 
@@ -102,10 +105,35 @@ static void port92_realizefn(DeviceState *dev, Error **errp)
     isa_register_ioport(isadev, &s->io, 0x92);
 }
 
+/* Reserve only the realized motherboard register, not the ISA bus. */
+static void port92_build_aml(AcpiDevAmlIf *adev, Aml *scope)
+{
+    Port92State *s = PORT92(adev);
+    Aml *dev, *crs;
+
+    if (!s->acpi_reserve) {
+        return;
+    }
+    dev = aml_device("SCTA");
+    aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0C02")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0x92)));
+    crs = aml_resource_template();
+    aml_append(crs, aml_io(AML_DECODE16, 0x92, 0x92, 1, 1));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+    aml_append(scope, dev);
+}
+
+static const Property port92_properties[] = {
+    DEFINE_PROP_BOOL("acpi-reserve", Port92State, acpi_reserve, false),
+};
+
 static void port92_class_initfn(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    AcpiDevAmlIfClass *adevc = ACPI_DEV_AML_IF_CLASS(klass);
 
+    adevc->build_dev_aml = port92_build_aml;
+    device_class_set_props(dc, port92_properties);
     dc->realize = port92_realizefn;
     device_class_set_legacy_reset(dc, port92_reset);
     dc->vmsd = &vmstate_port92_isa;
@@ -123,6 +151,10 @@ static const TypeInfo port92_info = {
     .instance_size = sizeof(Port92State),
     .instance_init = port92_initfn,
     .class_init    = port92_class_initfn,
+    .interfaces = (const InterfaceInfo[]) {
+        { TYPE_ACPI_DEV_AML_IF },
+        { },
+    },
 };
 
 static void port92_register_types(void)

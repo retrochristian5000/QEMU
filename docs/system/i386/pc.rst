@@ -1482,3 +1482,31 @@ Windows 98 APM behavior require separate validation.
 
 References: Motorola MC146818A technical data, RESET input; IBM
 PC AT Technical Reference (March 1984), shutdown status byte.
+
+
+System board resources
+----------------------
+
+Windows 98 may label PNP0C01 as System board or System board extension,
+and PNP0C02 as Motherboard resources. These are resource descriptions,
+not additional physical boards. The i440FX/PIIX PC has a PCI host
+bridge and ISA bridge; expansion devices retain their own identities.
+Do not assign legacy VGA ranges or PCI BARs to a fictitious system
+board. Check the actual hardware ID and resource list in the guest.
+
+The hardware-oriented ``pc`` machine now reserves System Control Port A
+(92h, one I/O byte) with a PNP0C02 ACPI node named SCTA. The port
+controls fast A20 and reset. Only the realized port92 device emits
+the resource, so disabling the default i8042 also omits it under the
+current board wiring. Compatibility profiles retain the old AML;
+``-global port92.acpi-reserve=off`` disables only the reservation,
+not the hardware. No new PNP0C01 device is synthesized.
+
+The fw_cfg board-port92 tests compare the AML resource descriptor with
+actual I/O decode, including the disabled and compatibility cases.
+This does not change non-ACPI PnP BIOS enumeration.
+
+References:
+
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/250534
+* https://kernel.org/doc/html/v6.5/PCI/acpi-info.html
