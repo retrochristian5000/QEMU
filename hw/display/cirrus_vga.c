@@ -755,25 +755,43 @@ static void cirrus_invalidate_region(CirrusVGAState * s, int off_begin,
 static int cirrus_bitblt_common_patterncopy(CirrusVGAState *s)
 {
     uint32_t patternsize;
+    uint32_t srcaddr = 0;
     bool videosrc = !s->cirrus_srccounter;
 
     if (videosrc) {
-        switch (s->vga.get_bpp(&s->vga)) {
-        case 8:
-            patternsize = 64;
-            break;
-        case 15:
-        case 16:
-            patternsize = 128;
-            break;
-        case 24:
-        case 32:
-        default:
-            patternsize = 256;
-            break;
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            /*
+             * CL-GD5446 TRM (Nov 1996), section 9.4.8, table 9-14:
+             * monochrome patterns occupy 8 bytes; packed 24-bit rows
+             * have 8 bytes of padding. GR2C[2:0] selects the first row.
+             * Align the VRAM base, not the latched row selector.
+             */
+            if (s->cirrus_blt_mode & CIRRUS_BLTMODE_COLOREXPAND) {
+                patternsize = 8;
+            } else {
+                patternsize = 64 * (s->cirrus_blt_pixelwidth == 3 ?
+                                    4 : s->cirrus_blt_pixelwidth);
+            }
+            srcaddr = s->cirrus_blt_srcaddr & ~(patternsize - 1);
+        } else {
+            switch (s->vga.get_bpp(&s->vga)) {
+            case 8:
+                patternsize = 64;
+                break;
+            case 15:
+            case 16:
+                patternsize = 128;
+                break;
+            case 24:
+            case 32:
+            default:
+                patternsize = 256;
+                break;
+            }
+            s->cirrus_blt_srcaddr &= ~(patternsize - 1);
+            srcaddr = s->cirrus_blt_srcaddr;
         }
-        s->cirrus_blt_srcaddr &= ~(patternsize - 1);
-        if (s->cirrus_blt_srcaddr + patternsize > s->vga.vram_size) {
+        if (srcaddr + patternsize > s->vga.vram_size) {
             return 0;
         }
     }
@@ -783,7 +801,7 @@ static int cirrus_bitblt_common_patterncopy(CirrusVGAState *s)
     }
 
     (*s->cirrus_rop) (s, s->cirrus_blt_dstaddr,
-                      videosrc ? s->cirrus_blt_srcaddr : 0,
+                      srcaddr,
                       s->cirrus_blt_dstpitch, 0,
                       s->cirrus_blt_width, s->cirrus_blt_height);
     cirrus_invalidate_region(s, s->cirrus_blt_dstaddr,
