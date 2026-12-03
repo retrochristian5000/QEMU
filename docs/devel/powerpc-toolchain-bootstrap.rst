@@ -7,9 +7,10 @@ freestanding C compiler without target operating-system headers or runtime
 libraries. The Clang lane uses LLVM tools throughout and does not bootstrap
 GNU binutils.
 
-The default implementation is the LLVM-only Clang lane. The optional GNU
-compatibility implementation is ``scripts/bootstrap-powerpc-toolchain.sh`` and
-is selected explicitly with ``POWERPC_TOOLCHAIN_COMPILER=gcc``.
+The default implementation is the GNU lane, using
+``scripts/bootstrap-powerpc-toolchain.sh`` with Binutils before GCC.
+The optional LLVM-only lane is selected explicitly with
+``POWERPC_TOOLCHAIN_COMPILER=clang``.
 
 Machine identities
 ------------------
@@ -125,9 +126,9 @@ linker.
 LLVM-only Clang toolchain
 -------------------------
 
-This lane is the default on every host. Its implementation and firmware
-contract are host-independent. Set ``POWERPC_TOOLCHAIN_COMPILER=gcc`` only when
-the separate GNU compatibility lane is intentionally required.
+This lane is opt-in on every host. Its implementation and firmware
+contract are host-independent. Set ``POWERPC_TOOLCHAIN_COMPILER=clang``
+to select it instead of the default GNU lane.
 
 The WHP LLVM fork is pinned by the QEMU git submodule at
 ``toolchains/llvm-project``. The gitlink is the revision authority; derived
@@ -140,7 +141,7 @@ Shared native LLVM (no second LLVM build)
 
 When ``BOOTSTRAP_NATIVE_LLVM=1`` has completed, ``build.sh`` exports
 ``WHP_SHARED_LLVM_DIR`` for the firmware build. The native LLVM distribution
-already contains ``AArch64;X86;PowerPC`` targets and ELF LLD. The default
+already contains ``AArch64;X86;PowerPC`` targets and ELF LLD. The optional
 PowerPC Clang bootstrap therefore **reuses the same installed executables**
 through an absolute ``powerpc-elf/llvm`` symlink. Only the target-specific
 ``powerpc-elf-*`` compatibility interfaces and their smoke checks are run.

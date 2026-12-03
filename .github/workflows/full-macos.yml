@@ -177,7 +177,7 @@ jobs:
       BUILD_DIR: ${{ github.workspace }}/build-macos-openbios
       BUILD_OPENBIOS: '1'
       BOOTSTRAP_POWERPC_TOOLCHAIN: '1'
-      POWERPC_TOOLCHAIN_COMPILER: clang
+      POWERPC_TOOLCHAIN_COMPILER: gcc
       OPENBIOS_FIRMWARE_VALIDATION: strict
       QEMU_HOST_LTO: '0'
       BUILD_QEMU_SYSTEM_I386: '0'
@@ -239,13 +239,13 @@ jobs:
           git ls-tree HEAD -- toolchains/llvm-project |
             grep -Eq '^160000 commit [0-9a-f]{40}[[:space:]]+toolchains/llvm-project$'
 
-          grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+          grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/build-openbios.sh
-          grep -Fq 'powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+          grep -Fq 'powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/whp-build/prepare-sources.bash
-          grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+          grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/whp-build/configure-openbios.bash
-          grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+          grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/meson-build-openbios.sh
 
           grep -Fq "printf 'POWERPC_LLVM_SUBMODULE_PATH=%q" \
@@ -280,7 +280,11 @@ jobs:
           set -euo pipefail
           source "$BUILD_DIR/.whp-openbios-meson.env"
           firmware="$BUILD_DIR/pc-bios/openbios-ppc"
-          readelf="$POWERPC_TOOLCHAIN_DIR/llvm/bin/llvm-readelf"
+          if [[ "$POWERPC_TOOLCHAIN_COMPILER" == gcc ]]; then
+            readelf="$POWERPC_TOOLCHAIN_DIR/bin/powerpc-elf-readelf"
+          else
+            readelf="$POWERPC_TOOLCHAIN_DIR/llvm/bin/llvm-readelf"
+          fi
           test -s "$firmware"
           test -x "$readelf"
           "$readelf" -hW "$firmware" | grep -Eq 'Class:[[:space:]]+ELF32'

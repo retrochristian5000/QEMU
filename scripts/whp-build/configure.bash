@@ -841,7 +841,7 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "$OPENBIOS_CROSS_COMPILE"
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%s\n' "$BOOTSTRAP_POWERPC_TOOLCHAIN"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' \
-        "${POWERPC_TOOLCHAIN_COMPILER:-clang}"
+        "${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' \
         "${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
     printf 'POWERPC_TOOLCHAIN_DIR=%s\n' "$POWERPC_TOOLCHAIN_DIR"

@@ -121,13 +121,13 @@ endianness, image-size, and PROM-range checks remain mandatory in every mode.
 Source modes
 ------------
 
-The default build uses the LLVM submodule for the complete firmware toolchain::
+The default build uses the GNU release bootstrap (Binutils, then GCC)::
 
   ./build.sh
 
-The GNU release lane is an explicit compatibility option::
+The LLVM-only lane remains available explicitly::
 
-  POWERPC_TOOLCHAIN_COMPILER=gcc \
+  POWERPC_TOOLCHAIN_COMPILER=clang \
   ./build.sh
 
 To build binutils and GCC from their official Git repositories instead::
@@ -160,10 +160,13 @@ bootstrap still validates canonical build, host, and target triplets, host-tool
 versus target-tool routing, the installed sysroot, PowerPC ELF class, and
 big-endian output.
 
-``POWERPC_TOOLCHAIN_SOURCE_MODE`` does not select sources for the default Clang
+``POWERPC_TOOLCHAIN_SOURCE_MODE`` does not select sources for the optional Clang
 lane. The complete compiler and binary-tool stack comes from the LLVM submodule
 pinned by QEMU. GNU source settings are written to the generated OpenBIOS
-configuration only when ``POWERPC_TOOLCHAIN_COMPILER=gcc`` is explicit.
+configuration when the GNU lane is selected (the default). The Meson edge passes the
+selected lane into the standalone driver, and its cache tracks GNU bootstrap
+script revisions. The standalone configuration stamp also tracks compiler
+and linker versions to avoid reusing objects from a different toolchain.
 
 Direct target
 -------------

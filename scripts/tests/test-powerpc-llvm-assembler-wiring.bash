@@ -108,11 +108,11 @@ grep -Fq '<object source="crtsavres.S" condition="PPC"/>' "$openbios_libgcc_buil
 
 grep -Fq 'powerpc_tools=(gcc ar ld nm strip ranlib)' "$build_openbios"
 grep -Fq 'for tool in gcc ar ld nm strip ranlib; do' "$meson_openbios"
-grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
     "$build_openbios"
-grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
     "$meson_openbios"
-grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-clang}"' \
+grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
     "$configure_openbios"
 grep -Fq 'bootstrap-powerpc-clang.sh' "$build_openbios"
 if grep -Fq 'powerpc_tools=(gcc as ar ld nm strip ranlib)' "$build_openbios" ||

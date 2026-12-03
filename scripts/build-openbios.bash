@@ -21,7 +21,7 @@ POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$OPENBIOS_TOOLS_DIR/powerpc-elf}
 POWERPC_TOOLCHAIN_WORK_DIR="${POWERPC_TOOLCHAIN_WORK_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-work/powerpc-elf}"
 POWERPC_TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-downloads}"
 POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"
-POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-clang}"
+POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
 POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
 POWERPC_LLVM_SUBMODULE_PATH="${POWERPC_LLVM_SUBMODULE_PATH:-}"
 if [[ -z "$POWERPC_LLVM_SUBMODULE_PATH" ]]; then
@@ -179,8 +179,8 @@ fi
 printf 'OpenBIOS toke: %s\n' "$OPENBIOS_TOKE"
 
 # readelf is intentionally separate from the cross-prefix requirement. The
-# default Clang lane uses LLVM's ELF reader; an explicitly selected GCC
-# toolchain may provide a prefixed reader instead.
+# GNU lane uses the target-prefixed ELF reader; the optional Clang
+# lane can use its pinned LLVM reader.
 powerpc_tools=(gcc ar ld nm strip ranlib)
 
 prefix_is_usable()
@@ -261,7 +261,9 @@ printf 'OpenBIOS PowerPC toolchain: %s\n' "$OPENBIOS_CROSS_COMPILE"
 
 if [[ -z "$OPENBIOS_READELF" ]]; then
     llvm_readelf="$POWERPC_TOOLCHAIN_DIR/llvm/bin/llvm-readelf"
-    if [[ -x "$llvm_readelf" ]]; then
+    if command -v "${OPENBIOS_CROSS_COMPILE}readelf" >/dev/null 2>&1; then
+        OPENBIOS_READELF="${OPENBIOS_CROSS_COMPILE}readelf"
+    elif [[ "$POWERPC_TOOLCHAIN_COMPILER" == clang && -x "$llvm_readelf" ]]; then
         OPENBIOS_READELF="$llvm_readelf"
     else
         OPENBIOS_READELF="${OPENBIOS_CROSS_COMPILE}readelf"
@@ -310,6 +312,9 @@ config_candidate="${OPENBIOS_BUILD_DIR}.config.new.$$"
     printf 'OPENBIOS_SOURCE_DIR=%s\n' "$OPENBIOS_DIR"
     printf 'OPENBIOS_BUILD_DIR=%s\n' "$OPENBIOS_BUILD_DIR"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "$OPENBIOS_CROSS_COMPILE"
+    printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$POWERPC_TOOLCHAIN_COMPILER"
+    printf 'OPENBIOS_TARGET_CC_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}gcc" --version)"
+    printf 'OPENBIOS_TARGET_LD_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}ld" --version)"
     printf 'OPENBIOS_READELF=%s\n' "$readelf_cmd"
     printf 'OPENBIOS_HOSTCC=%s\n' "$OPENBIOS_HOSTCC"
     printf 'OPENBIOS_HOSTCXX=%s\n' "$OPENBIOS_HOSTCXX"

@@ -16,7 +16,7 @@ whp_prepare_sources()
     local seabios_mode="${BUILD_SEABIOS:-auto}"
     local i386_bootstrap_mode="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
     local win9x_bootstrap_mode="${BOOTSTRAP_WIN9X_TOOLCHAIN:-0}"
-    local powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-clang}"
+    local powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
     local llvm_submodule_path="${POWERPC_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
     local i386_llvm_submodule_path="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
     local openbios_auto=0

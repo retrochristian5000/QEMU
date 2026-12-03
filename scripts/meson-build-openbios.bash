@@ -8,7 +8,7 @@ source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
 CONFIG_FILE="${1:-}"
 OUTPUT="${2:-}"
-OPENBIOS_ENVIRONMENT_POLICY=8.2
+OPENBIOS_ENVIRONMENT_POLICY=8.3
 
 if [[ -z "$CONFIG_FILE" || -z "$OUTPUT" ]]; then
     printf 'usage: %s CONFIG_FILE OUTPUT\n' "$0" >&2
@@ -131,7 +131,7 @@ openbios_clean_env=(
 )
 
 source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
-compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-clang}"
+compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
 case "$compiler_mode" in
     clang)
         # The pinned LLVM submodule owns the complete Clang toolchain. Source
@@ -274,6 +274,13 @@ openbios_cache_signature="$({
             printf 'POWERPC_SCRIPT=%s:%s\n' "$script" \
                 "$(whp_openbios_file_signature "$SCRIPT_DIR/$script")"
         done
+    else
+        for script in bootstrap-powerpc-toolchain.bash \
+                      bootstrap-powerpc-toolchain-host.bash \
+                      bootstrap-powerpc-toolchain-git.bash; do
+            printf 'POWERPC_SCRIPT=%s:%s\n' "$script" \
+                "$(whp_openbios_file_signature "$SCRIPT_DIR/$script")"
+        done
     fi
 } | cksum | awk '{print $1 ":" $2}')"
 openbios_cache_force="$effective_force_reconfigure"
@@ -349,6 +356,7 @@ done
     FCODE_UTILS_REV="$FCODE_UTILS_REV" \
     FCODE_UTILS_DIR="$FCODE_UTILS_DIR" \
     OPENBIOS_CROSS_COMPILE="$cross_prefix" \
+    POWERPC_TOOLCHAIN_COMPILER="$compiler_mode" \
     OPENBIOS_FORCE_RECONFIGURE="$effective_force_reconfigure" \
     BOOTSTRAP_POWERPC_TOOLCHAIN=0 \
     POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \

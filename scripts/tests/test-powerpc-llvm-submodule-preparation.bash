@@ -55,12 +55,12 @@ MAKE_CMD=make
 JOBS=1
 WHP_BUILD_BASH="$bash_shim"
 
-run_default_clang_case()
+run_explicit_clang_case()
 {
     : > "$git_log"
     : > "$bash_log"
     HOST_OS=Linux
-    unset POWERPC_TOOLCHAIN_COMPILER
+    POWERPC_TOOLCHAIN_COMPILER=clang
 
     whp_prepare_sources
 
@@ -71,12 +71,12 @@ run_default_clang_case()
     grep -Fq 'compiler=clang ' "$bash_log"
 }
 
-run_explicit_gcc_case()
+run_default_gcc_case()
 {
     : > "$git_log"
     : > "$bash_log"
     HOST_OS=Darwin
-    POWERPC_TOOLCHAIN_COMPILER=gcc
+    unset POWERPC_TOOLCHAIN_COMPILER
 
     whp_prepare_sources
 
@@ -89,8 +89,8 @@ run_explicit_gcc_case()
     grep -Fq 'compiler=gcc ' "$bash_log"
 }
 
-run_default_clang_case
-run_explicit_gcc_case
+run_explicit_clang_case
+run_default_gcc_case
 
 clang_config_dir="$tmpdir/clang-config"
 BUILD_DIR="$clang_config_dir" POWERPC_TOOLCHAIN_COMPILER=clang \
@@ -104,7 +104,7 @@ if grep -Eq '^POWERPC_(BINUTILS|GCC|TOOLCHAIN_GIT_)' "$clang_config"; then
 fi
 
 gcc_config_dir="$tmpdir/gcc-config"
-BUILD_DIR="$gcc_config_dir" POWERPC_TOOLCHAIN_COMPILER=gcc \
+env -u POWERPC_TOOLCHAIN_COMPILER BUILD_DIR="$gcc_config_dir" \
     "$REAL_BASH" "$CONFIGURE_OPENBIOS"
 gcc_config="$gcc_config_dir/.whp-openbios-meson.env"
 grep -Fxq 'POWERPC_TOOLCHAIN_COMPILER=gcc' "$gcc_config"
