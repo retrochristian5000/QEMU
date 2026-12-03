@@ -703,7 +703,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { "gd5446-pci", "pci-legacy-decode", "on" },
 };
 
-static void pc_hardware_machine_options(MachineClass *m)
+static void pc_i440fx_desktop_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
 
@@ -728,18 +728,35 @@ static void pc_hardware_machine_options(MachineClass *m)
     object_class_property_set_description(oc, "ide-cd-model",
         "Legacy IDE optical profile (toshiba-xm-6202b, ide-cd, "
         "oti-910, oti-011)");
-    m->desc = "PC (i440FX + PIIX, named hardware defaults)";
+    m->desc = "Intel 440FX PC (PIIX3 default, optional PIIX4 PM extension)";
+}
+
+static void pc_i440fx_desktop_machine_options(MachineClass *m)
+{
+    pc_i440fx_desktop_options(m);
     /*
-     * Keep pc a CLI alias, not another machine type. A future default
-     * transition must move both alias and is_default to the validated
-     * chipset profile, leaving pc-hardware available by canonical name.
+     * Keep pc a CLI alias. Move both alias and is_default together
+     * when the validated default chipset changes.
      */
     m->alias = "pc";
     m->is_default = true;
 }
 
+DEFINE_PC_MACHINE(i440fx_desktop, "pc-i440fx", pc_i440fx_init,
+                  pc_i440fx_desktop_machine_options);
+
+/* Retain the old machine type for existing launch configurations. */
+static void pc_hardware_compat_machine_options(MachineClass *m)
+{
+    pc_i440fx_desktop_options(m);
+    m->desc = "Intel 440FX PC (legacy pc-hardware name)";
+    m->deprecation_reason = "Use pc-i440fx for the Intel 440FX profile";
+    m->alias = NULL;
+    m->is_default = false;
+}
+
 DEFINE_PC_MACHINE(hardware, "pc-hardware", pc_i440fx_init,
-                  pc_hardware_machine_options);
+                  pc_hardware_compat_machine_options);
 
 static void pc_laptop_machine_options(MachineClass *m)
 {

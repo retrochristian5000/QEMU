@@ -4,9 +4,10 @@ i440FX PC (``pc``, ``generic-pc``)
 PC machine profiles
 ~~~~~~~~~~~~~~~~~~~
 
-The fork provides three unversioned i440FX/PIIX machine profiles:
+The fork provides three primary unversioned i440FX/PIIX machine profiles
+and a deprecated compatibility name:
 
-* ``pc`` (canonical type ``pc-hardware``): the default PC, preferring the
+* ``pc-i440fx`` (alias ``pc``): the Intel 440FX desktop profile, preferring the
   named motherboard controller implementations where userspace emulation
   is available. Automatic COM ports use the NS16550A profile, and the
   PS/2 mouse uses the IntelliMouse wheel protocol profile. The synthetic
@@ -17,8 +18,10 @@ The fork provides three unversioned i440FX/PIIX machine profiles:
   laptop SMBIOS enclosure identity and optional floppy/HPET defaults.
 * ``generic-pc`` (canonical type ``pc-generic``): the compatible controller
   configuration, using the previous default device selections.
+* ``pc-hardware``: deprecated name for the same Intel 440FX desktop
+  configuration, retained as a non-default machine type for existing launches.
 
-All three profiles share the same motherboard initialization, PCI and ISA
+The three primary profiles share the same motherboard initialization, PCI and ISA
 topology, firmware defaults, and configurable CPU, memory and expansion
 devices. None represents a specific retail motherboard. The generic machine
 still requires the i440FX/PIIX host and southbridge topology. The named
@@ -39,14 +42,18 @@ Machine alias policy
 Like the ``sb16`` device alias, ``pc`` is a short name for one
 canonical hardware profile, not a separately instantiated generic
 machine. QMP ``query-machines`` reports its alias and default status.
-Currently ``-M pc`` and ``-M pc-hardware`` select the same machine.
+Currently ``-M pc`` and ``-M pc-i440fx`` select the same machine class.
+The previous ``-M pc-hardware`` spelling remains accepted by a deprecated
+compatibility class sharing the same initialization and defaults. It is
+not a second alias. Migration and saved-state interchange between
+machine type names have not been validated.
 Use the canonical name in persistent VM configurations and chipset-
 specific tests so they do not follow future alias changes.
 
 The intended next default is a validated Intel 440BX/PIIX4E profile.
 Do not redirect the alias until its firmware, chipset identity and
 boot/reset paths are validated. The existing experimental
-``pc-i440bx`` remains opt-in, and ``pc-hardware`` remains available.
+``pc-i440bx`` remains opt-in, and ``pc-i440fx`` remains available.
 When moving the alias, move the default-machine flag together with
 it and update the alias regression. Keep user device overrides
 independent of this selection.
@@ -1203,7 +1210,8 @@ A 128 KiB chip requires a BIOS image of at most 128 KiB.
 PC IDE drive profiles
 ---------------------
 
-On the hardware-oriented ``pc`` (also ``pc-hardware``) machine, automatic
+On the Intel 440FX desktop (``pc-i440fx``, currently aliased as ``pc``)
+machine, automatic
 IDE hard disk attachment through ``-hda``, ``-hdb`` or ``-drive if=ide``
 uses ``ide-hd-model=auto``. This chooses an existing historical ATA profile
 only for an exact native capacity match:

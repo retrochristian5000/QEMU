@@ -20,7 +20,7 @@ static void config_write(QTestState *s, unsigned offset, uint32_t value)
 
 static void test_piix3_header(void)
 {
-    QTestState *s = qtest_init("-M pc-hardware,x-south-bridge=piix3 -nodefaults");
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3 -nodefaults");
 
     g_assert_cmphex(config_read(s, 0), ==, 0x70008086);
     g_assert_cmphex(config_read(s, 8) >> 8, ==, 0x060100);
@@ -61,7 +61,7 @@ static uint32_t chipset_id(QTestState *s, unsigned devfn)
 static void test_440fx_pairing(gconstpointer opaque)
 {
     bool acpi = GPOINTER_TO_INT(opaque);
-    QTestState *s = qtest_initf("-M pc-hardware,x-south-bridge=piix3,usb=on,acpi=%s "
+    QTestState *s = qtest_initf("-M pc-i440fx,x-south-bridge=piix3,usb=on,acpi=%s "
                                "-nodefaults", acpi ? "on" : "off");
 
     /* Intel 440FX PMC; the companion DBX has no separate PCI function. */
@@ -92,6 +92,7 @@ static void test_pc_alias(void)
     QList *machines = qdict_get_qlist(reply, "return");
     unsigned aliases = 0;
     unsigned defaults = 0;
+    unsigned legacy = 0;
 
     for (const QListEntry *e = qlist_first(machines); e; e = qlist_next(e)) {
         QDict *info = qobject_to(QDict, qlist_entry_obj(e));
@@ -102,19 +103,39 @@ static void test_pc_alias(void)
 
         /* pc must resolve to a concrete machine, not duplicate its type. */
         g_assert_cmpstr(name, !=, "pc");
+        if (!strcmp(name, "pc-hardware")) {
+            legacy++;
+            g_assert_false(is_default);
+            g_assert_null(alias);
+            g_assert_true(qdict_get_bool(info, "deprecated"));
+        }
         if (alias && !strcmp(alias, "pc")) {
             aliases++;
             g_assert_true(is_default);
-            g_assert_cmpstr(name, ==, "pc-hardware");
+            g_assert_cmpstr(name, ==, "pc-i440fx");
         }
         if (is_default) {
             defaults++;
-            g_assert_cmpstr(name, ==, "pc-hardware");
+            g_assert_cmpstr(name, ==, "pc-i440fx");
         }
     }
     g_assert_cmpuint(aliases, ==, 1);
     g_assert_cmpuint(defaults, ==, 1);
+    g_assert_cmpuint(legacy, ==, 1);
     qobject_unref(reply);
+    qtest_quit(s);
+}
+
+static void test_fx_machine_name(gconstpointer opaque)
+{
+    const char *name = opaque;
+    QTestState *s = qtest_initf("-M %s,x-south-bridge=piix3,acpi=off "
+                               "-nodefaults", name);
+
+    g_assert_cmphex(chipset_id(s, 0), ==, 0x12378086);
+    g_assert_cmphex(chipset_id(s, 8), ==, 0x70008086);
+    g_assert_cmphex(chipset_id(s, 9), ==, 0x70108086);
+    g_assert_cmphex(chipset_id(s, 11), ==, UINT32_MAX);
     qtest_quit(s);
 }
 
@@ -122,6 +143,12 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/piix/config/pc-alias", test_pc_alias);
+    qtest_add_data_func("/piix/config/machine-name/alias", "pc",
+                        test_fx_machine_name);
+    qtest_add_data_func("/piix/config/machine-name/canonical", "pc-i440fx",
+                        test_fx_machine_name);
+    qtest_add_data_func("/piix/config/machine-name/legacy", "pc-hardware",
+                        test_fx_machine_name);
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
     qtest_add_data_func("/piix/config/440fx-native", GINT_TO_POINTER(0),
                         test_440fx_pairing);

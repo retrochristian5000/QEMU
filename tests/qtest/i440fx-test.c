@@ -2571,6 +2571,7 @@ static void test_i440fx_machine_names(void)
     };
 
     g_assert_true(qtest_has_machine("pc"));
+    g_assert_true(qtest_has_machine("pc-i440fx"));
     g_assert_true(qtest_has_machine("pc-hardware"));
     g_assert_true(qtest_has_machine("generic-pc"));
     g_assert_true(qtest_has_machine("pc-generic"));
