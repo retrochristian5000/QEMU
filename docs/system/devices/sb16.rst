@@ -719,13 +719,29 @@ writes; DMA reports only the accepted guest bytes. The generic board
 keeps its existing format and migration behavior. Both the firmware and
 named compatibility command paths use this hardware mixer.
 
-This is a digital approximation, not a circuit simulation: tone controls,
+Registers 44h through 47h now control independent treble and bass shelves
+for both PCM channels, including direct DAC output. Codes 7 and 8 are
+both unity; other codes use the documented 2 dB steps from -14 to +14 dB.
+The signal follows the logical master/voice attenuation, treble, bass
+and output gain order. The first-order fixed-point shelf approximation
+uses nominal 3 kHz and 200 Hz corners, chosen for emulation rather than
+measured on CT1745 hardware. Neutral output retains the prior exact
+PCM conversion. Filter history persists across accepted chunks and is
+cleared on mixer/DSP reset, new streams or a sample-rate change.
+Speculative rendering commits history only for accepted whole frames;
+a short backend write replays the accepted prefix to update history.
+
+This is a digital approximation, not a circuit simulation: dynamic
 analog filtering, non-PCM sources, DAC reconstruction and incomplete
 stereo frames at a DMA boundary are not covered by this change. The
 existing aligned DMA transfers remain the supported playback contract.
 See Creative Sound Blaster Series Hardware Programming Guide, chapters
 4 and 6. The standalone CT1745 PCM tests cover format conversion, mono
-routing, asymmetric levels, reset attenuation and saturation.
+routing, asymmetric levels, reset attenuation, saturation, neutral tone,
+independent shelves, chunk equivalence and sample-rate changes.
+Reference: Creative Sound Blaster Series Hardware Programming Guide,
+chapter 4, figure 4-4 and register descriptions (pp. 4-14, 4-17):
+https://www.scs.stanford.edu/05au-cs240c/lab/hardware/SoundBlaster.pdf
 
 The optional ``/ct1740/firmware/wave-output`` QTest also inspects host
 WAV output for nonzero PCM and different left/right mixer gains after

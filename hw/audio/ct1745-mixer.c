@@ -162,20 +162,76 @@ static int16_t pcm_scale(int32_t sample, uint32_t gain)
     return CLAMP(scaled, -32768, 32767);
 }
 
-size_t ct1745_pcm_render(const uint8_t regs[256], const uint8_t *src,
+/* One-pole digital shelves, not a measured CT1745 analog response.
+ * Filter states use Q8 samples; the coefficient is Q16. */
+static unsigned int tone_alpha(unsigned int rate, unsigned int omega)
+{
+    return ((uint64_t)omega << 16) / ((uint64_t)rate + omega);
+}
+
+static int64_t tone_lowpass(int64_t x, int64_t *history, unsigned int alpha)
+{
+    *history += (x - *history) * alpha / 65536;
+    return *history;
+}
+
+static int64_t tone_delta(uint8_t reg)
+{
+    unsigned int level = reg >> 4;
+
+    /* Both 7 and 8 are 0 dB; the existing table has unity at 62. */
+    return (int64_t)pcm_gain[62 + level - (level < 8 ? 7 : 8)] -
+           (1 << 24);
+}
+
+static int16_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
+                        unsigned int channel, int32_t sample,
+                        unsigned int treble_alpha, unsigned int bass_alpha,
+                        int64_t treble_delta, int64_t bass_delta)
+{
+    unsigned int pre = (regs[0x30 + channel] >> 3) +
+                       (regs[0x32 + channel] >> 3);
+    unsigned int post = 3 * (regs[0x41 + channel] >> 6);
+    int64_t x = (int64_t)sample * pcm_gain[pre] / 65536;
+    int64_t low, scaled;
+
+    /* Master/voice attenuation, treble, bass, then output gain. */
+    low = tone_lowpass(x, &tone->treble_lp[channel], treble_alpha);
+    x += (x - low) * treble_delta / (1 << 24);
+    low = tone_lowpass(x, &tone->bass_lp[channel], bass_alpha);
+    x += low * bass_delta / (1 << 24);
+    if (!treble_delta && !bass_delta) {
+        /* Retain bit-exact neutral PCM behavior, including rounding. */
+        return pcm_scale(sample, ct1745_pcm_gain(regs, channel));
+    }
+    scaled = x * pcm_gain[62 + post] / (INT64_C(1) << 32);
+    return CLAMP(scaled, -32768, 32767);
+}
+
+size_t ct1745_pcm_render(const uint8_t regs[256], CT1745ToneState *tone,
+                         unsigned int rate, const uint8_t *src,
                          size_t frames, bool wide, bool is_signed,
                          bool stereo, uint8_t *dst)
 {
     size_t width = wide ? 2 : 1;
-    uint32_t left = ct1745_pcm_gain(regs, 0);
-    uint32_t right = ct1745_pcm_gain(regs, 1);
+    unsigned int treble_alpha = tone_alpha(rate, 18850);
+    unsigned int bass_alpha = tone_alpha(rate, 1257);
+    int64_t treble[2] = { tone_delta(regs[0x44]), tone_delta(regs[0x45]) };
+    int64_t bass[2] = { tone_delta(regs[0x46]), tone_delta(regs[0x47]) };
 
+    if (tone->rate != rate) {
+        *tone = (CT1745ToneState) { .rate = rate };
+    }
     for (size_t i = 0; i < frames; i++) {
         int32_t l = pcm_decode(src, wide, is_signed);
         int32_t r = stereo ? pcm_decode(src + width, wide, is_signed) : l;
 
-        stw_le_p(dst, (uint16_t)pcm_scale(l, left));
-        stw_le_p(dst + 2, (uint16_t)pcm_scale(r, right));
+        stw_le_p(dst, (uint16_t)pcm_tone(regs, tone, 0, l,
+                                       treble_alpha, bass_alpha,
+                                       treble[0], bass[0]));
+        stw_le_p(dst + 2, (uint16_t)pcm_tone(regs, tone, 1, r,
+                                           treble_alpha, bass_alpha,
+                                           treble[1], bass[1]));
         src += width * (stereo ? 2 : 1);
         dst += 4;
     }

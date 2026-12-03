@@ -81,6 +81,7 @@ struct SB16State {
     CT1741Firmware *firmware;
     bool dsp_midi_irq; /* Shares guest status bit 0 with 8-bit PCM. */
     CT1741DAC direct_dac;
+    CT1745ToneState tone;
     bool direct_active;
     IsaDma *isa_dma;
     IsaDma *isa_hdma;
@@ -374,6 +375,7 @@ static void ct1741_direct_write(SB16State *s, uint8_t sample)
                           "sb16: unable to open direct DAC voice\n");
             return;
         }
+        s->tone = (CT1745ToneState) { 0 };
         ct1741_dac_reset(&s->direct_dac, now, sample);
         s->direct_active = true;
         audio_be_set_active_out(s->audio_be, s->voice, true);
@@ -390,6 +392,9 @@ static void ct1741_stop_previous_dma(SB16State *s)
         control(s, 0);
     }
     s->dma_paused = false;
+    if (s->legacy_board) {
+        s->tone = (CT1745ToneState) { 0 };
+    }
 }
 
 static void dma_cmd8 (SB16State *s, int mask, int dma_len)
@@ -1304,6 +1309,7 @@ static void reset (SB16State *s)
     if (s->legacy_board) {
         ct1741_stop_direct(s);
         ct1741_cancel_dma_id(s);
+        s->tone = (CT1745ToneState) { 0 };
         s->dma_id_value = 0xaa;
         s->dma_id_mask = 0x96;
         if (s->mpu) {
@@ -1558,6 +1564,7 @@ static void reset_mixer (SB16State *s)
 
     if (s->legacy_board) {
         ct1745_reset(s->mixer_regs);
+        s->tone = (CT1745ToneState) { 0 };
         return;
     }
 
@@ -1616,6 +1623,9 @@ static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
     }
 
     if (s->legacy_board && s->mixer_nreg != 0x82) {
+        if (s->mixer_nreg == 0) {
+            s->tone = (CT1745ToneState) { 0 };
+        }
         if (!ct1745_write(s->mixer_regs, s->mixer_nreg, val)) {
             qemu_log_mask(LOG_UNIMP,
                           "sb16: unimplemented mixer register 0x%02x\n",
@@ -1690,6 +1700,27 @@ static uint32_t mixer_read(void *opaque, uint32_t nport)
                                   s->mixer_regs[s->mixer_nreg];
 }
 
+/* A speculative render must not advance the filter past accepted frames. */
+static size_t sb16_mix_write(SB16State *s, const uint8_t *src,
+                             size_t frames, unsigned int rate, bool wide,
+                             bool is_signed, bool stereo, uint8_t *rendered)
+{
+    CT1745ToneState next = s->tone;
+    size_t bytes, accepted;
+
+    bytes = ct1745_pcm_render(s->mixer_regs, &next, rate, src, frames,
+                              wide, is_signed, stereo, rendered);
+    accepted = MIN(audio_be_write(s->audio_be, s->voice, rendered, bytes),
+                   bytes) / 4;
+    if (accepted == frames) {
+        s->tone = next;
+    } else if (accepted) {
+        ct1745_pcm_render(s->mixer_regs, &s->tone, rate, src, accepted,
+                          wide, is_signed, stereo, rendered);
+    }
+    return accepted;
+}
+
 static int write_audio (SB16State *s, int nchan, int dma_pos,
                         int dma_len, int len)
 {
@@ -1714,7 +1745,7 @@ static int write_audio (SB16State *s, int nchan, int dma_pos,
 
         if (s->legacy_board) {
             size_t frame = s->align + 1;
-            size_t frames, bytes, accepted;
+            size_t frames, accepted;
 
             /* Keep the DMA position in guest bytes; the mixer consumes
              * stereo S16 frames, independently of the guest PCM format. */
@@ -1727,11 +1758,10 @@ static int write_audio (SB16State *s, int nchan, int dma_pos,
                 break;
             }
             frames = copied / frame;
-            bytes = ct1745_pcm_render(s->mixer_regs, tmpbuf, frames,
-                                      s->fmt_bits == 16, s->fmt_signed,
-                                      s->fmt_stereo, rendered);
-            accepted = audio_be_write(s->audio_be, s->voice, rendered, bytes);
-            copied = MIN(accepted, bytes) / 4 * frame;
+            accepted = sb16_mix_write(s, tmpbuf, frames, s->freq,
+                                       s->fmt_bits == 16, s->fmt_signed,
+                                       s->fmt_stereo, rendered);
+            copied = accepted * frame;
         } else {
             copied = k->read_memory(isa_dma, nchan, tmpbuf, dma_pos, to_copy);
             copied = audio_be_write(s->audio_be, s->voice, tmpbuf, copied);
@@ -1864,13 +1894,11 @@ static void SB_audio_callback (void *opaque, int free)
         while (credit && s->direct_dac.count) {
             const uint8_t *samples;
             size_t frames = ct1741_dac_peek(&s->direct_dac, &samples);
-            size_t bytes, written;
+            size_t written;
 
             frames = MIN(MIN(frames, credit), sizeof(rendered) / 4);
-            bytes = ct1745_pcm_render(s->mixer_regs, samples, frames,
+            written = sb16_mix_write(s, samples, frames, CT1741_DAC_RATE,
                                       false, false, false, rendered);
-            written = MIN(audio_be_write(s->audio_be, s->voice,
-                                         rendered, bytes), bytes) / 4;
             ct1741_dac_consume(&s->direct_dac, written);
             credit -= written;
             if (written < frames) {
