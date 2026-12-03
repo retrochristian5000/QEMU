@@ -25,9 +25,13 @@
 #define BX_PAM_COUNT   7
 #define BX_DRB         0x60
 #define BX_DRB_COUNT   8
+#define BX_INTEL_RSVD  0x71
 #define BX_SMRAM       0x72
 #define BX_ESMRAMC     0x73
 #define BX_PMCR        0x7a
+#define BX_SCRR        0x7b
+#define BX_BSPAD       0xd0
+#define BX_BSPAD_SIZE  8
 #define BX_AGP_DIS     0x02
 #define BX_ROW_UNIT    (8 * MiB)
 #define BX_ROW_MAX     (128 * MiB)
@@ -46,6 +50,7 @@ static void i440bx_reset_config(PCIDevice *dev)
     pci_set_word(dev->config + PCI_COMMAND,
                  PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER);
     pci_set_word(dev->config + PCI_STATUS, 0x0200);
+    dev->config[PCI_LATENCY_TIMER] = 0;
     dev->config[BX_DRAMC] = 0;
     dev->config[BX_DRAMT] = 0x03;
     memset(dev->config + BX_PAM, 0, BX_PAM_COUNT);
@@ -58,9 +63,13 @@ static void i440bx_reset_config(PCIDevice *dev)
         dev->config[BX_DRB + i] = boundary;
     }
 
+    dev->config[BX_INTEL_RSVD] = 0x1f;
     dev->config[BX_SMRAM] = SMRAM_C_BASE_SEG;
     dev->config[BX_ESMRAMC] = 0x38;
     dev->config[BX_PMCR] = BX_AGP_DIS;
+    /* Intel 290633-001, Table 3-1 and section 3.3.38. */
+    pci_set_word(dev->config + BX_SCRR, 0x0038);
+    memset(dev->config + BX_BSPAD, 0, BX_BSPAD_SIZE);
 }
 
 static void i440bx_update_memory_mappings(PCII440FXState *s)
@@ -100,10 +109,14 @@ static void i440bx_realize(PCIDevice *dev, Error **errp)
     pci_set_word(dev->wmask + PCI_COMMAND, 0);
     pci_set_word(dev->w1cmask + PCI_STATUS, 0);
     dev->wmask[PCI_CACHE_LINE_SIZE] = 0;
+    /* 3.3.8: readback only; PCI arbitration timing is not simulated. */
+    dev->wmask[PCI_LATENCY_TIMER] = 0xf8;
     dev->wmask[PCI_INTERRUPT_LINE] = 0;
     pci_set_word(dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0);
     pci_set_word(dev->config + PCI_SUBSYSTEM_ID, 0);
 
+    /* BIOS workspace has no side effects beyond configuration storage. */
+    memset(dev->wmask + BX_BSPAD, 0xff, BX_BSPAD_SIZE);
     dev->wmask[BX_PAM] = 0x30;
     memset(dev->wmask + BX_PAM + 1, 0x33, BX_PAM_COUNT - 1);
     dev->wmask[BX_SMRAM] = SMRAM_G_SMRAME | SMRAM_D_LCK | SMRAM_D_OPEN;

@@ -78,6 +78,45 @@ static void test_i440bx_config(void)
     qtest_quit(s);
 }
 
+static void test_i440bx_register_storage(void)
+{
+    QTestState *s = qtest_init("-machine pc-i440bx -m 128M "
+                               "-bios bios-256k.bin -nodefaults");
+
+    g_assert_cmphex(bx_readb(s, 0x71), ==, 0x1f);
+    g_assert_cmphex(bx_readb(s, 0x7b), ==, 0x38);
+    g_assert_cmphex(bx_readb(s, 0x7c), ==, 0);
+    g_assert_cmphex(bx_readb(s, PCI_LATENCY_TIMER), ==, 0);
+    bx_writeb(s, PCI_LATENCY_TIMER, 0xff);
+    g_assert_cmphex(bx_readb(s, PCI_LATENCY_TIMER), ==, 0xf8);
+
+    for (unsigned i = 0; i < 8; i++) {
+        g_assert_cmphex(bx_readb(s, 0xd0 + i), ==, 0);
+    }
+    /* Native PCI byte, word and dword accesses to the eight-byte workspace. */
+    qtest_outl(s, 0xcf8, 0x800000d0);
+    qtest_outl(s, 0xcfc, 0x78563412);
+    qtest_outl(s, 0xcf8, 0x800000d4);
+    qtest_outw(s, 0xcfc, 0xbc9a);
+    bx_writeb(s, 0xd6, 0xde);
+    bx_writeb(s, 0xd7, 0xf0);
+    qtest_outl(s, 0xcf8, 0x800000d0);
+    g_assert_cmphex(qtest_inl(s, 0xcfc), ==, 0x78563412);
+    qtest_outl(s, 0xcf8, 0x800000d4);
+    g_assert_cmphex(qtest_inl(s, 0xcfc), ==, 0xf0debc9a);
+    g_assert_cmphex(bx_readb(s, 0xcf), ==, 0);
+    g_assert_cmphex(bx_readb(s, 0xd8), ==, 0);
+
+    qtest_system_reset(s);
+    g_assert_cmphex(bx_readb(s, PCI_LATENCY_TIMER), ==, 0);
+    g_assert_cmphex(bx_readb(s, 0x71), ==, 0x1f);
+    g_assert_cmphex(bx_readb(s, 0x7b), ==, 0x38);
+    for (unsigned i = 0; i < 8; i++) {
+        g_assert_cmphex(bx_readb(s, 0xd0 + i), ==, 0);
+    }
+    qtest_quit(s);
+}
+
 static void test_i440bx_default_bios(void)
 {
     QTestState *s;
@@ -98,6 +137,7 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("i440bx/config", test_i440bx_config);
+    qtest_add_func("i440bx/register-storage", test_i440bx_register_storage);
     qtest_add_func("i440bx/default-bios", test_i440bx_default_bios);
     return g_test_run();
 }

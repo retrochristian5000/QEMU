@@ -1553,3 +1553,25 @@ References:
 
 * https://www.infania.net/misc/moboarchive/Intel/VS440FX_28181203.pdf
 * https://www.bitsavers.org/components/intel/_dataSheets/290549-001_440FX_PCIset_82441FX_82442FX_Prelim_199605.pdf
+
+
+440BX host-bridge register storage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The experimental AGP-disabled ``pc-i440bx`` profile reports 8086:7192
+and uses PIIX4-family southbridge functions rather than mixing PIIX3
+with a PIIX4 PM function. The current PIIX4 implementation is not a
+separately validated 82371EB stepping model. Do not change 82441FX
+identification to 82443BX without selecting the distinct BX machine.
+
+Intel 82443BX datasheet 290633-001, Table 3-1 and sections 3.3.8,
+3.3.27 and 3.3.38, specifies the eight-byte BIOS scratchpad at D0h-D7h
+and the master latency timer at 0Dh. The scratchpad now accepts byte,
+word and dword accesses and clears at reset. The latency timer retains
+bits 7:3 and clears at reset; no cycle-level arbitration is modeled.
+The Intel-reserved 71h byte and suspend refresh register 7Bh-7Ch
+report their documented reset values (1Fh and 0038h). The latter is
+still read-only in this model: programmable suspend refresh remains
+unimplemented. No AGP aperture or new PCI device is synthesized.
+
+Reference: https://media.digikey.com/pdf/Data%20Sheets/Intel%20PDFs/82443BX.pdf
