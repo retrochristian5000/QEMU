@@ -749,7 +749,13 @@ Do not add this as a second VGA adapter. The PCI Cirrus profile derives
 the character clock from the selected VCLK synthesizer registers and
 SR1 clocking mode, and computes standard CRTC blanking and vertical
 retrace status from virtual time. The timing state is reconstructed
-from the register values after reset and migration.
+from the register values after reset and migration. All seven denominator
+bits participate in the PLL calculation. The four PLL register pairs
+have the documented power-on values in this mode. SR1F bit 6 selects
+MCLK in place of the PLL, with SR1E bit 0 selecting the half-rate clock;
+changes to either register update the derived timing immediately.
+See the CL-GD5446 Technical Reference Manual (November 1996), sections
+8.5, 8.17, 8.18 and 9.9: https://vgamuseum.info/images/doc/cirrus/cl-gd5446technical.pdf
 
 The default profile and ISA/VLB variants retain their previous retrace
 behavior. This option does not model extended/interlaced CRTC timing,

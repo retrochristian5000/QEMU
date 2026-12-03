@@ -1645,7 +1645,7 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
         if (s->vga.update_retrace_info == cirrus_gd5446_update_retrace_info &&
             (s->vga.sr_index == 0x07 ||
              (s->vga.sr_index >= 0x0b && s->vga.sr_index <= 0x0e) ||
-             (s->vga.sr_index >= 0x1b && s->vga.sr_index <= 0x1e))) {
+             (s->vga.sr_index >= 0x1b && s->vga.sr_index <= 0x1f))) {
             s->vga.update_retrace_info(&s->vga);
         }
 #ifdef DEBUG_CIRRUS
@@ -3587,6 +3587,12 @@ static void cirrus_reset(void *opaque)
         s->device_id == CIRRUS_ID_CLGD5446 ? 0 : 5;
     s->cirrus_hidden_dac_data = 0;
     if (s->vga.update_retrace_info == cirrus_gd5446_update_retrace_info) {
+        /* GD5446 TRM 8.5: power-on values of the four PLL register pairs. */
+        static const uint8_t numerator[] = { 0x66, 0x5b, 0x45, 0x7e };
+        static const uint8_t denominator[] = { 0x3b, 0x2f, 0x30, 0x33 };
+
+        memcpy(&s->vga.sr[0x0b], numerator, sizeof(numerator));
+        memcpy(&s->vga.sr[0x1b], denominator, sizeof(denominator));
         s->vga.update_retrace_info(&s->vga);
     }
 }

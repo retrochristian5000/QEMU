@@ -1879,11 +1879,18 @@ static void test_gd5446b_vport(void)
 
 static void test_cirrus_pci_timing(void)
 {
+    static const uint8_t numerator[] = { 0x66, 0x5b, 0x45, 0x7e };
+    static const uint8_t denominator[] = { 0x3b, 0x2f, 0x30, 0x33 };
     QTestState *qts = qtest_init("-M pc -vga none -nodefaults "
                                 "-device cirrus-vga-generic,precise-timing=on");
 
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
     vga_seq_write(qts, 0x06, 0x12);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(numerator); i++) {
+        g_assert_cmphex(vga_seq_read(qts, 0x0b + i), ==, numerator[i]);
+        g_assert_cmphex(vga_seq_read(qts, 0x1b + i), ==, denominator[i]);
+    }
     vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);
     /* 100 characters per line, 100 lines per frame; no overflow bits. */
     cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_END, 4);
@@ -1939,6 +1946,33 @@ static void test_cirrus_pci_timing(void)
     /* Moving VSYNC start immediately changes bit 3, not blanking bit 0. */
     cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_START, 83);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
+
+    /* Both upper denominator bits participate in the PLL calculation. */
+    vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);
+    cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_START, 80);
+    vga_seq_write(qts, 0x1b, 120); /* N=120, D=60: 28.63636 MHz */
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
+    vga_seq_write(qts, 0x1b, 240); /* N=120, D=120: 14.31818 MHz */
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    vga_seq_write(qts, 0x1b, 121); /* N=120, D=60, P=1: same half clock */
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    vga_seq_write(qts, 0x1b, 120);
+
+    /* MCLK=57.27272 MHz; SR1E bit 0 controls its divide-by-two. */
+    vga_seq_write(qts, 0x1e, 0x32);
+    vga_seq_write(qts, 0x1f, 0x60);
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    vga_seq_write(qts, 0x1e, 0x33);
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
+    /* MISC selection must not affect the MCLK override. */
+    qtest_outb(qts, VGA_MIS_W,
+               VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS | 4);
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
+    vga_seq_write(qts, 0x1f, 0x50); /* MCLK=28.63636 MHz, divided by 2 */
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 0x1f, 0x20); /* Return to programmed VCLK0. */
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
 
     /* Select the unprogrammed VCLK2: documented default 41.165 MHz. */
     vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);

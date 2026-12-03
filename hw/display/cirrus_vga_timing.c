@@ -13,7 +13,7 @@
 
 /*
  * GD5446 TRM sections 4.5, 8.5, 8.17 and 9.9.
- * The programmable clock uses a seven-bit numerator, five-bit
+ * The programmable clock uses a seven-bit numerator, seven-bit
  * denominator and a divide-by-two post-scalar. The default frequencies
  * also provide a deterministic fallback while the PLL is unprogrammed.
  */
@@ -24,9 +24,21 @@ static uint32_t cirrus_gd5446_vclk(const VGACommonState *vga)
     };
     unsigned sel = (vga->msr >> 2) & 3;
     unsigned n = vga->sr[0x0b + sel] & 0x7f;
-    unsigned d = (vga->sr[0x1b + sel] >> 1) & 0x1f;
+    unsigned d = (vga->sr[0x1b + sel] >> 1) & 0x7f;
     unsigned post = 1 + (vga->sr[0x1b + sel] & 1);
     uint64_t hz;
+
+    /* TRM 8.18 and 9.9.1.1: SR1F[6] overrides MISC[3:2].
+     * The MCLK post-scalar comes from SR1E[0], not the selected PLL.
+     */
+    if (vga->sr[0x1f] & 0x40) {
+        unsigned m = vga->sr[0x1f] & 0x3f;
+        unsigned mpost = 1 + (vga->sr[0x1e] & 1);
+
+        /* Keep the deterministic fallback for unprogrammed clocks. */
+        return m ? (uint64_t)CIRRUS_REFCLK_HZ * m / (8 * mpost) :
+                   defaults[sel];
+    }
 
     if (!n || !d) {
         return defaults[sel];
