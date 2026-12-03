@@ -431,7 +431,7 @@ toolchain_is_usable()
 
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=11
+BOOTSTRAP_SCHEMA=12
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -938,10 +938,19 @@ mkdir -p "$binutils_build"
         --enable-static \
         "${host_configure_args[@]}" \
         --without-zstd
+    # Build only the cross-tool graph and its upstream dependencies.
+    # MAKEINFO=true alone still permits Texinfo prerequisite and man-page
+    # generation. Clear the Automake documentation lists in this stage,
+    # not generated headers, linker scripts, or library dependencies.
+    binutils_make_args=(MAKEINFO=true INFO_DEPS= MANS= man_MANS=)
     env "${common_host_env[@]}" \
-        "$MAKE_CMD" -j"$JOBS" MAKEINFO=true
+        "$MAKE_CMD" -j"$JOBS" "${binutils_make_args[@]}" \
+        all-gas all-binutils all-ld
+    # Use the normal component install rules: LD's install-data-local
+    # installs ldscripts and plugin data, which install-exec would omit.
     env "${common_host_env[@]}" \
-        "$MAKE_CMD" MAKEINFO=true DESTDIR="$stage_root" install
+        "$MAKE_CMD" "${binutils_make_args[@]}" DESTDIR="$stage_root" \
+        install-gas install-binutils install-ld
 )
 
 prepare_target_tool_layout "$staged_toolchain"

@@ -214,7 +214,7 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``11`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``12`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.
@@ -331,3 +331,24 @@ freestanding ELF, not the Windows NT PE/COFF ABI. The pinned BFD
 configuration lists powerpcle-*-pe and powerpcle-*-winnt* as obsolete;
 PE restoration and guest/firmware validation remain separate work.
 No Windows NT guest support is claimed by the compiler bootstrap.
+
+
+Minimal cross-Binutils installation
+-----------------------------------
+
+Both GNU PowerPC byte-order targets use the same lean Binutils stage.
+NLS remains disabled, as do GDB, gdbserver, the simulator, gold and
+gprofng. Instead of building and installing the entire top-level
+tree, GNU Make requests ``all-gas all-binutils all-ld`` and
+``install-gas install-binutils install-ld``, with normal upstream
+dependency edges. Standalone gprof is not a requested component.
+``INFO_DEPS=``, ``MANS=`` and ``man_MANS=`` suppress the Automake
+documentation targets in addition to the existing ``MAKEINFO=true``
+setting. The ordinary component install rules preserve linker scripts
+and required libraries and plugin data. BFD, libopcodes, libiberty,
+libctf and libsframe remain available where the selected tools need
+them. Build-time generated headers are not documentation and remain
+enabled. Full upstream builds from the pinned source remain possible
+outside this lean firmware bootstrap; no source files are removed.
+The marker schema change invalidates previously installed bootstrap
+toolchains so they are rebuilt using this component selection.

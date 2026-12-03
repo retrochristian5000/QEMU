@@ -85,4 +85,21 @@ for script in \
     grep -Fq '8b78c2df9315eed7ab151b5f1c234ec5bd0bef04' "$script"
 done
 
+# Check the actual Binutils stage (not the later GCC make invocation).
+python3 - "$ROOT/scripts/bootstrap-powerpc-toolchain.bash" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text()
+stage = source.split('bootstrap_stage="configuring and building binutils"', 1)[1]
+stage = stage.split('prepare_target_tool_layout "$staged_toolchain"', 1)[0]
+for flag in ('--disable-nls', '--disable-gdb', '--disable-gdbserver',
+             '--disable-gprofng', '--disable-gold', '--disable-sim'):
+    assert flag in stage, flag
+assert 'binutils_make_args=(MAKEINFO=true INFO_DEPS= MANS= man_MANS=)' in stage
+assert 'all-gas all-binutils all-ld' in stage
+assert 'install-gas install-binutils install-ld' in stage
+assert stage.count('"${binutils_make_args[@]}"') == 2
+PY
+
 printf 'OpenBIOS build prerequisites: verified\n'
