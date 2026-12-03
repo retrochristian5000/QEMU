@@ -19,6 +19,53 @@ static void mixer_write(QTestState *s, unsigned int base, uint8_t reg,
     qtest_outb(s, base + 5, value);
 }
 
+static void probe_dsp_write(QTestState *s, unsigned int base,
+                            bool firmware, uint8_t byte)
+{
+    g_assert_cmphex(qtest_inb(s, base + 0xc) & 0x80, ==, 0);
+    qtest_outb(s, base + 0xc, byte);
+    if (firmware) {
+        qtest_clock_step(s, 1000000);
+    }
+}
+
+static void probe_dsp_expect(QTestState *s, unsigned int base,
+                             bool firmware, uint8_t byte)
+{
+    g_assert_cmphex(qtest_inb(s, base + 0xe) & 0x80, ==, 0x80);
+    g_assert_cmphex(qtest_inb(s, base + 0xa), ==, byte);
+    if (firmware) {
+        qtest_clock_step(s, 1000000);
+    }
+}
+
+static void probe_windows_identification(QTestState *s, unsigned int base,
+                                         bool firmware)
+{
+    static const uint8_t identity[] =
+        "COPYRIGHT (C) CREATIVE TECHNOLOGY LTD, 1992.";
+    static const uint8_t probes[] = { 0x0e, 0x0f, 0x37, 0xe1 };
+    static const uint8_t replies[] = { 0xff, 0x07, 0x38, 0x00 };
+
+    probe_dsp_write(s, base, firmware, 0xe3);
+    for (size_t i = 0; i < sizeof(identity); i++) {
+        probe_dsp_expect(s, base, firmware, identity[i]);
+    }
+    g_assert_cmphex(qtest_inb(s, base + 0xe) & 0x80, ==, 0);
+    for (size_t i = 0; i < ARRAY_SIZE(probes); i++) {
+        probe_dsp_write(s, base, firmware, 0xf9);
+        g_assert_cmphex(qtest_inb(s, base + 0xe) & 0x80, ==, 0);
+        probe_dsp_write(s, base, firmware, probes[i]);
+        probe_dsp_expect(s, base, firmware, replies[i]);
+        g_assert_cmphex(qtest_inb(s, base + 0xe) & 0x80, ==, 0);
+    }
+
+    /* No stale probe bytes may contaminate the next version query. */
+    probe_dsp_write(s, base, firmware, 0xe1);
+    probe_dsp_expect(s, base, firmware, 4);
+    probe_dsp_expect(s, base, firmware, 5);
+}
+
 static void test_ct1740_probe(gconstpointer data)
 {
     bool alternate = GPOINTER_TO_UINT(data);
@@ -47,6 +94,8 @@ static void test_ct1740_probe(gconstpointer data)
     mixer_write(s, base, 0, 0);
     g_assert_cmphex(mixer_read(s, base, 0x80), ==, irq_mask);
     g_assert_cmphex(mixer_read(s, base, 0x81), ==, dma_mask);
+
+    probe_windows_identification(s, base, false);
 
     qtest_outb(s, base + 0xc, 0xf2);
     qtest_outb(s, base + 0xc, 0xf3);
@@ -800,6 +849,8 @@ static void test_ct1740_external_firmware(void)
     qtest_outb(s, 0x22c, 0x55);
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_clock_step(s, 1000000);
+    probe_windows_identification(s, 0x220, true);
     qtest_quit(s);
 }
 

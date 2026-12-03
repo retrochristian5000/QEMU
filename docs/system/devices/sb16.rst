@@ -588,6 +588,22 @@ Game Control Adapter, pp. 2-117 to 2-122; Creative Sound Blaster 16
 User's Guide, Connecting a Joystick (p. 2-3) and Appendix B.
 
 
+Windows 98 driver identification
+--------------------------------
+
+The CT1740 compatibility DSP and the pinned experimental provider ROM
+both answer E3h with the same identification string and terminating NUL.
+The provider also answers the undocumented F9h parameter probe in the
+same way as the native parser (0Eh -> FFh, 0Fh -> 07h, 37h -> 38h, other
+values -> 00h). Bochs records these commands as Windows driver probes:
+https://github.com/bochs-emu/Bochs/blob/master/bochs/iodev/sound/sb16.cc
+
+The CT1740 QTest exercises these exchanges at the default and alternate
+I/O bases and with the optional provider ROM. This is a compatibility
+contract, not proof of full Windows 98 support. Use legacy ISA hardware
+installation rather than selecting an ISA PnP card. ADC capture, OPL3 and
+ISA PnP enumeration remain outside the current implementation.
+
 Experimental CT1741 firmware execution
 -------------------------------------
 
