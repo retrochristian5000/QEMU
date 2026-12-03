@@ -272,3 +272,18 @@ public ``powerpc-elf-`` wrapper prefix and uses the bare-metal triple internally
 The selected alias is recorded in OpenBIOS configuration and output-cache
 identity; no Linux target is accepted. Explicit external cross-prefixes remain
 supported. A new target requires its own qualification and firmware boot test.
+
+Pinned GCC fork
+---------------
+
+OpenBIOS defaults to ``POWERPC_TOOLCHAIN_SOURCE_MODE=fork`` with GNU
+Binutils 2.44 (verified release archive) and the exact GCC gitlink at
+``toolchains/gcc``. The bootstrap exports committed files into its own
+revision-specific work directory, refreshes generated-file timestamps,
+and checks the C++14 host and Bison/Flex requirements. It does not alter
+or build inside the GCC checkout. The fork's prerequisite helper retains
+its own checksums and package choices. The selected revision is part of
+both compiler and firmware cache identities. Use ``release`` to retain
+GCC 14.2.0, or ``git`` for the separate upstream Git adapter. LLVM
+remains opt-in. The GNU core's direct standalone release default remains
+for older callers; OpenBIOS passes fork mode explicitly.

@@ -51,6 +51,37 @@ GCC_URL="${POWERPC_GCC_URL:-https://gcc.gnu.org/pub/gcc/releases/gcc-$GCC_VERSIO
 BINUTILS_SHA256="${POWERPC_BINUTILS_SHA256:-ce2017e059d63e67ddb9240e9d4ec49c2893605035cd60e92ad53177f4377237}"
 GCC_SHA256="${POWERPC_GCC_SHA256:-a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec04bc0e29cabed6f3cc9}"
 
+# Firmware orchestration selects fork mode explicitly. Direct legacy
+# bootstrap callers retain the release default.
+gcc_source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
+gcc_revision=
+gcc_submodule="$SOURCE_DIR/toolchains/gcc"
+case "$gcc_source_mode" in
+    fork)
+        gcc_gitlink="$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
+        if [[ ! "$gcc_gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/gcc$ ]]; then
+            printf 'error: missing pinned GCC gitlink at toolchains/gcc\n' >&2
+            exit 1
+        fi
+        gcc_revision="${BASH_REMATCH[1]}"
+        if ! git -C "$gcc_submodule" cat-file -e "$gcc_revision^{commit}" 2>/dev/null; then
+            if [[ ! -e "$gcc_submodule/.git" ]]; then
+                git -C "$SOURCE_DIR" submodule update --init -- toolchains/gcc
+            fi
+        fi
+        if ! git -C "$gcc_submodule" cat-file -e "$gcc_revision:gcc/BASE-VER" 2>/dev/null; then
+            printf 'error: GCC submodule lacks pinned revision %s; initialize/fetch the gitlink\n' "$gcc_revision" >&2
+            exit 1
+        fi
+        GCC_VERSION="fork-$gcc_revision"
+        GCC_SHA256=not-an-archive
+        printf 'PowerPC GCC fork: %s (%s)\n' "$gcc_revision" \
+            "$(git -C "$gcc_submodule" show "$gcc_revision:gcc/BASE-VER")"
+        ;;
+    release|git) ;;
+    *) printf 'error: unsupported GCC source mode: %s\n' "$gcc_source_mode" >&2; exit 1 ;;
+esac
+
 case "$TOOLCHAIN_FORCE_REBUILD" in
     0|1) ;;
     *)
@@ -374,7 +405,7 @@ toolchain_is_usable()
 
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=8
+BOOTSTRAP_SCHEMA=9
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -387,6 +418,8 @@ BINUTILS_VERSION=$BINUTILS_VERSION
 BINUTILS_SHA256=$BINUTILS_SHA256
 HOST_ZLIB=$host_zlib
 GCC_VERSION=$GCC_VERSION
+GCC_SOURCE_MODE=$gcc_source_mode
+GCC_SOURCE_REVISION=$gcc_revision
 GCC_SHA256=$GCC_SHA256
 HOST_CC=$TOOLCHAIN_HOST_CC
 HOST_CXX=$TOOLCHAIN_HOST_CXX
@@ -523,10 +556,17 @@ validate_host_compilers()
     cat > "$probe_dir/host.c" <<'SOURCE'
 int main(void) { return 0; }
 SOURCE
-    cat > "$probe_dir/host.cc" <<'SOURCE'
-static_assert(__cplusplus >= 201103L, "GCC 14 requires a C++11 host compiler");
+    if [[ "$gcc_source_mode" == fork ]]; then
+        cat > "$probe_dir/host.cc" <<'SOURCE'
+static_assert(__cplusplus >= 201402L, "GCC fork requires C++14");
 int main() { return 0; }
 SOURCE
+    else
+        cat > "$probe_dir/host.cc" <<'SOURCE'
+static_assert(__cplusplus >= 201103L, "GCC requires C++11");
+int main() { return 0; }
+SOURCE
+    fi
 
     split_flags "$TOOLCHAIN_HOST_CPPFLAGS"
     local cpp_flags=(${FLAG_ARRAY[@]+"${FLAG_ARRAY[@]}"})
@@ -534,6 +574,9 @@ SOURCE
     local c_flags=(${FLAG_ARRAY[@]+"${FLAG_ARRAY[@]}"})
     split_flags "$TOOLCHAIN_HOST_CXXFLAGS"
     local cxx_flags=(${FLAG_ARRAY[@]+"${FLAG_ARRAY[@]}"})
+    if [[ "$gcc_source_mode" == fork ]]; then
+        cxx_flags+=(-std=c++14)
+    fi
     split_flags "$TOOLCHAIN_HOST_LDFLAGS"
     local ld_flags=(${FLAG_ARRAY[@]+"${FLAG_ARRAY[@]}"})
 
@@ -856,20 +899,45 @@ if ! binutils_is_usable "$staged_toolchain"; then
 fi
 validate_binutils_output "$staged_toolchain"
 
-bootstrap_stage="downloading and verifying GCC"
-download_and_verify "$GCC_URL" "$gcc_tar" "$GCC_SHA256"
-bootstrap_stage="extracting GCC"
-extract_archive "$gcc_tar" "$gcc_src"
+if [[ "$gcc_source_mode" == fork ]]; then
+    bootstrap_stage="exporting pinned GCC fork"
+    # Export committed files, not the potentially dirty submodule checkout.
+    # GCC prerequisite downloads and generated files remain in the work tree.
+    if [[ ! -f "$gcc_src/.whp-extracted" ]]; then
+        rm -rf "$gcc_src"
+        mkdir -p "$gcc_src"
+        git -C "$gcc_submodule" archive "$gcc_revision" | tar -xf - -C "$gcc_src"
+        (cd "$gcc_src" && ./contrib/gcc_update --touch)
+        touch "$gcc_src/.whp-extracted"
+    fi
+    bootstrap_stage="checking GCC fork parser generators"
+    source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+    whp_select_seed_directory "$SOURCE_DIR"
+    YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"
+    BISON="$YACC"
+    export YACC BISON
+    if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
+        printf 'error: GCC fork requires Flex 2.x\n' >&2
+        exit 1
+    fi
+else
+    bootstrap_stage="downloading and verifying GCC"
+    download_and_verify "$GCC_URL" "$gcc_tar" "$GCC_SHA256"
+    bootstrap_stage="extracting GCC"
+    extract_archive "$gcc_tar" "$gcc_src"
+fi
 validate_source_triplets "$gcc_src" GCC
 
 bootstrap_stage="preparing GCC prerequisites"
-sed -i.bak \
-    "s|base_url='http://gcc.gnu.org/pub/gcc/infrastructure/'|base_url='https://gcc.gnu.org/pub/gcc/infrastructure/'|" \
-    "$gcc_src/contrib/download_prerequisites"
-rm -f "$gcc_src/contrib/download_prerequisites.bak"
-sed -i.bak '/^[[:space:]]*echo "${gettext}"[[:space:]]*$/d' \
-    "$gcc_src/contrib/download_prerequisites"
-rm -f "$gcc_src/contrib/download_prerequisites.bak"
+if [[ "$gcc_source_mode" != fork ]]; then
+    sed -i.bak \
+        "s|base_url='http://gcc.gnu.org/pub/gcc/infrastructure/'|base_url='https://gcc.gnu.org/pub/gcc/infrastructure/'|" \
+        "$gcc_src/contrib/download_prerequisites"
+    rm -f "$gcc_src/contrib/download_prerequisites.bak"
+    sed -i.bak '/^[[:space:]]*echo "${gettext}"[[:space:]]*$/d' \
+        "$gcc_src/contrib/download_prerequisites"
+    rm -f "$gcc_src/contrib/download_prerequisites.bak"
+fi
 (
     cd "$gcc_src"
     if CONFIG_SHELL="$config_shell" SHELL="$config_shell" \

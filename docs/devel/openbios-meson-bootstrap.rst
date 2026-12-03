@@ -187,3 +187,14 @@ The same target name is used for both cross-toolchain bootstrap stages and
 the installed tool prefix. The older GNU ``powerpc-elf`` alias remains selectable;
 LLVM keeps its historical wrapper prefix. Do not assume an alias change fixes
 firmware execution: both emit PowerPC ELF, and boot validation is required.
+
+Pinned fork source mode
+-----------------------
+
+The GNU OpenBIOS default now builds the GCC fork at the QEMU
+``toolchains/gcc`` gitlink, after the existing Binutils release stage.
+Use ``POWERPC_TOOLCHAIN_SOURCE_MODE=release`` to select the previous
+release compiler. GCC fork changes require an explicit gitlink advance;
+the submodule branch tip and uncommitted edits are not build inputs.
+The optional LLVM lane is unchanged. A complete firmware boot test
+remains necessary to compare compiler behavior.

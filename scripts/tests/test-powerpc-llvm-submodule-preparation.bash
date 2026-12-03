@@ -45,7 +45,7 @@ OPENBIOS_CROSS_COMPILE=""
 OPENBIOS_FORCE_RECONFIGURE=0
 BOOTSTRAP_POWERPC_TOOLCHAIN=1
 POWERPC_TOOLCHAIN_FORCE_REBUILD=0
-POWERPC_TOOLCHAIN_SOURCE_MODE=release
+POWERPC_TOOLCHAIN_SOURCE_MODE=fork
 POWERPC_TOOLCHAIN_DIR="$tmpdir/toolchain"
 CC_FOR_BUILD=cc
 CXX_FOR_BUILD=c++
@@ -80,7 +80,8 @@ run_default_gcc_case()
 
     whp_prepare_sources
 
-    grep -Fx -- "-C $ROOT submodule sync -- roms/openbios" "$git_log"
+    grep -Fx -- "-C $ROOT submodule sync -- roms/openbios toolchains/gcc" "$git_log"
+    grep -Fx -- "prepare $ROOT toolchains/gcc" "$git_log"
     grep -Fx -- "prepare $ROOT roms/openbios" "$git_log"
     if grep -Fq 'toolchains/llvm-project' "$git_log"; then
         printf 'error: GCC OpenBIOS lane initialized the LLVM toolchain submodule\n' >&2
@@ -110,6 +111,7 @@ env -u POWERPC_TOOLCHAIN_COMPILER BUILD_DIR="$gcc_config_dir" \
 gcc_config="$gcc_config_dir/.whp-openbios-meson.env"
 grep -Fxq 'POWERPC_TOOLCHAIN_COMPILER=gcc' "$gcc_config"
 grep -Fxq 'POWERPC_TOOLCHAIN_TARGET=powerpc-none-elf' "$gcc_config"
+grep -Fxq 'POWERPC_TOOLCHAIN_SOURCE_MODE=fork' "$gcc_config"
 legacy_config_dir="$tmpdir/legacy-config"
 BUILD_DIR="$legacy_config_dir" POWERPC_TOOLCHAIN_COMPILER=gcc \
     POWERPC_TOOLCHAIN_TARGET=powerpc-elf "$REAL_BASH" "$CONFIGURE_OPENBIOS"

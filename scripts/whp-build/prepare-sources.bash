@@ -213,6 +213,10 @@ whp_prepare_sources()
             powerpc_source_submodules=(roms/openbios)
             if [[ "$powerpc_toolchain_compiler" == clang ]]; then
                 powerpc_source_submodules+=("$llvm_submodule_path")
+            elif [[ "${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}" == fork &&
+                    "$BOOTSTRAP_POWERPC_TOOLCHAIN" == 1 &&
+                    -z "${OPENBIOS_CROSS_COMPILE:-}" ]]; then
+                powerpc_source_submodules+=(toolchains/gcc)
             fi
             source_prepare_failed=0
             if ! "${GIT:-git}" -C "$SOURCE_DIR" submodule sync -- "${powerpc_source_submodules[@]}" ||
@@ -320,7 +324,7 @@ whp_prepare_sources()
         OPENBIOS_FORCE_RECONFIGURE="${OPENBIOS_FORCE_RECONFIGURE:-0}" \
         BOOTSTRAP_POWERPC_TOOLCHAIN="$BOOTSTRAP_POWERPC_TOOLCHAIN" \
         POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}" \
-        POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}" \
+        POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}" \
         POWERPC_TOOLCHAIN_COMPILER="$powerpc_toolchain_compiler" \
         POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-}" \
         POWERPC_LLVM_SUBMODULE_PATH="$llvm_submodule_path" \

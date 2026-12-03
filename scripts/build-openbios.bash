@@ -35,7 +35,7 @@ POWERPC_TOOLCHAIN_WORK_DIR="${POWERPC_TOOLCHAIN_WORK_DIR:-$OPENBIOS_TOOLS_DIR/to
 POWERPC_TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-downloads}"
 POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"
 POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
-POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
+POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}"
 POWERPC_LLVM_SUBMODULE_PATH="${POWERPC_LLVM_SUBMODULE_PATH:-}"
 if [[ -z "$POWERPC_LLVM_SUBMODULE_PATH" ]]; then
     POWERPC_LLVM_SUBMODULE_PATH=toolchains/llvm-project
@@ -97,10 +97,10 @@ case "$POWERPC_TOOLCHAIN_COMPILER" in
         ;;
 esac
 case "$POWERPC_TOOLCHAIN_SOURCE_MODE" in
-    release|git) ;;
+    fork|release|git) ;;
     *)
         printf '%s\n' \
-            'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be release or git' >&2
+            'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be fork, release or git' >&2
         exit 1
         ;;
 esac
@@ -234,7 +234,7 @@ elif [[ "$BOOTSTRAP_POWERPC_TOOLCHAIN" == "1" ]]; then
             ;;
         gcc)
             case "$POWERPC_TOOLCHAIN_SOURCE_MODE" in
-                release)
+                fork|release)
                     bootstrap_name=bootstrap-powerpc-toolchain-host.sh
                     ;;
                 git)
@@ -244,6 +244,7 @@ elif [[ "$BOOTSTRAP_POWERPC_TOOLCHAIN" == "1" ]]; then
             bootstrap_script="$SCRIPT_DIR/$bootstrap_name"
             ;;
     esac
+    POWERPC_TOOLCHAIN_SOURCE_MODE="$POWERPC_TOOLCHAIN_SOURCE_MODE" \
     POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
     POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \
     POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_WORK_DIR" \

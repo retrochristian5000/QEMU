@@ -8,7 +8,7 @@ source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
 CONFIG_FILE="${1:-}"
 OUTPUT="${2:-}"
-OPENBIOS_ENVIRONMENT_POLICY=8.4
+OPENBIOS_ENVIRONMENT_POLICY=8.5
 
 if [[ -z "$CONFIG_FILE" || -z "$OUTPUT" ]]; then
     printf 'usage: %s CONFIG_FILE OUTPUT\n' "$0" >&2
@@ -130,7 +130,7 @@ openbios_clean_env=(
     MAKEFLAGS=-rR
 )
 
-source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
+source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}"
 compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
 if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
     POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
@@ -153,14 +153,14 @@ case "$compiler_mode" in
         ;;
     gcc)
         case "$source_mode" in
-            release)
+            fork|release)
                 bootstrap_script="$SCRIPT_DIR/bootstrap-powerpc-toolchain-host.sh"
                 ;;
             git)
                 bootstrap_script="$SCRIPT_DIR/bootstrap-powerpc-toolchain-git.sh"
                 ;;
             *)
-                printf 'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be release or git\n' >&2
+                printf 'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be fork, release or git\n' >&2
                 exit 1
                 ;;
         esac
@@ -289,6 +289,10 @@ openbios_cache_signature="$({
                 "$(whp_openbios_file_signature "$SCRIPT_DIR/$script")"
         done
     else
+        if [[ "$source_mode" == fork && -z "${OPENBIOS_CROSS_COMPILE:-}" &&
+              "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
+            printf 'GCC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
+        fi
         for script in bootstrap-powerpc-toolchain.bash \
                       bootstrap-powerpc-toolchain-host.bash \
                       bootstrap-powerpc-toolchain-git.bash; do
@@ -315,6 +319,7 @@ cross_prefix="${OPENBIOS_CROSS_COMPILE:-}"
 if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
     printf 'PowerPC firmware compiler: %s\n' "$compiler_mode"
     "${openbios_clean_env[@]}" \
+        POWERPC_TOOLCHAIN_SOURCE_MODE="$source_mode" \
         POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
         POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \
         POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_WORK_DIR" \
@@ -372,6 +377,7 @@ done
     FCODE_UTILS_DIR="$FCODE_UTILS_DIR" \
     OPENBIOS_CROSS_COMPILE="$cross_prefix" \
     POWERPC_TOOLCHAIN_COMPILER="$compiler_mode" \
+    POWERPC_TOOLCHAIN_SOURCE_MODE="$source_mode" \
     POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
     OPENBIOS_FORCE_RECONFIGURE="$effective_force_reconfigure" \
     BOOTSTRAP_POWERPC_TOOLCHAIN=0 \

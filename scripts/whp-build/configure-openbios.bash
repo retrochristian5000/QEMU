@@ -10,7 +10,7 @@ mkdir -p "$BUILD_DIR"
 build_root="$(cd -- "$BUILD_DIR" && pwd)"
 config="$build_root/.whp-openbios-meson.env"
 temporary="$config.new.$$"
-source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
+source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}"
 compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
 if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
     POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
@@ -44,9 +44,9 @@ cleanup()
 trap cleanup EXIT
 
 case "$source_mode" in
-    release|git) ;;
+    fork|release|git) ;;
     *)
-        printf 'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be release or git\n' >&2
+        printf 'error: POWERPC_TOOLCHAIN_SOURCE_MODE must be fork, release or git\n' >&2
         exit 1
         ;;
 esac
