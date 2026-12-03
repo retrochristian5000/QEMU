@@ -125,6 +125,21 @@ static void i440fx_reset_timing_config(PCIDevice *dev)
  * Leave implemented registers (including the legacy coreboot 57h
  * handoff) alone. Do not apply FX masks to related BX or IGD types.
  */
+/*
+ * Intel 290549-001 sections 3.2.4-3.2.5: PMC is not a generic
+ * endpoint. BME and MAE are fixed high; IOAE and INTx disable are
+ * reserved. Only parity and SERR enables are writable.
+ */
+static void i440fx_reset_pci_header(PCIDevice *dev)
+{
+    pci_set_word(dev->wmask + PCI_COMMAND, 0x0140);
+    pci_set_word(dev->w1cmask + PCI_COMMAND, 0);
+    pci_set_word(dev->wmask + PCI_STATUS, 0);
+    pci_set_word(dev->w1cmask + PCI_STATUS, 0xf900);
+    pci_set_word(dev->config + PCI_COMMAND, 0x0006);
+    pci_set_word(dev->config + PCI_STATUS, 0x0280);
+}
+
 static void i440fx_clear_reserved_config(PCIDevice *dev)
 {
     static const struct {
@@ -364,6 +379,7 @@ static void i440fx_reset(DeviceState *dev)
     }
     if (s->strict_reserved_config && i440fx_is_native(PCI_DEVICE(dev))) {
         i440fx_clear_reserved_config(PCI_DEVICE(dev));
+        i440fx_reset_pci_header(PCI_DEVICE(dev));
     }
     if (i440fx_strict_dram_config(s)) {
         i440fx_reset_dram_config(PCI_DEVICE(dev));
@@ -444,6 +460,7 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
     }
     if (s->strict_reserved_config && i440fx_is_native(dev)) {
         i440fx_clear_reserved_config(dev);
+        i440fx_reset_pci_header(dev);
     }
 
     if (object_property_get_bool(qdev_get_machine(), "iommu", NULL)) {
@@ -515,6 +532,13 @@ static int i440fx_post_load(void *opaque, int version_id)
 
     if (d->strict_reserved_config && i440fx_is_native(dev)) {
         i440fx_clear_reserved_config(dev);
+        /* Preserve implemented enables and latched errors on migration. */
+        pci_set_word(dev->config + PCI_COMMAND,
+                     (pci_get_word(dev->config + PCI_COMMAND) & 0x0140) |
+                     0x0006);
+        pci_set_word(dev->config + PCI_STATUS,
+                     (pci_get_word(dev->config + PCI_STATUS) & 0xf900) |
+                     0x0280);
     }
     if (d->strict_timing_config && i440fx_is_native(dev)) {
         /* Older strict profiles could retain reserved MTT bits. */

@@ -59,12 +59,10 @@ static void test_i440fx_defaults(gconstpointer opaque)
     g_assert_cmpint(qpci_config_readw(dev, PCI_VENDOR_ID), ==, 0x8086);
     /* 3.2.3 */
     g_assert_cmpint(qpci_config_readw(dev, PCI_DEVICE_ID), ==, 0x1237);
-#ifndef BROKEN
     /* 3.2.4 */
     g_assert_cmpint(qpci_config_readw(dev, PCI_COMMAND), ==, 0x0006);
     /* 3.2.5 */
     g_assert_cmpint(qpci_config_readw(dev, PCI_STATUS), ==, 0x0280);
-#endif
     /* 3.2.7 */
     g_assert_cmpint(qpci_config_readb(dev, PCI_CLASS_PROG), ==, 0x00);
     g_assert_cmpint(qpci_config_readw(dev, PCI_CLASS_DEVICE), ==, 0x0600);
@@ -1384,6 +1382,33 @@ static void test_i440fx_hpet_intcap(void)
     qtest_quit(qts);
 }
 
+static void test_pc_pmc_header(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_VENDOR_ID), ==, 0x8086);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_DEVICE_ID), ==, 0x1237);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_COMMAND), ==, 6);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS), ==, 0x0280);
+
+    qpci_config_writew(dev, PCI_COMMAND, 0xffff);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_COMMAND), ==, 0x0146);
+    qpci_config_writew(dev, PCI_STATUS, 0xffff);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS), ==, 0x0280);
+    qpci_config_writew(dev, PCI_COMMAND, 0);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_COMMAND), ==, 6);
+    qpci_config_writew(dev, PCI_COMMAND, 0x0140);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_COMMAND), ==, 6);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS), ==, 0x0280);
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_confadd(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults -vga none");
@@ -2670,6 +2695,7 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/pc-shadow-reset", test_pc_shadow_reset);
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
+    qtest_add_func("i440fx/pc-pmc-header", test_pc_pmc_header);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
     qtest_add_func("i440fx/pc-pam-endian", test_pc_pam_endian);
     if (qtest_has_device("sst39sf010a")) {
