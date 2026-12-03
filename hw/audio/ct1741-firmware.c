@@ -22,7 +22,13 @@ struct CT1741Firmware {
     bool output_full;
     uint8_t input;
     uint8_t output;
-    uint8_t midi_input;
+    uint32_t midi_input;
+    uint8_t packet[4];
+    uint8_t packet_pos;
+    uint8_t packet_count;
+    uint8_t packet_written;
+    bool midi_uart;
+    bool uart_exit_pending;
     bool midi_input_ready;
     uint8_t args[4];
     uint8_t args_written;
@@ -35,7 +41,7 @@ static uint8_t port_read(void *opaque, unsigned int port)
 {
     CT1741Firmware *s = opaque;
 
-    return port == 1 ? (s->output_full ? 1 : 0) |
+    return port == 1 ? ((s->output_full || s->packet_count) ? 1 : 0) |
                        (s->input_ready ? 2 : 0) : 0xff;
 }
 
@@ -51,7 +57,7 @@ static uint8_t xread(void *opaque, uint16_t addr)
     if (addr == 0x0106) {
         /* Reserve the byte across MCU batches and guest routing changes. */
         if (!s->midi_input_ready && s->midi_read) {
-            int value = s->midi_read(s->action_opaque, true);
+            int64_t value = s->midi_read(s->action_opaque, true);
 
             if (value >= 0) {
                 s->midi_input = value;
@@ -59,6 +65,12 @@ static uint8_t xread(void *opaque, uint16_t addr)
             }
         }
         return s->midi_input_ready ? 0xa5 : 0;
+    }
+    if (addr == 0x010b) {
+        return s->uart_exit_pending ? 0xa5 : 0;
+    }
+    if (addr >= 0x0108 && addr <= 0x010a && s->midi_input_ready) {
+        return s->midi_input >> (8 * (addr - 0x0107));
     }
     if (addr == 0x0107 && s->midi_input_ready) {
         s->midi_input_ready = false;
@@ -71,7 +83,32 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
 {
     CT1741Firmware *s = opaque;
 
-    if (addr == 0 && !s->output_full) {
+    if (s->uart_exit_pending) {
+        if (addr == 0x010b && value == 0) {
+            s->uart_exit_pending = false;
+            s->midi_uart = false;
+            s->processing = false;
+            s->args_written = 0;
+            s->midi_input_ready = false;
+        }
+        return;
+    }
+    if (addr >= 0x010c && addr <= 0x010f && s->midi_uart &&
+        !s->output_full && !s->packet_count) {
+        unsigned int index = addr - 0x010c;
+
+        s->packet[index] = value;
+        s->packet_written |= 1U << index;
+        if (index == 3) {
+            if (s->packet_written == 0x0f) {
+                s->packet_pos = 0;
+                s->packet_count = 4;
+            }
+            s->packet_written = 0;
+        }
+        return;
+    }
+    if (addr == 0 && !s->output_full && !s->packet_count) {
         s->output = value;
         s->output_full = true;
     } else if (addr == 0x0105) {
@@ -87,6 +124,9 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
         s->args_written |= 1U << index;
     } else if (addr == 0x0100) {
         if (s->args_written == 0x0f && s->action) {
+            if (value == CT1741_ACTION_MIDI_TIMESTAMP) {
+                s->midi_uart = true;
+            }
             s->action(s->action_opaque, value, s->args);
         }
         s->args_written = 0;
@@ -189,6 +229,11 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
         s->output_full = false;
         s->midi_input_ready = false;
         s->midi_input = 0;
+        s->packet_count = 0;
+        s->packet_pos = 0;
+        s->packet_written = 0;
+        s->midi_uart = false;
+        s->uart_exit_pending = false;
         s->input = 0;
         s->output = 0xff;
         s->fault = false;
@@ -201,6 +246,29 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
                   CT1741_PERIOD_NS);
     }
     s->reset = asserted;
+}
+
+bool ct1741_fw_uart_active(CT1741Firmware *s)
+{
+    return s->midi_uart;
+}
+
+void ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted)
+{
+    if (asserted) {
+        timer_del(s->timer);
+        s->input_ready = false;
+        s->output_full = false;
+        s->midi_input_ready = false;
+        s->packet_count = 0;
+        s->packet_written = 0;
+        s->uart_exit_pending = true;
+        s->reset = true;
+    } else if (s->reset) {
+        s->reset = false;
+        timer_mod(s->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                  CT1741_PERIOD_NS);
+    }
 }
 
 void ct1741_fw_write(CT1741Firmware *s, uint8_t value)
@@ -216,16 +284,21 @@ uint8_t ct1741_fw_read(CT1741Firmware *s)
     if (!ct1741_fw_ready(s)) {
         return 0xff;
     }
+    if (s->packet_count) {
+        s->packet_count--;
+        return s->packet[s->packet_pos++];
+    }
     s->output_full = false;
     return s->output;
 }
 
 bool ct1741_fw_busy(CT1741Firmware *s)
 {
-    return s->reset || s->fault || s->input_ready || s->processing;
+    return s->reset || s->fault || s->input_ready || s->processing ||
+           s->uart_exit_pending;
 }
 
 bool ct1741_fw_ready(CT1741Firmware *s)
 {
-    return !s->reset && !s->fault && s->output_full;
+    return !s->reset && !s->fault && (s->output_full || s->packet_count);
 }

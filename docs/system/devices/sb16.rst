@@ -238,7 +238,7 @@ A DSP byte arriving during an MPU transmission waits in one pending slot.
 DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
 output. Machine reset cancels both. These arbitration rules are explicit
 emulation conventions, not measured CT1741 behavior. DSP interrupt-driven
-MIDI input, timestamping and DSP UART modes remain unimplemented. The native DSP
+MIDI input and other DSP UART modes remain unimplemented. The native DSP
 compatibility parser still only consumes 38h parameters. Reference:
 Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
@@ -258,6 +258,21 @@ This routing and reset policy is an emulation convention. The native
 compatibility parser is unchanged. Reference: Creative Hardware
 Programming Guide, pp. 5-4 and 6-11:
 https://www.scs.stanford.edu/05au-cs240c/lab/hardware/SoundBlaster.pdf
+
+Firmware-backed command 36h (timestamped polled SB-MIDI UART) adds
+mailbox action 14. Raw DSP writes are MIDI data until DSP reset.
+At each serial completion the receiver records elapsed virtual
+milliseconds since UART mode entry modulo 2^24; timestamp origin is
+an emulation choice. The MCU reads the reserved timestamp through
+0108h–010Ah and commits four bytes (low, middle, high, MIDI) via
+010Ch–010Fh, available atomically at the DSP data port. No MIDI IRQ
+is generated. One additional 256-entry timestamp array is bounded.
+A DSP reset exits this UART mode via the 010Bh handshake rather than
+resetting PCM parameters or the MCU's saved test register, speaker and
+DMA ID state; the earlier polling mode is restored if enabled.
+Machine reset remains a full reset. Concurrent PCM/DSP UART behavior
+and the timestamp epoch have not been verified against physical hardware.
+See Creative Hardware Programming Guide, pp. 5-3–5-4, 6-12–6-13.
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes

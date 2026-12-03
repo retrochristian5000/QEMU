@@ -21,16 +21,19 @@ enum {
     CT1741_ACTION_DAC_PAUSE,
     CT1741_ACTION_MIDI_OUT,
     CT1741_ACTION_MIDI_POLL,
+    CT1741_ACTION_MIDI_TIMESTAMP,
 };
 typedef void (*CT1741Action)(void *opaque, uint8_t action,
                              const uint8_t args[4]);
-typedef int (*CT1741MidiRead)(void *opaque, bool consume);
+typedef int64_t (*CT1741MidiRead)(void *opaque, bool consume);
 CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
                               CT1741Action action, CT1741MidiRead midi_read,
                               void *opaque,
                               Error **errp);
 void ct1741_fw_free(CT1741Firmware *s);
 void ct1741_fw_reset(CT1741Firmware *s, bool asserted);
+bool ct1741_fw_uart_active(CT1741Firmware *s);
+void ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted);
 void ct1741_fw_write(CT1741Firmware *s, uint8_t value);
 uint8_t ct1741_fw_read(CT1741Firmware *s);
 bool ct1741_fw_busy(CT1741Firmware *s);

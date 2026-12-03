@@ -40,6 +40,10 @@ struct MPU401UARTState {
     uint32_t iobase;
     uint32_t irq;
     uint8_t rx[MPU_RX_SIZE];
+    uint32_t rx_timestamp[MPU_RX_SIZE];
+    int64_t dsp_epoch;
+    bool dsp_timestamp;
+    bool dsp_saved_poll;
     unsigned int rx_head;
     unsigned int rx_count; /* Includes bytes awaiting serial completion. */
     unsigned int rx_ready;
@@ -108,6 +112,8 @@ static void mpu_reset(DeviceState *dev, bool whole_board)
     }
     if (whole_board) {
         s->dsp_poll = false;
+        s->dsp_timestamp = false;
+        s->dsp_saved_poll = false;
     }
     s->uart = false;
     s->ack_pending = false;
@@ -139,6 +145,12 @@ static void mpu_rx_complete(void *opaque)
 
     if ((!s->uart && !s->dsp_poll) || s->rx_ready == s->rx_count) {
         return;
+    }
+    if (s->dsp_timestamp && !s->uart) {
+        unsigned int slot = (s->rx_head + s->rx_ready) % MPU_RX_SIZE;
+
+        s->rx_timestamp[slot] =
+            ((s->rx_deadline - s->dsp_epoch) / 1000000) & 0xffffff;
     }
     s->rx_ready++;
     if (s->rx_ready < s->rx_count) {
@@ -250,16 +262,32 @@ void mpu401_uart_dsp_poll(DeviceState *dev)
     qemu_chr_fe_accept_input(&s->chr);
 }
 
-/* One receive owner at a time. MPU UART takes priority when enabled. */
-int mpu401_uart_dsp_read(DeviceState *dev, bool consume)
+void mpu401_uart_dsp_timestamp(DeviceState *dev)
 {
     MPU401UARTState *s = MPU401_UART(dev);
-    int value;
+
+    s->dsp_saved_poll = s->dsp_poll;
+    s->dsp_timestamp = true;
+    s->dsp_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (!s->uart) {
+        mpu_rx_clear(s);
+    }
+    mpu401_uart_dsp_poll(dev);
+}
+
+/* One receive owner at a time. MPU UART takes priority when enabled. */
+int64_t mpu401_uart_dsp_read(DeviceState *dev, bool consume)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+    int64_t value;
 
     if (!s->dsp_poll || s->uart || !s->rx_ready) {
         return -1;
     }
     value = s->rx[s->rx_head];
+    if (s->dsp_timestamp) {
+        value |= (int64_t)s->rx_timestamp[s->rx_head] << 8;
+    }
     if (consume) {
         s->rx_head = (s->rx_head + 1) % MPU_RX_SIZE;
         s->rx_count--;
@@ -277,10 +305,23 @@ void mpu401_uart_dsp_reset(DeviceState *dev)
         mpu_rx_clear(s);
     }
     s->dsp_poll = false;
+    s->dsp_timestamp = false;
+    s->dsp_saved_poll = false;
     s->dsp_pending = false;
     if (s->tx_dsp) {
         timer_del(s->tx_timer);
         mpu_tx_next(s);
+    }
+}
+
+void mpu401_uart_dsp_uart_exit(DeviceState *dev)
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+    bool restore = s->dsp_saved_poll;
+
+    mpu401_uart_dsp_reset(dev);
+    if (restore) {
+        mpu401_uart_dsp_poll(dev);
     }
 }
 

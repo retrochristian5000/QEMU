@@ -618,7 +618,7 @@ static void ct1741_dac_pause(SB16State *s, unsigned int periods)
 /* Apply completed MCU actions to the board hardware. No host command
  * stream is replayed through the compatibility DSP parser. Validate the
  * private ABI before invoking the shared PCM/DMA engine. */
-static int sb16_firmware_midi_read(void *opaque, bool consume)
+static int64_t sb16_firmware_midi_read(void *opaque, bool consume)
 {
     SB16State *s = opaque;
 
@@ -684,6 +684,12 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
     case CT1741_ACTION_DAC_PAUSE:
         ct1741_dac_pause(s, (args[0] | (args[1] << 8)) + 1);
         return;
+    case CT1741_ACTION_MIDI_TIMESTAMP:
+        if (s->mpu) {
+            mpu401_uart_dsp_timestamp(DEVICE(s->mpu));
+            return;
+        }
+        break;
     case CT1741_ACTION_MIDI_POLL:
         if (s->mpu) {
             mpu401_uart_dsp_poll(DEVICE(s->mpu));
@@ -1326,11 +1332,18 @@ static void dsp_write(void *opaque, uint32_t nport, uint32_t val)
 
     if (s->firmware) {
         if (iport == 0x06) {
-            if (val & 1) {
-                reset(s);
-                s->out_data_len = 0; /* MCU owns the reset response. */
+            if (ct1741_fw_uart_active(s->firmware)) {
+                if ((val & 1) && s->mpu) {
+                    mpu401_uart_dsp_uart_exit(DEVICE(s->mpu));
+                }
+                ct1741_fw_uart_exit(s->firmware, val & 1);
+            } else {
+                if (val & 1) {
+                    reset(s);
+                    s->out_data_len = 0; /* MCU owns the reset response. */
+                }
+                ct1741_fw_reset(s->firmware, val & 1);
             }
-            ct1741_fw_reset(s->firmware, val & 1);
         } else if (iport == 0x0c && !sb16_firmware_busy(s)) {
             ct1741_fw_write(s->firmware, val);
         }
