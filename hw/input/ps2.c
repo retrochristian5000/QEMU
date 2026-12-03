@@ -581,7 +581,7 @@ static void ps2_set_ledstate(PS2KbdState *s, int ledstate)
     qemu_input_handler_set_leds_mask(PS2_DEVICE(s)->hs, ledstate);
 }
 
-static void ps2_reset_keyboard(PS2KbdState *s)
+static void ps2_reset_keyboard(PS2KbdState *s, bool reset_leds)
 {
     PS2State *ps2 = PS2_DEVICE(s);
 
@@ -590,7 +590,10 @@ static void ps2_reset_keyboard(PS2KbdState *s)
     s->scancode_set = 2;
     s->need_high_bit = false;
     ps2_reset_queue(ps2);
-    ps2_set_ledstate(s, 0);
+    /* IBM PS/2 TRM 6-27: F5/F6 retain the indicator state. */
+    if (reset_leds) {
+        ps2_set_ledstate(s, 0);
+    }
 }
 
 void ps2_write_keyboard(PS2KbdState *s, int val)
@@ -599,6 +602,16 @@ void ps2_write_keyboard(PS2KbdState *s, int val)
 
     trace_ps2_write_keyboard(s, val);
     ps2_cqueue_reset(ps2);
+    /*
+     * IBM PS/2 TRM 6-26 through 6-28: a new command cancels
+     * a pending LED or typematic parameter without applying it.
+     * Valid parameter bytes cannot overlap the command range ED-FF.
+     */
+    if ((ps2->write_cmd == KBD_CMD_SET_LEDS ||
+         ps2->write_cmd == KBD_CMD_SET_RATE) &&
+        val >= KBD_CMD_SET_LEDS) {
+        ps2->write_cmd = -1;
+    }
     switch (ps2->write_cmd) {
     default:
     case -1:
@@ -629,17 +642,17 @@ void ps2_write_keyboard(PS2KbdState *s, int val)
             ps2_cqueue_1(ps2, KBD_REPLY_ACK);
             break;
         case KBD_CMD_RESET_DISABLE:
-            ps2_reset_keyboard(s);
+            ps2_reset_keyboard(s, false);
             s->scan_enabled = 0;
             ps2_cqueue_1(ps2, KBD_REPLY_ACK);
             break;
         case KBD_CMD_RESET_ENABLE:
-            ps2_reset_keyboard(s);
+            ps2_reset_keyboard(s, false);
             s->scan_enabled = 1;
             ps2_cqueue_1(ps2, KBD_REPLY_ACK);
             break;
         case KBD_CMD_RESET:
-            ps2_reset_keyboard(s);
+            ps2_reset_keyboard(s, true);
             ps2_cqueue_2(ps2,
                          KBD_REPLY_ACK,
                          KBD_REPLY_POR);

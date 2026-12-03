@@ -69,6 +69,70 @@ static void test_restart(void)
     qtest_quit(s);
 }
 
+static void kbd_ack(QTestState *s, uint8_t cmd)
+{
+    qtest_outb(s, KBD_DATA, cmd);
+    g_assert_cmphex(read_kbd(s), ==, 0xfa);
+}
+
+static void kbd_id(QTestState *s, uint8_t second)
+{
+    kbd_ack(s, 0xf2);
+    g_assert_cmphex(read_kbd(s), ==, 0xab);
+    g_assert_cmphex(read_kbd(s), ==, second);
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+}
+
+static void test_keyboard_identification(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off");
+
+    /* The keyboard is MF2; controller translation changes its readback. */
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+    kbd_id(s, 0x83);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x43);
+    kbd_id(s, 0x41);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+
+    /* A new command must not be swallowed as a pending option byte. */
+    kbd_ack(s, 0xed);
+    kbd_id(s, 0x83);
+    kbd_ack(s, 0xf3);
+    qtest_outb(s, KBD_DATA, 0xee);
+    g_assert_cmphex(read_kbd(s), ==, 0xee);
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+
+    /* Ordinary option bytes still work, and defaults restore set 2. */
+    kbd_ack(s, 0xed);
+    kbd_ack(s, 7);
+    kbd_ack(s, 0xf3);
+    kbd_ack(s, 0x2b);
+    kbd_ack(s, 0xf0);
+    kbd_ack(s, 1);
+    kbd_ack(s, 0xf5);
+    kbd_ack(s, 0xf0);
+    kbd_ack(s, 0);
+    g_assert_cmphex(read_kbd(s), ==, 2);
+    kbd_ack(s, 0xf4);
+    kbd_ack(s, 0xf0);
+    kbd_ack(s, 3);
+    kbd_ack(s, 0xf6);
+    kbd_ack(s, 0xf0);
+    kbd_ack(s, 0);
+    g_assert_cmphex(read_kbd(s), ==, 2);
+
+    /* Reset must override a pending LED option and return BAT completion. */
+    kbd_ack(s, 0xed);
+    kbd_ack(s, 0xff);
+    g_assert_cmphex(read_kbd(s), ==, 0xaa);
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+    qtest_quit(s);
+}
+
 static uint8_t read_aux(QTestState *s)
 {
     g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, OBF | AUX);
@@ -156,6 +220,8 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8042/restart", test_restart);
+    qtest_add_func("/i8042/keyboard-identification",
+                   test_keyboard_identification);
     qtest_add_data_func("/i8042/intellimouse/default", "", test_intellimouse);
     qtest_add_data_func("/i8042/intellimouse/alias",
                         "-global i8042.mouse-model=intellimouse",

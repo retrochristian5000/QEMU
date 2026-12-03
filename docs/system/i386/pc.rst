@@ -1431,3 +1431,32 @@ References (archived Microsoft KB articles):
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/234854
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/143327
 * https://jeffpar.github.io/kbarchive/kb/190/Q190929/
+
+
+Windows 98 keyboard identification
+----------------------------------
+
+The desktop PC creates an ISA i8042-compatible motherboard controller
+with a PS/2 keyboard and auxiliary mouse. The keyboard reports MF2
+identity AB 83 (AB 41 with controller translation enabled). ACPI
+advertises PNP0303 with I/O ports 60h and 64h and the configured
+keyboard IRQ (1 by default). The Windows 98 description Standard
+101/102-Key or Microsoft Natural Keyboard is a shared compatibility
+driver name, not evidence of a particular physical keyboard or an
+enumeration failure (Microsoft KB Q183318).
+
+The IBM PS/2 Model 50/60 Technical Reference, keyboard chapter,
+pages 6-26 through 6-28, specifies that F5/F6 retain the LED state
+and a new command cancels an unfinished ED or F3 option transaction.
+The PS/2 keyboard implementation now preserves those behaviors.
+The i8042 identification regression checks raw and translated IDs,
+command interruption, scan-code defaults and reset acknowledgment.
+The F3 repeat rate is still acknowledged without a guest-controlled
+typematic timer; scan-code set 3 key-type commands are also incomplete.
+This is an MF2 compatibility model, not a named Microsoft or IBM
+keyboard firmware image.
+
+References:
+
+* https://www.ardent-tool.com/docs/pdf/ps2_50-60_techref_ch6_keyboard.pdf
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/183318
