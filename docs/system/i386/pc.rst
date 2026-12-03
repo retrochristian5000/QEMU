@@ -1321,6 +1321,32 @@ Relevant implementation and tests:
   ``tests/unit/test-cirrus-overlay.c``: existing device and overlay
   regression coverage. Passing these does not certify Windows drivers.
 
+Shared virtual display driver (VxD)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The DirectX 6 file list (Q190929) contains CIRRUS.VXD alongside the
+CIRRUS and CIRRUSMM driver files, but does not prove that both packages
+load the same VxD. Check the actual Windows 98 INF AddReg/CopyFiles
+sections, installed display class registry values (including
+``minivdd`` if present), Device Manager and file versions before
+assigning the pairing. A present file is not necessarily loaded.
+
+The Windows 95 DDK VDD_Register_Virtual_Port service describes
+switching the memory controller between packed-pixel and planar VGA
+states and trapping accelerator ports. This is a distinct compatibility
+path from GDI drawing. On Windows 98, test full-screen DOS switching,
+windowed planar DOS graphics, and repeated return to the desktop with
+the same installed adapter driver. Record bank, palette, cursor,
+BitBLT status and display mode before and after a transition. The
+GD5446B qtest ``/display/pci/cirrus-gd5446b-vdd-context`` covers
+the SR07 packed/planar transition, both bank aliases, plane-selective
+writes and VRAM preservation without any Microsoft binaries. It does
+not execute a VxD or exercise CPU I/O trapping.
+
+* https://techshelps.github.io/MSDN/WIN95DDK/HTML/S282A.HTM
+* https://techshelps.github.io/MSDN/WIN95DDK/HTML/S27F2.HTM
+* https://learn.microsoft.com/en-us/windows-hardware/drivers/stream/video-port-based-capture
+
 Do not change PCI or CRTC identity merely to force a particular driver.
 Verify register semantics against the appropriate chip manual before
 extending hardware support. No Microsoft driver binary is required by

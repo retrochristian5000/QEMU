@@ -776,6 +776,63 @@ static void test_gd5446_revision(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * A Windows 9x mini-VDD switches between packed pixels and planar VGA.
+ * Exercise the hardware contract without loading a guest display driver.
+ */
+static void test_gd5446b_vdd_context(void)
+{
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t planar = VGA_LEGACY_MEM_BASE + 0x100;
+    const uint32_t bank0 = 0x20000;
+    const uint32_t bank1 = 0x30000;
+    QTestState *qts = qtest_init("-M pc -vga none -nic none "
+                                "-device gd5446b-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on,vgamem_mb=4");
+
+    cirrus_pci_command(qts, config, 0);
+    qtest_outl(qts, 0xcf8, config | PCI_BASE_ADDRESS_0);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 1);
+    vga_gfx_write(qts, 0x0b, 0x21); /* Dual banks, 16 KiB units. */
+    vga_gfx_write(qts, 9, bank0 >> 14);
+    vga_gfx_write(qts, 0x0a, bank1 >> 14);
+    qtest_writel(qts, lfb + 0x400, 0x44332211);
+    qtest_writeb(qts, lfb + bank0 + 0x100, 0x51);
+    qtest_writeb(qts, lfb + bank1 + 0x100, 0x62);
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        uint8_t value = 0x90 + pass;
+
+        g_assert_cmphex(qtest_readb(qts, planar), ==, 0x51);
+        g_assert_cmphex(qtest_readb(qts, planar + 0x8000), ==, 0x62);
+
+        /* Switch to planar VGA without changing the saved bank registers. */
+        vga_seq_write(qts, 7, 0);
+        vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << 2);
+        vga_gfx_write(qts, VGA_GFX_PLANE_READ, 2);
+        g_assert_cmphex(qtest_readb(qts, planar), ==,
+                        pass ? 0x90 : 0x33);
+        qtest_writeb(qts, planar, value);
+        g_assert_cmphex(qtest_readb(qts, planar), ==, value);
+
+        /* Restoring packed mode must reinstall both original bank aliases. */
+        vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, VGA_SR02_ALL_PLANES);
+        vga_seq_write(qts, 7, 1);
+        g_assert_cmphex(vga_gfx_read(qts, 9), ==, bank0 >> 14);
+        g_assert_cmphex(vga_gfx_read(qts, 0x0a), ==, bank1 >> 14);
+        g_assert_cmphex(qtest_readb(qts, planar), ==, 0x51);
+        g_assert_cmphex(qtest_readb(qts, planar + 0x8000), ==, 0x62);
+        g_assert_cmphex(qtest_readl(qts, lfb + 0x400), ==,
+                        0x44002211U | ((uint32_t)value << 16));
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_bank_reset(void)
 {
     const uint32_t config = 0x80002000U;
@@ -1978,6 +2035,8 @@ int main(int argc, char **argv)
                            test_gd5446b_crtc_legacy);
             qtest_add_func("/display/pci/cirrus-gd5446b-crtc-font-address",
                            test_gd5446b_crtc_font_address);
+            qtest_add_func("/display/pci/cirrus-gd5446b-vdd-context",
+                           test_gd5446b_vdd_context);
             qtest_add_func("/display/pci/cirrus-gd5446b-bank-reset",
                            test_gd5446b_bank_reset);
             qtest_add_func("/display/pci/cirrus-gd5446b-pc97",
