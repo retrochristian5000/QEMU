@@ -12,15 +12,28 @@ config="$build_root/.whp-openbios-meson.env"
 temporary="$config.new.$$"
 source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
 compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
+if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+else
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+fi
+case "${POWERPC_TOOLCHAIN_COMPILER:-gcc}:$POWERPC_TOOLCHAIN_TARGET" in
+    gcc:powerpc-none-elf|gcc:powerpc-elf|clang:powerpc-elf) ;;
+    *)
+        printf 'error: unsupported PowerPC compiler/target pair: %s/%s\n' \
+            "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" "$POWERPC_TOOLCHAIN_TARGET" >&2
+        exit 1
+        ;;
+esac
 tools_dir="${OPENBIOS_TOOLS_DIR:-$build_root/firmware-tools}"
 openbios_build_dir="${OPENBIOS_BUILD_DIR:-$build_root/firmware/openbios}"
 hostcc="${OPENBIOS_HOSTCC:-${CC_FOR_BUILD:-cc}}"
 hostcxx="${OPENBIOS_HOSTCXX:-${CXX_FOR_BUILD:-c++}}"
 hoststrip="${OPENBIOS_HOSTSTRIP:-${STRIP_FOR_BUILD:-strip}}"
 xsltproc="${OPENBIOS_XSLTPROC:-}"
-toolchain_dir="${POWERPC_TOOLCHAIN_DIR:-$tools_dir/powerpc-elf}"
+toolchain_dir="${POWERPC_TOOLCHAIN_DIR:-$tools_dir/${POWERPC_TOOLCHAIN_TARGET}}"
 toolchain_root="$(dirname "$toolchain_dir")"
-toolchain_work_dir="$toolchain_root/toolchain-work/powerpc-elf"
+toolchain_work_dir="$toolchain_root/toolchain-work/${POWERPC_TOOLCHAIN_TARGET}"
 toolchain_download_dir="$toolchain_root/toolchain-downloads"
 make_cmd="${MAKE_CMD:-${MAKE:-make}}"
 
@@ -80,6 +93,7 @@ umask 077
     printf 'POWERPC_TOOLCHAIN_FORCE_REBUILD=%q\n' "${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%q\n' "$source_mode"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%q\n' "$compiler_mode"
+    printf 'POWERPC_TOOLCHAIN_TARGET=%q\n' "$POWERPC_TOOLCHAIN_TARGET"
     printf 'POWERPC_TOOLCHAIN_DIR=%q\n' "$toolchain_dir"
     printf 'POWERPC_TOOLCHAIN_WORK_DIR=%q\n' "$toolchain_work_dir"
     printf 'POWERPC_TOOLCHAIN_DOWNLOAD_DIR=%q\n' "$toolchain_download_dir"

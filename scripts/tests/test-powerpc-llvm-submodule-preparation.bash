@@ -97,6 +97,7 @@ BUILD_DIR="$clang_config_dir" POWERPC_TOOLCHAIN_COMPILER=clang \
     "$REAL_BASH" "$CONFIGURE_OPENBIOS"
 clang_config="$clang_config_dir/.whp-openbios-meson.env"
 grep -Fxq 'POWERPC_TOOLCHAIN_COMPILER=clang' "$clang_config"
+grep -Fxq 'POWERPC_TOOLCHAIN_TARGET=powerpc-elf' "$clang_config"
 grep -Fq 'POWERPC_LLVM_SUBMODULE_PATH=' "$clang_config"
 if grep -Eq '^POWERPC_(BINUTILS|GCC|TOOLCHAIN_GIT_)' "$clang_config"; then
     printf 'error: Clang configuration still exports GNU source settings\n' >&2
@@ -108,6 +109,17 @@ env -u POWERPC_TOOLCHAIN_COMPILER BUILD_DIR="$gcc_config_dir" \
     "$REAL_BASH" "$CONFIGURE_OPENBIOS"
 gcc_config="$gcc_config_dir/.whp-openbios-meson.env"
 grep -Fxq 'POWERPC_TOOLCHAIN_COMPILER=gcc' "$gcc_config"
+grep -Fxq 'POWERPC_TOOLCHAIN_TARGET=powerpc-none-elf' "$gcc_config"
+legacy_config_dir="$tmpdir/legacy-config"
+BUILD_DIR="$legacy_config_dir" POWERPC_TOOLCHAIN_COMPILER=gcc \
+    POWERPC_TOOLCHAIN_TARGET=powerpc-elf "$REAL_BASH" "$CONFIGURE_OPENBIOS"
+grep -Fxq 'POWERPC_TOOLCHAIN_TARGET=powerpc-elf' \
+    "$legacy_config_dir/.whp-openbios-meson.env"
+if BUILD_DIR="$tmpdir/invalid-config" POWERPC_TOOLCHAIN_COMPILER=gcc \
+    POWERPC_TOOLCHAIN_TARGET=powerpc-linux-gnu "$REAL_BASH" "$CONFIGURE_OPENBIOS"; then
+    printf 'error: non-freestanding target accepted\n' >&2
+    exit 1
+fi
 grep -Fq 'POWERPC_BINUTILS_GIT_URL=' "$gcc_config"
 grep -Fq 'POWERPC_GCC_GIT_URL=' "$gcc_config"
 if grep -Fq 'POWERPC_LLVM_' "$gcc_config"; then

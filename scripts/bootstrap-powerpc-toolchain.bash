@@ -4,7 +4,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+case "$TOOLCHAIN_TARGET" in
+    powerpc-none-elf|powerpc-elf) ;;
+    *) printf 'error: unsupported GNU PowerPC target: %s\n' "$TOOLCHAIN_TARGET" >&2; exit 1 ;;
+esac
+export POWERPC_TOOLCHAIN_TARGET="$TOOLCHAIN_TARGET"
 TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$SOURCE_DIR/build/toolchains/$TOOLCHAIN_TARGET}"
 toolchain_root="$(dirname "$TOOLCHAIN_DIR")"
 TOOLCHAIN_WORK_DIR="$toolchain_root/toolchain-work/$TOOLCHAIN_TARGET"
@@ -359,7 +364,10 @@ toolchain_is_usable()
     done
 
     case "$("$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc" -dumpmachine)" in
-        "$TOOLCHAIN_TARGET"|powerpc-*-elf) return 0 ;;
+        "$TOOLCHAIN_TARGET") return 0 ;;
+        powerpc-unknown-elf)
+            [[ "$TOOLCHAIN_TARGET" == powerpc-elf ]] && return 0 ;;
+
         *) return 1 ;;
     esac
 }

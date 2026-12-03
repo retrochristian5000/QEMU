@@ -17,8 +17,21 @@ OPENBIOS_READELF="${OPENBIOS_READELF:-}"
 OPENBIOS_TOKE="${OPENBIOS_TOKE:-}"
 OPENBIOS_FORCE_RECONFIGURE="${OPENBIOS_FORCE_RECONFIGURE:-0}"
 BOOTSTRAP_POWERPC_TOOLCHAIN="${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
-POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$OPENBIOS_TOOLS_DIR/powerpc-elf}"
-POWERPC_TOOLCHAIN_WORK_DIR="${POWERPC_TOOLCHAIN_WORK_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-work/powerpc-elf}"
+if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+else
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+fi
+case "${POWERPC_TOOLCHAIN_COMPILER:-gcc}:$POWERPC_TOOLCHAIN_TARGET" in
+    gcc:powerpc-none-elf|gcc:powerpc-elf|clang:powerpc-elf) ;;
+    *)
+        printf 'error: unsupported PowerPC compiler/target pair: %s/%s\n' \
+            "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" "$POWERPC_TOOLCHAIN_TARGET" >&2
+        exit 1
+        ;;
+esac
+POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$OPENBIOS_TOOLS_DIR/${POWERPC_TOOLCHAIN_TARGET}}"
+POWERPC_TOOLCHAIN_WORK_DIR="${POWERPC_TOOLCHAIN_WORK_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-work/${POWERPC_TOOLCHAIN_TARGET}}"
 POWERPC_TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$OPENBIOS_TOOLS_DIR/toolchain-downloads}"
 POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"
 POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
@@ -231,6 +244,7 @@ elif [[ "$BOOTSTRAP_POWERPC_TOOLCHAIN" == "1" ]]; then
             bootstrap_script="$SCRIPT_DIR/$bootstrap_name"
             ;;
     esac
+    POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
     POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \
     POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_WORK_DIR" \
     POWERPC_TOOLCHAIN_DOWNLOAD_DIR="$POWERPC_TOOLCHAIN_DOWNLOAD_DIR" \
@@ -243,7 +257,7 @@ elif [[ "$BOOTSTRAP_POWERPC_TOOLCHAIN" == "1" ]]; then
     MAKE_CMD="$MAKE_CMD" \
     JOBS="${JOBS:-1}" \
         bash "$bootstrap_script"
-    bootstrapped_prefix="$POWERPC_TOOLCHAIN_DIR/bin/powerpc-elf-"
+    bootstrapped_prefix="$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-"
     if ! prefix_is_usable "$bootstrapped_prefix"; then
         printf 'error: bootstrapped PowerPC toolchain is incomplete: %s\n' \
             "$bootstrapped_prefix" >&2
@@ -254,7 +268,7 @@ else
     printf '%s\n' \
         'error: no PowerPC cross-toolchain was explicitly selected.' \
         'Enable WHP bootstrapping with BOOTSTRAP_POWERPC_TOOLCHAIN=1 or set:' \
-        '  OPENBIOS_CROSS_COMPILE=/absolute/path/to/powerpc-elf-' >&2
+        '  OPENBIOS_CROSS_COMPILE=/absolute/path/to/powerpc-none-elf-' >&2
     exit 1
 fi
 printf 'OpenBIOS PowerPC toolchain: %s\n' "$OPENBIOS_CROSS_COMPILE"
@@ -313,6 +327,7 @@ config_candidate="${OPENBIOS_BUILD_DIR}.config.new.$$"
     printf 'OPENBIOS_BUILD_DIR=%s\n' "$OPENBIOS_BUILD_DIR"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "$OPENBIOS_CROSS_COMPILE"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$POWERPC_TOOLCHAIN_COMPILER"
+    printf 'POWERPC_TOOLCHAIN_TARGET=%s\n' "$POWERPC_TOOLCHAIN_TARGET"
     printf 'OPENBIOS_TARGET_CC_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}gcc" --version)"
     printf 'OPENBIOS_TARGET_LD_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}ld" --version)"
     printf 'OPENBIOS_READELF=%s\n' "$readelf_cmd"

@@ -178,3 +178,12 @@ After QEMU has been configured, the firmware edge can be requested directly::
 A normal ``all`` build also requests it for the WHP ``ppc-softmmu`` profile.
 The persistent PowerPC toolchain and source cache remain outside the disposable
 QEMU Meson tree, so a clean QEMU reconfiguration does not discard them.
+
+GNU target selection
+--------------------
+
+The default GNU firmware build uses ``POWERPC_TOOLCHAIN_TARGET=powerpc-none-elf``.
+The same target name is used for both cross-toolchain bootstrap stages and
+the installed tool prefix. The older GNU ``powerpc-elf`` alias remains selectable;
+LLVM keeps its historical wrapper prefix. Do not assume an alias change fixes
+firmware execution: both emit PowerPC ELF, and boot validation is required.

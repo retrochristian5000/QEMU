@@ -8,7 +8,7 @@ source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
 CONFIG_FILE="${1:-}"
 OUTPUT="${2:-}"
-OPENBIOS_ENVIRONMENT_POLICY=8.3
+OPENBIOS_ENVIRONMENT_POLICY=8.4
 
 if [[ -z "$CONFIG_FILE" || -z "$OUTPUT" ]]; then
     printf 'usage: %s CONFIG_FILE OUTPUT\n' "$0" >&2
@@ -132,6 +132,19 @@ openbios_clean_env=(
 
 source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
 compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
+if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+else
+    POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+fi
+case "${POWERPC_TOOLCHAIN_COMPILER:-gcc}:$POWERPC_TOOLCHAIN_TARGET" in
+    gcc:powerpc-none-elf|gcc:powerpc-elf|clang:powerpc-elf) ;;
+    *)
+        printf 'error: unsupported PowerPC compiler/target pair: %s/%s\n' \
+            "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" "$POWERPC_TOOLCHAIN_TARGET" >&2
+        exit 1
+        ;;
+esac
 case "$compiler_mode" in
     clang)
         # The pinned LLVM submodule owns the complete Clang toolchain. Source
@@ -245,6 +258,7 @@ openbios_cache_signature="$({
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%s\n' "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' "$source_mode"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$compiler_mode"
+    printf 'POWERPC_TOOLCHAIN_TARGET=%s\n' "$POWERPC_TOOLCHAIN_TARGET"
     printf 'POWERPC_TOOLCHAIN_DIR=%s\n' "$POWERPC_TOOLCHAIN_DIR"
     printf 'POWERPC_LLVM_SUBMODULE_PATH=%s\n' "${POWERPC_LLVM_SUBMODULE_PATH:-}"
     printf 'POWERPC_LLVM_GIT_OFFLINE=%s\n' "${POWERPC_LLVM_GIT_OFFLINE:-0}"
@@ -301,6 +315,7 @@ cross_prefix="${OPENBIOS_CROSS_COMPILE:-}"
 if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
     printf 'PowerPC firmware compiler: %s\n' "$compiler_mode"
     "${openbios_clean_env[@]}" \
+        POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
         POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \
         POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_WORK_DIR" \
         POWERPC_TOOLCHAIN_DOWNLOAD_DIR="$POWERPC_TOOLCHAIN_DOWNLOAD_DIR" \
@@ -325,7 +340,7 @@ if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
             POWERPC_LLVM_SUBMODULE_PATH="${POWERPC_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}" \
             bash "$SCRIPT_DIR/bootstrap-powerpc-llvm-strip.sh"
     fi
-    cross_prefix="$POWERPC_TOOLCHAIN_DIR/bin/powerpc-elf-"
+    cross_prefix="$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-"
 fi
 
 if [[ -z "$cross_prefix" ]]; then
@@ -357,6 +372,7 @@ done
     FCODE_UTILS_DIR="$FCODE_UTILS_DIR" \
     OPENBIOS_CROSS_COMPILE="$cross_prefix" \
     POWERPC_TOOLCHAIN_COMPILER="$compiler_mode" \
+    POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
     OPENBIOS_FORCE_RECONFIGURE="$effective_force_reconfigure" \
     BOOTSTRAP_POWERPC_TOOLCHAIN=0 \
     POWERPC_TOOLCHAIN_DIR="$POWERPC_TOOLCHAIN_DIR" \

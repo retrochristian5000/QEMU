@@ -227,7 +227,7 @@ jobs:
             echo 'error: OpenBIOS may not scan PATH for PowerPC cross prefixes' >&2
             exit 1
           fi
-          grep -Fq 'bootstrapped_prefix="$POWERPC_TOOLCHAIN_DIR/bin/powerpc-elf-"' \
+          grep -Fq 'bootstrapped_prefix="$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-"' \
             scripts/build-openbios.sh
           grep -Fq 'OPENBIOS_ENVIRONMENT_POLICY=8' scripts/meson-build-openbios.sh
           grep -Fq "printf 'OPENBIOS_XSLTPROC=%q" \
@@ -281,7 +281,7 @@ jobs:
           source "$BUILD_DIR/.whp-openbios-meson.env"
           firmware="$BUILD_DIR/pc-bios/openbios-ppc"
           if [[ "$POWERPC_TOOLCHAIN_COMPILER" == gcc ]]; then
-            readelf="$POWERPC_TOOLCHAIN_DIR/bin/powerpc-elf-readelf"
+            readelf="$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-readelf"
           else
             readelf="$POWERPC_TOOLCHAIN_DIR/llvm/bin/llvm-readelf"
           fi

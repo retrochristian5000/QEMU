@@ -8,7 +8,12 @@ SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 TOOLCHAIN_DOWNLOAD_DIR="${POWERPC_TOOLCHAIN_DOWNLOAD_DIR:-$SOURCE_DIR/build/toolchain-downloads}"
-TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+case "$TOOLCHAIN_TARGET" in
+    powerpc-none-elf|powerpc-elf) ;;
+    *) printf 'error: unsupported GNU PowerPC target: %s\n' "$TOOLCHAIN_TARGET" >&2; exit 1 ;;
+esac
+export POWERPC_TOOLCHAIN_TARGET="$TOOLCHAIN_TARGET"
 TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$SOURCE_DIR/build/toolchains/$TOOLCHAIN_TARGET}"
 TOOLCHAIN_WORK_DIR="${POWERPC_TOOLCHAIN_WORK_DIR:-$SOURCE_DIR/build/toolchain-work/$TOOLCHAIN_TARGET}"
 GIT_CACHE_DIR="${POWERPC_TOOLCHAIN_GIT_CACHE_DIR:-$TOOLCHAIN_DOWNLOAD_DIR/git}"

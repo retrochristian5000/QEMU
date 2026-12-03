@@ -844,6 +844,7 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
         "${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' \
         "${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
+    printf 'POWERPC_TOOLCHAIN_TARGET=%s\n' "${POWERPC_TOOLCHAIN_TARGET:-}"
     printf 'POWERPC_TOOLCHAIN_DIR=%s\n' "$POWERPC_TOOLCHAIN_DIR"
     printf 'CONFIG_MAC_NEWWORLD=%s\n' "${CONFIG_MAC_NEWWORLD:-y}"
     printf 'CONFIG_MAC_OLDWORLD=%s\n' "${CONFIG_MAC_OLDWORLD:-y}"

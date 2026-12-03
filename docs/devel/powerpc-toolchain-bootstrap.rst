@@ -260,3 +260,15 @@ LLVM tool stage failure
 
 The reported first failing stage is the diagnostic boundary. Do not repair a
 later stage until the earlier one is proven correct.
+
+Explicit GNU target
+-------------------
+
+The GNU lane now defaults to ``powerpc-none-elf``, with identical target
+aliases passed to Binutils and GCC and a target-specific installation and
+work directory. The historical ``powerpc-elf`` GNU alias remains selectable
+with ``POWERPC_TOOLCHAIN_TARGET=powerpc-elf``. LLVM retains its historical
+public ``powerpc-elf-`` wrapper prefix and uses the bare-metal triple internally.
+The selected alias is recorded in OpenBIOS configuration and output-cache
+identity; no Linux target is accepted. Explicit external cross-prefixes remain
+supported. A new target requires its own qualification and firmware boot test.

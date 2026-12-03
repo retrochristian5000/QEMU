@@ -332,10 +332,23 @@ prepare_macos_build_tree()
     fi
     whp_require_persistent_path_outside_build OPENBIOS_TOOLS_DIR || return 1
 
-    POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$OPENBIOS_TOOLS_DIR/powerpc-elf}"
+    if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
+        POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+    else
+        POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+    fi
+    case "${POWERPC_TOOLCHAIN_COMPILER:-gcc}:$POWERPC_TOOLCHAIN_TARGET" in
+        gcc:powerpc-none-elf|gcc:powerpc-elf|clang:powerpc-elf) ;;
+        *)
+            printf 'error: unsupported PowerPC compiler/target pair: %s/%s\n' \
+                "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" "$POWERPC_TOOLCHAIN_TARGET" >&2
+            return 1
+            ;;
+    esac
+    POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$OPENBIOS_TOOLS_DIR/${POWERPC_TOOLCHAIN_TARGET}}"
     whp_require_persistent_path_outside_build POWERPC_TOOLCHAIN_DIR || return 1
     toolchain_root="$(dirname "$POWERPC_TOOLCHAIN_DIR")"
-    POWERPC_TOOLCHAIN_WORK_DIR="$toolchain_root/toolchain-work/powerpc-elf"
+    POWERPC_TOOLCHAIN_WORK_DIR="$toolchain_root/toolchain-work/${POWERPC_TOOLCHAIN_TARGET}"
     POWERPC_TOOLCHAIN_DOWNLOAD_DIR="$toolchain_root/toolchain-downloads"
     whp_require_persistent_path_outside_build POWERPC_TOOLCHAIN_WORK_DIR || return 1
     whp_require_persistent_path_outside_build POWERPC_TOOLCHAIN_DOWNLOAD_DIR || return 1

@@ -293,9 +293,22 @@ whp_prepare_build_defaults()
     POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"
     POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
     POWERPC_TOOLCHAIN_SOURCE_MODE="${POWERPC_TOOLCHAIN_SOURCE_MODE:-release}"
-    POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/powerpc-elf}"
+    if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
+        POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
+    else
+        POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+    fi
+    case "${POWERPC_TOOLCHAIN_COMPILER:-gcc}:$POWERPC_TOOLCHAIN_TARGET" in
+        gcc:powerpc-none-elf|gcc:powerpc-elf|clang:powerpc-elf) ;;
+        *)
+            printf 'error: unsupported PowerPC compiler/target pair: %s/%s\n' \
+                "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" "$POWERPC_TOOLCHAIN_TARGET" >&2
+            exit 1
+            ;;
+    esac
+    POWERPC_TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/${POWERPC_TOOLCHAIN_TARGET}}"
     POWERPC_TOOLCHAIN_ROOT="$(dirname "$POWERPC_TOOLCHAIN_DIR")"
-    POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_ROOT/toolchain-work/powerpc-elf"
+    POWERPC_TOOLCHAIN_WORK_DIR="$POWERPC_TOOLCHAIN_ROOT/toolchain-work/${POWERPC_TOOLCHAIN_TARGET}"
     POWERPC_TOOLCHAIN_DOWNLOAD_DIR="$POWERPC_TOOLCHAIN_ROOT/toolchain-downloads"
     CONFIG_MAC_NEWWORLD="${CONFIG_MAC_NEWWORLD:-y}"
     CONFIG_MAC_OLDWORLD="${CONFIG_MAC_OLDWORLD:-y}"
