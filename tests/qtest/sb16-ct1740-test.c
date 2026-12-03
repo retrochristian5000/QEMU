@@ -1190,6 +1190,54 @@ static void test_ct1740_speaker_softclip(void)
     }
 }
 
+static void test_ct1747_probe(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device sb16,iobase=0x240,audiodev=snd,"
+                               "opl3-probe=on");
+
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0);
+    qtest_outb(s, 0x240, 2);
+    qtest_outb(s, 0x389, 0xff);
+    qtest_outb(s, 0x248, 4);
+    qtest_outb(s, 0x241, 1);
+    qtest_clock_step(s, 79000);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0);
+    qtest_clock_step(s, 1000);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0xc0);
+    g_assert_cmphex(qtest_inb(s, 0x248), ==, 0xc0);
+    qtest_outb(s, 0x388, 4);
+    qtest_outb(s, 0x389, 0x80);
+    g_assert_cmphex(qtest_inb(s, 0x240), ==, 0);
+    qtest_clock_step(s, 80000);
+    g_assert_cmphex(qtest_inb(s, 0x240), ==, 0xc0);
+    qtest_outb(s, 0x389, 0x41);
+    qtest_clock_step(s, 80000);
+    g_assert_cmphex(qtest_inb(s, 0x240), ==, 0);
+    qtest_outb(s, 0x389, 0);
+    qtest_outb(s, 0x38a, 5);
+    qtest_outb(s, 0x38b, 1);
+    qtest_outb(s, 0x242, 3);
+    qtest_outb(s, 0x243, 0xff);
+    qtest_outb(s, 0x388, 4);
+    qtest_outb(s, 0x389, 2);
+    qtest_clock_step(s, 320000);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0);
+    qtest_outb(s, 0x389, 0);
+    qtest_outb(s, 0x388, 3);
+    qtest_outb(s, 0x389, 0xff);
+    qtest_outb(s, 0x388, 4);
+    qtest_outb(s, 0x389, 2);
+    qtest_clock_step(s, 320000);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0xa0);
+    qtest_outb(s, 0x246, 1);
+    qtest_outb(s, 0x246, 0);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0xa0);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0x388), ==, 0);
+    qtest_quit(s);
+}
+
 static void test_ct1740_direct_adc(void)
 {
     QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
@@ -1286,6 +1334,7 @@ int main(int argc, char **argv)
                             test_sb16_machine_reset);
         qtest_add_func("/ct1740/alias", test_ct1740_alias);
         qtest_add_func("/ct1740/direct-adc", test_ct1740_direct_adc);
+        qtest_add_func("/ct1747/port-timers", test_ct1747_probe);
         qtest_add_data_func("/ct1740/adc/pcm8-unsigned", GUINT_TO_POINTER(0),
                             test_ct1740_adc_dma);
         qtest_add_data_func("/ct1740/adc/pcm16-signed-stereo", GUINT_TO_POINTER(7),

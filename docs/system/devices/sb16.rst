@@ -177,6 +177,38 @@ References:
 * https://blog.purplepa.ws/the-legendary-sound-blaster/
   (board revision and component observations).
 
+CT1747-style FM host interface
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The opt-in ``opl3-probe=on`` property on named non-PnP SB16
+profiles provides a preliminary YMF262-style host interface, not
+a CT2230 board identity or an audio synthesizer. It maps base+0
+through base+3, base+8/+9 and 388h-38Bh to one shared address latch
+and timer state. Creative Hardware Programming Guide table A-15
+documents the board-relative ports; the conventional four-port
+OPL3 window is a compatibility choice. Advanced status mirrors
+primary status and data reads return zero as modeling conventions.
+Existing port owners are checked before registration.
+
+YMF262 registers 02h/03h hold timer presets, 04h controls start,
+mask and flag reset, and 105h selects the OPL3 register bank.
+Nominal timer increments are 80 and 320 microseconds. Virtual-time
+overflow is evaluated lazily on I/O and preserves periodic phase.
+Masked overflows are suppressed; bit 7 clears flags without
+stopping timers. Running preset changes apply on the next reload.
+Machine reset clears FM state; DSP-only reset does not.
+No physical ISA IRQ is asserted by this front end.
+
+The existing fmopl.c implements YM3812/OPL2, not full YMF262.
+No FM audio, operator envelopes, rhythm synthesis, four-operator
+connections, analog routing or software IRQ/DMA reassignment is
+implemented. The option defaults off; generic SB16 is unchanged.
+
+References: Creative Hardware Programming Guide, table A-15:
+https://pdos.csail.mit.edu/6.1810/2017/readings/hardware/SoundBlaster.pdf
+and Yamaha YMF262 datasheet, November 1994:
+https://www.bitsavers.org/components/yamaha/YMF262_199411.pdf
+
 CT1745 mixer register behavior
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

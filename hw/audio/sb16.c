@@ -33,6 +33,7 @@
 #include "ct1745-mixer.h"
 #include "ct1741-dsp.h"
 #include "ct1741-firmware.h"
+#include "ct1747.h"
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "qemu/timer.h"
@@ -83,6 +84,10 @@ struct SB16State {
     CT1741DAC direct_dac;
     CT1745ToneState tone;
     bool speaker_softclip;
+    bool opl3_probe;
+    CT1747 fm;
+    PortioList fm_local_ports;
+    PortioList fm_global_ports;
     bool capture_line_in;
     SWVoiceIn *capture_voice;
     CT1745Inputs capture_inputs;
@@ -2260,6 +2265,33 @@ static const VMStateDescription vmstate_sb16 = {
     }
 };
 
+static uint32_t sb16_fm_read(void *opaque, uint32_t port)
+{
+    SB16State *s = opaque;
+
+    return ct1747_read(&s->fm, port & 3,
+                       qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+}
+
+static void sb16_fm_write(void *opaque, uint32_t port, uint32_t value)
+{
+    SB16State *s = opaque;
+
+    ct1747_write(&s->fm, port & 3, value,
+                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+}
+
+static const MemoryRegionPortio sb16_fm_local[] = {
+    { 0, 4, 1, .read = sb16_fm_read, .write = sb16_fm_write },
+    { 8, 2, 1, .read = sb16_fm_read, .write = sb16_fm_write },
+    PORTIO_END_OF_LIST(),
+};
+
+static const MemoryRegionPortio sb16_fm_global[] = {
+    { 0, 4, 1, .read = sb16_fm_read, .write = sb16_fm_write },
+    PORTIO_END_OF_LIST(),
+};
+
 static const MemoryRegionPortio sb16_ioport_list[] = {
     {  4, 1, 1, .write = mixer_write_indexb },
     {  5, 1, 1, .read = mixer_read, .write = mixer_write_datab },
@@ -2381,6 +2413,7 @@ static void sb16_firmware_reset(DeviceState *dev)
         reset_mixer(s);
         s->mixer_nreg = 0;
     }
+    ct1747_reset(&s->fm);
     reset(s);
     s->can_write = 1;
     s->audio_free = 0;
@@ -2408,6 +2441,12 @@ static void sb16_unrealize(DeviceState *dev)
     if (s->adc_timer) {
         timer_free(s->adc_timer);
         s->adc_timer = NULL;
+    }
+    if (s->opl3_probe) {
+        portio_list_del(&s->fm_local_ports);
+        portio_list_destroy(&s->fm_local_ports);
+        portio_list_del(&s->fm_global_ports);
+        portio_list_destroy(&s->fm_global_ports);
     }
     sb16_capture_stop(s);
     ct1741_stop_direct(s);
@@ -2447,6 +2486,13 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
                 return;
             }
         }
+    }
+
+    if (s->opl3_probe &&
+        (!isa_ioport_range_available(isadev, s->port, 4, errp) ||
+         !isa_ioport_range_available(isadev, s->port + 8, 2, errp) ||
+         !isa_ioport_range_available(isadev, 0x388, 4, errp))) {
+        return;
     }
 
     if (!audio_be_check(&s->audio_be, errp)) {
@@ -2545,6 +2591,13 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
 
     isa_register_portio_list(isadev, &s->portio_list, s->port,
                              sb16_ioport_list, s, "sb16");
+    if (s->opl3_probe) {
+        ct1747_reset(&s->fm);
+        isa_register_portio_list(isadev, &s->fm_local_ports, s->port,
+                                 sb16_fm_local, s, "sb16-fm");
+        isa_register_portio_list(isadev, &s->fm_global_ports, 0x388,
+                                 sb16_fm_global, s, "sb16-fm-legacy");
+    }
 
     k = ISADMA_GET_CLASS(s->isa_hdma);
     k->register_channel(s->isa_hdma, s->hdma, SB_read_DMA, s);
@@ -2577,6 +2630,7 @@ static const Property sb16_legacy_midi_properties[] = {
     DEFINE_PROP_STRING("dsp-cpu", SB16State, dsp_cpu),
     DEFINE_PROP_BOOL("speaker-softclip", SB16State, speaker_softclip, false),
     DEFINE_PROP_BOOL("capture-line-in", SB16State, capture_line_in, false),
+    DEFINE_PROP_BOOL("opl3-probe", SB16State, opl3_probe, false),
 };
 
 void sb16_legacy_add_midi_properties(DeviceClass *dc)
