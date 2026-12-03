@@ -701,6 +701,8 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
     case CT1741_ACTION_MIDI_TIMESTAMP:
     case CT1741_ACTION_MIDI_UART:
     case CT1741_ACTION_MIDI_UART_IRQ:
+        s->dsp_midi_irq = false;
+        qemu_set_irq(s->pic, !!(sb16_irq_status(s) & 7));
         if (s->mpu) {
             mpu401_uart_dsp_uart_enter(DEVICE(s->mpu),
                                       action == CT1741_ACTION_MIDI_TIMESTAMP);
@@ -708,8 +710,12 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
         }
         break;
     case CT1741_ACTION_MIDI_POLL:
+    case CT1741_ACTION_MIDI_INPUT_IRQ:
+        s->dsp_midi_irq = false;
+        qemu_set_irq(s->pic, !!(sb16_irq_status(s) & 7));
         if (s->mpu) {
-            mpu401_uart_dsp_poll(DEVICE(s->mpu));
+            mpu401_uart_dsp_poll_set(DEVICE(s->mpu),
+                                   action == CT1741_ACTION_MIDI_POLL || cmd);
             return;
         }
         break;

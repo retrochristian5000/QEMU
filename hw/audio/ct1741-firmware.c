@@ -30,6 +30,8 @@ struct CT1741Firmware {
     bool midi_uart;
     bool midi_timestamp;
     bool midi_interrupt;
+    bool midi_input_interrupt;
+    bool midi_output_latched;
     bool uart_exit_pending;
     bool midi_input_ready;
     uint8_t args[4];
@@ -48,7 +50,8 @@ static uint8_t port_read(void *opaque, unsigned int port)
         return 0;
     }
     return port == 1 ? ((s->output_full || s->packet_count) ? 1 : 0) |
-                       (s->input_ready ? 2 : 0) : 0xff;
+                       (s->input_ready ? 2 : 0) |
+                       (s->midi_output_latched ? 4 : 0) : 0xff;
 }
 
 static uint8_t xread(void *opaque, uint16_t addr)
@@ -119,9 +122,20 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
         }
         return;
     }
+    if (addr == 0x0110 && s->midi_input_interrupt && !s->midi_uart &&
+        !s->output_full && !s->packet_count) {
+        s->output = value;
+        s->output_full = true;
+        s->midi_output_latched = true;
+        if (s->midi_irq) {
+            s->midi_irq(s->action_opaque);
+        }
+        return;
+    }
     if (addr == 0 && !s->output_full && !s->packet_count) {
         s->output = value;
         s->output_full = true;
+        s->midi_output_latched = false;
         if (s->midi_interrupt && s->midi_irq) {
             s->midi_irq(s->action_opaque);
         }
@@ -138,6 +152,22 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
         s->args_written |= 1U << index;
     } else if (addr == 0x0100) {
         if (s->args_written == 0x0f && s->action) {
+            if (value == CT1741_ACTION_MIDI_INPUT_IRQ ||
+                value == CT1741_ACTION_MIDI_POLL ||
+                value == CT1741_ACTION_MIDI_TIMESTAMP ||
+                value == CT1741_ACTION_MIDI_UART ||
+                value == CT1741_ACTION_MIDI_UART_IRQ) {
+                if (s->midi_output_latched) {
+                    s->output_full = false;
+                    s->midi_output_latched = false;
+                }
+                s->midi_input_ready = false;
+            }
+            if (value == CT1741_ACTION_MIDI_INPUT_IRQ) {
+                s->midi_input_interrupt = s->args[0] != 0;
+            } else if (value == CT1741_ACTION_MIDI_POLL) {
+                s->midi_input_interrupt = false;
+            }
             if (value == CT1741_ACTION_MIDI_TIMESTAMP ||
                 value == CT1741_ACTION_MIDI_UART ||
                 value == CT1741_ACTION_MIDI_UART_IRQ) {
@@ -254,6 +284,8 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
         s->midi_uart = false;
         s->midi_timestamp = false;
         s->midi_interrupt = false;
+        s->midi_input_interrupt = false;
+        s->midi_output_latched = false;
         s->uart_exit_pending = false;
         s->input = 0;
         s->output = 0xff;
@@ -285,6 +317,7 @@ bool ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted)
         s->midi_input_ready = false;
         s->packet_count = 0;
         s->packet_written = 0;
+        s->midi_output_latched = false;
         s->uart_exit_pending = true;
         s->reset = true;
     } else if (s->reset) {
@@ -313,6 +346,7 @@ uint8_t ct1741_fw_read(CT1741Firmware *s)
         return s->packet[s->packet_pos++];
     }
     s->output_full = false;
+    s->midi_output_latched = false;
     return s->output;
 }
 

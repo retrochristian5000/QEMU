@@ -237,8 +237,7 @@ status remains busy until its byte completes, including backend retries.
 A DSP byte arriving during an MPU transmission waits in one pending slot.
 DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
 output. Machine reset cancels both. These arbitration rules are explicit
-emulation conventions, not measured CT1741 behavior. DSP interrupt-driven
-MIDI input and timestamped interrupt-driven UART remain unimplemented. The native DSP
+emulation conventions, not measured CT1741 behavior. Timestamped interrupt-driven DSP UART remains unimplemented. The native DSP
 compatibility parser still only consumes 38h parameters. Reference:
 Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
@@ -283,7 +282,7 @@ Entering either UART mode saves the prior DSP polling mode and
 discards queued DSP-owned frames, retaining MPU-owned data. This
 queue transition is an emulation convention, not verified hardware
 behavior. See Creative Hardware Programming Guide, pp. 5-3–5-4 and
-6-12. Interrupt-driven commands 31h and 37h remain unsupported.
+6-12. Timestamped interrupt-driven command 37h remains unsupported.
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes
@@ -715,3 +714,15 @@ interrupt is raised for outgoing MIDI. The IRQ is generated at MCU
 publication, so its latency includes firmware scheduling. No physical
 hardware timing or overrun behavior is claimed. See Creative Hardware
 Programming Guide, pp. 2-5, 5-4 and 6-12.
+
+Firmware-backed command 31h toggles non-UART SB-MIDI receive interrupts
+via action 17. The MCU publishes a received byte at private XDATA 0110h;
+P1 bit 2 identifies this unread MIDI byte separately from DSP responses.
+DSP commands remain available, including a second 31h to disable input
+without draining the byte first. A disable discards the DSP-owned receive
+queue and MIDI output latch, clears the MIDI interrupt and preserves PCM
+and MPU interrupts. Host backend bytes not yet accepted can remain queued
+at the backend. 30h replaces 31h and vice versa; this mode-transition
+policy is provisional. Warm UART exit restores the prior non-UART mode.
+The DSP data and acknowledgement ports are unchanged from 35h. See
+Creative Hardware Programming Guide, pp. 2-5, 5-4 and 6-12.

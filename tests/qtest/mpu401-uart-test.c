@@ -294,8 +294,9 @@ static void test_sb16_shared_irq(gconstpointer opaque)
 }
 
 #ifndef _WIN32
-static void test_sb16_firmware_midi_poll(void)
+static void test_sb16_firmware_midi_poll(gconstpointer opaque)
 {
+    unsigned int mode = GPOINTER_TO_UINT(opaque);
     const char *filename = g_getenv("QTEST_CT1741_FIRMWARE");
     static const uint8_t bytes[] = { 0x90, 0x30, 0xff, 0xf2 };
     g_autofree char *dir = NULL;
@@ -331,7 +332,7 @@ static void test_sb16_firmware_midi_poll(void)
     qtest_outb(s, 0x226, 0);
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
-    qtest_outb(s, 0x22c, 0x30);
+    qtest_outb(s, 0x22c, mode);
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
     g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
@@ -339,18 +340,64 @@ static void test_sb16_firmware_midi_poll(void)
     for (size_t i = 0; i < ARRAY_SIZE(bytes); i++) {
         int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
 
-        while (!(qtest_inb(s, 0x22e) & 0x80)) {
+        while (mode == 0x31 ? !(sb16_pending(s) & 1) :
+                              !(qtest_inb(s, 0x22e) & 0x80)) {
             g_assert_cmpint(g_get_monotonic_time(), <, deadline);
             qtest_clock_step(s, 10000);
             g_usleep(1000);
         }
-        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, mode == 0x31 ? 1 : 0);
         g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
         g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xff);
         g_assert_cmphex(qtest_inb(s, 0x22a), ==, bytes[i]);
+        g_assert_cmphex(sb16_pending(s), ==, mode == 0x31 ? 1 : 0);
+        qtest_inb(s, 0x22e);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
     }
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+
+    if (mode == 0x31) {
+        /* Ordinary DSP replies are not MIDI data or MIDI IRQs. */
+        qtest_outb(s, 0x22c, 0xe1);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 4);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 5);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+
+        /* Disable reception with an unread MIDI byte and PCM8 IRQ. */
+        qtest_outb(s, 0x22c, 0xf2);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(sb16_pending(s), ==, 1);
+        qtest_inb(s, 0x22e);
+        g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+        while (!(sb16_pending(s) & 1)) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+        qtest_outb(s, 0x22c, 0xf2);
+        qtest_clock_step(s, 1000000);
+        qtest_outb(s, 0x22c, 0x31);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22c) & 0x80, ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, 1);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+        qtest_outb(s, 0x22c, 0xe1);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 4);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 5);
+        g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+        qtest_clock_step(s, 2000000);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+        /* Drain the backend byte through MPU below, not DSP. */
+    }
 
     /* Reset restores the DSP command interface; MPU remains independent. */
     qtest_outb(s, 0x226, 1);
@@ -655,8 +702,12 @@ int main(int argc, char **argv)
                                 test_sb16_waveblaster);
 #ifndef _WIN32
             qtest_add_func("/mpu401/sb16/receive", test_sb16_midi_receive);
-            qtest_add_func("/mpu401/sb16/firmware-midi-poll",
-                           test_sb16_firmware_midi_poll);
+            qtest_add_data_func("/mpu401/sb16/firmware-midi-poll",
+                                GUINT_TO_POINTER(0x30),
+                                test_sb16_firmware_midi_poll);
+            qtest_add_data_func("/mpu401/sb16/firmware-midi-input-irq",
+                                GUINT_TO_POINTER(0x31),
+                                test_sb16_firmware_midi_poll);
             qtest_add_data_func("/mpu401/sb16/firmware-midi-timestamp",
                                 GUINT_TO_POINTER(0x36),
                                 test_sb16_firmware_midi_uart);

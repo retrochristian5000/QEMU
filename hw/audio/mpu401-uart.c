@@ -254,12 +254,22 @@ bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value)
     return true;
 }
 
-void mpu401_uart_dsp_poll(DeviceState *dev)
+void mpu401_uart_dsp_poll_set(DeviceState *dev, bool enabled)
 {
     MPU401UARTState *s = MPU401_UART(dev);
 
-    s->dsp_poll = true;
-    qemu_chr_fe_accept_input(&s->chr);
+    if (!enabled && s->dsp_poll && !s->uart) {
+        mpu_rx_clear(s);
+    }
+    s->dsp_poll = enabled;
+    if (enabled) {
+        qemu_chr_fe_accept_input(&s->chr);
+    }
+}
+
+void mpu401_uart_dsp_poll(DeviceState *dev)
+{
+    mpu401_uart_dsp_poll_set(dev, true);
 }
 
 void mpu401_uart_dsp_uart_enter(DeviceState *dev, bool timestamp)

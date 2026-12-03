@@ -23,6 +23,7 @@ bool mpu401_uart_dsp_busy(DeviceState *dev);
 bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value);
 void mpu401_uart_dsp_reset(DeviceState *dev);
 void mpu401_uart_dsp_poll(DeviceState *dev);
+void mpu401_uart_dsp_poll_set(DeviceState *dev, bool enabled);
 void mpu401_uart_dsp_uart_enter(DeviceState *dev, bool timestamp);
 void mpu401_uart_dsp_uart_exit(DeviceState *dev);
 /* Low byte is MIDI; upper 24 bits are milliseconds. -1 means empty. */
