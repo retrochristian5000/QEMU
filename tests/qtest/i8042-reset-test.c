@@ -69,9 +69,96 @@ static void test_restart(void)
     qtest_quit(s);
 }
 
+static uint8_t read_aux(QTestState *s)
+{
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, OBF | AUX);
+    return qtest_inb(s, KBD_DATA);
+}
+
+static void aux_cmd(QTestState *s, uint8_t cmd)
+{
+    qtest_outb(s, KBD_CMD, 0xd4);
+    qtest_outb(s, KBD_DATA, cmd);
+    g_assert_cmphex(read_aux(s), ==, 0xfa);
+}
+
+static void aux_rate(QTestState *s, uint8_t rate)
+{
+    aux_cmd(s, 0xf3);
+    aux_cmd(s, rate);
+}
+
+static void aux_id(QTestState *s, uint8_t id)
+{
+    aux_cmd(s, 0xf2);
+    g_assert_cmphex(read_aux(s), ==, id);
+}
+
+static void aux_reset(QTestState *s)
+{
+    aux_cmd(s, 0xff);
+    g_assert_cmphex(read_aux(s), ==, 0xaa);
+    g_assert_cmphex(read_aux(s), ==, 0);
+}
+
+static void test_intellimouse(gconstpointer opaque)
+{
+    const char *opts = opaque;
+    QTestState *s = qtest_initf("-M pc -nodefaults %s", opts);
+
+    aux_reset(s);
+    aux_id(s, 0);
+
+    /* A command interrupting the sample-rate sequence cancels it. */
+    aux_rate(s, 200);
+    aux_cmd(s, 0xe6);
+    aux_rate(s, 100);
+    aux_rate(s, 80);
+    aux_id(s, 0);
+
+    /* Overlapping start bytes must not select the later Explorer mode. */
+    aux_rate(s, 200);
+    aux_rate(s, 200);
+    aux_rate(s, 80);
+    aux_id(s, 0);
+
+    aux_rate(s, 200);
+    aux_rate(s, 200);
+    aux_rate(s, 100);
+    aux_rate(s, 80);
+    aux_id(s, 3);
+
+    /* Empty remote packet in the negotiated four-byte format. */
+    aux_cmd(s, 0xf0);
+    aux_cmd(s, 0xeb);
+    g_assert_cmphex(read_aux(s), ==, 8);
+    for (unsigned i = 0; i < 3; i++) {
+        g_assert_cmphex(read_aux(s), ==, 0);
+    }
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+
+    aux_rate(s, 200);
+    aux_rate(s, 200);
+    aux_rate(s, 80);
+    aux_id(s, 3);
+    aux_reset(s);
+    aux_id(s, 0);
+    aux_cmd(s, 0xeb);
+    g_assert_cmphex(read_aux(s), ==, 8);
+    g_assert_cmphex(read_aux(s), ==, 0);
+    g_assert_cmphex(read_aux(s), ==, 0);
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8042/restart", test_restart);
+    qtest_add_data_func("/i8042/intellimouse/default", "", test_intellimouse);
+    qtest_add_data_func("/i8042/intellimouse/alias",
+                        "-global i8042.mouse-model=intellimouse",
+                        test_intellimouse);
     return g_test_run();
 }

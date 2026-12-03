@@ -883,11 +883,12 @@ static void i8042_realizefn(DeviceState *dev, Error **errp)
         s->ps2mouse.profile = PS2_MOUSE_PROFILE_GENERIC;
     } else if (!strcmp(isa_s->mouse_model, "microsoft-ps2")) {
         s->ps2mouse.profile = PS2_MOUSE_PROFILE_MICROSOFT;
-    } else if (!strcmp(isa_s->mouse_model, "intellimouse")) {
+    } else if (!strcmp(isa_s->mouse_model, "intellimouse") ||
+               !strcmp(isa_s->mouse_model, "microsoft-intellimouse-1996")) {
         s->ps2mouse.profile = PS2_MOUSE_PROFILE_INTELLIMOUSE;
     } else {
         error_setg(errp, "i8042: mouse-model must be generic, microsoft-ps2 "
-                   "or intellimouse");
+                   "or microsoft-intellimouse-1996 (alias intellimouse)");
         return;
     }
 

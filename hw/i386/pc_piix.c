@@ -615,7 +615,7 @@ static void pc_i440fx_machine_options(MachineClass *m)
  * Keep the hardware-oriented and generic defaults separate.
  */
 static GlobalProperty pc_hardware_defaults[] = {
-    { TYPE_I8042, "mouse-model", "intellimouse" },
+    { TYPE_I8042, "mouse-model", "microsoft-intellimouse-1996" },
     { "i8254", "strict-programming", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-timing-config", "on" },
     { TYPE_I440FX_PCI_DEVICE, "strict-reserved-config", "on" },

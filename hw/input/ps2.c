@@ -932,6 +932,11 @@ void ps2_write_mouse(PS2MouseState *s, int val)
                 return;
             }
         }
+        /* The original IntelliMouse requires consecutive F3 transactions. */
+        if (s->profile == PS2_MOUSE_PROFILE_INTELLIMOUSE &&
+            val != AUX_SET_SAMPLE) {
+            s->mouse_detect_state = 0;
+        }
         switch (val) {
         case AUX_SET_SCALE11:
             s->mouse_status &= ~MOUSE_STATUS_SCALE21;
@@ -1030,6 +1035,27 @@ void ps2_write_mouse(PS2MouseState *s, int val)
         s->mouse_sample_rate = val;
         if (s->profile == PS2_MOUSE_PROFILE_MICROSOFT) {
             s->mouse_detect_state = 0;
+            ps2_queue(ps2, AUX_ACK);
+            ps2->write_cmd = -1;
+            break;
+        }
+        /*
+         * Original IntelliMouse, November 1996: 200, 100, 80 enables
+         * ID 03. A repeated 200 can begin a new sequence, but this model
+         * never implements the later Explorer ID 04 protocol.
+         * Microsoft Learn: Keyboard and mouse HID client drivers.
+         */
+        if (s->profile == PS2_MOUSE_PROFILE_INTELLIMOUSE) {
+            if (val == 200) {
+                s->mouse_detect_state = 1;
+            } else if (val == 100 && s->mouse_detect_state == 1) {
+                s->mouse_detect_state = 2;
+            } else {
+                if (val == 80 && s->mouse_detect_state == 2) {
+                    s->mouse_type = 3;
+                }
+                s->mouse_detect_state = 0;
+            }
             ps2_queue(ps2, AUX_ACK);
             ps2->write_cmd = -1;
             break;
