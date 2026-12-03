@@ -33,6 +33,24 @@ when ISA FDC support is available. The named userspace I/O APIC is
 existing implementation. Generic and versioned machines retain their
 previous defaults unless explicitly overridden.
 
+Machine alias policy
+^^^^^^^^^^^^^^^^^^^^
+
+Like the ``sb16`` device alias, ``pc`` is a short name for one
+canonical hardware profile, not a separately instantiated generic
+machine. QMP ``query-machines`` reports its alias and default status.
+Currently ``-M pc`` and ``-M pc-hardware`` select the same machine.
+Use the canonical name in persistent VM configurations and chipset-
+specific tests so they do not follow future alias changes.
+
+The intended next default is a validated Intel 440BX/PIIX4E profile.
+Do not redirect the alias until its firmware, chipset identity and
+boot/reset paths are validated. The existing experimental
+``pc-i440bx`` remains opt-in, and ``pc-hardware`` remains available.
+When moving the alias, move the default-machine flag together with
+it and update the alias regression. Keep user device overrides
+independent of this selection.
+
 Optional devices can be configured independently. Use
 ``-machine pc,help`` (or ``-M pc,help``) to list supported properties.
 

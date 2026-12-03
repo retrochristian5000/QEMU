@@ -729,6 +729,11 @@ static void pc_hardware_machine_options(MachineClass *m)
         "Legacy IDE optical profile (toshiba-xm-6202b, ide-cd, "
         "oti-910, oti-011)");
     m->desc = "PC (i440FX + PIIX, named hardware defaults)";
+    /*
+     * Keep pc a CLI alias, not another machine type. A future default
+     * transition must move both alias and is_default to the validated
+     * chipset profile, leaving pc-hardware available by canonical name.
+     */
     m->alias = "pc";
     m->is_default = true;
 }
