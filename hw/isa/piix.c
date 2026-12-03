@@ -225,6 +225,8 @@ static void piix_reset(DeviceState *dev)
 
     d->pic_levels = 0;
     d->rcr = 0;
+    d->native_apm.apmc = 0;
+    d->native_apm.apms = 0;
 }
 
 static int piix_post_load(void *opaque, int version_id)
@@ -302,6 +304,28 @@ static const VMStateDescription vmstate_piix3_rcr = {
     }
 };
 
+static bool piix3_native_apm_active(PIIXState *s)
+{
+    return s->native_apm_enabled && !s->has_acpi &&
+           object_dynamic_cast(OBJECT(s), TYPE_PIIX3_DEVICE);
+}
+
+static bool piix3_native_apm_needed(void *opaque)
+{
+    return piix3_native_apm_active(opaque);
+}
+
+static const VMStateDescription vmstate_piix3_native_apm = {
+    .name = "PIIX3/native-apm",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = piix3_native_apm_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_STRUCT(native_apm, PIIXState, 1, vmstate_apm, APMState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_piix3 = {
     .name = "PIIX3",
     .version_id = 3,
@@ -316,6 +340,7 @@ static const VMStateDescription vmstate_piix3 = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_piix3_rcr,
+        &vmstate_piix3_native_apm,
         NULL
     }
 };
@@ -450,6 +475,16 @@ static void pci_piix_realize(PCIDevice *dev, const char *uhci_type,
         }
     }
 
+    /*
+     * Intel 290550-002 sections 2.6.1-2.6.2: PIIX3 owns B2h/B3h
+     * even without the later PCI power-management function.
+     * Reuse the two byte latches, but do not yet synthesize SMI or STPCLK.
+     * Never decode these ports twice with the PIIX4 PM extension.
+     */
+    if (piix3_native_apm_active(d)) {
+        apm_init(dev, &d->native_apm, NULL, NULL);
+    }
+
     /* Power Management */
     if (d->has_acpi) {
         object_initialize_child(OBJECT(d), "pm", &d->pm, TYPE_PIIX4_PM);
@@ -550,6 +585,7 @@ static void pci_piix_init(Object *obj)
 static const Property pci_piix_props[] = {
     DEFINE_PROP_UINT32("smb_io_base", PIIXState, smb_io_base, 0),
     DEFINE_PROP_BOOL("has-acpi", PIIXState, has_acpi, true),
+    DEFINE_PROP_BOOL("native-apm", PIIXState, native_apm_enabled, false),
     DEFINE_PROP_BOOL("has-smbus", PIIXState, has_smbus, true),
     DEFINE_PROP_BOOL("has-pic", PIIXState, has_pic, true),
     DEFINE_PROP_BOOL("has-pit", PIIXState, has_pit, true),

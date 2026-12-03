@@ -14,6 +14,7 @@
 
 #include "hw/pci/pci_device.h"
 #include "hw/isa/isa.h"
+#include "hw/isa/apm.h"
 #include "hw/acpi/piix4.h"
 #include "hw/ide/pci.h"
 #include "hw/rtc/mc146818rtc.h"
@@ -74,6 +75,9 @@ struct PIIXState {
     /* IO memory region for Reset Control Register (PIIX_RCR_IOPORT) */
     MemoryRegion rcr_mem;
 
+    /* Native PIIX3 APM latches, used only without the PIIX4 PM extension. */
+    APMState native_apm;
+    bool native_apm_enabled;
     bool has_acpi;
     bool has_smbus;
     bool has_pic;

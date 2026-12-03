@@ -1626,3 +1626,34 @@ generic compatibility and the distinct 82443BX remain unchanged.
 Reference: Intel 440FX PCIset, 82441FX and 82442FX,
 May 1996, order 290549-001, pp. 26-27.
 https://www.bitsavers.org/components/intel/_dataSheets/290549-001_440FX_PCIset_82441FX_82442FX_Prelim_199605.pdf
+
+
+Native 440FX power-management attachment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Intel's VS440FX specification (281812-003, section 1.7) identifies
+82441FX, 82442FX and 82371SB as the original chipset components.
+The DBX has no independent PCI identity. PIIX3 functions 0, 1 and 2
+remain the ISA bridge, IDE controller and optional UHCI controller.
+Third-party PCI/ISA expansion cards are not chipset components.
+
+The ``pc-i440fx`` desktop enables the PIIX3 ``native-apm``
+property. With ``acpi=off``, PIIX3 itself now decodes byte I/O
+ports B2h (APMC) and B3h (APMS). Both latch the last written byte,
+reset to zero and have a dedicated migration subsection. With ACPI
+enabled the existing PIIX4 PM function remains the sole owner of
+these ports. Other PIIX profiles retain their existing defaults;
+``-global PIIX3.native-apm=off`` restores previous non-ACPI decoding.
+
+This implements only the native register storage portion of Intel
+290550-002 sections 2.6.1 and 2.6.2. SMIEN, SMICNTL, SMIREQ,
+STPCLK and board-specific ATX power-off still require implementation.
+APM BIOS shutdown is not made functional solely by these latches.
+The current ACPI default remains unchanged pending firmware and
+guest validation. For chipset topology tests use
+``-M pc-i440fx,x-south-bridge=piix3,acpi=off,usb=on``.
+
+References:
+
+* https://www.elhvb.com/mobokive/Archive/Intel/VS440FX_28181203.pdf
+* https://www.bitsavers.org/components/intel/pci/290550-001_82371FB_82371SB_PCI_ISA_IDE_Xcelerator_199605.pdf

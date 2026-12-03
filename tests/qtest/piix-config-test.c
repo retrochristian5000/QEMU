@@ -139,10 +139,41 @@ static void test_fx_machine_name(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix3_native_apm(gconstpointer opaque)
+{
+    bool enabled = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc-i440fx,x-south-bridge=piix3,acpi=off "
+                               "-nodefaults -global PIIX3.native-apm=%s",
+                               enabled ? "on" : "off");
+
+    g_assert_cmphex(chipset_id(s, 8), ==, 0x70008086);
+    g_assert_cmphex(chipset_id(s, 11), ==, UINT32_MAX);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, enabled ? 0 : 0xff);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, enabled ? 0 : 0xff);
+
+    qtest_outb(s, 0xb2, 0x5a);
+    qtest_outb(s, 0xb3, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, enabled ? 0x5a : 0xff);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, enabled ? 0xa5 : 0xff);
+    qtest_outb(s, 0xb2, 0xc3);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, enabled ? 0xc3 : 0xff);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, enabled ? 0xa5 : 0xff);
+
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, enabled ? 0 : 0xff);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, enabled ? 0 : 0xff);
+    g_assert_cmphex(chipset_id(s, 11), ==, UINT32_MAX);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/piix/config/pc-alias", test_pc_alias);
+    qtest_add_data_func("/piix/config/native-apm/on", GINT_TO_POINTER(1),
+                        test_piix3_native_apm);
+    qtest_add_data_func("/piix/config/native-apm/off", GINT_TO_POINTER(0),
+                        test_piix3_native_apm);
     qtest_add_data_func("/piix/config/machine-name/alias", "pc",
                         test_fx_machine_name);
     qtest_add_data_func("/piix/config/machine-name/canonical", "pc-i440fx",
