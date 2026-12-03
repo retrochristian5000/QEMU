@@ -2016,7 +2016,7 @@ static void test_pc_serr(void)
 
 static void test_i440fx_timing_config(void)
 {
-    QTestState *qts = qtest_init("-M pc -nodefaults "
+    QTestState *qts = qtest_init("-M pc-i440fx -nodefaults "
                                 "-global i440FX.strict-timing-config=on");
     QPCIBus *bus = qpci_new_pc(qts, NULL);
     QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
@@ -2029,7 +2029,9 @@ static void test_i440fx_timing_config(void)
     g_assert_nonnull(dev);
     g_assert_cmphex(qpci_config_readl(dev, PCI_VENDOR_ID), ==, 0x12378086);
     g_assert_cmphex(qpci_config_readb(dev, PCI_LATENCY_TIMER), ==, 0);
+    g_assert_cmphex(qpci_config_readb(dev, 0x52), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x53), ==, 0x80);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x58), ==, 0x10);
     g_assert_cmphex(qpci_config_readb(dev, 0x70), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x71), ==, 0x10);
@@ -2044,7 +2046,20 @@ static void test_i440fx_timing_config(void)
     g_assert_cmphex(qpci_config_readb(dev, PCI_LATENCY_TIMER), ==, 0xf8);
     g_assert_cmphex(qpci_config_readb(dev, 0x70), ==, 0xf8);
 
-    qpci_config_writeb(dev, 0x53, 0x55);
+    /* The adjacent DETURBO and DBX fields are independent. */
+    qpci_config_writew(dev, 0x52, 0x55a6);
+    g_assert_cmphex(qpci_config_readw(dev, 0x52), ==, 0x55a6);
+
+    /* AXC bits 7 and 1 are writable; all other bits are reserved. */
+    qpci_config_writeb(dev, 0x54, 0x7d);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0);
+    qpci_config_writeb(dev, 0x54, 0xff);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0x82);
+    qpci_config_writeb(dev, 0x54, 0x02);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0x02);
+    qpci_config_writeb(dev, 0x54, 0x80);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0x80);
+    g_assert_cmphex(qpci_config_readw(dev, 0x52), ==, 0x55a6);
     qpci_config_writeb(dev, 0x58, 0xff);
     qpci_config_writeb(dev, 0x71, 0xff);
     g_assert_cmphex(qpci_config_readb(dev, 0x53), ==, 0x55);
@@ -2053,7 +2068,9 @@ static void test_i440fx_timing_config(void)
 
     qtest_system_reset(qts);
     g_assert_cmphex(qpci_config_readb(dev, PCI_LATENCY_TIMER), ==, 0);
+    g_assert_cmphex(qpci_config_readb(dev, 0x52), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x53), ==, 0x80);
+    g_assert_cmphex(qpci_config_readb(dev, 0x54), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x58), ==, 0x10);
     g_assert_cmphex(qpci_config_readb(dev, 0x70), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x71), ==, 0x10);

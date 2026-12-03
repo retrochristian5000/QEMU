@@ -75,7 +75,10 @@ struct I440FXState {
 #define I440FX_PMCCFG_HI_RW 0x80
 #define I440FX_HFS_60   0x01
 #define I440FX_HFS_66   0x02
+#define I440FX_DETURBO  0x52
 #define I440FX_DBC      0x53
+#define I440FX_AXC      0x54
+#define I440FX_AXC_MASK 0x82
 #define I440FX_DRT      0x55
 #define I440FX_DRAMC    0x57
 #define I440FX_DRAMC_MASK 0x77
@@ -107,13 +110,15 @@ struct I440FXState {
 #define I440FX_COREBOOT_RAM_SIZE 0x57
 
 /*
- * Intel 290549-001, sections 3.2.8, 3.2.13, 3.2.17, 3.2.21 and 3.2.22.
+ * Intel 290549-001, sections 3.2.8, 3.2.12-14, 3.2.17, 3.2.21-22.
  * These fields provide configuration readback, not cycle-accurate timing.
  */
 static void i440fx_reset_timing_config(PCIDevice *dev)
 {
     dev->config[PCI_LATENCY_TIMER] = 0x00;
+    dev->config[I440FX_DETURBO] = 0;
     dev->config[I440FX_DBC] = 0x80;
+    dev->config[I440FX_AXC] = 0;
     dev->config[I440FX_DRAMT] = 0x10;
     dev->config[I440FX_MTT] = 0x00;
     dev->config[I440FX_CLT] = 0x10;
@@ -452,7 +457,10 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
     }
     if (s->strict_timing_config && i440fx_is_native(dev)) {
         dev->wmask[PCI_LATENCY_TIMER] = 0xf8;
+        dev->wmask[I440FX_DETURBO] = 0xff;
         dev->wmask[I440FX_DBC] = 0xff;
+        dev->wmask[I440FX_AXC] = I440FX_AXC_MASK;
+        dev->w1cmask[I440FX_AXC] = 0;
         dev->wmask[I440FX_DRAMT] = 0x7f;
         dev->wmask[I440FX_MTT] = 0xf8;
         dev->wmask[I440FX_CLT] = 0x1f;
@@ -544,6 +552,7 @@ static int i440fx_post_load(void *opaque, int version_id)
         /* Older strict profiles could retain reserved MTT bits. */
         dev->config[PCI_LATENCY_TIMER] &= dev->wmask[PCI_LATENCY_TIMER];
         dev->config[I440FX_MTT] &= dev->wmask[I440FX_MTT];
+        dev->config[I440FX_AXC] &= I440FX_AXC_MASK;
     }
     if (i440fx_error_reporting(d)) {
         /* Config space carries the migrated flags; never replay a pulse. */

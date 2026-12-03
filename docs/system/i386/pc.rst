@@ -1601,3 +1601,28 @@ still read-only in this model: programmable suspend refresh remains
 unimplemented. No AGP aperture or new PCI device is synthesized.
 
 Reference: https://media.digikey.com/pdf/Data%20Sheets/Intel%20PDFs/82443BX.pdf
+
+
+440FX deturbo and auxiliary configuration
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The canonical ``pc-i440fx`` desktop uses the native PMC's
+``strict-timing-config`` policy. Intel 290549-001 sections 3.2.12
+and 3.2.14 define DETURBO (52h) as an eight-bit counter setting
+and AXC (54h) as two writable bits: RAS precharge selection
+(bit 7) and lower memory-address buffer drive strength (bit 1).
+Both registers reset to zero. Reserved AXC bits read zero and
+ignore writes; migrated strict state is normalized to the same mask.
+The adjacent DBX control register retains its independent state.
+
+These changes implement configuration storage and reset behavior,
+not BPRI# pipeline stalls, cache disabling, electrical drive
+strength or cycle-accurate DRAM timing. The deturbo mode enable and
+reset requests in TRC (93h) remain separate unimplemented work.
+Do not infer a slower CPU from writing the counter alone.
+The strict masks are applied only to native 82441FX devices;
+generic compatibility and the distinct 82443BX remain unchanged.
+
+Reference: Intel 440FX PCIset, 82441FX and 82442FX,
+May 1996, order 290549-001, pp. 26-27.
+https://www.bitsavers.org/components/intel/_dataSheets/290549-001_440FX_PCIset_82441FX_82442FX_Prelim_199605.pdf
