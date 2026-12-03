@@ -2251,6 +2251,56 @@ static void test_piix4_pm_io_decode(void)
     qtest_quit(qts);
 }
 
+/* Exercise asserted PCI INTx across a live PIRQ route change. */
+static void test_piix_pirq_live(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device edu,addr=4 -device edu,addr=8");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *router = qpci_device_find(bus, QPCI_DEVFN(1, 0));
+    QPCIDevice *first = qpci_device_find(bus, QPCI_DEVFN(4, 0));
+    QPCIDevice *second = qpci_device_find(bus, QPCI_DEVFN(8, 0));
+    QPCIBar a, b;
+
+    g_assert_nonnull(router);
+    g_assert_nonnull(first);
+    g_assert_nonnull(second);
+    /* INTA at slots 4 and 8 both rotate to PIRQD. */
+    a = qpci_iomap(first, 0, NULL);
+    b = qpci_iomap(second, 0, NULL);
+    qpci_device_enable(first);
+    qpci_device_enable(second);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    qtest_outb(qts, 0x4d0, 1U << 5);
+    qtest_outb(qts, 0x4d1, 1U << 3);
+    qpci_config_writeb(router, 0x63, 5);
+    qpci_io_writel(first, a, 0x60, 1);
+    qpci_io_writel(second, b, 0x60, 1);
+    g_assert_true(qtest_get_irq(qts, 5));
+    qpci_io_writel(first, a, 0x64, 1);
+    g_assert_true(qtest_get_irq(qts, 5));
+
+    qpci_config_writeb(router, 0x63, 11);
+    g_assert_false(qtest_get_irq(qts, 5));
+    g_assert_true(qtest_get_irq(qts, 11));
+    qpci_config_writeb(router, 0x63, 0x80);
+    g_assert_false(qtest_get_irq(qts, 11));
+    qpci_config_writeb(router, 0x63, 5);
+    g_assert_true(qtest_get_irq(qts, 5));
+    qpci_io_writel(second, b, 0x64, 1);
+    g_assert_false(qtest_get_irq(qts, 5));
+    g_assert_false(qtest_get_irq(qts, 11));
+
+    qpci_iounmap(first, a);
+    qpci_iounmap(second, b);
+    g_free(first);
+    g_free(second);
+    g_free(router);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix_pirq_registers(gconstpointer opaque)
 {
     bool piix4 = GPOINTER_TO_INT(opaque);
@@ -2767,6 +2817,9 @@ int main(int argc, char **argv)
                         test_i440fx_cmos_fpu);
     qtest_add_data_func("i440fx/piix3/pirq-registers",
                         GINT_TO_POINTER(0), test_piix_pirq_registers);
+    if (qtest_has_device("edu")) {
+        qtest_add_func("i440fx/piix3/pirq-live", test_piix_pirq_live);
+    }
     if (qtest_has_device("piix4-isa")) {
         qtest_add_data_func("i440fx/piix4/pirq-registers",
                             GINT_TO_POINTER(1), test_piix_pirq_registers);

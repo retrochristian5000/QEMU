@@ -525,7 +525,7 @@ static void build_dbg_aml(Aml *table)
 }
 
 static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg,
-                           uint16_t reserved_irqs)
+                           uint16_t reserved_irqs, bool piix_level)
 {
     Aml *dev;
     Aml *crs;
@@ -562,9 +562,26 @@ static Aml *build_link_dev(const char *name, uint8_t uid, Aml *reg,
     aml_append(method, aml_return(aml_call1("IQCR", reg)));
     aml_append(dev, method);
 
-    method = aml_method("_SRS", 1, AML_NOTSERIALIZED);
+    method = aml_method("_SRS", 1, piix_level ? AML_SERIALIZED :
+                                               AML_NOTSERIALIZED);
     aml_append(method, aml_create_dword_field(aml_arg(0), aml_int(5), "PRRI"));
-    aml_append(method, aml_store(aml_name("PRRI"), reg));
+    if (piix_level) {
+        /*
+         * Intel 82371SB section 2.2.10: the destination must be
+         * level-sensitive before enabling the PIRQ route. Accept only
+         * IRQs advertised by this link; preserve all other ELCR bits.
+         */
+        for (unsigned i = 0; i < count; i++) {
+            Aml *valid = aml_if(aml_equal(aml_name("PRRI"),
+                                        aml_int(irqs[i])));
+            aml_append(valid, aml_store(aml_int(1),
+                       aml_name("\\_SB.EL%02u", irqs[i])));
+            aml_append(valid, aml_store(aml_name("PRRI"), reg));
+            aml_append(method, valid);
+        }
+    } else {
+        aml_append(method, aml_store(aml_name("PRRI"), reg));
+    }
     aml_append(dev, method);
 
     return dev;
@@ -644,7 +661,8 @@ static Aml *build_irq_status_method(void)
     return method;
 }
 
-static void build_piix4_pci0_int(Aml *table, uint16_t reserved_irqs)
+static void build_piix4_pci0_int(Aml *table, uint16_t reserved_irqs,
+                                 bool piix_level)
 {
     Aml *dev;
     Aml *crs;
@@ -659,10 +677,29 @@ static void build_piix4_pci0_int(Aml *table, uint16_t reserved_irqs)
     aml_append(sb_scope, build_irq_status_method());
     aml_append(sb_scope, build_iqcr_method(true));
 
-    aml_append(sb_scope, build_link_dev("LNKA", 0, aml_name("PRQ0"), reserved_irqs));
-    aml_append(sb_scope, build_link_dev("LNKB", 1, aml_name("PRQ1"), reserved_irqs));
-    aml_append(sb_scope, build_link_dev("LNKC", 2, aml_name("PRQ2"), reserved_irqs));
-    aml_append(sb_scope, build_link_dev("LNKD", 3, aml_name("PRQ3"), reserved_irqs));
+    if (piix_level) {
+        Aml *field;
+
+        aml_append(sb_scope, aml_operation_region("ELCR", AML_SYSTEM_IO,
+                                                  aml_int(0x4d0), 2));
+        /* Byte accesses and locked, preserving single-bit updates. */
+        field = aml_field("ELCR", AML_BYTE_ACC, AML_LOCK, AML_PRESERVE);
+        aml_append(field, aml_reserved_field(5));
+        aml_append(field, aml_named_field("EL05", 1));
+        aml_append(field, aml_reserved_field(4));
+        aml_append(field, aml_named_field("EL10", 1));
+        aml_append(field, aml_named_field("EL11", 1));
+        aml_append(sb_scope, field);
+    }
+
+    aml_append(sb_scope, build_link_dev("LNKA", 0, aml_name("PRQ0"),
+                                        reserved_irqs, piix_level));
+    aml_append(sb_scope, build_link_dev("LNKB", 1, aml_name("PRQ1"),
+                                        reserved_irqs, piix_level));
+    aml_append(sb_scope, build_link_dev("LNKC", 2, aml_name("PRQ2"),
+                                        reserved_irqs, piix_level));
+    aml_append(sb_scope, build_link_dev("LNKD", 3, aml_name("PRQ3"),
+                                        reserved_irqs, piix_level));
 
     dev = aml_device("LNKS");
     {
@@ -798,14 +835,14 @@ static void build_q35_pci0_int(Aml *table)
     aml_append(sb_scope, build_irq_status_method());
     aml_append(sb_scope, build_iqcr_method(false));
 
-    aml_append(sb_scope, build_link_dev("LNKA", 0, aml_name("PRQA"), 0));
-    aml_append(sb_scope, build_link_dev("LNKB", 1, aml_name("PRQB"), 0));
-    aml_append(sb_scope, build_link_dev("LNKC", 2, aml_name("PRQC"), 0));
-    aml_append(sb_scope, build_link_dev("LNKD", 3, aml_name("PRQD"), 0));
-    aml_append(sb_scope, build_link_dev("LNKE", 4, aml_name("PRQE"), 0));
-    aml_append(sb_scope, build_link_dev("LNKF", 5, aml_name("PRQF"), 0));
-    aml_append(sb_scope, build_link_dev("LNKG", 6, aml_name("PRQG"), 0));
-    aml_append(sb_scope, build_link_dev("LNKH", 7, aml_name("PRQH"), 0));
+    aml_append(sb_scope, build_link_dev("LNKA", 0, aml_name("PRQA"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKB", 1, aml_name("PRQB"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKC", 2, aml_name("PRQC"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKD", 3, aml_name("PRQD"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKE", 4, aml_name("PRQE"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKF", 5, aml_name("PRQF"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKG", 6, aml_name("PRQG"), 0, false));
+    aml_append(sb_scope, build_link_dev("LNKH", 7, aml_name("PRQH"), 0, false));
 
     aml_append(sb_scope, build_gsi_link_dev("GSIA", 0x10, 0x10));
     aml_append(sb_scope, build_gsi_link_dev("GSIB", 0x11, 0x11));
@@ -922,7 +959,8 @@ build_dsdt(GArray *table_data, BIOSLinker *linker,
         if (pm->pcihp_bridge_en || pm->pcihp_root_en) {
             build_acpi_pci_hotplug(dsdt, AML_SYSTEM_IO, pm->pcihp_io_base);
         }
-        build_piix4_pci0_int(dsdt, pcms->isa_reserved_irq_mask);
+        build_piix4_pci0_int(dsdt, pcms->isa_reserved_irq_mask,
+                             pcms->chipset_controllers);
     } else if (q35) {
         sb_scope = aml_scope("_SB");
         dev = aml_device("PCI0");
