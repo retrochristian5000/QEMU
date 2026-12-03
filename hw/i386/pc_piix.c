@@ -697,6 +697,8 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_PIIX3_DEVICE, "strict-bios-decode", "on" },
     { TYPE_PIIX3_DEVICE, "strict-reset-control", "on" },
     { "piix3-ide", "strict-bmiba", "on" },
+    /* GD5446 is a PCI-only part: its legacy ranges follow PCI_COMMAND. */
+    { "gd5446-pci", "pci-legacy-decode", "on" },
 };
 
 static void pc_hardware_machine_options(MachineClass *m)

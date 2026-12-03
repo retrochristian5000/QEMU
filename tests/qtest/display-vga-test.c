@@ -18,6 +18,8 @@
 #define VGA_LEGACY_MEM_BASE 0xa0000
 
 static QDict *find_pci_device(QList *buses, const char *qdev_id);
+static void cirrus_pci_command(QTestState *qts, uint32_t address,
+                               uint16_t command);
 
 static void pci_multihead(void)
 {
@@ -291,8 +293,9 @@ static void test_gd5446_dac_sequence(void)
     static const uint16_t ports[] = {
         VGA_PEL_IR, VGA_PEL_IW, VGA_PEL_D,
     };
-    QTestState *qts = qtest_init("-M pc -vga none -device gd5446-pci");
+    QTestState *qts = qtest_init("-M pc -vga none -device gd5446-pci,addr=4");
 
+    cirrus_pci_command(qts, 0x80002000, 3);
     /* The reset state must not require a dummy address-port read. */
     cirrus_dac_unlock(qts, 0xff);
     g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0);
@@ -462,6 +465,7 @@ static void test_cirrus_named_pci_profile(gconstpointer opaque)
         g_assert_cmphex(qtest_inl(qts, 0xcfc), ==, 0);
     }
     qtest_outl(qts, 0xcfc, 0);
+    cirrus_pci_command(qts, 0x80002000, 3);
 
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
     vga_seq_write(qts, 0x06, 0x12);
@@ -494,6 +498,7 @@ static void test_cirrus_pci_identity(gconstpointer opaque)
     QDict *device;
     QDict *id;
     QDict *class_info;
+    uint32_t address;
 
     g_assert(qdict_haskey(resp, "return"));
     device = find_pci_device(qdict_get_qlist(resp, "return"), "cirrus");
@@ -504,7 +509,11 @@ static void test_cirrus_pci_identity(gconstpointer opaque)
     g_assert_cmphex(qdict_get_int(id, "device"), ==, 0x00b8);
     g_assert_cmphex(qdict_get_int(class_info, "class"), ==,
                     PCI_CLASS_DISPLAY_VGA);
+    g_assert_cmpint(qdict_get_int(device, "bus"), ==, 0);
+    address = 0x80000000U | (qdict_get_int(device, "slot") << 11) |
+              (qdict_get_int(device, "function") << 8);
     qobject_unref(resp);
+    cirrus_pci_command(qts, address, 3);
 
     /* The VGA probe must agree with PCI enumeration. */
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
@@ -527,6 +536,55 @@ static void cirrus_pci_command(QTestState *qts, uint32_t address,
 {
     qtest_outl(qts, 0xcf8, address | 0x04);
     qtest_outw(qts, 0xcfc, command);
+}
+
+/*
+ * A named PC display is one PCI function with gated legacy ranges,
+ * not an independent ISA VGA plus a PCI accelerator.
+ */
+static void test_gd5446_single_identity(gconstpointer opaque)
+{
+    const char *opts = opaque;
+    QTestState *qts = qtest_initf("-M pc %s", opts);
+    uint32_t address = 0;
+    unsigned displays = 0;
+
+    for (unsigned devfn = 0; devfn < 256; devfn++) {
+        uint32_t config = 0x80000000U | (devfn << 8);
+        uint32_t id, class;
+
+        qtest_outl(qts, 0xcf8, config);
+        id = qtest_inl(qts, 0xcfc);
+        if ((id & 0xffff) == 0xffff) {
+            continue;
+        }
+        qtest_outl(qts, 0xcf8, config | 8);
+        class = qtest_inl(qts, 0xcfc) >> 16;
+        if ((class >> 8) == 3) {
+            displays++;
+            g_assert_cmphex(id, ==, 0x00b81013);
+            address = config;
+        }
+    }
+    g_assert_cmpuint(displays, ==, 1);
+    g_assert_cmphex(address, !=, 0);
+
+    cirrus_pci_command(qts, address, 0);
+    g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+    cirrus_pci_command(qts, address, 3);
+    vga_prepare_memory_access(qts, true);
+    vga_seq_write(qts, 6, 0x12);
+    g_assert_cmphex(vga_crtc_read(qts, 0x27) & 0xfc, ==, 0xb8);
+    qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
+    cirrus_pci_command(qts, address, 0);
+    qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0xa5);
+    g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+    cirrus_pci_command(qts, address, 3);
+    g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+    qtest_quit(qts);
 }
 
 static void test_cirrus_pci_legacy_decode(void)
@@ -1279,8 +1337,9 @@ static void cirrus_crtc_write(QTestState *qts, uint8_t index, uint8_t value)
 static void test_gd5446b_crtc_legacy(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
-                                "-device gd5446b-pci,romfile=");
+                                "-device gd5446b-pci,addr=4,romfile=");
 
+    cirrus_pci_command(qts, 0x80002000, 3);
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
     cirrus_crtc_write(qts, 0x11, 0);
     cirrus_crtc_write(qts, 0x00, 0x5f);
@@ -1311,9 +1370,10 @@ static void test_gd5446b_crtc_legacy(void)
 static void test_gd5446b_crtc_font_address(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
-                                "-device gd5446b-pci,romfile=");
+                                "-device gd5446b-pci,addr=4,romfile=");
     const uint32_t base = VGA_LEGACY_MEM_BASE + 0x820;
 
+    cirrus_pci_command(qts, 0x80002000, 3);
     vga_prepare_memory_access(qts, false);
     vga_seq_write(qts, 0x06, 0x12);
     vga_seq_write(qts, 0x07, 0);
@@ -1454,8 +1514,9 @@ static void test_gd5446b_ddc(void)
     static const uint8_t header[] = { 0, 255, 255, 255, 255, 255, 255, 0 };
     uint8_t edid[128], sum = 0;
     QTestState *qts = qtest_init("-M pc -vga none -nodefaults "
-                                "-device gd5446b-pci,romfile=");
+                                "-device gd5446b-pci,addr=4,romfile=");
 
+    cirrus_pci_command(qts, 0x80002000, 3);
     vga_seq_write(qts, 6, 0x12);
     g_assert_cmphex(vga_seq_read(qts, 8), ==, 0);
     vga_seq_write(qts, 8, 0x7f);
@@ -1823,6 +1884,16 @@ int main(int argc, char **argv)
                                 "gd5446b-pci", test_cirrus_pci_identity);
         }
         if (qtest_has_device("gd5446-pci")) {
+            qtest_add_data_func("/display/pci/gd5446-single-default", "",
+                                test_gd5446_single_identity);
+            qtest_add_data_func("/display/pci/gd5446-single-explicit",
+                                "-device gd5446-pci,id=cirrus",
+                                test_gd5446_single_identity);
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-single-explicit",
+                                    "-device gd5446b-pci,id=cirrus",
+                                    test_gd5446_single_identity);
+            }
             qtest_add_func("/display/pci/cirrus-gd5446-dac-sequence",
                            test_gd5446_dac_sequence);
             qtest_add_data_func("/display/pci/cirrus-gd5446-profile",
