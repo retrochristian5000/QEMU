@@ -2122,17 +2122,17 @@ static void test_piix3_bmiba(void)
     g_assert_cmphex(qtest_inb(qts, base), ==, 0);
 
     /* Both channels share the BAR but keep independent register state. */
-    qtest_outb(qts, base, BM_CMD_READ);
+    qtest_outb(qts, base, BM_CMD_WRITE);
     qtest_outl(qts, base + 4, 0x1234567b);
     qtest_outl(qts, base + 12, 0x87654323);
-    g_assert_cmphex(qtest_inb(qts, base), ==, BM_CMD_READ);
+    g_assert_cmphex(qtest_inb(qts, base), ==, BM_CMD_WRITE);
     g_assert_cmphex(qtest_inb(qts, base + 8), ==, 0);
     g_assert_cmphex(qtest_inl(qts, base + 4), ==, 0x12345678);
     g_assert_cmphex(qtest_inl(qts, base + 12), ==, 0x87654320);
 
     qpci_config_writel(dev, PCI_BASE_ADDRESS_4, relocated);
     g_assert_cmphex(qtest_inb(qts, base), ==, 0xff);
-    g_assert_cmphex(qtest_inb(qts, relocated), ==, BM_CMD_READ);
+    g_assert_cmphex(qtest_inb(qts, relocated), ==, BM_CMD_WRITE);
     g_assert_cmphex(qtest_inl(qts, relocated + 12), ==, 0x87654320);
     qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_MASTER);
     g_assert_cmphex(qtest_inb(qts, relocated), ==, 0xff);
