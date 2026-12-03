@@ -78,6 +78,7 @@ struct SB16State {
     char *dsp_firmware;
     char *dsp_cpu;
     CT1741Firmware *firmware;
+    bool dsp_midi_irq; /* Shares guest status bit 0 with 8-bit PCM. */
     CT1741DAC direct_dac;
     bool direct_active;
     IsaDma *isa_dma;
@@ -230,6 +231,19 @@ static void control (SB16State *s, int hold)
     }
 }
 
+static uint8_t sb16_irq_status(SB16State *s)
+{
+    return s->mixer_regs[0x82] | (s->dsp_midi_irq ? 1 : 0);
+}
+
+static void sb16_firmware_midi_irq(void *opaque)
+{
+    SB16State *s = opaque;
+
+    s->dsp_midi_irq = true;
+    qemu_irq_raise(s->pic);
+}
+
 static void sb16_mpu_irq(void *opaque, int n, int level)
 {
     SB16State *s = opaque;
@@ -239,7 +253,7 @@ static void sb16_mpu_irq(void *opaque, int n, int level)
     } else {
         s->mixer_regs[0x82] &= ~4;
     }
-    qemu_set_irq(s->pic, !!(s->mixer_regs[0x82] & 7));
+    qemu_set_irq(s->pic, !!(sb16_irq_status(s) & 7));
 }
 
 static void aux_timer (void *opaque)
@@ -686,6 +700,7 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
         return;
     case CT1741_ACTION_MIDI_TIMESTAMP:
     case CT1741_ACTION_MIDI_UART:
+    case CT1741_ACTION_MIDI_UART_IRQ:
         if (s->mpu) {
             mpu401_uart_dsp_uart_enter(DEVICE(s->mpu),
                                       action == CT1741_ACTION_MIDI_TIMESTAMP);
@@ -1280,6 +1295,7 @@ static void reset (SB16State *s)
             mpu401_uart_dsp_reset(DEVICE(s->mpu));
         }
         /* DSP reset is not a reset of the separate MPU UART. */
+        s->dsp_midi_irq = false;
         s->mixer_regs[0x82] &= 4;
         qemu_set_irq(s->pic, !!(s->mixer_regs[0x82] & 4));
         timer_del(s->aux_ts);
@@ -1335,8 +1351,12 @@ static void dsp_write(void *opaque, uint32_t nport, uint32_t val)
     if (s->firmware) {
         if (iport == 0x06) {
             if (ct1741_fw_uart_active(s->firmware)) {
-                if (ct1741_fw_uart_exit(s->firmware, val & 1) && s->mpu) {
-                    mpu401_uart_dsp_uart_exit(DEVICE(s->mpu));
+                if (ct1741_fw_uart_exit(s->firmware, val & 1)) {
+                    s->dsp_midi_irq = false;
+                    qemu_set_irq(s->pic, !!(sb16_irq_status(s) & 7));
+                    if (s->mpu) {
+                        mpu401_uart_dsp_uart_exit(DEVICE(s->mpu));
+                    }
                 }
             } else {
                 if (val & 1) {
@@ -1481,10 +1501,11 @@ static uint32_t dsp_read(void *opaque, uint32_t nport)
     case 0x0e:                  /* data available status | irq 8 ack */
         retval = s->firmware ? (ct1741_fw_ready(s->firmware) ? 0x80 : 0) :
                  ((!s->out_data_len || s->highspeed) ? 0 : 0x80);
-        if (s->mixer_regs[0x82] & 1) {
+        if (sb16_irq_status(s) & 1) {
             ack = 1;
+            s->dsp_midi_irq = false;
             s->mixer_regs[0x82] &= ~1;
-            if (!s->legacy_board || !(s->mixer_regs[0x82] & 7)) {
+            if (!s->legacy_board || !(sb16_irq_status(s) & 7)) {
                 qemu_irq_lower(s->pic);
             }
         }
@@ -1495,7 +1516,7 @@ static uint32_t dsp_read(void *opaque, uint32_t nport)
         if (s->mixer_regs[0x82] & 2) {
             ack = 1;
             s->mixer_regs[0x82] &= ~2;
-            if (!s->legacy_board || !(s->mixer_regs[0x82] & 7)) {
+            if (!s->legacy_board || !(sb16_irq_status(s) & 7)) {
                 qemu_irq_lower(s->pic);
             }
         }
@@ -1644,7 +1665,8 @@ static uint32_t mixer_read(void *opaque, uint32_t nport)
     ldebug("mixer_read[0x%x] -> 0x%x",
             s->mixer_nreg, s->mixer_regs[s->mixer_nreg]);
 #endif
-    return s->mixer_regs[s->mixer_nreg];
+    return s->mixer_nreg == 0x82 ? sb16_irq_status(s) :
+                                  s->mixer_regs[s->mixer_nreg];
 }
 
 static int write_audio (SB16State *s, int nchan, int dma_pos,
@@ -2157,7 +2179,8 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
     if (s->dsp_firmware) {
         s->firmware = ct1741_fw_new(s->dsp_firmware, s->dsp_cpu,
                                     sb16_firmware_action,
-                                    sb16_firmware_midi_read, s, errp);
+                                    sb16_firmware_midi_read,
+                                    sb16_firmware_midi_irq, s, errp);
         if (!s->firmware) {
             sb16_remove_mpu(s);
             sb16_remove_gameport(s);

@@ -23,13 +23,15 @@ enum {
     CT1741_ACTION_MIDI_POLL,
     CT1741_ACTION_MIDI_TIMESTAMP,
     CT1741_ACTION_MIDI_UART,
+    CT1741_ACTION_MIDI_UART_IRQ,
 };
 typedef void (*CT1741Action)(void *opaque, uint8_t action,
                              const uint8_t args[4]);
 typedef int64_t (*CT1741MidiRead)(void *opaque, bool consume);
+typedef void (*CT1741MidiIRQ)(void *opaque);
 CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
                               CT1741Action action, CT1741MidiRead midi_read,
-                              void *opaque,
+                              CT1741MidiIRQ midi_irq, void *opaque,
                               Error **errp);
 void ct1741_fw_free(CT1741Firmware *s);
 void ct1741_fw_reset(CT1741Firmware *s, bool asserted);

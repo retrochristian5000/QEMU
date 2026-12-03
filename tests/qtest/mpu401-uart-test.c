@@ -430,12 +430,13 @@ static void test_sb16_firmware_midi_uart(gconstpointer opaque)
     for (size_t i = 0; i < ARRAY_SIZE(bytes); i++) {
         int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
 
-        while (!(qtest_inb(s, 0x22e) & 0x80)) {
+        while (mode == 0x35 ? !(sb16_pending(s) & 1) :
+                              !(qtest_inb(s, 0x22e) & 0x80)) {
             g_assert_cmpint(g_get_monotonic_time(), <, deadline);
             qtest_clock_step(s, 10000);
             g_usleep(1000);
         }
-        g_assert_cmphex(sb16_pending(s), ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, mode == 0x35 ? 1 : 0);
         g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
         g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xff);
         if (mode == 0x36) {
@@ -449,7 +450,10 @@ static void test_sb16_firmware_midi_uart(gconstpointer opaque)
             previous = stamp;
         }
         g_assert_cmphex(qtest_inb(s, 0x22a), ==, bytes[i]);
+        /* Reading data does not acknowledge an interrupt. */
+        g_assert_cmphex(sb16_pending(s), ==, mode == 0x35 ? 1 : 0);
         g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
     }
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
@@ -485,6 +489,41 @@ static void test_sb16_firmware_midi_uart(gconstpointer opaque)
     qtest_outb(s, 0x22c, 0xe8);
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0x5a);
+    if (mode == 0x35) {
+        /* A pending PCM16 IRQ survives both SB-MIDI ack and UART exit. */
+        qtest_outb(s, 0x22c, 0xf3);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(sb16_pending(s), ==, 2);
+        qtest_outb(s, 0x22c, 0x35);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+        while (!(sb16_pending(s) & 1)) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+        g_assert_cmphex(sb16_pending(s), ==, 3);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0x80);
+        g_assert_cmphex(sb16_pending(s), ==, 2);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, bytes[0]);
+
+        g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+        deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+        while (!(sb16_pending(s) & 1)) {
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+            qtest_clock_step(s, 10000);
+            g_usleep(1000);
+        }
+        g_assert_cmphex(sb16_pending(s), ==, 3);
+        qtest_outb(s, 0x226, 1);
+        qtest_outb(s, 0x226, 0);
+        qtest_clock_step(s, 1000000);
+        g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+        g_assert_cmphex(sb16_pending(s), ==, 2);
+        qtest_inb(s, 0x22f);
+        g_assert_cmphex(sb16_pending(s), ==, 0);
+    }
     enter_uart(s, 0x330);
     g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
     {
@@ -623,6 +662,9 @@ int main(int argc, char **argv)
                                 test_sb16_firmware_midi_uart);
             qtest_add_data_func("/mpu401/sb16/firmware-midi-uart",
                                 GUINT_TO_POINTER(0x34),
+                                test_sb16_firmware_midi_uart);
+            qtest_add_data_func("/mpu401/sb16/firmware-midi-uart-irq",
+                                GUINT_TO_POINTER(0x35),
                                 test_sb16_firmware_midi_uart);
 #endif
             qtest_add_data_func("/mpu401/sb16/default", GUINT_TO_POINTER(0x330),

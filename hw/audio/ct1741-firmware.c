@@ -29,12 +29,14 @@ struct CT1741Firmware {
     uint8_t packet_written;
     bool midi_uart;
     bool midi_timestamp;
+    bool midi_interrupt;
     bool uart_exit_pending;
     bool midi_input_ready;
     uint8_t args[4];
     uint8_t args_written;
     CT1741Action action;
     CT1741MidiRead midi_read;
+    CT1741MidiIRQ midi_irq;
     void *action_opaque;
 };
 
@@ -95,6 +97,7 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
             s->uart_exit_pending = false;
             s->midi_uart = false;
             s->midi_timestamp = false;
+            s->midi_interrupt = false;
             s->processing = false;
             s->args_written = 0;
             s->midi_input_ready = false;
@@ -119,6 +122,9 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
     if (addr == 0 && !s->output_full && !s->packet_count) {
         s->output = value;
         s->output_full = true;
+        if (s->midi_interrupt && s->midi_irq) {
+            s->midi_irq(s->action_opaque);
+        }
     } else if (addr == 0x0105) {
         if (value == 0xa5) {
             s->completion_enabled = true;
@@ -133,9 +139,11 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
     } else if (addr == 0x0100) {
         if (s->args_written == 0x0f && s->action) {
             if (value == CT1741_ACTION_MIDI_TIMESTAMP ||
-                value == CT1741_ACTION_MIDI_UART) {
+                value == CT1741_ACTION_MIDI_UART ||
+                value == CT1741_ACTION_MIDI_UART_IRQ) {
                 s->midi_uart = true;
                 s->midi_timestamp = value == CT1741_ACTION_MIDI_TIMESTAMP;
+                s->midi_interrupt = value == CT1741_ACTION_MIDI_UART_IRQ;
             }
             s->action(s->action_opaque, value, s->args);
         }
@@ -167,7 +175,7 @@ static void tick(void *opaque)
 
 CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
                               CT1741Action action, CT1741MidiRead midi_read,
-                              void *opaque,
+                              CT1741MidiIRQ midi_irq, void *opaque,
                               Error **errp)
 {
     const MCS51Model *profile = mcs51_model_find(model ? model : "intel-80c52");
@@ -210,6 +218,7 @@ CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
     }
     s->action = action;
     s->midi_read = midi_read;
+    s->midi_irq = midi_irq;
     s->action_opaque = opaque;
     s->cpu.model = profile;
     s->cpu.rom = s->rom;
@@ -244,6 +253,7 @@ void ct1741_fw_reset(CT1741Firmware *s, bool asserted)
         s->packet_written = 0;
         s->midi_uart = false;
         s->midi_timestamp = false;
+        s->midi_interrupt = false;
         s->uart_exit_pending = false;
         s->input = 0;
         s->output = 0xff;

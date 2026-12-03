@@ -238,7 +238,7 @@ A DSP byte arriving during an MPU transmission waits in one pending slot.
 DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
 output. Machine reset cancels both. These arbitration rules are explicit
 emulation conventions, not measured CT1741 behavior. DSP interrupt-driven
-MIDI input and interrupt-driven DSP UART modes remain unimplemented. The native DSP
+MIDI input and timestamped interrupt-driven UART remain unimplemented. The native DSP
 compatibility parser still only consumes 38h parameters. Reference:
 Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
@@ -283,7 +283,7 @@ Entering either UART mode saves the prior DSP polling mode and
 discards queued DSP-owned frames, retaining MPU-owned data. This
 queue transition is an emulation convention, not verified hardware
 behavior. See Creative Hardware Programming Guide, pp. 5-3–5-4 and
-6-12. Interrupt-driven commands 31h, 35h and 37h remain unsupported.
+6-12. Interrupt-driven commands 31h and 37h remain unsupported.
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes
@@ -703,3 +703,15 @@ as ``wave-output`` but never programs DMA. It verifies positive and
 negative PCM output, channel attenuation, and absence of DMA/IRQ side
 effects. The direct-DAC unit tests cover held sample duration,
 fractional-frame accounting, queue wrapping and bounded catch-up.
+
+Firmware-backed command 35h (interrupt-driven SB-MIDI UART) uses action
+16 and the same one-byte receive latch and raw transmit path as 34h.
+Publishing a received byte raises the DSP MIDI interrupt. Internally
+this has a separate pending latch from PCM8, but both share mixer 82h
+bit 0 and are acknowledged by reading DSP base+0Eh. Reading base+0Ah
+consumes data without acknowledging the IRQ. Warm UART exit clears only
+the MIDI latch; pending PCM8, PCM16 and MPU IRQs remain intact. No
+interrupt is raised for outgoing MIDI. The IRQ is generated at MCU
+publication, so its latency includes firmware scheduling. No physical
+hardware timing or overrun behavior is claimed. See Creative Hardware
+Programming Guide, pp. 2-5, 5-4 and 6-12.
