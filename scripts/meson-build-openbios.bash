@@ -304,6 +304,7 @@ openbios_cache_signature="$({
 openbios_cache_force="$effective_force_reconfigure"
 if [[ "${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}" == 1 ]]; then
     openbios_cache_force=1
+    effective_force_reconfigure=1
 fi
 if whp_openbios_cache_is_fresh \
     "$openbios_cache_file" "$OUTPUT" "$openbios_cache_signature" \

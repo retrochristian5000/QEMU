@@ -214,7 +214,7 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``7`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``9`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.

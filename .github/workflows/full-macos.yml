@@ -266,6 +266,7 @@ jobs:
           set -euo pipefail
           xsltproc="$(brew --prefix libxslt)/bin/xsltproc"
           test -x "$xsltproc"
+          printf '%s\n' "$(brew --prefix bison)/bin" "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
           printf 'OPENBIOS_XSLTPROC=%s\n' "$xsltproc" >> "$GITHUB_ENV"
 
       - name: Build OpenBIOS through macOS wrapper

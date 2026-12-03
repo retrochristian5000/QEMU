@@ -329,6 +329,12 @@ config_candidate="${OPENBIOS_BUILD_DIR}.config.new.$$"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "$OPENBIOS_CROSS_COMPILE"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$POWERPC_TOOLCHAIN_COMPILER"
     printf 'POWERPC_TOOLCHAIN_TARGET=%s\n' "$POWERPC_TOOLCHAIN_TARGET"
+    printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' "$POWERPC_TOOLCHAIN_SOURCE_MODE"
+    # Identical GCC version banners may represent different fork revisions.
+    if [[ "$OPENBIOS_CROSS_COMPILE" == "$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-" &&
+          -f "$POWERPC_TOOLCHAIN_DIR/.whp-powerpc-toolchain" ]]; then
+        printf 'OPENBIOS_TOOLCHAIN_MARKER=%s\n' "$(cksum < "$POWERPC_TOOLCHAIN_DIR/.whp-powerpc-toolchain")"
+    fi
     printf 'OPENBIOS_TARGET_CC_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}gcc" --version)"
     printf 'OPENBIOS_TARGET_LD_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}ld" --version)"
     printf 'OPENBIOS_READELF=%s\n' "$readelf_cmd"

@@ -121,7 +121,7 @@ endianness, image-size, and PROM-range checks remain mandatory in every mode.
 Source modes
 ------------
 
-The default build uses the GNU release bootstrap (Binutils, then GCC)::
+The default build uses the GNU Binutils release followed by the pinned GCC fork::
 
   ./build.sh
 
