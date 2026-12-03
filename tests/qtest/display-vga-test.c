@@ -575,6 +575,9 @@ static void test_gd5446_single_identity(gconstpointer opaque)
     vga_prepare_memory_access(qts, true);
     vga_seq_write(qts, 6, 0x12);
     g_assert_cmphex(vga_crtc_read(qts, 0x27) & 0xfc, ==, 0xb8);
+    /* The machine-selected hardware profile also uses the real PLL. */
+    g_assert_cmphex(vga_seq_read(qts, 0x0b), ==, 0x66);
+    g_assert_cmphex(vga_seq_read(qts, 0x1b), ==, 0x3b);
     qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0x5a);
     g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
     cirrus_pci_command(qts, address, 0);
@@ -1877,13 +1880,16 @@ static void test_gd5446b_vport(void)
     qtest_quit(qts);
 }
 
-static void test_cirrus_pci_timing(void)
+static void test_cirrus_pci_timing(gconstpointer opaque)
 {
     static const uint8_t numerator[] = { 0x66, 0x5b, 0x45, 0x7e };
     static const uint8_t denominator[] = { 0x3b, 0x2f, 0x30, 0x33 };
-    QTestState *qts = qtest_init("-M pc -vga none -nodefaults "
-                                "-device cirrus-vga-generic,precise-timing=on");
+    const uint32_t config = 0x80000000U | (5U << 11);
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=05.0", model);
 
+    cirrus_pci_command(qts, config, PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
     vga_seq_write(qts, 0x06, 0x12);
 
@@ -1983,6 +1989,30 @@ static void test_cirrus_pci_timing(void)
                VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS | 8);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 8, ==, 8);
 
+    qtest_system_reset(qts);
+    cirrus_pci_command(qts, config, PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
+    vga_seq_write(qts, 0x06, 0x12);
+    for (unsigned i = 0; i < ARRAY_SIZE(numerator); i++) {
+        g_assert_cmphex(vga_seq_read(qts, 0x0b + i), ==, numerator[i]);
+        g_assert_cmphex(vga_seq_read(qts, 0x1b + i), ==, denominator[i]);
+    }
+    qtest_quit(qts);
+}
+
+/* Explicit opt-out and the generic aliases retain the old reset state. */
+static void test_cirrus_compat_timing(gconstpointer opaque)
+{
+    const uint32_t config = 0x80000000U | (5U << 11);
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=05.0", model);
+
+    cirrus_pci_command(qts, config, PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
+    vga_seq_write(qts, 0x06, 0x12);
+    for (unsigned i = 0; i < 4; i++) {
+        g_assert_cmphex(vga_seq_read(qts, 0x0b + i), ==, 0);
+        g_assert_cmphex(vga_seq_read(qts, 0x1b + i), ==, 0);
+    }
     qtest_quit(qts);
 }
 
@@ -2087,8 +2117,16 @@ int main(int argc, char **argv)
                            test_cirrus_pci_blt_dimensions);
             qtest_add_func("/display/pci/cirrus-solidfill-completion",
                            test_cirrus_pci_solidfill_completion);
-            qtest_add_func("/display/pci/cirrus-precise-timing",
-                           test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-precise-timing",
+                                "cirrus-vga-generic,precise-timing=on",
+                                test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-compat-timing",
+                                "cirrus-vga-generic", test_cirrus_compat_timing);
+            if (qtest_has_device("cirrus-vga-generic-pci")) {
+                qtest_add_data_func("/display/pci/cirrus-explicit-compat-timing",
+                                    "cirrus-vga-generic-pci",
+                                    test_cirrus_compat_timing);
+            }
         }
     }
 
@@ -2111,12 +2149,16 @@ int main(int argc, char **argv)
                                 test_cirrus_named_pci_profile);
         }
         if (qtest_has_device("gd5446a-pci")) {
+            qtest_add_data_func("/display/pci/gd5446a-default-timing",
+                                "gd5446a-pci", test_cirrus_pci_timing);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-revision",
                                 GINT_TO_POINTER(1), test_gd5446_revision);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-identity",
                                 "gd5446a-pci", test_cirrus_pci_identity);
         }
         if (qtest_has_device("gd5446b-pci")) {
+            qtest_add_data_func("/display/pci/gd5446b-default-timing",
+                                "gd5446b-pci", test_cirrus_pci_timing);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-linear",
                                 GUINT_TO_POINTER(0), test_gd5446b_bgclip);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-transparent",
@@ -2183,6 +2225,11 @@ int main(int argc, char **argv)
                                 "gd5446b-pci", test_cirrus_pci_identity);
         }
         if (qtest_has_device("gd5446-pci")) {
+            qtest_add_data_func("/display/pci/gd5446-default-timing",
+                                "gd5446-pci", test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/gd5446-compat-timing",
+                                "gd5446-pci,precise-timing=off",
+                                test_cirrus_compat_timing);
             qtest_add_data_func("/display/pci/gd5446-single-default", "",
                                 test_gd5446_single_identity);
             qtest_add_data_func("/display/pci/gd5446-single-explicit",

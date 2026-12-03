@@ -3999,6 +3999,18 @@ static const TypeInfo cirrus_gd5430_pci_info = {
     .class_init = cirrus_gd5430_pci_class_init,
 };
 
+/*
+ * Named hardware profiles use the GD5446 clock and retrace model by
+ * default. QOM initializes class property defaults before instance_init;
+ * machine compatibility properties and user overrides are applied later.
+ * Revisions A and B inherit this policy, unlike the generic and GD5430
+ * sibling types.
+ */
+static void cirrus_gd5446_pci_init(Object *obj)
+{
+    PCI_CIRRUS_VGA(obj)->precise_timing = true;
+}
+
 static void cirrus_gd5446_pci_class_init(ObjectClass *klass, const void *data)
 {
     DEVICE_CLASS(klass)->desc = "Cirrus Logic CL-GD5446 PCI VGA";
@@ -4007,6 +4019,7 @@ static void cirrus_gd5446_pci_class_init(ObjectClass *klass, const void *data)
 static const TypeInfo cirrus_gd5446_pci_info = {
     .name = TYPE_PCI_CIRRUS_GD5446,
     .parent = TYPE_PCI_CIRRUS_VGA,
+    .instance_init = cirrus_gd5446_pci_init,
     .class_init = cirrus_gd5446_pci_class_init,
 };
 

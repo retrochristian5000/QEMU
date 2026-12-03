@@ -740,12 +740,15 @@ sections 5.2-5.5 and 5.10.
 Cirrus GD5446 display timing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For an opt-in comparison of the GD5446 display clock and retrace
-behavior, replace the existing primary VGA selection with::
+The named ``gd5446-pci``, ``gd5446a-pci`` and ``gd5446b-pci`` hardware
+profiles enable precise display timing by default, including the default
+desktop ``pc`` display. No extra command-line option is required. The
+generic PCI aliases retain compatibility timing; to opt in explicitly
+replace the existing primary VGA selection with::
 
     -vga none -device cirrus-vga-generic,precise-timing=on
 
-Do not add this as a second VGA adapter. The PCI Cirrus profile derives
+Do not add this as a second VGA adapter. The precise timing model derives
 the character clock from the selected VCLK synthesizer registers and
 SR1 clocking mode, and computes standard CRTC blanking and vertical
 retrace status from virtual time. The timing state is reconstructed
@@ -757,12 +760,15 @@ changes to either register update the derived timing immediately.
 See the CL-GD5446 Technical Reference Manual (November 1996), sections
 8.5, 8.17, 8.18 and 9.9: https://vgamuseum.info/images/doc/cirrus/cl-gd5446technical.pdf
 
-The default profile and ISA/VLB variants retain their previous retrace
-behavior. This option does not model extended/interlaced CRTC timing,
-PLL lock latency, memory-clock arbitration, or BitBLT execution time.
+The generic profiles, GD5430 and ISA/VLB variants retain their previous
+retrace behavior. To reproduce the former timing of a named GD5446
+device, use ``precise-timing=off`` on that device (or
+``-global gd5446-pci.precise-timing=off`` for the default PC display).
+The model does not yet implement extended/interlaced CRTC timing, PLL
+lock latency, memory-clock arbitration, or BitBLT execution time.
 It changes guest-visible status timing, not host display refresh
-scheduling. Use identical powered-off configurations for comparisons
-and keep this property consistent when restoring saved states.
+scheduling. Use a cold boot when changing timing policy and keep this
+property consistent when restoring saved states.
 
 Fixed-resource NE2000 ISA adapters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
