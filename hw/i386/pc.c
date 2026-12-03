@@ -565,6 +565,8 @@ typedef struct PCISAIRQInfo {
     bool piix;
     bool pic_master;
     bool pic_slave;
+    bool pic_master_aliases;
+    bool pic_slave_aliases;
     bool dma_low;
     bool dma_high;
     bool pit;
@@ -583,9 +585,11 @@ static void pc_collect_isa_core(PCISAIRQInfo *info, Object *obj)
 
         if (pic->master && pic->iobase == 0x20 && pic->elcr_addr == 0x4d0) {
             info->pic_master = true;
+            info->pic_master_aliases = pic->piix3_aliases;
         } else if (!pic->master && pic->iobase == 0xa0 &&
                    pic->elcr_addr == 0x4d1) {
             info->pic_slave = true;
+            info->pic_slave_aliases = pic->piix3_aliases;
         }
     } else if (object_dynamic_cast(obj, TYPE_I8257)) {
         I8257State *dma = I8257(obj);
@@ -703,6 +707,13 @@ void pc_machine_done(Notifier *notifier, void *data)
         *core = pc_isa_core_mask(&irq_info);
         fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-pnp-core-v1",
                         core, sizeof(*core));
+        if (irq_info.pic_master_aliases && irq_info.pic_slave_aliases) {
+            uint8_t *aliases = g_new(uint8_t, 1);
+
+            *aliases = 1;
+            fw_cfg_add_file(x86ms->fw_cfg, "etc/piix3-pic-aliases-v1",
+                            aliases, sizeof(*aliases));
+        }
     }
     if (x86ms->fw_cfg && PC_MACHINE_GET_CLASS(pcms)->vs440fx_slots) {
         uint8_t *layout = g_new(uint8_t, 1);

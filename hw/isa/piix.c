@@ -514,6 +514,7 @@ static void piix_build_pic_aml(BusState *bus, Aml *scope)
     BusChild *kid;
     bool master = false;
     bool slave = false;
+    bool master_aliases = false, slave_aliases = false;
     Aml *dev;
     Aml *crs;
 
@@ -528,9 +529,11 @@ static void piix_build_pic_aml(BusState *bus, Aml *scope)
         pic = PIC_COMMON(child);
         if (pic->master && pic->iobase == 0x20 && pic->elcr_addr == 0x4d0) {
             master = true;
+            master_aliases = pic->piix3_aliases;
         } else if (!pic->master && pic->iobase == 0xa0 &&
                    pic->elcr_addr == 0x4d1) {
             slave = true;
+            slave_aliases = pic->piix3_aliases;
         }
     }
     if (!master || !slave) {
@@ -543,6 +546,16 @@ static void piix_build_pic_aml(BusState *bus, Aml *scope)
     crs = aml_resource_template();
     aml_append(crs, aml_io(AML_DECODE16, 0x20, 0x20, 1, 2));
     aml_append(crs, aml_io(AML_DECODE16, 0xa0, 0xa0, 1, 2));
+    for (unsigned int offset = 4; offset < 32; offset += 4) {
+        if (master_aliases) {
+            aml_append(crs, aml_io(AML_DECODE16, 0x20 + offset,
+                                   0x20 + offset, 1, 2));
+        }
+        if (slave_aliases) {
+            aml_append(crs, aml_io(AML_DECODE16, 0xa0 + offset,
+                                   0xa0 + offset, 1, 2));
+        }
+    }
     aml_append(crs, aml_io(AML_DECODE16, 0x4d0, 0x4d0, 1, 2));
     aml_append(crs, aml_irq_no_flags(2));
     aml_append(dev, aml_name_decl("_CRS", crs));

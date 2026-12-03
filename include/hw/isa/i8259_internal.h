@@ -66,6 +66,8 @@ struct PICCommonState {
     uint32_t master; /* reflects /SP input pin */
     uint32_t iobase;
     uint32_t elcr_addr;
+    bool piix3_aliases;
+    MemoryRegion alias_io[7];
     MemoryRegion base_io;
     MemoryRegion elcr_io;
 };

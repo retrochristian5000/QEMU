@@ -32,6 +32,7 @@
 #include "hw/i386/x86.h"
 #include "hw/i386/pc.h"
 #include "hw/i386/apic.h"
+#include "hw/intc/i8259.h"
 #include "hw/pci-host/i440fx.h"
 #ifdef CONFIG_PCI_I440BX
 #include "hw/pci-host/i440bx.h"
@@ -379,6 +380,10 @@ static void pc_init1(MachineState *machine, const char *host_type,
     if (x86ms->pic == ON_OFF_AUTO_ON || x86ms->pic == ON_OFF_AUTO_AUTO) {
         pc_i8259_create_model(isa_bus, gsi_state->i8259_irq,
                               pcms->chipset_controllers);
+        if (pcms->chipset_controllers &&
+            !strcmp(pcms->south_bridge, TYPE_PIIX3_DEVICE)) {
+            i8259_enable_piix3_aliases(isa_bus);
+        }
     }
 
     ioapic_init_gsi_model(gsi_state, phb, pcms->chipset_controllers);

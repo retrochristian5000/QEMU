@@ -242,6 +242,50 @@ static void test_special_mask_eoi(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix3_aliases(gconstpointer opaque)
+{
+    bool enabled = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc,hpet=off,pit=off,"
+                               "chipset-controllers=%s -nodefaults",
+                               enabled ? "on" : "off");
+
+    init_pic(s, 0x20, true);
+    init_pic(s, 0xa0, false);
+    for (unsigned int base = 0x20; base <= 0xa0; base += 0x80) {
+        for (unsigned int offset = 4; offset < 32; offset += 4) {
+            qtest_outb(s, base + 1, 0x5a);
+            if (enabled) {
+                g_assert_cmphex(qtest_inb(s, base + offset + 1), ==, 0x5a);
+                qtest_outb(s, base + offset + 1, 0xa5);
+                g_assert_cmphex(qtest_inb(s, base + 1), ==, 0xa5);
+            } else {
+                g_assert_cmphex(qtest_inb(s, base + offset + 1), ==, 0xff);
+            }
+        }
+    }
+    if (enabled) {
+        g_autofree char *path = find_pic(s, true, true);
+
+        qtest_outb(s, 0x21, 0);
+        pulse_irq(s, path, 3);
+        g_assert_cmphex(pic_poll(s, 0x3c), ==, 0x83);
+        g_assert_cmphex(pic_isr(s, 0x20), ==, 8);
+        qtest_outb(s, 0x24, 0x20);
+        g_assert_cmphex(pic_isr(s, 0x3c), ==, 0);
+    }
+    /* A1-set holes must not write the PIC mask or command register. */
+    qtest_outb(s, 0x21, 0x5a);
+    qtest_outb(s, 0x23, 0xa5);
+    qtest_outb(s, 0x3f, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0x21), ==, 0x5a);
+    qtest_system_reset(s);
+    if (enabled) {
+        g_assert_cmphex(qtest_inb(s, 0x3d), ==, qtest_inb(s, 0x21));
+        g_assert_cmphex(qtest_inb(s, 0xbd), ==, qtest_inb(s, 0xa1));
+    }
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     static const PICMaskTest cases[] = {
@@ -268,5 +312,9 @@ int main(int argc, char **argv)
     qtest_add_data_func("/i8259/master/elcr", GINT_TO_POINTER(1), test_elcr);
     qtest_add_data_func("/i8259/slave/elcr", GINT_TO_POINTER(0), test_elcr);
     qtest_add_func("/i8259/compat/elcr", test_elcr_compat);
+    qtest_add_data_func("/i8259/piix3/aliases", GINT_TO_POINTER(1),
+                        test_piix3_aliases);
+    qtest_add_data_func("/i8259/compat/no-aliases", GINT_TO_POINTER(0),
+                        test_piix3_aliases);
     return g_test_run();
 }

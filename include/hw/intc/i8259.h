@@ -16,6 +16,7 @@ extern PICCommonState *isa_pic;
  */
 qemu_irq *i8259_init(ISABus *bus, qemu_irq parent_irq_in);
 qemu_irq *i8259_init_8259a(ISABus *bus, qemu_irq parent_irq_in);
+void i8259_enable_piix3_aliases(ISABus *bus);
 qemu_irq *kvm_i8259_init(ISABus *bus);
 int pic_get_output(PICCommonState *s);
 int pic_read_irq(PICCommonState *s);

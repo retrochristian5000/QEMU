@@ -513,6 +513,34 @@ qemu_irq *i8259_init_8259a(ISABus *bus, qemu_irq parent_irq_in)
     return i8259_init_pair(bus, parent_irq_in, TYPE_I8259A);
 }
 
+/* PIIX3 Table 5: A[4:2] are don't-care, A1 must be zero. */
+void i8259_enable_piix3_aliases(ISABus *bus)
+{
+    BusChild *kid;
+
+    QTAILQ_FOREACH(kid, &BUS(bus)->children, sibling) {
+        DeviceState *dev = DEVICE(kid->child);
+        PICCommonState *s;
+
+        if (!dev->realized ||
+            object_get_class(OBJECT(dev)) != object_class_by_name(TYPE_I8259A)) {
+            continue;
+        }
+        s = PIC_COMMON(dev);
+        if (s->piix3_aliases || s->iobase != (s->master ? 0x20 : 0xa0)) {
+            continue;
+        }
+        for (unsigned int n = 0; n < ARRAY_SIZE(s->alias_io); n++) {
+            memory_region_init_alias(&s->alias_io[n], OBJECT(s),
+                                     "piix3-pic-alias", &s->base_io, 0, 2);
+            memory_region_add_subregion(isa_address_space_io(ISA_DEVICE(s)),
+                                        s->iobase + 4 * (n + 1),
+                                        &s->alias_io[n]);
+        }
+        s->piix3_aliases = true;
+    }
+}
+
 static void i8259a_class_init(ObjectClass *klass, const void *data)
 {
     PICClass *k = PIC_CLASS(klass);
