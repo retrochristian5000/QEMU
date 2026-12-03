@@ -266,6 +266,12 @@ static void acpi_get_pm_info(MachineState *machine, AcpiPmInfo *pm)
         pm->s4_disabled = false;
     }
     qobject_unref(o);
+    /* ACPI 1.0b Table 5-6: RTC_S4 advertises wake from S4, not
+     * merely an RTC alarm. Keep the strict FADT consistent with _S4. */
+    if (piix && pm->s4_disabled &&
+        object_property_get_bool(piix, "strict-acpi1-fadt", &error_abort)) {
+        pm->fadt.flags &= ~(1U << ACPI_FADT_F_RTC_S4);
+    }
     o = object_property_get_qobject(obj, ACPI_PM_PROP_S4_VAL, NULL);
     if (o) {
         pm->s4_val = qnum_get_uint(qobject_to(QNum, o));

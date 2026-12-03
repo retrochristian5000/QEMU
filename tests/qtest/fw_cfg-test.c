@@ -385,10 +385,13 @@ static void test_fw_cfg_splash_time(void)
  */
 static void test_acpi1_fadt(gconstpointer opaque)
 {
-    bool strict = GPOINTER_TO_INT(opaque);
-    QTestState *s = qtest_init(strict ?
-        "-M pc -smp 1 -global PIIX4_PM.strict-acpi1-fadt=on" :
-        "-M pc -smp 1 -global PIIX4_PM.strict-acpi1-fadt=off");
+    unsigned int flags = GPOINTER_TO_UINT(opaque);
+    bool strict = flags & 1;
+    bool disable_s4 = flags & 2;
+    QTestState *s = qtest_initf(
+        "-M pc -smp 1 -global PIIX4_PM.strict-acpi1-fadt=%s "
+        "-global PIIX4_PM.disable_s4=%u",
+        strict ? "on" : "off", disable_s4 ? 1 : 0);
     QFWCFG *fw_cfg = pc_fw_cfg_init(s);
     uint8_t rsdp[20];
     uint8_t first;
@@ -421,28 +424,65 @@ static void test_acpi1_fadt(gconstpointer opaque)
     g_assert_cmpmem(tables + off, 4, "FACP", 4);
     g_assert_cmpuint(ldl_le_p(tables + off + 4), ==, 116);
     g_assert_cmpuint(tables[off + 8], ==, 1);
+    /* ACPI 1.0b reserved bytes are not later boot-architecture fields. */
+    g_assert_cmphex(tables[off + 45], ==, 0);
+    g_assert_cmphex(tables[off + 55], ==, 0);
+    g_assert_cmphex(tables[off + 95], ==, 0);
+    g_assert_cmphex(tables[off + 109], ==, 0);
+    g_assert_cmphex(tables[off + 110], ==, 0);
+    g_assert_cmphex(tables[off + 111], ==, 0);
+    g_assert_cmpuint(tables[off + 88], ==, 4); /* PM1_EVT_LEN */
+    g_assert_cmpuint(tables[off + 89], ==, 2); /* PM1_CNT_LEN */
+    g_assert_cmpuint(tables[off + 91], ==, 4); /* PM_TMR_LEN */
     g_assert_cmphex(ldl_le_p(tables + off + 112), ==,
-                    strict ? 0x000000a5 : 0x000080a5);
+                    strict ? (disable_s4 ? 0x25 : 0xa5) : 0x80a5);
     pc_fw_cfg_uninit(fw_cfg);
     qtest_quit(s);
 }
 
 static void test_piix_pic_resources(gconstpointer opaque)
 {
-    bool enabled = GPOINTER_TO_INT(opaque);
-    QTestState *s = qtest_init(enabled ? "-M pc,pic=on -nodefaults" :
-                                        "-M pc,pic=off -nodefaults");
+    unsigned int flags = GPOINTER_TO_UINT(opaque);
+    bool enabled = flags & 1;
+    bool aliases = flags & 2;
+    QTestState *s = qtest_initf("-M pc,pic=%s,chipset-controllers=%s "
+                               "-nodefaults",
+                               enabled ? "on" : "off", aliases ? "on" : "off");
     QFWCFG *fw_cfg = pc_fw_cfg_init(s);
     static const uint8_t hid[] = {
         0x08, '_', 'H', 'I', 'D', 0x0c, 0x41, 0xd0, 0x00, 0x00,
     };
-    static const uint8_t resources[] = {
-        0x47, 1, 0x20, 0, 0x20, 0, 1, 2,
-        0x47, 1, 0xa0, 0, 0xa0, 0, 1, 2,
-        0x47, 1, 0xd0, 4, 0xd0, 4, 1, 2,
-        0x22, 0x04, 0x00,
-    };
+    static const uint8_t irq[] = { 0x22, 0x04, 0x00 };
+    uint8_t resources[17 * 8 + sizeof(irq)];
+    unsigned int bases[17] = { 0x20, 0xa0 };
+    size_t nr = 2;
+    size_t resources_len;
+    uint8_t marker = 0;
     uint8_t first;
+
+    if (aliases) {
+        for (unsigned int offset = 4; offset < 32; offset += 4) {
+            bases[nr++] = 0x20 + offset;
+            bases[nr++] = 0xa0 + offset;
+        }
+    }
+    bases[nr++] = 0x4d0;
+    for (size_t i = 0; i < nr; i++) {
+        uint8_t desc[] = {
+            0x47, 1, bases[i] & 0xff, bases[i] >> 8,
+            bases[i] & 0xff, bases[i] >> 8, 1, 2,
+        };
+
+        memcpy(resources + i * sizeof(desc), desc, sizeof(desc));
+    }
+    memcpy(resources + nr * 8, irq, sizeof(irq));
+    resources_len = nr * 8 + sizeof(irq);
+    g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/piix3-pic-aliases-v1",
+                                     &marker, sizeof(marker)), ==,
+                     enabled && aliases ? 1 : 0);
+    if (enabled && aliases) {
+        g_assert_cmpuint(marker, ==, 1);
+    }
     size_t len = qfw_cfg_get_file(fw_cfg, "etc/acpi/tables", &first, 1);
     g_autofree uint8_t *tables = NULL;
     unsigned ids = 0, descriptors = 0;
@@ -462,8 +502,8 @@ static void test_piix_pic_resources(gconstpointer opaque)
             !memcmp(tables + i, hid, sizeof(hid))) {
             ids++;
         }
-        if (end - i >= sizeof(resources) &&
-            !memcmp(tables + i, resources, sizeof(resources))) {
+        if (end - i >= resources_len &&
+            !memcmp(tables + i, resources, resources_len)) {
             descriptors++;
         }
     }
@@ -948,8 +988,16 @@ int main(int argc, char **argv)
                             test_acpi1_fadt);
         qtest_add_data_func("fw_cfg/acpi1-fadt/strict", GINT_TO_POINTER(1),
                             test_acpi1_fadt);
+        qtest_add_data_func("fw_cfg/acpi1-fadt/strict-no-s4",
+                            GINT_TO_POINTER(3), test_acpi1_fadt);
+        qtest_add_data_func("fw_cfg/acpi1-fadt/compat-no-s4",
+                            GINT_TO_POINTER(2), test_acpi1_fadt);
         qtest_add_data_func("fw_cfg/piix-pic/present", GINT_TO_POINTER(1),
                             test_piix_pic_resources);
+        qtest_add_data_func("fw_cfg/piix-pic/aliases", GINT_TO_POINTER(3),
+                            test_piix_pic_resources);
+        qtest_add_data_func("fw_cfg/piix-pic/aliases-absent",
+                            GINT_TO_POINTER(2), test_piix_pic_resources);
         qtest_add_data_func("fw_cfg/piix-pic/absent", GINT_TO_POINTER(0),
                             test_piix_pic_resources);
     }

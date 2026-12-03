@@ -1016,6 +1016,40 @@ References:
 * https://dtsheet.com/doc/492211/intel-sb82371 (Table 5, pp. 27-28)
 * https://www.manualslib.com/manual/231247/Sony-Vaio-Pcv-E204.html
 
+ACPI 1.0 family table consistency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The original ACPI release dates to December 1996; revision 1.0b
+(February 1999) clarifies the same legacy table formats. Sections
+5.2.2-5.2.8 define the RSDP, RSDT, FADT, FACS, DSDT and MADT.
+Section 6.2 specifies resource descriptions and PCI interrupt routing.
+
+On the PIIX ACPI path the RSDP is revision zero (20 bytes), FADT
+is revision one (116 bytes), FACS is 64 bytes, and DSDT is revision
+one. QEMU supplies the table blobs and relocation/checksum commands;
+SeaBIOS places them in guest memory. A revision-one header alone
+does not establish that every AML object or power transition is
+ACPI 1.0 compatible.
+
+With ``-global PIIX4_PM.strict-acpi1-fadt=on``, the FADT flags
+exclude post-1.0 flag bits and now clear RTC_S4 (bit 7) when
+``-global PIIX4_PM.disable_s4=1`` suppresses the DSDT _S4 object.
+ACPI 1.0b Table 5-6 defines RTC_S4 as wake capability specifically
+from S4; the flag must not advertise a disabled state. This is a
+consistency correction, not validation of RTC wake from enabled S4.
+Compatibility mode retains its previous flags.
+
+The fw_cfg regressions inspect the serialized FADT reserved bytes,
+block lengths and flags, and compare both PIC resource layouts
+against the explicit controller selection and firmware marker.
+SeaBIOS relocation, checksum and AML execution still require
+guest-level tests. Do not switch an installed Windows 98 guest
+between ACPI and non-ACPI enumeration simply to test these changes.
+
+Reference: Advanced Configuration and Power Interface Specification,
+revision 1.0b, sections 5.2 and 6.2:
+https://uefi.org/sites/default/files/resources/ACPI_1_Errata_B.pdf
+
 PIIX DMA controller registers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
