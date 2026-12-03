@@ -1746,3 +1746,23 @@ configurations while enabling other 440FX-based boards to be modeled
 independently.
 
 Reference: https://www.infania.net/misc/moboarchive/Intel/VS440FX_28181203.pdf
+
+Legacy XFree86 Cirrus acceleration
+---------------------------------
+
+SuSE Linux 6.4 shipped XFree86 3.3.6. Its XF86_SVGA generation uses
+legacy MMIO and host-source monochrome BitBLTs for accelerated glyphs.
+An October 2026 upstream QEMU report by Christian Quante demonstrated
+corruption and timeout loops with the same driver in SuSE Linux 7.0.
+The fork already handles DWORD-padded glyph source rows. Legacy MMIO
+coalescing now excludes GR2A and GR31 (B8012h and B8040h) so START and
+autostart cannot be deferred past framebuffer source writes. Revision A
+mirrors the register page; its entire 16 KiB MMIO window is excluded.
+Other safe portions of the legacy window remain coalesced. The glyph
+qtest exercises explicit START and autostart without an intervening
+status read; it does not reproduce KVM coalescing or boot SuSE itself.
+
+References:
+
+* https://mail-archive.com/linuxers%40ilug-bom.org/msg04036.html
+* https://lore-kernel.gnuweeb.org/qemu-devel/20261018050643.9288-6-christian@quante.one/T/

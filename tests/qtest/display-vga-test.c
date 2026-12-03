@@ -1446,6 +1446,57 @@ static void test_cirrus_pci_dword_expand(void)
     qtest_quit(qts);
 }
 
+/* XFree86 3.3.6 uploads glyphs immediately after legacy MMIO autostart. */
+static void test_cirrus_legacy_mmio_glyph(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80000000U | (5U << 11);
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t mmio = 0xb8000;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=05.0", model);
+
+    cirrus_pci_command(qts, config, 0);
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    vga_seq_write(qts, 0x06, 0x12);
+    vga_seq_write(qts, 0x07, 0x01);
+    vga_gfx_write(qts, 0x0b, 0);
+    vga_seq_write(qts, 0x17, 0x04); /* Legacy MMIO. */
+
+    for (unsigned automatic = 0; automatic < 2; automatic++) {
+        uint32_t dest = 0x100 + 0x100 * automatic;
+
+        qtest_writeb(qts, mmio + 0x00, 0x11);
+        qtest_writeb(qts, mmio + 0x04, 0x77);
+        qtest_writew(qts, mmio + 0x08, 31);
+        qtest_writew(qts, mmio + 0x0a, 1);
+        qtest_writew(qts, mmio + 0x0c, 32);
+        qtest_writeb(qts, mmio + 0x17, 0);
+        qtest_writeb(qts, mmio + 0x18, 0x84);
+        qtest_writeb(qts, mmio + 0x1a, 0x0d);
+        qtest_writeb(qts, mmio + 0x1b, 1);
+        qtest_writeb(qts, mmio + 0x40, automatic ? 0x80 : 0);
+        qtest_writel(qts, mmio + 0x10, dest);
+        if (!automatic) {
+            qtest_writeb(qts, mmio + 0x40, 2);
+        }
+
+        /* No status read between START and the first source DWORD. */
+        qtest_writel(qts, lfb + 0x1000, 0x000000ff);
+        qtest_writel(qts, lfb + 0x1004, 0xffffff00);
+        g_assert_cmphex(qtest_readb(qts, mmio + 0x40) & 1, ==, 0);
+        for (unsigned i = 0; i < 32; i++) {
+            g_assert_cmphex(qtest_readb(qts, lfb + dest + i), ==,
+                            i < 8 ? 0x77 : 0x11);
+            g_assert_cmphex(qtest_readb(qts, lfb + dest + 32 + i), ==,
+                            i < 8 ? 0x11 : 0x77);
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_blt_dimensions(void)
 {
     const uint32_t config = 0x80000000U | (5U << 11);
@@ -1985,6 +2036,19 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-legacy-mmio-glyph",
+                                "cirrus-vga-generic",
+                                test_cirrus_legacy_mmio_glyph);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-legacy-mmio-glyph",
+                                    "gd5446-pci",
+                                    test_cirrus_legacy_mmio_glyph);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-legacy-mmio-glyph",
+                                    "gd5446a-pci",
+                                    test_cirrus_legacy_mmio_glyph);
+            }
             qtest_add_func("/display/pci/cirrus-blt-dimensions",
                            test_cirrus_pci_blt_dimensions);
             qtest_add_func("/display/pci/cirrus-solidfill-completion",

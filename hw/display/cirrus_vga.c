@@ -3712,7 +3712,27 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
         memory_region_add_subregion_overlap(system_memory, 0x000a0000,
                                             &s->low_mem_container, 1);
     }
-    memory_region_set_coalescing(&s->low_mem);
+    /*
+     * A legacy MMIO write to GR2A (autostart) or GR31 can switch the
+     * framebuffer from RAM to the host-source FIFO. It must execute
+     * before the guest writes source data, not at the next status poll.
+     * Rev A mirrors the register page through the entire 16 KiB window.
+     */
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_A) {
+        memory_region_add_coalescing(&s->low_mem, 0, 0x18000);
+        memory_region_add_coalescing(&s->low_mem, 0x1c000,
+                                     memory_region_size(&s->low_mem) - 0x1c000);
+    } else {
+        hwaddr start = 0x18000 + CIRRUS_MMIO_BLTDESTADDR + 2;
+        hwaddr status = 0x18000 + CIRRUS_MMIO_BLTSTATUS;
+
+        memory_region_add_coalescing(&s->low_mem, 0, start);
+        memory_region_add_coalescing(&s->low_mem, start + 1,
+                                     status - start - 1);
+        memory_region_add_coalescing(&s->low_mem, status + 1,
+                                     memory_region_size(&s->low_mem) -
+                                     status - 1);
+    }
 
     /* I/O handler for LFB */
     /* On the VLB interface A[21:2] selects a 4 MiB window. GD5430
