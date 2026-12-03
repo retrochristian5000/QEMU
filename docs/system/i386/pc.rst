@@ -1347,6 +1347,40 @@ not execute a VxD or exercise CPU I/O trapping.
 * https://techshelps.github.io/MSDN/WIN95DDK/HTML/S27F2.HTM
 * https://learn.microsoft.com/en-us/windows-hardware/drivers/stream/video-port-based-capture
 
+PCI bus enumeration (PCI.VXD)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Windows 98's PCI bus enumerator and Configuration Manager can access
+PCI configuration space and coordinate resource assignment. Legacy
+VGA I/O and memory windows on the GD5446 are compatibility decodes of
+the same PCI function, not an ISA device. PCI vendor/device 1013:00b8,
+class 030000, and the resident PCIR option ROM identity must agree.
+Revision B repurposes SR17[5:4] as reserved bits and SR17[3] as a
+subsystem-ID write enable; do not infer ISA attachment from those bits.
+
+The hardware-oriented ``pc`` machine enables PCI-controlled legacy
+decoding for the GD5446 family. Older compatibility profiles retain
+their historical decode defaults. The firmware regression compares
+PCI BIOS enumeration and BAR0 reads against configuration mechanism
+1 (CF8/CFC), then clears PCI_COMMAND.IO through INT 1Ah and checks
+that the VGA sequencer port stops responding until restored. It also
+checks the sole VGA function and resident ROM identity. Run it against
+the built firmware, for example::
+
+    python3 roms/seabios/scripts/test-pci-routing.py --vga-identity \\
+        --vga-model gd5446b-pci --qemu /path/to/qemu-system-i386 \\
+        --bios /path/to/bios.bin
+
+This tests the firmware/device contract, not execution of PCI.VXD.
+Compare the Windows Device Manager PCI hardware ID and resources with
+the guest-visible configuration registers. Do not assign a fictitious
+VGA IRQ to fix PCI steering; GD5446B reports no PCI interrupt pin.
+Microsoft documents configuration access and IRQ steering separately
+in KB Q140730 and Q182604:
+
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/140730
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/182604
+
 Do not change PCI or CRTC identity merely to force a particular driver.
 Verify register semantics against the appropriate chip manual before
 extending hardware support. No Microsoft driver binary is required by
