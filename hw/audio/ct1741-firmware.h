@@ -33,7 +33,8 @@ CT1741Firmware *ct1741_fw_new(const char *filename, const char *model,
 void ct1741_fw_free(CT1741Firmware *s);
 void ct1741_fw_reset(CT1741Firmware *s, bool asserted);
 bool ct1741_fw_uart_active(CT1741Firmware *s);
-void ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted);
+/* True only on the first assertion of a pending UART exit. */
+bool ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted);
 void ct1741_fw_write(CT1741Firmware *s, uint8_t value);
 uint8_t ct1741_fw_read(CT1741Firmware *s);
 bool ct1741_fw_busy(CT1741Firmware *s);

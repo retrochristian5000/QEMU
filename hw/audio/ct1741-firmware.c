@@ -41,6 +41,9 @@ static uint8_t port_read(void *opaque, unsigned int port)
 {
     CT1741Firmware *s = opaque;
 
+    if (port == 1 && s->uart_exit_pending) {
+        return 0;
+    }
     return port == 1 ? ((s->output_full || s->packet_count) ? 1 : 0) |
                        (s->input_ready ? 2 : 0) : 0xff;
 }
@@ -49,6 +52,9 @@ static uint8_t xread(void *opaque, uint16_t addr)
 {
     CT1741Firmware *s = opaque;
 
+    if (s->uart_exit_pending) {
+        return addr == 0x010b ? 0xa5 : 0xff;
+    }
     if (addr == 0 && s->input_ready) {
         s->input_ready = false;
         s->processing = s->completion_enabled;
@@ -67,7 +73,7 @@ static uint8_t xread(void *opaque, uint16_t addr)
         return s->midi_input_ready ? 0xa5 : 0;
     }
     if (addr == 0x010b) {
-        return s->uart_exit_pending ? 0xa5 : 0;
+        return 0;
     }
     if (addr >= 0x0108 && addr <= 0x010a && s->midi_input_ready) {
         return s->midi_input >> (8 * (addr - 0x0107));
@@ -253,8 +259,10 @@ bool ct1741_fw_uart_active(CT1741Firmware *s)
     return s->midi_uart;
 }
 
-void ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted)
+bool ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted)
 {
+    bool first = asserted && !s->uart_exit_pending;
+
     if (asserted) {
         timer_del(s->timer);
         s->input_ready = false;
@@ -269,6 +277,7 @@ void ct1741_fw_uart_exit(CT1741Firmware *s, bool asserted)
         timer_mod(s->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                   CT1741_PERIOD_NS);
     }
+    return first;
 }
 
 void ct1741_fw_write(CT1741Firmware *s, uint8_t value)

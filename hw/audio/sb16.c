@@ -1333,10 +1333,9 @@ static void dsp_write(void *opaque, uint32_t nport, uint32_t val)
     if (s->firmware) {
         if (iport == 0x06) {
             if (ct1741_fw_uart_active(s->firmware)) {
-                if ((val & 1) && s->mpu) {
+                if (ct1741_fw_uart_exit(s->firmware, val & 1) && s->mpu) {
                     mpu401_uart_dsp_uart_exit(DEVICE(s->mpu));
                 }
-                ct1741_fw_uart_exit(s->firmware, val & 1);
             } else {
                 if (val & 1) {
                     reset(s);

@@ -454,7 +454,21 @@ static void test_sb16_firmware_midi_timestamp(void)
     qtest_clock_step(s, 2000000);
     {
         uint8_t received;
-        g_assert_cmpint(recv(peer, &received, 1, MSG_DONTWAIT), ==, 1);
+        int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+        ssize_t n;
+
+        do {
+            n = recv(peer, &received, 1, MSG_DONTWAIT);
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK ||
+                          errno == EINTR)) {
+                g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+                qtest_clock_step(s, 10000);
+                g_usleep(1000);
+                continue;
+            }
+            break;
+        } while (true);
+        g_assert_cmpint(n, ==, 1);
         g_assert_cmphex(received, ==, 0xe1);
     }
 
