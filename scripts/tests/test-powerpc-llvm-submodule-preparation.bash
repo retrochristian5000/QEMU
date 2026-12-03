@@ -30,8 +30,9 @@ whp_git_submodule_prepare()
 
 cat > "$bash_shim" <<EOF
 #!/usr/bin/env bash
-printf 'compiler=%s command=%s\\n' \
-    "\${POWERPC_TOOLCHAIN_COMPILER:-unset}" "\$*" >> "$bash_log"
+printf 'compiler=%s command=%s target=%s prefix=%s\\n' \
+    "\${POWERPC_TOOLCHAIN_COMPILER:-unset}" "\$*" \
+    "\${POWERPC_TOOLCHAIN_TARGET:-unset}" "\${POWERPC_TOOLCHAIN_DIR:-unset}" >> "$bash_log"
 EOF
 chmod +x "$bash_shim"
 
@@ -97,6 +98,26 @@ run_default_gcc_case()
 
 run_explicit_clang_case
 run_default_gcc_case
+
+# The separate LE request must not require or change OpenBIOS.
+(
+    : > "$git_log"
+    : > "$bash_log"
+    HOST_OS=Linux
+    BUILD_OPENBIOS=0
+    BUILD_SEABIOS=0
+    BOOTSTRAP_POWERPC_TOOLCHAIN=0
+    BOOTSTRAP_POWERPCLE_TOOLCHAIN=1
+    POWERPCLE_TOOLCHAIN_DIR="$tmpdir/powerpcle-none-elf"
+    whp_prepare_sources
+    grep -Fq 'prepare '"$ROOT"' toolchains/binutils-gdb' "$git_log"
+    grep -Fq 'prepare '"$ROOT"' toolchains/gcc' "$git_log"
+    grep -Fq "target=powerpcle-none-elf prefix=$POWERPCLE_TOOLCHAIN_DIR" "$bash_log"
+    if grep -Fq 'configure-openbios' "$bash_log"; then
+        printf 'error: little-endian bootstrap activated OpenBIOS\n' >&2
+        exit 1
+    fi
+)
 
 clang_config_dir="$tmpdir/clang-config"
 BUILD_DIR="$clang_config_dir" POWERPC_TOOLCHAIN_COMPILER=clang \

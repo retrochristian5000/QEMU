@@ -94,6 +94,7 @@ BOOTSTRAP_POWERPC_TOOLCHAIN|Firmware|Bootstrap PowerPC toolchain|choice|auto|aut
 POWERPC_TOOLCHAIN_COMPILER|Firmware|Compiler and binary tools (GCC + Binutils or LLVM)|choice|gcc|gcc,clang|PowerPC cross-toolchain (OpenBIOS)
 POWERPC_TOOLCHAIN_TARGET|Firmware|Cross target (auto: GNU powerpc-none-elf, LLVM powerpc-elf)|choice|auto|auto,powerpc-none-elf,powerpc-elf|PowerPC cross-toolchain (OpenBIOS)
 POWERPC_TOOLCHAIN_SOURCE_MODE|Firmware|GNU GCC + Binutils source (fork, release, upstream Git)|choice|fork|fork,release,git|PowerPC cross-toolchain (OpenBIOS)
+BOOTSTRAP_POWERPCLE_TOOLCHAIN|Firmware|Bootstrap GNU powerpcle-none-elf (little-endian research)|bool|n||PowerPC cross-toolchain (OpenBIOS)
 BUILD_SEABIOS|Firmware|Build SeaBIOS|choice|auto|auto,y,n|
 SEABIOS_PROVIDER|Firmware|SeaBIOS ROM provider|choice|auto|auto,github,source|
 BIOS_IRQ_ASM|Firmware|SeaBIOS assembly backend (NASM migrated sources or GAS syntax)|choice|gas|gas,nasm|

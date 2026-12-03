@@ -214,7 +214,7 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``10`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``11`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.
@@ -307,3 +307,27 @@ firmware bootstrap continues to pass ``--disable-gdb``,
 dependencies to a ROM build. A separate debugger build must provide
 its own host prerequisites, including the pinned GDB's C++17 requirement.
 The GDB source pin does not imply a built or validated debugger.
+
+
+Little-endian PowerPC research tools
+-----------------------------------
+
+The canonical GNU spelling is ``powerpcle-none-elf``, not
+``powerpcel-none-elf``. The pinned GCC configuration selects
+rs6000/sysv4le.h and Binutils selects the powerpc_elf32_le_vec BFD
+target. Enable ``BOOTSTRAP_POWERPCLE_TOOLCHAIN=y`` in menuconfig
+(or =1 in the environment) for an independent, opt-in GNU fork
+bootstrap. The default install directory is a sibling named
+powerpcle-none-elf beside the OpenBIOS toolchain prefix; override
+it with POWERPCLE_TOOLCHAIN_DIR. POWERPCLE_TOOLCHAIN_FORCE_REBUILD=1
+forces only that toolchain to rebuild. OpenBIOS retains its existing
+big-endian target and its own compiler/provider controls.
+
+The GNU bootstrap checks ELF32, PowerPC machine identity, expected
+byte order and C pointer size. It validates assembler and linker
+outputs as well as compiler and linked outputs. It does not force an
+endian flag to hide a misconfigured target. The LE toolchain is
+freestanding ELF, not the Windows NT PE/COFF ABI. The pinned BFD
+configuration lists powerpcle-*-pe and powerpcle-*-winnt* as obsolete;
+PE restoration and guest/firmware validation remain separate work.
+No Windows NT guest support is claimed by the compiler bootstrap.

@@ -6,7 +6,14 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
 case "$TOOLCHAIN_TARGET" in
-    powerpc-none-elf|powerpc-elf) ;;
+    powerpc-none-elf|powerpc-elf)
+        target_endian=big
+        target_byte_order=__ORDER_BIG_ENDIAN__
+        ;;
+    powerpcle-none-elf)
+        target_endian=little
+        target_byte_order=__ORDER_LITTLE_ENDIAN__
+        ;;
     *) printf 'error: unsupported GNU PowerPC target: %s\n' "$TOOLCHAIN_TARGET" >&2; exit 1 ;;
 esac
 export POWERPC_TOOLCHAIN_TARGET="$TOOLCHAIN_TARGET"
@@ -424,7 +431,7 @@ toolchain_is_usable()
 
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=10
+BOOTSTRAP_SCHEMA=11
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -433,6 +440,7 @@ HOST_TRIPLET=$TOOLCHAIN_HOST_TRIPLET
 GNU_CONFIGURE_BUILD_TRIPLET=$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET
 GNU_CONFIGURE_HOST_TRIPLET=$TOOLCHAIN_CONFIGURE_HOST_TRIPLET
 TARGET=$TOOLCHAIN_TARGET
+TARGET_ENDIAN=$target_endian
 BINUTILS_VERSION=$BINUTILS_VERSION
 BINUTILS_SOURCE_REVISION=$binutils_revision
 BINUTILS_SHA256=$BINUTILS_SHA256
@@ -768,6 +776,23 @@ prepare_target_tool_layout()
     done
 }
 
+# Do not accept a 64-bit or opposite-endian PowerPC object.
+validate_powerpc_elf()
+{
+    local reader="$1"
+    local object="$2"
+    local header
+
+    header="$(LC_ALL=C "$reader" -h "$object")" || return 1
+    if ! grep -Eq 'Class:[[:space:]]+ELF32[[:space:]]*$' <<< "$header" ||
+       ! grep -Eq 'Machine:[[:space:]]+PowerPC[[:space:]]*$' <<< "$header" ||
+       ! grep -Eq "Data:.*$target_endian endian" <<< "$header"; then
+        printf 'error: expected ELF32 %s-endian PowerPC: %s\n' \
+            "$target_endian" "$object" >&2
+        return 1
+    fi
+}
+
 validate_binutils_output()
 {
     local prefix_dir="$1"
@@ -791,16 +816,8 @@ ASSEMBLY
     "$prefix_dir/bin/${TOOLCHAIN_TARGET}-ranlib" "$archive"
     "$prefix_dir/bin/${TOOLCHAIN_TARGET}-nm" "$archive" >/dev/null
 
-    "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" -h "$linked" |
-        grep -q 'Machine:.*PowerPC' || {
-            printf 'error: staged binutils produced the wrong architecture\n' >&2
-            return 1
-        }
-    "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" -h "$linked" |
-        grep -q 'Data:.*big endian' || {
-            printf 'error: staged binutils did not default to big-endian PowerPC\n' >&2
-            return 1
-        }
+    validate_powerpc_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$object" || return 1
+    validate_powerpc_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$linked" || return 1
 }
 
 validate_final_toolchain()
@@ -818,8 +835,11 @@ validate_final_toolchain()
 #if !defined(__powerpc__) && !defined(__POWERPC__) && !defined(__PPC__)
 #error compiler is not targeting PowerPC
 #endif
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_BIG_ENDIAN__
-#error compiler does not default to big endian
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != WHP_TARGET_BYTE_ORDER
+#error compiler default byte order does not match target
+#endif
+#if !defined(__SIZEOF_POINTER__) || __SIZEOF_POINTER__ != 4
+#error compiler is not producing 32-bit pointers
 #endif
 int whp_powerpc_toolchain_smoke(void) { return 0; }
 SOURCE
@@ -828,6 +848,7 @@ SOURCE
         -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
         PATH="$safe_path" \
         "$gcc" -m32 -mcpu=604 -msoft-float -ffreestanding \
+        -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
         -c "$smoke_dir/smoke.c" -o "$smoke_dir/smoke.o" || return 1
 
     env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
@@ -835,16 +856,8 @@ SOURCE
         "$gcc" -m32 -mcpu=604 -msoft-float -nostdlib -Wl,-r \
         "$smoke_dir/smoke.o" -o "$smoke_dir/linked.o" || return 1
 
-    "$readelf" -h "$smoke_dir/linked.o" |
-        grep -q 'Machine:.*PowerPC' || {
-            printf 'error: cross GCC produced the wrong architecture\n' >&2
-            return 1
-        }
-    "$readelf" -h "$smoke_dir/linked.o" |
-        grep -q 'Data:.*big endian' || {
-            printf 'error: cross GCC did not default to big-endian PowerPC\n' >&2
-            return 1
-        }
+    validate_powerpc_elf "$readelf" "$smoke_dir/smoke.o" || return 1
+    validate_powerpc_elf "$readelf" "$smoke_dir/linked.o" || return 1
 
     sysroot="$("$gcc" -print-sysroot)"
     case "$sysroot" in

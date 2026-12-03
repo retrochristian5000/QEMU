@@ -16,6 +16,7 @@ whp_prepare_sources()
     local seabios_mode="${BUILD_SEABIOS:-auto}"
     local i386_bootstrap_mode="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
     local win9x_bootstrap_mode="${BOOTSTRAP_WIN9X_TOOLCHAIN:-0}"
+    local powerpcle_bootstrap_mode="${BOOTSTRAP_POWERPCLE_TOOLCHAIN:-0}"
     local powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
     local llvm_submodule_path="${POWERPC_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
     local i386_llvm_submodule_path="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
@@ -123,6 +124,11 @@ whp_prepare_sources()
             printf 'error: BOOTSTRAP_WIN9X_TOOLCHAIN must be 0 or 1\n' >&2
             return 1
             ;;
+    esac
+
+    case "$powerpcle_bootstrap_mode" in
+        0|1) ;;
+        *) printf 'error: BOOTSTRAP_POWERPCLE_TOOLCHAIN must be 0 or 1\n' >&2; return 1 ;;
     esac
 
     if [[ "$BUILD_OPENBIOS" == 1 ]]; then
@@ -291,6 +297,28 @@ whp_prepare_sources()
         JOBS="$JOBS" \
             "$WHP_BUILD_BASH" --noprofile --norc \
                 "$SOURCE_DIR/scripts/bootstrap-win9x-clang.sh"
+    fi
+
+    if [[ "$powerpcle_bootstrap_mode" == 1 ]]; then
+        # Separate prefix and target identity: never feed LE tools into OpenBIOS.
+        local powerpcle_dir="${POWERPCLE_TOOLCHAIN_DIR:-$(dirname "${POWERPC_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/powerpc-none-elf}")/powerpcle-none-elf}"
+        if [[ "$powerpcle_dir" == "${POWERPC_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/powerpc-none-elf}" ]]; then
+            printf 'error: little-endian toolchain must have a distinct prefix\n' >&2
+            return 1
+        fi
+        if [[ -e "$SOURCE_DIR/.git" ]]; then
+            "${GIT:-git}" -C "$SOURCE_DIR" submodule sync -- toolchains/binutils-gdb toolchains/gcc &&
+                whp_prepare_submodules toolchains/binutils-gdb toolchains/gcc || return 1
+        fi
+        POWERPC_TOOLCHAIN_COMPILER=gcc \
+        POWERPC_TOOLCHAIN_SOURCE_MODE=fork \
+        POWERPC_TOOLCHAIN_TARGET=powerpcle-none-elf \
+        POWERPC_TOOLCHAIN_DIR="$powerpcle_dir" \
+        POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPCLE_TOOLCHAIN_FORCE_REBUILD:-0}" \
+        CC_FOR_BUILD="$CC_FOR_BUILD" CXX_FOR_BUILD="$CXX_FOR_BUILD" \
+        MAKE_CMD="$MAKE_CMD" JOBS="$JOBS" \
+            "$WHP_BUILD_BASH" --noprofile --norc \
+                "$SOURCE_DIR/scripts/bootstrap-powerpc-toolchain-host.sh" || return 1
     fi
 
     MACOS_COMPILER_MANIFEST=disabled

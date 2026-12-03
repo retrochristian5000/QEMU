@@ -576,6 +576,28 @@ class WhpConfigTests(unittest.TestCase):
         self.assertIn("BUILD_QEMU_SYSTEM_PPC='auto'", assignments)
         self.assertNotIn('QEMU_TARGET_LIST=', assignments)
 
+    def test_powerpcle_toolchain_menu(self):
+        mod = load_module()
+        values = mod.default_values()
+        key = 'BOOTSTRAP_POWERPCLE_TOOLCHAIN'
+        option = mod.OPTION_BY_KEY[key]
+        self.assertEqual(option.default, 'n')
+        self.assertEqual(option.kind, 'bool')
+        self.assertIn("BOOTSTRAP_POWERPCLE_TOOLCHAIN='0'",
+                      mod.shell_assignments(mod.ConfigState(values), {}))
+        values[key] = 'y'
+        self.assertIn("BOOTSTRAP_POWERPCLE_TOOLCHAIN='1'",
+                      mod.shell_assignments(mod.ConfigState(values), {}))
+        self.assertEqual(values['POWERPC_TOOLCHAIN_TARGET'], 'auto')
+        self.assertNotIn('powerpcle-none-elf',
+                         mod.OPTION_BY_KEY['POWERPC_TOOLCHAIN_TARGET'].choices)
+        schema = next(row.split('|') for row in
+                      (CONFIG_DIR / 'menu-options.def').read_text().splitlines()
+                      if row.startswith(key + '|'))
+        self.assertEqual(schema[1:],
+                         [option.section, option.label, option.kind,
+                          option.default, '', option.group])
+
     def test_powerpc_toolchain_menu(self):
         mod = load_module()
         values = mod.default_values()
