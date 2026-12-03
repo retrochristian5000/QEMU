@@ -1255,6 +1255,13 @@ The default Toshiba profile has a qtest covering secondary-master IRQ15,
 descriptor and catalog reads, 32 KiB PIO phases and recovery from an
 out-of-range READ(12). The fixture is synthetic, not a bootable Linux ISO.
 
+For task-file PIO, ATAPI publishes the byte count, interrupt reason and
+DRQ before notifying the host, and issues only one completion notification.
+The Toshiba regressions also check that alternate status preserves IRQ15
+and regular status acknowledges it. This removes redundant interrupt
+routing work without changing the PIO transfer width or advertised speed.
+The asynchronous read bounce buffer remains necessary for reset safety.
+
 The ATAPI sense lifecycle also clears both sense key and additional sense
 code after retrieval, expires ordinary sense on subsequent I/O, preserves
 pending unit attention across INQUIRY and reports command completion with
@@ -1269,6 +1276,8 @@ Historical implementation references:
 * https://qemu.googlesource.com/seabios/+/refs/heads/1.10-stable/src/cdrom.c
 * https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/ide/ide-cd.c
 * https://www.kernel.org/doc/html/v5.17/ide/changelogs.html
+* https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.5.30/drivers/ide/ide-cd.c
+* https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/linux-3.4/drivers/ide/ide-atapi.c
 
 Select the generic optical drive for DVD media or DMA workloads::
 

@@ -272,6 +272,25 @@ static void cd_expand_raw_sectors(IDEState *s, int nsec)
     }
 }
 
+/*
+ * Publish the PIO data phase before notifying a task-file host. Adapters
+ * which consume PIO synchronously retain their existing IRQ ordering.
+ */
+static bool atapi_pio_start(IDEState *s, uint8_t *buf, int size)
+{
+    bool immediate;
+
+    if (s->bus->dma->ops->pio_transfer) {
+        ide_bus_set_irq(s->bus);
+    }
+    immediate = ide_transfer_start_norecurse(s, buf, size,
+                                             ide_atapi_cmd_reply_end);
+    if (!immediate) {
+        ide_bus_set_irq(s->bus);
+    }
+    return immediate;
+}
+
 static void cd_read_sector_cb(void *opaque, int ret)
 {
     IDEState *s = opaque;
@@ -299,7 +318,6 @@ static void cd_read_sector_cb(void *opaque, int ret)
     s->nsector = (s->nsector & ~7) | ATAPI_INT_REASON_IO;
     s->lcyl = et & 0xff;
     s->hcyl = (et >> 8) & 0xff;
-    ide_bus_set_irq(s->bus);
 
     /* a boundary sector shared with the next burst is re-read there */
     buf = s->io_buffer + skip;
@@ -308,7 +326,7 @@ static void cd_read_sector_cb(void *opaque, int ret)
     s->io_buffer_index = (skip + et) % s->cd_sector_size;
     s->elementary_transfer_size = 0;
 
-    if (ide_transfer_start_norecurse(s, buf, et, ide_atapi_cmd_reply_end)) {
+    if (atapi_pio_start(s, buf, et)) {
         ide_atapi_cmd_reply_end(s);
     }
 }
@@ -343,10 +361,9 @@ static int cd_read_sector(IDEState *s)
     block_acct_start(blk_get_stats(s->blk), &s->acct,
                      nsec * ATAPI_SECTOR_SIZE, BLOCK_ACCT_READ);
 
+    s->status |= BUSY_STAT;
     ide_buffered_readv(s, (int64_t)s->lba << 2, &s->qiov, nsec * 4,
                        cd_read_sector_cb, s);
-
-    s->status |= BUSY_STAT;
     return 0;
 }
 
@@ -449,7 +466,6 @@ void ide_atapi_cmd_reply_end(IDEState *s)
         s->hcyl = size >> 8;
         s->elementary_transfer_size = size;
         trace_ide_atapi_cmd_reply_end_new(s, s->status);
-        ide_bus_set_irq(s->bus);
 
         s->packet_transfer_size -= size;
         s->elementary_transfer_size -= size;
@@ -461,9 +477,8 @@ void ide_atapi_cmd_reply_end(IDEState *s)
          * to avoid mutual recursion between ide_transfer_start
          * and ide_atapi_cmd_reply_end.
          */
-        if (!ide_transfer_start_norecurse(s,
-                                          s->io_buffer + s->io_buffer_index - size,
-                                          size, ide_atapi_cmd_reply_end)) {
+        if (!atapi_pio_start(s, s->io_buffer + s->io_buffer_index - size,
+                             size)) {
             return;
         }
     }
@@ -471,7 +486,6 @@ void ide_atapi_cmd_reply_end(IDEState *s)
     /* end of transfer */
     trace_ide_atapi_cmd_reply_end_eot(s, s->status);
     ide_atapi_cmd_ok(s);
-    ide_bus_set_irq(s->bus);
 }
 
 /* send a reply of 'size' bytes in s->io_buffer to an ATAPI command */

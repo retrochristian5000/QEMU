@@ -1760,7 +1760,13 @@ static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
         unsigned count;
 
         ide_wait_intr(qts, 15);
+        /* Alternate status exposes DRQ without acknowledging INTRQ. */
+        status = qtest_inb(qts, 0x376);
+        assert_bit_set(status, DRQ);
+        assert_bit_clear(status, BSY | ERR);
+        g_assert_true(qtest_get_irq(qts, 15));
         status = qtest_inb(qts, base + reg_status);
+        g_assert_false(qtest_get_irq(qts, 15));
         assert_bit_set(status, DRQ);
         assert_bit_clear(status, BSY | ERR);
         g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 2);
@@ -1777,7 +1783,11 @@ static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
     }
 
     ide_wait_intr(qts, 15);
+    status = qtest_inb(qts, 0x376);
+    assert_bit_clear(status, BSY | DRQ);
+    g_assert_true(qtest_get_irq(qts, 15));
     status = qtest_inb(qts, base + reg_status);
+    g_assert_false(qtest_get_irq(qts, 15));
     assert_bit_clear(status, BSY | DRQ);
     if (fail) {
         assert_bit_set(status, ERR);
