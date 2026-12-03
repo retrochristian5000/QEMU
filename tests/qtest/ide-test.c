@@ -2060,6 +2060,45 @@ static void test_cdrom_dma_bad_buffer(void)
     test_cdrom_dma_fault(false);
 }
 
+/*
+ * Intel 290550-002, sections 2.3.1, 2.3.2 and 2.3.6.
+ * The PC's legacy disk shortcut must retain the PIIX3 PCI identity.
+ */
+static void test_pc_hda_controller_identity(void)
+{
+    g_autofree char *disk = g_shell_quote(tmp_path[0]);
+    QTestState *qts = qtest_initf("-M pc -nodefaults -snapshot -hda %s",
+                                  disk);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *bridge = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV, 0));
+    QPCIDevice *ide = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
+                                                     IDE_PCI_FUNC));
+    uint32_t identity;
+
+    g_assert_nonnull(bridge);
+    g_assert_nonnull(ide);
+    g_assert_cmphex(qpci_config_readl(bridge, PCI_VENDOR_ID), ==, 0x70008086);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_VENDOR_ID), ==, 0x70108086);
+
+    identity = qpci_config_readl(ide, PCI_REVISION_ID);
+    g_assert_cmphex(identity >> 8, ==, 0x010180);
+
+    /* PCI identification and the compatibility-mode class are read-only. */
+    qpci_config_writel(ide, PCI_VENDOR_ID, UINT32_MAX);
+    qpci_config_writel(ide, PCI_REVISION_ID, UINT32_MAX);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_VENDOR_ID), ==, 0x70108086);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_REVISION_ID), ==, identity);
+
+    qtest_system_reset(qts);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_VENDOR_ID), ==, 0x70108086);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_REVISION_ID), ==, identity);
+
+    free_pci_device(ide);
+    free_pci_device(bridge);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix4_timing_registers(void)
 {
     QTestState *qts = qtest_init("-M pc,x-south-bridge=piix4-isa "
@@ -2213,6 +2252,10 @@ int main(int argc, char **argv)
             qtest_add_data_func("/ide/legacy-controller/ahci",
                                 "ich9-ahci", test_legacy_drive_controller);
         }
+    }
+    if (qtest_has_machine("pc") && qtest_has_device("piix3-ide")) {
+        qtest_add_func("/ide/piix3/hda-controller-identity",
+                       test_pc_hda_controller_identity);
     }
     qtest_add_func("/ide/piix/bmdma-access-width",
                    test_piix_bmdma_access_width);
