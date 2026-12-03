@@ -351,10 +351,16 @@ static void i82078_class_init(ObjectClass *klass, const void *data)
     DEVICE_CLASS(klass)->desc = "Intel 82078 ISA floppy disk controller";
 }
 
-/* The common FDC engine already models the 82078 command interface. */
+static void i82078_instance_init(Object *obj)
+{
+    ISA_FDC(obj)->state.strict_config_reset = true;
+}
+
+/* The named controller uses the Intel configuration-reset semantics. */
 static const TypeInfo i82078_info = {
     .name = TYPE_I82078,
     .parent = TYPE_ISA_FDC,
+    .instance_init = i82078_instance_init,
     .class_init = i82078_class_init,
 };
 

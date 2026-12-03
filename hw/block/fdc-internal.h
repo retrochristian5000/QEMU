@@ -98,6 +98,7 @@ struct FDCtrl {
     IsaDma *dma;
     /* Controller's identification */
     uint8_t version;
+    bool strict_config_reset;
     /* HW */
     uint8_t sra;
     uint8_t srb;

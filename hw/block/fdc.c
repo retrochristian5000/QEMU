@@ -732,11 +732,11 @@ enum {
 };
 
 enum {
-    FD_CONFIG_PRETRK = 0xff, /* Pre-compensation set to track 0 */
-    FD_CONFIG_FIFOTHR = 0x0f, /* FIFO threshold set to 1 byte */
-    FD_CONFIG_POLL  = 0x10, /* Poll enabled */
-    FD_CONFIG_EFIFO = 0x20, /* FIFO disabled */
-    FD_CONFIG_EIS   = 0x40, /* No implied seeks */
+    FD_CONFIG_PRETRK = 0xff, /* Precompensation track mask */
+    FD_CONFIG_FIFOTHR = 0x0f, /* FIFO threshold minus one */
+    FD_CONFIG_POLL  = 0x10, /* Polling disabled when set */
+    FD_CONFIG_EFIFO = 0x20, /* FIFO disabled when set */
+    FD_CONFIG_EIS   = 0x40, /* Implied seeks enabled when set */
 };
 
 enum {
@@ -1175,6 +1175,21 @@ void fdctrl_reset(FDCtrl *fdctrl, int do_irq)
 
     FLOPPY_DPRINTF("reset controller\n");
     fdctrl_reset_irq(fdctrl);
+    /*
+     * Intel 82078, CONFIGURE and LOCK (sections 6.2.10, 6.2.20):
+     * pin reset clears LOCK; DOR/DSR reset retains configuration only
+     * while locked. The existing do_irq callers distinguish the external
+     * reset from the guest-initiated reset paths.
+     */
+    if (fdctrl->strict_config_reset) {
+        if (!do_irq) {
+            fdctrl->lock = 0;
+        }
+        if (!fdctrl->lock) {
+            fdctrl->config = FD_CONFIG_EFIFO;
+            fdctrl->precomp_trk = 0;
+        }
+    }
     /* Initialise controller */
     fdctrl->sra = 0;
     fdctrl->srb = 0xc0;
@@ -2454,7 +2469,9 @@ void fdctrl_realize_common(DeviceState *dev, FDCtrl *fdctrl, Error **errp)
                                              fdctrl_result_timer, fdctrl);
 
     fdctrl->version = 0x90; /* Intel 82078 controller */
-    fdctrl->config = FD_CONFIG_EIS | FD_CONFIG_EFIFO; /* Implicit seek, polling & FIFO enabled */
+    /* Keep the generic engine's historical implied-seek default. */
+    fdctrl->config = FD_CONFIG_EFIFO |
+                    (fdctrl->strict_config_reset ? 0 : FD_CONFIG_EIS);
     fdctrl->num_floppies = MAX_FD;
 
     floppy_bus_create(fdctrl, &fdctrl->bus, dev);

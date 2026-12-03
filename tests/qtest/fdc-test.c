@@ -630,6 +630,89 @@ static void test_cve_2021_3507(void)
     qtest_quit(s);
 }
 
+static void fdc_config_cmd(QTestState *s, uint8_t cmd)
+{
+    g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_msr) & (RQM | DIO),
+                    ==, RQM);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd);
+}
+
+static uint8_t fdc_config_result(QTestState *s)
+{
+    g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_msr) & (RQM | DIO),
+                    ==, RQM | DIO);
+    return qtest_inb(s, FLOPPY_BASE + reg_fifo);
+}
+
+static void fdc_check_config(QTestState *s, bool locked,
+                             uint8_t config, uint8_t pretrack)
+{
+    uint8_t result[10];
+
+    fdc_config_cmd(s, 0x0e); /* DUMPREG */
+    for (int i = 0; i < ARRAY_SIZE(result); i++) {
+        result[i] = fdc_config_result(s);
+    }
+    g_assert_cmphex(result[7] & 0x80, ==, locked ? 0x80 : 0);
+    g_assert_cmphex(result[8], ==, config);
+    g_assert_cmphex(result[9], ==, pretrack);
+}
+
+static void fdc_program_config(QTestState *s)
+{
+    fdc_config_cmd(s, 0x13);
+    fdc_config_cmd(s, 0);
+    fdc_config_cmd(s, 0x47);
+    fdc_config_cmd(s, 0x12);
+}
+
+static void fdc_config_reset(QTestState *s, bool dsr)
+{
+    if (dsr) {
+        qtest_outb(s, FLOPPY_BASE + reg_dsr, 0x80);
+    } else {
+        qtest_outb(s, FLOPPY_BASE + reg_dor, 0x08);
+        qtest_outb(s, FLOPPY_BASE + reg_dor, 0x0c);
+    }
+    for (int i = 0; i < 4; i++) {
+        fdc_config_cmd(s, CMD_SENSE_INT);
+        g_assert_cmphex(fdc_config_result(s), ==, 0xc0 + i);
+        fdc_config_result(s);
+    }
+}
+
+static void test_i82078_config_reset(void)
+{
+    QTestState *s = qtest_init("-M pc -device floppy,id=fdreset");
+
+    fdc_config_cmd(s, 0x10); /* VERSION */
+    g_assert_cmphex(fdc_config_result(s), ==, 0x90);
+    fdc_check_config(s, false, 0x20, 0);
+    for (int dsr = 0; dsr < 2; dsr++) {
+        fdc_program_config(s);
+        fdc_config_reset(s, dsr);
+        fdc_check_config(s, false, 0x20, 0);
+
+        fdc_program_config(s);
+        fdc_config_cmd(s, 0x94); /* LOCK */
+        g_assert_cmphex(fdc_config_result(s), ==, 0x10);
+        fdc_config_reset(s, dsr);
+        fdc_check_config(s, true, 0x47, 0x12);
+
+        fdc_config_cmd(s, 0x14); /* UNLOCK */
+        g_assert_cmphex(fdc_config_result(s), ==, 0);
+        fdc_config_reset(s, dsr);
+        fdc_check_config(s, false, 0x20, 0);
+    }
+
+    fdc_program_config(s);
+    fdc_config_cmd(s, 0x94);
+    g_assert_cmphex(fdc_config_result(s), ==, 0x10);
+    qtest_system_reset(s);
+    fdc_check_config(s, false, 0x20, 0);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     int fd;
@@ -648,6 +731,7 @@ int main(int argc, char **argv)
     qtest_start("-machine pc -device floppy,id=floppy0");
     qtest_irq_intercept_in(global_qtest, "ioapic");
     qtest_add_func("/fdc/cmos", test_cmos);
+    qtest_add_func("/fdc/i82078/config-reset", test_i82078_config_reset);
     qtest_add_func("/fdc/no_media_on_start", test_no_media_on_start);
     qtest_add_func("/fdc/read_without_media", test_read_without_media);
     qtest_add_func("/fdc/media_change", test_media_change);
