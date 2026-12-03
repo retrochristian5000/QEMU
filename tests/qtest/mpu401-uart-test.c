@@ -405,7 +405,10 @@ static void test_sb16_firmware_midi_poll(gconstpointer opaque)
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
     enter_uart(s, 0x330);
-    g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+    if (mode == 0x30) {
+        g_assert_cmpint(send(peer, bytes, 1, 0), ==, 1);
+    }
+    /* For 31h, the byte sent while disabled is still at the backend. */
     {
         int64_t deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
 
