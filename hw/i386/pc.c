@@ -704,6 +704,13 @@ void pc_machine_done(Notifier *notifier, void *data)
         fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-pnp-core-v1",
                         core, sizeof(*core));
     }
+    if (x86ms->fw_cfg && PC_MACHINE_GET_CLASS(pcms)->vs440fx_slots) {
+        uint8_t *layout = g_new(uint8_t, 1);
+
+        *layout = 1;
+        fw_cfg_add_file(x86ms->fw_cfg, "etc/vs440fx-pci-layout",
+                        layout, sizeof(*layout));
+    }
     if (x86ms->fw_cfg && pcms->isa_ne2000_irq_mask) {
         uint16_t *mask = g_new(uint16_t, 1);
 

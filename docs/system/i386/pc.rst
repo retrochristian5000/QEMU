@@ -1672,10 +1672,18 @@ actual paired SIMM population and row geometry are not yet enforced.
 The temporary Pentium II CPU model is a P6-class surrogate, not an
 authentic Socket 8 Pentium Pro implementation.
 
-The original board has PIIX3 at PCI device 07h and expansion devices
-at 0Bh, 0Fh, 11h and 13h (Table 11). This initial profile still uses
-the shared QEMU placement at device 01h. Relocating it requires
-coordinated firmware, interrupt-routing and slot changes. National
+The board now places PIIX3 at PCI device 07h and permits root-bus
+expansion only at 0Bh (J2F1), 0Fh (J2E1), 11h (J2D2) and 13h (J2D1),
+as specified in Table 11. Automatic placement uses those connectors
+in ascending device order. Other root slots are reserved, including
+unused functions of the integrated chipset. The firmware handoff
+``etc/vs440fx-pci-layout`` contains a single version byte (1).
+The matching SeaBIOS recognizes the relocated PIIX3 for $PIR and
+PnP BIOS publication; its slot numbers 1-4 are virtual labels.
+Both QEMU and SeaBIOS retain the existing virtual PIRQ rotation;
+the physical board's INTx wiring has not been verified. ACPI must
+remain off because the generic ACPI paths assume device 01h.
+National
 PC87308/87307 Super I/O, optional Crystal CS4236 audio, management
 extension ASIC, authentic ATX/APM shutdown and board firmware are
 unfinished. No retail board SMBIOS identity is fabricated. Existing

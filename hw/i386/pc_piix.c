@@ -284,7 +284,9 @@ static void pc_init1(MachineState *machine, const char *host_type,
 
     gsi_state = pc_gsi_create(&x86ms->gsi, true);
 
-    pci_dev = pci_new_multifunction(-1, pcms->south_bridge);
+    pci_dev = pci_new_multifunction(pcmc->vs440fx_slots ?
+                                     PCI_DEVFN(7, 0) : -1,
+                                     pcms->south_bridge);
     object_property_set_bool(OBJECT(pci_dev), "has-usb",
                              machine_usb(machine), &error_abort);
     object_property_set_bool(OBJECT(pci_dev), "has-acpi",
@@ -309,6 +311,16 @@ static void pc_init1(MachineState *machine, const char *host_type,
         qdev_connect_gpio_out_named(dev, "isa-irqs", i, x86ms->gsi[i]);
     }
     pci_realize_and_unref(pci_dev, pcms->pcibus, &error_fatal);
+
+    if (pcmc->vs440fx_slots) {
+        /* TPS 281812-003, table 11. Reserve all non-connector root
+         * slots after realizing the integrated multifunction PIIX3. */
+        const uint32_t connectors = (1U << 0x0b) | (1U << 0x0f) |
+                                    (1U << 0x11) | (1U << 0x13);
+
+        pci_bus_set_slot_reserved_mask(pcms->pcibus,
+            pci_bus_get_slot_reserved_mask(pcms->pcibus) | ~connectors);
+    }
 
     /*
      * TCG and KVM implement CPU_INTERRUPT_INIT. Qtest can exercise the
@@ -761,7 +773,7 @@ DEFINE_PC_MACHINE(hardware, "pc-hardware", pc_i440fx_init,
 
 /*
  * Intel VS440FX, TPS 281812-003. Keep board policy separate from the
- * reusable chipset profile. PCI slot routing, Super I/O, optional audio
+ * reusable chipset profile. Exact PIRQ wiring, Super I/O, optional audio
  * and the Socket 8 CPU model still need board-specific implementation.
  */
 static void pc_vs440fx_init(MachineState *machine)
@@ -779,12 +791,19 @@ static void pc_vs440fx_init(MachineState *machine)
         exit(EXIT_FAILURE);
     }
 
+    if (x86_machine_is_acpi_enabled(X86_MACHINE(machine))) {
+        error_report("pc-vs440fx requires acpi=off; relocated ACPI routing "
+                     "is not implemented");
+        exit(EXIT_FAILURE);
+    }
+
     pc_i440fx_init(machine);
 }
 
 static void pc_vs440fx_machine_options(MachineClass *m)
 {
     pc_i440fx_desktop_options(m);
+    PC_MACHINE_CLASS(m)->vs440fx_slots = true;
     m->desc = "Experimental Intel VS440FX motherboard (1996)";
     m->default_ram_size = 64 * MiB;
     m->max_cpus = 1;

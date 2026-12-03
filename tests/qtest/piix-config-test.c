@@ -176,16 +176,55 @@ static void test_vs440fx_defaults(void)
     g_assert_cmpuint(qdict_get_int(memory, "base-memory"), ==, 64 * 1024 * 1024);
     qobject_unref(reply);
 
-    /* Initial board profile retains the shared PC PCI placement.
-     * Do not claim that device 07h and expansion slot routing are done. */
     g_assert_cmphex(chipset_id(s, 0), ==, 0x12378086);
-    g_assert_cmphex(chipset_id(s, 8), ==, 0x70008086);
-    g_assert_cmphex(chipset_id(s, 9), ==, 0x70108086);
-    g_assert_cmphex(chipset_id(s, 10), ==, 0x70208086);
-    g_assert_cmphex(chipset_id(s, 11), ==, UINT32_MAX);
+    g_assert_cmphex(chipset_id(s, 8), ==, UINT32_MAX);
+    g_assert_cmphex(chipset_id(s, 0x38), ==, 0x70008086);
+    g_assert_cmphex(chipset_id(s, 0x39), ==, 0x70108086);
+    g_assert_cmphex(chipset_id(s, 0x3a), ==, 0x70208086);
+    g_assert_cmphex(chipset_id(s, 0x3b), ==, UINT32_MAX);
     qtest_outb(s, 0xb2, 0x5a);
     g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0x5a);
     qtest_quit(s);
+}
+
+static void test_vs440fx_slots(void)
+{
+    QTestState *s = qtest_init("-M pc-vs440fx -nodefaults "
+                               "-device edu -device edu -device edu "
+                               "-device edu");
+    static const unsigned slots[] = { 0x0b, 0x0f, 0x11, 0x13 };
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        unsigned next = 0;
+        for (unsigned dev = 1; dev < 32; dev++) {
+            if (dev == 7) {
+                g_assert_cmphex(chipset_id(s, dev << 3), ==, 0x70008086);
+            } else if (next < G_N_ELEMENTS(slots) && dev == slots[next]) {
+                g_assert_cmphex(chipset_id(s, dev << 3), ==, 0x11e81234);
+                next++;
+            } else {
+                g_assert_cmphex(chipset_id(s, dev << 3), ==, UINT32_MAX);
+            }
+        }
+        g_assert_cmpuint(next, ==, G_N_ELEMENTS(slots));
+        if (!pass) {
+            qtest_system_reset(s);
+        }
+    }
+    qtest_quit(s);
+}
+
+static void test_vs440fx_reserved_slot(void)
+{
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_init("-M pc-vs440fx -nodefaults "
+                                   "-device edu,addr=02");
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*slot 2 function 0*reserved*");
 }
 
 int main(int argc, char **argv)
@@ -193,6 +232,10 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/piix/config/pc-alias", test_pc_alias);
     qtest_add_func("/piix/config/vs440fx-defaults", test_vs440fx_defaults);
+    if (qtest_has_device("edu")) {
+        qtest_add_func("/piix/config/vs440fx-slots", test_vs440fx_slots);
+        qtest_add_func("/piix/config/vs440fx-reserved", test_vs440fx_reserved_slot);
+    }
     qtest_add_data_func("/piix/config/native-apm/on", GINT_TO_POINTER(1),
                         test_piix3_native_apm);
     qtest_add_data_func("/piix/config/native-apm/off", GINT_TO_POINTER(0),

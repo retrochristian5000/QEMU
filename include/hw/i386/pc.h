@@ -117,6 +117,7 @@ struct PCMachineClass {
     bool default_bios_debug;
     bool honor_piix_smbus;
     bool laptop;
+    bool vs440fx_slots;
 
     /* Compat options: */
 
