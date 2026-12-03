@@ -236,6 +236,11 @@ menu_value_or_default()
 
 validate_saved_configuration()
 {
+    case "$(menu_value_or_default POWERPC_TOOLCHAIN_COMPILER gcc):$(menu_value_or_default POWERPC_TOOLCHAIN_TARGET auto)" in
+        clang:powerpc-none-elf)
+            printf '%s\n' 'Cannot save: LLVM firmware lane requires target auto or powerpc-elf' >&2
+            return 1 ;;
+    esac
     tsan=$(menu_value_or_default QEMU_TSAN n)
     asan=$(menu_value_or_default QEMU_ASAN n)
     ubsan=$(menu_value_or_default QEMU_UBSAN n)

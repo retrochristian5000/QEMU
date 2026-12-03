@@ -576,6 +576,52 @@ class WhpConfigTests(unittest.TestCase):
         self.assertIn("BUILD_QEMU_SYSTEM_PPC='auto'", assignments)
         self.assertNotIn('QEMU_TARGET_LIST=', assignments)
 
+    def test_powerpc_toolchain_menu(self):
+        mod = load_module()
+        values = mod.default_values()
+        schema = {
+            row.split('|')[0]: row.split('|')
+            for row in (CONFIG_DIR / 'menu-options.def').read_text().splitlines()
+            if row.startswith(('POWERPC_TOOLCHAIN_', 'BOOTSTRAP_POWERPC_TOOLCHAIN|'))
+        }
+        keys = ('BOOTSTRAP_POWERPC_TOOLCHAIN', 'POWERPC_TOOLCHAIN_COMPILER',
+                'POWERPC_TOOLCHAIN_TARGET', 'POWERPC_TOOLCHAIN_SOURCE_MODE')
+        for key in keys:
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual(option.group, 'PowerPC cross-toolchain (OpenBIOS)')
+            self.assertEqual(schema[key][1:],
+                             [option.section, option.label, option.kind,
+                              option.default, ','.join(option.choices), option.group])
+        self.assertEqual(values['POWERPC_TOOLCHAIN_COMPILER'], 'gcc')
+        self.assertEqual(values['POWERPC_TOOLCHAIN_SOURCE_MODE'], 'fork')
+        self.assertEqual(values['POWERPC_TOOLCHAIN_TARGET'], 'auto')
+        assignments = mod.shell_assignments(mod.ConfigState(values), {})
+        self.assertIn("POWERPC_TOOLCHAIN_COMPILER='gcc'", assignments)
+        self.assertIn("POWERPC_TOOLCHAIN_SOURCE_MODE='fork'", assignments)
+        self.assertNotIn('POWERPC_TOOLCHAIN_TARGET=', assignments)
+        values['POWERPC_TOOLCHAIN_TARGET'] = 'powerpc-none-elf'
+        values['BOOTSTRAP_POWERPC_TOOLCHAIN'] = 'y'
+        with tempfile.TemporaryDirectory() as td:
+            path = pathlib.Path(td) / '.whpconfig'
+            mod.save_config(path, mod.ConfigState(values))
+            values = mod.load_config(path).values
+        assignments = mod.shell_assignments(mod.ConfigState(values), {})
+        self.assertIn("POWERPC_TOOLCHAIN_TARGET='powerpc-none-elf'", assignments)
+        self.assertIn("BOOTSTRAP_POWERPC_TOOLCHAIN='1'", assignments)
+        with self.assertRaisesRegex(ValueError, 'LLVM firmware lane'):
+            mod.shell_assignments(mod.ConfigState(values),
+                                  {'POWERPC_TOOLCHAIN_COMPILER': 'clang'})
+        assignments = mod.shell_assignments(
+            mod.ConfigState(values),
+            {'POWERPC_TOOLCHAIN_COMPILER': 'clang',
+             'POWERPC_TOOLCHAIN_TARGET': 'powerpc-elf'})
+        self.assertNotIn('POWERPC_TOOLCHAIN_COMPILER=', assignments)
+        self.assertNotIn('POWERPC_TOOLCHAIN_TARGET=', assignments)
+        for mode in ('release', 'git'):
+            values['POWERPC_TOOLCHAIN_SOURCE_MODE'] = mode
+            self.assertIn(f"POWERPC_TOOLCHAIN_SOURCE_MODE='{mode}'",
+                          mod.shell_assignments(mod.ConfigState(values), {}))
+
     def test_auto_optional_defaults_are_not_forced_into_shell(self):
         mod = load_module()
         assignments = mod.shell_assignments(mod.ConfigState(mod.default_values()), {})

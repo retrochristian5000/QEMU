@@ -725,3 +725,24 @@ linker. Direct adapter calls also require admission; normal bootstrap builds
 use the absolute executable returned by ``--print-ld`` and do not repeat the
 probe for every link. This tests native relocatable object compatibility, not
 final-link, LTO, sanitizer, or arm64e ABI compatibility.
+
+PowerPC GNU cross-toolchain menu
+-------------------------------
+
+Under Firmware, the PowerPC cross-toolchain (OpenBIOS) group exposes
+``BOOTSTRAP_POWERPC_TOOLCHAIN`` (auto/y/n),
+``POWERPC_TOOLCHAIN_COMPILER`` (gcc/clang),
+``POWERPC_TOOLCHAIN_TARGET`` (auto/powerpc-none-elf/powerpc-elf), and
+``POWERPC_TOOLCHAIN_SOURCE_MODE`` (fork/release/git). Defaults are auto,
+gcc, auto and fork. Auto target selects powerpc-none-elf for GCC and
+powerpc-elf for the existing LLVM public wrapper prefix. The explicit
+powerpc-none-elf prefix is currently only supported by the GNU lane.
+The GNU source choice applies jointly to Binutils and GCC: fork uses
+both QEMU gitlinks, release uses the verified release archives, and git
+uses the upstream Git adapter. It is ignored by LLVM. These are firmware
+cross-tool options, not QEMU host compiler switches. Building the tools
+is conditional on the existing OpenBIOS bootstrap edge; these choices
+do not enable an independent compiler-only target or build GDB. Existing
+external cross-prefix overrides and environment precedence are retained.
+The portable core without the Bash firmware adapter still rejects an
+explicit firmware/toolchain build request.

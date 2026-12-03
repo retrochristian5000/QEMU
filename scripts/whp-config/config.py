@@ -269,7 +269,22 @@ OPTIONS = (
     Option('QEMU_UBSAN', 'Diagnostics', 'UndefinedBehaviorSanitizer', 'bool', 'n'),
     Option('QEMU_TSAN', 'Diagnostics', 'ThreadSanitizer', 'bool', 'n'),
     Option('BUILD_OPENBIOS', 'Firmware', 'Build OpenBIOS', 'choice', 'auto', ('auto', 'y', 'n')),
-    Option('BOOTSTRAP_POWERPC_TOOLCHAIN', 'Firmware', 'Bootstrap PowerPC toolchain', 'choice', 'auto', ('auto', 'y', 'n')),
+    Option('BOOTSTRAP_POWERPC_TOOLCHAIN', 'Firmware',
+           'Bootstrap PowerPC toolchain',
+           'choice', 'auto', ('auto', 'y', 'n'),
+           group='PowerPC cross-toolchain (OpenBIOS)'),
+    Option('POWERPC_TOOLCHAIN_COMPILER', 'Firmware',
+           'Compiler and binary tools (GCC + Binutils or LLVM)',
+           'choice', 'gcc', ('gcc', 'clang'),
+           group='PowerPC cross-toolchain (OpenBIOS)'),
+    Option('POWERPC_TOOLCHAIN_TARGET', 'Firmware',
+           'Cross target (auto: GNU powerpc-none-elf, LLVM powerpc-elf)',
+           'choice', 'auto', ('auto', 'powerpc-none-elf', 'powerpc-elf'),
+           group='PowerPC cross-toolchain (OpenBIOS)'),
+    Option('POWERPC_TOOLCHAIN_SOURCE_MODE', 'Firmware',
+           'GNU GCC + Binutils source (fork, release, upstream Git)',
+           'choice', 'fork', ('fork', 'release', 'git'),
+           group='PowerPC cross-toolchain (OpenBIOS)'),
     Option('BUILD_SEABIOS', 'Firmware', 'Build SeaBIOS', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('SEABIOS_PROVIDER', 'Firmware', 'SeaBIOS ROM provider', 'choice', 'auto', ('auto', 'github', 'source')),
     Option('BIOS_IRQ_ASM', 'Firmware',
@@ -403,6 +418,12 @@ def validate_combinations(values: Dict[str, str]) -> None:
     Keep this host-neutral: platform-specific and guest configurations are
     evaluated by their actual toolchain adapters after menu validation.
     """
+    if (values['POWERPC_TOOLCHAIN_COMPILER'] == 'clang' and
+            values['POWERPC_TOOLCHAIN_TARGET'] == 'powerpc-none-elf'):
+        raise ValueError(
+            'The LLVM firmware lane requires target auto or powerpc-elf; '
+            'select GCC for the explicit powerpc-none-elf tool prefix'
+        )
     if values['QEMU_TSAN'] == 'y' and (
         values['QEMU_ASAN'] == 'y' or values['QEMU_UBSAN'] == 'y'
     ):
@@ -579,13 +600,17 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
     for key in ('QEMU_TSAN', 'QEMU_ASAN', 'QEMU_UBSAN',
                 'QEMU_HOST_LTO', 'QEMU_HOST_LTO_MODE',
                 'QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD',
+                'POWERPC_TOOLCHAIN_COMPILER', 'POWERPC_TOOLCHAIN_TARGET',
+                'POWERPC_TOOLCHAIN_SOURCE_MODE',
                 'BOOTSTRAP_GLIB', 'BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO',
                 'BOOTSTRAP_NATIVE_LLVM', 'NATIVE_LLVM_ENABLE_LLDB',
                 'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG'):
         if key in environ:
             raw = environ[key] or OPTION_BY_KEY[key].default
             effective[key] = {'1': 'y', '0': 'n'}.get(raw, raw)
-            if key in ('QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD'):
+            if key in ('QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD',
+                        'POWERPC_TOOLCHAIN_COMPILER', 'POWERPC_TOOLCHAIN_TARGET',
+                        'POWERPC_TOOLCHAIN_SOURCE_MODE'):
                 validate_value(OPTION_BY_KEY[key], effective[key])
     validate_combinations(effective)
     lines: List[str] = []
