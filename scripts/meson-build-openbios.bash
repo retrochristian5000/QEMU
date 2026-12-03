@@ -354,8 +354,8 @@ if [[ -z "$cross_prefix" ]]; then
     printf 'error: no PowerPC cross-toolchain is available for OpenBIOS\n' >&2
     exit 1
 fi
-for tool in gcc ar ld nm strip ranlib; do
-    if [[ ! -x "${cross_prefix}${tool}" ]]; then
+for tool in gcc as ar ld nm strip ranlib; do
+    if ! command -v "${cross_prefix}${tool}" >/dev/null 2>&1; then
         printf 'error: incomplete PowerPC cross-toolchain: %s%s\n' \
             "$cross_prefix" "$tool" >&2
         exit 1

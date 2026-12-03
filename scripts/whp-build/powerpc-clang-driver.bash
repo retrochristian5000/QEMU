@@ -23,7 +23,7 @@ for arg in "$@"; do
         *.o|*.a) object_input=1 ;;
     esac
     case "$arg" in
-        -mcall-sysv-noeabi|-msdata=none|-G0|-Wa,-a64|\
+        -mcall-sysv-noeabi|-msdata=none|-G0|-Wa,-a32|-Wa,-a64|\
         -Wbuiltin-declaration-mismatch|-Wmaybe-uninitialized|-Wno-maybe-uninitialized)
             ;;
         *)

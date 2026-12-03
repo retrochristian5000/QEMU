@@ -194,7 +194,7 @@ printf 'OpenBIOS toke: %s\n' "$OPENBIOS_TOKE"
 # readelf is intentionally separate from the cross-prefix requirement. The
 # GNU lane uses the target-prefixed ELF reader; the optional Clang
 # lane can use its pinned LLVM reader.
-powerpc_tools=(gcc ar ld nm strip ranlib)
+powerpc_tools=(gcc as ar ld nm strip ranlib)
 
 prefix_is_usable()
 {
@@ -304,7 +304,8 @@ printf 'OpenBIOS ELF reader: %s\n' "$readelf_cmd"
 # emits the format consumed by qemu-system-ppc before spending time on firmware.
 probe_object="${OPENBIOS_BUILD_DIR}.toolchain-probe.$$"
 printf 'int openbios_toolchain_probe;\n' |
-    "${OPENBIOS_CROSS_COMPILE}gcc" -m32 -ffreestanding -fno-pic -fno-pie \
+    "${OPENBIOS_CROSS_COMPILE}gcc" -m32 -mbig-endian -mcpu=604 -msoft-float \
+        -mcall-sysv-noeabi -msdata=none -G0 -ffreestanding -fno-pic -fno-pie \
         -x c -c -o "$probe_object" -
 probe_header="$(LC_ALL=C "$readelf_cmd" -hW "$probe_object")"
 if ! grep -Eq 'Class:[[:space:]]+ELF32' <<< "$probe_header" ||
@@ -313,6 +314,21 @@ if ! grep -Eq 'Class:[[:space:]]+ELF32' <<< "$probe_header" ||
     printf '%s\n' \
         "error: $OPENBIOS_CROSS_COMPILE does not emit 32-bit big-endian PowerPC objects." >&2
     exit 1
+fi
+if [[ "$POWERPC_TOOLCHAIN_COMPILER" == gcc ]]; then
+    # Exercise GCC's GAS path with the mixed-width startup instructions.
+    printf '%s\n' '.text' '.machine "ppc64bridge"' \
+        'mtmsrd 0' 'std 3,0(4)' 'lis 3,(openbios_probe)@ha' \
+        'addi 3,3,(openbios_probe)@l' 'openbios_probe:' 'blr' |
+        "${OPENBIOS_CROSS_COMPILE}gcc" -m32 -mbig-endian -mcpu=604 \
+            -Wa,-a32 -x assembler-with-cpp -c -o "$probe_object" -
+    probe_header="$(LC_ALL=C "$readelf_cmd" -hW "$probe_object")"
+    if ! grep -Eq 'Class:[[:space:]]+ELF32' <<< "$probe_header" ||
+       ! grep -Eq "Data:[[:space:]]+2's complement, big endian" <<< "$probe_header" ||
+       ! grep -Eq 'Machine:[[:space:]]+PowerPC' <<< "$probe_header"; then
+        printf '%s\n' 'error: OpenBIOS GAS probe changed the PPC32 object ABI.' >&2
+        exit 1
+    fi
 fi
 rm -f "$probe_object"
 probe_object=""
@@ -336,6 +352,7 @@ config_candidate="${OPENBIOS_BUILD_DIR}.config.new.$$"
         printf 'OPENBIOS_TOOLCHAIN_MARKER=%s\n' "$(cksum < "$POWERPC_TOOLCHAIN_DIR/.whp-powerpc-toolchain")"
     fi
     printf 'OPENBIOS_TARGET_CC_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}gcc" --version)"
+    printf 'OPENBIOS_TARGET_AS_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}as" --version)"
     printf 'OPENBIOS_TARGET_LD_VERSION=%s\n' "$("${OPENBIOS_CROSS_COMPILE}ld" --version)"
     printf 'OPENBIOS_READELF=%s\n' "$readelf_cmd"
     printf 'OPENBIOS_HOSTCC=%s\n' "$OPENBIOS_HOSTCC"
