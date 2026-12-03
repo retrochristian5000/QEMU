@@ -1246,6 +1246,21 @@ References:
 * https://www.bitsavers.org/pdf/toshiba/cdrom/specs/Toshiba_1999_Specs.pdf
 * Linux drivers/ata/libata-core.c, XM-6202B DMA quirk.
 
+Legacy Linux CD boot and installation exercise two different paths:
+BIOS El Torito reads the boot record at LBA 17 and the boot catalog, then
+the kernel's IDE-CD driver probes capacity, session TOC and reads data
+using ATAPI PIO. The legacy READ TOC format in CDB byte 9 returns a
+single data session beginning at LBA 0 (absolute MSF 00:02:00).
+The default Toshiba profile has a qtest covering secondary-master IRQ15,
+descriptor and catalog reads, 32 KiB PIO phases and recovery from an
+out-of-range READ(12). The fixture is synthetic, not a bootable Linux ISO.
+
+Historical implementation references:
+
+* https://qemu.googlesource.com/seabios/+/refs/heads/1.10-stable/src/cdrom.c
+* https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/ide/ide-cd.c
+* https://www.kernel.org/doc/html/v5.17/ide/changelogs.html
+
 Select the generic optical drive for DVD media or DMA workloads::
 
     qemu-system-i386 -M pc,ide-cd-model=ide-cd -cdrom install.iso

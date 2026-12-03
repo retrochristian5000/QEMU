@@ -618,9 +618,16 @@ static void ide_atapi_cmd_read_dma(IDEState *s, int lba, int nb_sectors,
     ide_start_dma(s, ide_atapi_cmd_read_dma_cb);
 }
 
-static void ide_atapi_cmd_read(IDEState *s, int lba, int nb_sectors,
-                               int sector_size)
+static void ide_atapi_cmd_read(IDEState *s, unsigned int lba,
+                               unsigned int nb_sectors, int sector_size)
 {
+    /* The transfer byte count and advancing LBA are signed IDEState fields. */
+    if (lba > INT_MAX || nb_sectors > INT_MAX - lba ||
+        nb_sectors > (unsigned int) INT_MAX / sector_size) {
+        ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_LOGICAL_BLOCK_OOR);
+        return;
+    }
+
     trace_ide_atapi_cmd_read(s, s->atapi_dma ? "dma" : "pio",
                              lba, nb_sectors);
     if (s->atapi_dma) {
@@ -1071,7 +1078,7 @@ static void cmd_read(IDEState *s, uint8_t* buf)
     }
 
     lba = ldl_be_p(buf + 2);
-    if (lba >= total_sectors || lba + nb_sectors - 1 >= total_sectors) {
+    if (lba >= total_sectors || nb_sectors > total_sectors - lba) {
         ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_LOGICAL_BLOCK_OOR);
         return;
     }
@@ -1246,6 +1253,11 @@ static void cmd_read_toc_pma_atip(IDEState *s, uint8_t* buf)
         buf[1] = 0x0a;
         buf[2] = 0x01;
         buf[3] = 0x01;
+        buf[5] = 0x14; /* ADR 1, data track */
+        buf[6] = 0x01; /* First track of the last complete session */
+        if (msf) {
+            buf[10] = 2; /* LBA 0 is absolute MSF 00:02:00. */
+        }
         ide_atapi_cmd_reply(s, 12, max_len);
         break;
     case 2:

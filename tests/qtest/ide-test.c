@@ -1733,6 +1733,135 @@ static void test_xm6202b_capabilities(void)
     qtest_quit(qts);
 }
 
+/* Legacy PC secondary-master ATAPI path used by BIOS and ide-cd. */
+static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
+                                     uint16_t limit, uint8_t *reply,
+                                     size_t len, bool fail)
+{
+    const unsigned base = 0x170;
+    size_t done = 0;
+    uint8_t status;
+
+    qtest_outb(qts, base + reg_device, 0xa0);
+    qtest_outb(qts, base + reg_feature, 0);
+    qtest_outb(qts, base + reg_lba_middle, limit & 0xff);
+    qtest_outb(qts, base + reg_lba_high, limit >> 8);
+    qtest_outb(qts, base + reg_command, CMD_PACKET);
+    status = qtest_inb(qts, base + reg_status);
+    assert_bit_set(status, DRQ);
+    assert_bit_clear(status, BSY | ERR);
+    g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 1);
+
+    for (unsigned i = 0; i < 12; i += 2) {
+        qtest_outw(qts, base + reg_data, packet[i] | (packet[i + 1] << 8));
+    }
+
+    while (done < len) {
+        unsigned count;
+
+        ide_wait_intr(qts, 15);
+        status = qtest_inb(qts, base + reg_status);
+        assert_bit_set(status, DRQ);
+        assert_bit_clear(status, BSY | ERR);
+        g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 2);
+        count = qtest_inb(qts, base + reg_lba_middle) |
+                (qtest_inb(qts, base + reg_lba_high) << 8);
+        g_assert_cmpuint(count, ==, MIN(len - done, limit));
+        for (unsigned i = 0; i < count; i += 2) {
+            uint16_t word = qtest_inw(qts, base + reg_data);
+
+            reply[done + i] = word;
+            reply[done + i + 1] = word >> 8;
+        }
+        done += count;
+    }
+
+    ide_wait_intr(qts, 15);
+    status = qtest_inb(qts, base + reg_status);
+    assert_bit_clear(status, BSY | DRQ);
+    if (fail) {
+        assert_bit_set(status, ERR);
+    } else {
+        assert_bit_clear(status, ERR);
+    }
+    g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 3);
+}
+
+static void test_xm6202b_legacy_boot_reads(void)
+{
+    const size_t image_size = 64 * ATAPI_BLOCK_SIZE;
+    g_autofree uint8_t *image = g_malloc(image_size);
+    g_autofree uint8_t *reply = g_malloc(40 * ATAPI_BLOCK_SIZE);
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    FILE *fh;
+    const uint8_t capacity[12] = { 0x25 };
+    const uint8_t boot_record[12] = { 0x28, 0, 0, 0, 0, 17, 0, 0, 1 };
+    const uint8_t catalog[12] = { 0x28, 0, 0, 0, 0, 20, 0, 0, 1 };
+    const uint8_t linux_read[12] = { 0x28, 0, 0, 0, 0, 16, 0, 0, 40 };
+    const uint8_t bad_read[12] = {
+        0xa8, 0, 0, 0, 0, 17, 0xff, 0xff, 0xff, 0xf0
+    };
+    const uint8_t sense[12] = { 0x03, 0, 0, 0, 18 };
+    uint8_t toc[12] = { 0x43, 0, 0, 0, 0, 0, 0, 0, 12, 0x40 };
+
+    generate_pattern((char *)image, image_size, ATAPI_BLOCK_SIZE);
+    /* Synthetic descriptor/catalog sectors, not a bootable filesystem. */
+    memset(image + 17 * ATAPI_BLOCK_SIZE, 0, ATAPI_BLOCK_SIZE);
+    memcpy(image + 17 * ATAPI_BLOCK_SIZE + 1,
+           "CD001\001EL TORITO SPECIFICATION", 29);
+    image[17 * ATAPI_BLOCK_SIZE + 0x47] = 20;
+    memset(image + 20 * ATAPI_BLOCK_SIZE, 0, ATAPI_BLOCK_SIZE);
+    image[20 * ATAPI_BLOCK_SIZE] = 1;
+    image[20 * ATAPI_BLOCK_SIZE + 0x1e] = 0x55;
+    image[20 * ATAPI_BLOCK_SIZE + 0x1f] = 0xaa;
+    image[20 * ATAPI_BLOCK_SIZE + 0x20] = 0x88;
+    fh = fopen(tmp_path[0], "wb");
+    g_assert_nonnull(fh);
+    g_assert_cmpuint(fwrite(image, 1, image_size, fh), ==, image_size);
+    g_assert_cmpint(fclose(fh), ==, 0);
+
+    qts = ide_test_start("-nodefaults -drive if=ide,index=2,media=cdrom,"
+                         "format=raw,file=%s", tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    xm6202b_secondary_packet(qts, capacity, 2048, reply, 8, false);
+    g_assert_cmphex(ldl_be_p(reply), ==, 63);
+    g_assert_cmpuint(ldl_be_p(reply + 4), ==, ATAPI_BLOCK_SIZE);
+    xm6202b_secondary_packet(qts, boot_record, 2048, reply,
+                             ATAPI_BLOCK_SIZE, false);
+    g_assert_cmpmem(reply, ATAPI_BLOCK_SIZE,
+                    image + 17 * ATAPI_BLOCK_SIZE, ATAPI_BLOCK_SIZE);
+    xm6202b_secondary_packet(qts, catalog, 2048, reply,
+                             ATAPI_BLOCK_SIZE, false);
+    g_assert_cmpmem(reply, ATAPI_BLOCK_SIZE,
+                    image + 20 * ATAPI_BLOCK_SIZE, ATAPI_BLOCK_SIZE);
+
+    /* Linux ide-cd uses the legacy format field in CDB byte 9. */
+    xm6202b_secondary_packet(qts, toc, 32768, reply, 12, false);
+    g_assert_cmphex(reply[5], ==, 0x14);
+    g_assert_cmphex(reply[6], ==, 1);
+    g_assert_cmphex(ldl_be_p(reply + 8), ==, 0);
+    toc[1] = 2;
+    xm6202b_secondary_packet(qts, toc, 32768, reply, 12, false);
+    g_assert_cmphex(ldl_be_p(reply + 8), ==, 0x00000200);
+
+    /* Reject a wrapped READ(12), then demonstrate recovery with PIO. */
+    xm6202b_secondary_packet(qts, bad_read, 32768, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense, 32768, reply, 18, false);
+    g_assert_cmphex(reply[2] & 0xf, ==, 5);
+    g_assert_cmphex(reply[12], ==, 0x21);
+    xm6202b_secondary_packet(qts, linux_read, 32768, reply,
+                             40 * ATAPI_BLOCK_SIZE, false);
+    g_assert_cmpmem(reply, 40 * ATAPI_BLOCK_SIZE,
+                    image + 16 * ATAPI_BLOCK_SIZE, 40 * ATAPI_BLOCK_SIZE);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_oti910_profile(void)
 {
     QTestState *qts;
@@ -2344,6 +2473,8 @@ int main(int argc, char **argv)
                             "toshiba-xm-6202b", test_pc_legacy_cd_model);
         qtest_add_func("/ide/toshiba-xm-6202b/capabilities",
                        test_xm6202b_capabilities);
+        qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",
+                       test_xm6202b_legacy_boot_reads);
         qtest_add_data_func("/ide/legacy-model/ide-cd", "ide-cd",
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/oti-910", "oti-910",
