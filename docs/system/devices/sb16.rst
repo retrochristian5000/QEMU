@@ -131,7 +131,11 @@ The named fixed-jumper profiles and the optional CT1741 MCU transport
 share the command 80h idle-DAC completion timer. Its little-endian count
 specifies sampling periods minus one, independent of the preceding PCM
 sample width or channel count. Both direct sample-rate and legacy time
-constant settings select the timer rate. The completion sets the 8-bit
+constant settings select the timer rate. An explicit 41h/42h rate
+supersedes a prior 40h time constant in both named-board DSP paths.
+The shared playback clock remains a modeling limitation; this change
+does not implement ADC or independent full-duplex sample clocks.
+The completion sets the 8-bit
 DSP IRQ source at its virtual-time deadline, even for sub-millisecond
 pauses; DSP reset cancels the pending timer. This does not model mixing
 silence into an active DMA stream. The generic SB16 retains its historical

@@ -820,7 +820,10 @@ static void test_ct1741_dac_pause(gconstpointer data)
     qtest_outb(s, 0x226, 0);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
 
-    /* One period at 10 kHz must not raise an immediate IRQ. */
+    /* A previous 5 kHz time constant must not override the explicit
+     * 10 kHz rate. One period is 100 us, not 200 us. */
+    qtest_outb(s, 0x22c, 0x40);
+    qtest_outb(s, 0x22c, 0x38);
     qtest_outb(s, 0x22c, 0x41);
     qtest_outb(s, 0x22c, 0x27);
     qtest_outb(s, 0x22c, 0x10);
@@ -883,7 +886,9 @@ static void test_ct1740_firmware_dac_pause(void)
     qtest_clock_step(s, 1000000);
     g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
 
-    /* 1000 sample periods at 10 kHz = 100 ms, no DMA programmed. */
+    /* Supersede a 5 kHz time constant; 1000 periods at 10 kHz = 100 ms. */
+    ct1741_timed_write(s, 0x40);
+    ct1741_timed_write(s, 0x38);
     ct1741_timed_write(s, 0x41);
     ct1741_timed_write(s, 0x27);
     ct1741_timed_write(s, 0x10);

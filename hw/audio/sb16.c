@@ -1166,6 +1166,12 @@ static void complete (SB16State *s)
              * http://homepages.cae.wisc.edu/~brodskye/sb16doc/sb16doc.html#SamplingRate
              */
             s->freq = restrict_sampling_rate(dsp_get_hilo(s));
+            if (s->legacy_board) {
+                /* The explicit rate supersedes the legacy time constant,
+                 * as in CT1741_ACTION_RATE on the MCU-backed path.
+                 * Do not let a later DMA start or DAC pause reuse it. */
+                s->time_const = -1;
+            }
             ldebug("set freq %d", s->freq);
             break;
 
