@@ -62,6 +62,7 @@ struct PITCommonState {
     PITChannelState channels[3];
     /* Bit per counter waiting for its initial count after a control word. */
     uint8_t pending_initial_count;
+    bool refresh_parity;
 };
 
 struct PITCommonClass {
@@ -70,6 +71,7 @@ struct PITCommonClass {
     void (*set_channel_gate)(PITCommonState *s, PITChannelState *sc, int val);
     void (*get_channel_info)(PITCommonState *s, PITChannelState *sc,
                              PITChannelInfo *info);
+    int (*get_refresh)(PITCommonState *s);
     void (*pre_save)(PITCommonState *s);
     void (*post_load)(PITCommonState *s);
 };
@@ -80,6 +82,7 @@ static inline uint8_t pit_effective_mode(const PITChannelState *s)
     return s->mode >= 6 ? s->mode - 4 : s->mode;
 }
 
+int pit_periodic_refresh(PITCommonState *pit);
 unsigned pit_bcd_decode(unsigned raw);
 int pit_get_count_at(PITChannelState *s, int64_t current_time, bool is_8253);
 int pit_get_out(PITChannelState *s, int64_t current_time);

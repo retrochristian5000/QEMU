@@ -381,15 +381,19 @@ static void test_pcspk_port61(gconstpointer opaque)
     bool specific = GPOINTER_TO_INT(opaque);
     QTestState *s = qtest_initf("-machine pc,hpet=off,chipset-controllers=%s "
                                "-nodefaults", specific ? "on" : "off");
+    /* Match the BIOS's 18-clock counter 1 refresh divisor. */
+    qtest_outb(s, PIT_CONTROL, 0x74);
+    qtest_outb(s, 0x41, 18);
+    qtest_outb(s, 0x41, 0);
     uint8_t refresh = qtest_inb(s, 0x61) & 0x10;
 
     /* Reads without advancing virtual time cannot create refresh edges. */
     for (unsigned i = 0; i < 16; i++) {
         g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, refresh);
     }
-    qtest_clock_step(s, 15000);
+    qtest_clock_step(s, 15090);
     g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, refresh ^ 0x10);
-    qtest_clock_step(s, 15000);
+    qtest_clock_step(s, 15090);
     g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, refresh);
 
     /* Channel 2, mode 3, six clocks: three high and three low. */
@@ -410,6 +414,39 @@ static void test_pcspk_port61(gconstpointer opaque)
     qtest_outb(s, 0x61, 3);
     qtest_system_reset(s);
     g_assert_cmphex(qtest_inb(s, 0x61) & 3, ==, 0);
+    qtest_quit(s);
+}
+
+static void test_refresh_counter1(void)
+{
+    QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
+
+    qtest_outb(s, PIT_CONTROL, 0x74);
+    qtest_outb(s, 0x41, 18);
+    qtest_outb(s, 0x41, 0);
+    uint8_t initial = qtest_inb(s, 0x61) & 0x10;
+
+    qtest_clock_step(s, 15000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial);
+    qtest_clock_step(s, 100);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial ^ 0x10);
+
+    /* A control word and a partial count hold the previous refresh parity. */
+    qtest_outb(s, PIT_CONTROL, 0x74);
+    qtest_outb(s, 0x41, 36);
+    qtest_clock_step(s, 100000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial ^ 0x10);
+    qtest_outb(s, 0x41, 0);
+    qtest_clock_step(s, 30000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial ^ 0x10);
+    qtest_clock_step(s, 200);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial);
+
+    /* A write to read-only bit 4 cannot alter its state. */
+    qtest_outb(s, 0x61, 0x10);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, initial);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x10, ==, 0);
     qtest_quit(s);
 }
 
@@ -714,6 +751,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8254/mode2/output", test_mode2);
     qtest_add_func("/i8254/reset/latches", test_reset_latches);
+    qtest_add_func("/i8254/refresh/counter1", test_refresh_counter1);
     qtest_add_func("/i8254/bcd/terminal", test_bcd_terminal);
     qtest_add_data_func("/i8254/bcd/mode2", GUINT_TO_POINTER(2),
                         test_bcd_periodic);

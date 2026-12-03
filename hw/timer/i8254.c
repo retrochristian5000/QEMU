@@ -83,6 +83,24 @@ static bool pit_waiting_for_count(PITCommonState *pit, PITChannelState *s)
            (pit->pending_initial_count & (1U << (s - pit->channels)));
 }
 
+/* Only the strict userspace 8254 exposes a programmed refresh source. */
+static int pit_get_refresh(PITCommonState *pit)
+{
+    PITState *ps = PIT(pit);
+
+    if (!ps->strict_programming || ps->is_8253) {
+        return -1;
+    }
+    return pit_periodic_refresh(pit);
+}
+
+static void pit_preserve_refresh(PITCommonState *pit, PITChannelState *s)
+{
+    if (s == &pit->channels[1] && pit_get_refresh(pit) >= 0) {
+        pit->refresh_parity = pit_periodic_refresh(pit);
+    }
+}
+
 static int pit_programmed_out(PITChannelState *s)
 {
     return pit_effective_mode(s) != 0;
@@ -278,6 +296,7 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
             if (access == 0) {
                 pit_latch_count(s, ps->is_8253);
             } else {
+                pit_preserve_refresh(pit, s);
                 /* Reprogramming releases any outstanding count latch. */
                 s->count_latched = 0;
                 /* Preserve the default model's historical status semantics. */
@@ -301,6 +320,9 @@ static void pit_ioport_write(void *opaque, hwaddr addr,
         }
     } else {
         s = &pit->channels[addr];
+        if (s->write_state != RW_STATE_WORD0) {
+            pit_preserve_refresh(pit, s);
+        }
         switch(s->write_state) {
         default:
         case RW_STATE_LSB:
@@ -585,6 +607,7 @@ static void pit_class_initfn(ObjectClass *klass, const void *data)
     set_bit(DEVICE_CATEGORY_MISC, dc->categories);
     k->set_channel_gate = pit_set_channel_gate;
     k->get_channel_info = pit_get_channel_info_programmed;
+    k->get_refresh = pit_get_refresh;
     k->post_load = pit_post_load;
     device_class_set_legacy_reset(dc, pit_reset);
     device_class_set_props(dc, pit_properties);

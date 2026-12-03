@@ -107,6 +107,33 @@ static unsigned pit_reload_count(const PITChannelState *s)
     return s->count > 0 && s->count <= 0x10000 ? (unsigned)s->count : 0x10000U;
 }
 
+/*
+ * Intel 290550-002, sections 2.5.5 and 3.2.3: refresh requests
+ * originate at counter 1. Assume each periodic request is serviced;
+ * no refresh bus-arbitration model or per-cycle timer is needed.
+ */
+int pit_periodic_refresh(PITCommonState *pit)
+{
+    PITChannelState *s = &pit->channels[1];
+    unsigned mode = pit_effective_mode(s);
+    unsigned count = pit_reload_count(s);
+    uint64_t ticks;
+
+    if ((pit->pending_initial_count & 2) || !s->gate ||
+        (mode != 2 && mode != 3) || count == 1) {
+        return pit->refresh_parity;
+    }
+    ticks = pit_elapsed_ticks(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+    return pit->refresh_parity ^ ((ticks / count) & 1);
+}
+
+int pit_get_refresh_toggle(PITCommonState *pit)
+{
+    PITCommonClass *c = PIT_COMMON_GET_CLASS(pit);
+
+    return c->get_refresh ? c->get_refresh(pit) : -1;
+}
+
 typedef struct PITTiming {
     int out;
     /* Zero means no further output transition. */
@@ -286,6 +313,7 @@ void pit_reset_common(PITCommonState *pit)
     int i;
 
     pit->pending_initial_count = 0;
+    pit->refresh_parity = false;
     for (i = 0; i < 3; i++) {
         s = &pit->channels[i];
         s->latched_count = 0;
@@ -463,6 +491,7 @@ static int pit_pending_count_pre_load(void *opaque)
     PITCommonState *s = opaque;
 
     s->pending_initial_count = 0;
+    s->refresh_parity = false;
     for (unsigned i = 0; i < 3; i++) {
         s->channels[i].bcd_active = false;
     }
@@ -524,6 +553,22 @@ static const VMStateDescription vmstate_pit_bcd_active = {
     }
 };
 
+static bool pit_refresh_needed(void *opaque)
+{
+    return PIT_COMMON(opaque)->refresh_parity;
+}
+
+static const VMStateDescription vmstate_pit_refresh = {
+    .name = "i8254/refresh-parity",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pit_refresh_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(refresh_parity, PITCommonState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_pit_common = {
     .name = "i8254",
     .version_id = 3,
@@ -542,6 +587,7 @@ static const VMStateDescription vmstate_pit_common = {
     .subsections = (const VMStateDescription * const []) {
         &vmstate_pit_pending_count,
         &vmstate_pit_bcd_active,
+        &vmstate_pit_refresh,
         NULL
     }
 };

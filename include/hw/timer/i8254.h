@@ -102,6 +102,8 @@ static inline ISADevice *kvm_pit_init(ISABus *bus, int base)
     return d;
 }
 
+/* Return 0/1, or -1 if this PIT does not expose refresh timing. */
+int pit_get_refresh_toggle(PITCommonState *pit);
 void pit_set_gate(PITCommonState *pit, int channel, int val);
 void pit_get_channel_info(PITCommonState *pit, int channel, PITChannelInfo *info);
 

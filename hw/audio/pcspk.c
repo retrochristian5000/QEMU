@@ -179,9 +179,12 @@ static uint64_t pcspk_io_read(void *opaque, hwaddr addr,
 
     pit_get_channel_info(s->pit, 2, &ch);
 
-    val = ch.gate | (s->data_on << 1) |
-       pcspk_refresh_bit(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) |
-       (ch.out << 5);
+    int refresh = pit_get_refresh_toggle(s->pit);
+
+    val = ch.gate | (s->data_on << 1) | (ch.out << 5);
+    val |= refresh < 0
+        ? pcspk_refresh_bit(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL))
+        : refresh << 4;
     if (s->nmi_control) {
         val |= s->nmi_disable | s->nmi_status;
     }
