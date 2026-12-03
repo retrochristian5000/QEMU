@@ -1050,6 +1050,41 @@ Reference: Advanced Configuration and Power Interface Specification,
 revision 1.0b, sections 5.2 and 6.2:
 https://uefi.org/sites/default/files/resources/ACPI_1_Errata_B.pdf
 
+DSDT fixed ISA device inventory
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+ACPI 1.0b sections 6.1 and 6.2 describe identification and current
+resource objects for devices that are not independently enumerable.
+The April 1997 ACPI Implementers' Guide includes PNP0200 (DMA) and
+PNP0100 (system timer) motherboard examples (pp. 3-99--3-100).
+
+The PIIX named-controller configuration now adds one DMA0 device
+(PNP0200) for the realized standard pair of piix-82c37 controllers,
+and TMR (PNP0100) for a realized i8254 at port 40h. Both report
+_STA=0Fh and fixed _CRS resource templates. DMA0 describes
+00h-0Fh, 81h-83h, 87h, 89h-8Bh, 8Fh and C0h-DFh, plus DMA
+channel 4 (cascade, compatibility, 16-bit). Channels 0-3 and 5-7
+remain available for peripheral DMA. TMR describes 40h-43h and
+IRQ0; it is absent with pit=off. The resources match the existing
+SeaBIOS fixed PnP BIOS nodes, without duplicating those nodes when
+ACPI is present. No additional hardware decoding is introduced.
+
+Generic controller selection and Q35 retain their prior AML.
+The RTC's existing broader ACPI reservation (70h-77h for the
+standard base, only 70h-71h implemented) is a separate policy
+and is not modified here. No timer mirrors or extra DMA page
+registers are inferred from historical examples.
+
+The fw_cfg tests check the actual serialized IDs and resource
+templates, suppression when PIT is absent, compatibility mode,
+and the existing firmware inventory mask. Full guest enumeration
+remains a separate integration test.
+
+References:
+
+* https://uefi.org/sites/default/files/resources/ACPI_1_Errata_B.pdf
+* https://www.baldwin.cx/~phoenix/reference/docs/acpi_impguide.pdf
+
 PIIX DMA controller registers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

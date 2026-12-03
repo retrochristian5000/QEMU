@@ -29,6 +29,7 @@
 #include "hw/dma/i8257.h"
 #include "piix-internal.h"
 #include "hw/timer/i8254.h"
+#include "hw/timer/i8254_internal.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/ide/piix.h"
@@ -562,6 +563,64 @@ static void piix_build_pic_aml(BusState *bus, Aml *scope)
     aml_append(scope, dev);
 }
 
+/* Fixed AT motherboard resources, not ISA expansion-card assignments.
+ * Use the realized controller inventory, matching the PnP BIOS layout. */
+static void piix_build_dma_pit_aml(BusState *bus, Aml *scope)
+{
+    BusChild *kid;
+    bool low = false, high = false, timer = false;
+    Aml *dev, *crs;
+
+    QTAILQ_FOREACH(kid, &bus->children, sibling) {
+        DeviceState *child = DEVICE(kid->child);
+        Object *obj = OBJECT(child);
+
+        if (!child->realized) {
+            continue;
+        }
+        if (object_dynamic_cast(obj, TYPE_PIIX_82C37)) {
+            I8257State *dma = I8257(obj);
+
+            if (dma->pageh_base == -1) {
+                low |= dma->base == 0 && dma->page_base == 0x80 &&
+                       dma->dshift == 0;
+                high |= dma->base == 0xc0 && dma->page_base == 0x88 &&
+                        dma->dshift == 1;
+            }
+        } else if (object_dynamic_cast(obj, TYPE_INTEL_8254)) {
+            timer |= PIT_COMMON(obj)->iobase == 0x40;
+        }
+    }
+
+    if (low && high) {
+        dev = aml_device("DMA0");
+        aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0200")));
+        aml_append(dev, aml_name_decl("_STA", aml_int(0x0f)));
+        crs = aml_resource_template();
+        aml_append(crs, aml_io(AML_DECODE16, 0x00, 0x00, 1, 16));
+        aml_append(crs, aml_io(AML_DECODE16, 0x81, 0x81, 1, 3));
+        aml_append(crs, aml_io(AML_DECODE16, 0x87, 0x87, 1, 1));
+        aml_append(crs, aml_io(AML_DECODE16, 0x89, 0x89, 1, 3));
+        aml_append(crs, aml_io(AML_DECODE16, 0x8f, 0x8f, 1, 1));
+        aml_append(crs, aml_io(AML_DECODE16, 0xc0, 0xc0, 1, 32));
+        /* Channel 4 is the cascade, not a peripheral DMA allocation. */
+        aml_append(crs, aml_dma(AML_COMPATIBILITY, AML_NOTBUSMASTER,
+                                AML_TRANSFER16, 4));
+        aml_append(dev, aml_name_decl("_CRS", crs));
+        aml_append(scope, dev);
+    }
+    if (timer) {
+        dev = aml_device("TMR");
+        aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0100")));
+        aml_append(dev, aml_name_decl("_STA", aml_int(0x0f)));
+        crs = aml_resource_template();
+        aml_append(crs, aml_io(AML_DECODE16, 0x40, 0x40, 1, 4));
+        aml_append(crs, aml_irq_no_flags(0));
+        aml_append(dev, aml_name_decl("_CRS", crs));
+        aml_append(scope, dev);
+    }
+}
+
 static void build_pci_isa_aml(AcpiDevAmlIf *adev, Aml *scope)
 {
     Aml *field;
@@ -581,6 +640,9 @@ static void build_pci_isa_aml(AcpiDevAmlIf *adev, Aml *scope)
     aml_append(scope, sb_scope);
 
     piix_build_pic_aml(bus, scope);
+    if (PIIX_PCI_DEVICE(adev)->chipset_dma) {
+        piix_build_dma_pit_aml(bus, scope);
+    }
     qbus_build_aml(bus, scope);
 }
 

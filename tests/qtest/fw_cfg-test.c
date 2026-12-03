@@ -513,6 +513,76 @@ static void test_piix_pic_resources(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix_dma_pit_resources(gconstpointer opaque)
+{
+    unsigned int flags = GPOINTER_TO_UINT(opaque);
+    bool named = flags & 1;
+    bool pit = flags & 2;
+    QTestState *s = qtest_initf("-M pc,chipset-controllers=%s,pit=%s "
+                               "-nodefaults", named ? "on" : "off",
+                               pit ? "on" : "off");
+    QFWCFG *fw_cfg = pc_fw_cfg_init(s);
+    static const uint8_t dma_id[] = {
+        0x08, '_', 'H', 'I', 'D', 0x0c, 0x41, 0xd0, 0x02, 0x00,
+    };
+    static const uint8_t pit_id[] = {
+        0x08, '_', 'H', 'I', 'D', 0x0c, 0x41, 0xd0, 0x01, 0x00,
+    };
+    static const uint8_t dma_crs[] = {
+        0x47, 1, 0x00, 0, 0x00, 0, 1, 16,
+        0x47, 1, 0x81, 0, 0x81, 0, 1, 3,
+        0x47, 1, 0x87, 0, 0x87, 0, 1, 1,
+        0x47, 1, 0x89, 0, 0x89, 0, 1, 3,
+        0x47, 1, 0x8f, 0, 0x8f, 0, 1, 1,
+        0x47, 1, 0xc0, 0, 0xc0, 0, 1, 32,
+        0x2a, 0x10, 0x02, 0x79, 0,
+    };
+    static const uint8_t pit_crs[] = {
+        0x47, 1, 0x40, 0, 0x40, 0, 1, 4,
+        0x22, 1, 0, 0x79, 0,
+    };
+    const struct {
+        const uint8_t *bytes;
+        size_t len;
+        bool expected;
+    } patterns[] = {
+        { dma_id, sizeof(dma_id), named },
+        { dma_crs, sizeof(dma_crs), named },
+        { pit_id, sizeof(pit_id), named && pit },
+        { pit_crs, sizeof(pit_crs), named && pit },
+    };
+    uint8_t first, core;
+    size_t len = qfw_cfg_get_file(fw_cfg, "etc/acpi/tables", &first, 1);
+    size_t end;
+    g_autofree uint8_t *tables = NULL;
+
+    g_assert_cmpuint(len, >=, 64 + 36);
+    g_assert_cmpuint(len, <=, 16 * MiB);
+    tables = g_malloc(len);
+    g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/acpi/tables",
+                                     tables, len), ==, len);
+    g_assert_cmpmem(tables + 64, 4, "DSDT", 4);
+    end = 64 + (size_t)ldl_le_p(tables + 68);
+    g_assert_cmpuint(end, >=, 64 + 36);
+    g_assert_cmpuint(end, <=, len);
+    for (size_t j = 0; j < ARRAY_SIZE(patterns); j++) {
+        unsigned int matches = 0;
+
+        for (size_t i = 64 + 36; i < end; i++) {
+            if (end - i >= patterns[j].len &&
+                !memcmp(tables + i, patterns[j].bytes, patterns[j].len)) {
+                matches++;
+            }
+        }
+        g_assert_cmpuint(matches, ==, patterns[j].expected ? 1 : 0);
+    }
+    g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/isa-pnp-core-v1",
+                                     &core, sizeof(core)), ==, sizeof(core));
+    g_assert_cmphex(core & 6, ==, pit ? 6 : 2);
+    pc_fw_cfg_uninit(fw_cfg);
+    qtest_quit(s);
+}
+
 /* The generalized mask must reflect realized devices, not default slots. */
 static void test_isa_irq_mask(void)
 {
@@ -998,6 +1068,12 @@ int main(int argc, char **argv)
                             test_piix_pic_resources);
         qtest_add_data_func("fw_cfg/piix-pic/aliases-absent",
                             GINT_TO_POINTER(2), test_piix_pic_resources);
+        qtest_add_data_func("fw_cfg/piix-dma-pit/named", GINT_TO_POINTER(3),
+                            test_piix_dma_pit_resources);
+        qtest_add_data_func("fw_cfg/piix-dma-pit/no-pit", GINT_TO_POINTER(1),
+                            test_piix_dma_pit_resources);
+        qtest_add_data_func("fw_cfg/piix-dma-pit/compat", GINT_TO_POINTER(2),
+                            test_piix_dma_pit_resources);
         qtest_add_data_func("fw_cfg/piix-pic/absent", GINT_TO_POINTER(0),
                             test_piix_pic_resources);
     }
