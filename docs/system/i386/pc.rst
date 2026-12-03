@@ -737,6 +737,26 @@ introduced.
 Hardware reference: CL-GD5446 Technical Reference Manual, November 1996,
 sections 5.2-5.5 and 5.10.
 
+Cirrus GD5446 FIFO handling
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+SR16 is the four-bit display refill threshold (TRM section 8.12).
+GD5446 profiles mask the reserved high nibble on read, write and migration
+load; reset clears the threshold. CR5C retains its alternate threshold
+and capture controls on revision B. The display refill arbitration,
+including the CR5C override during active video window scanlines, is not
+yet simulated. No synthetic display starvation or host delay is added.
+
+The system-to-screen BitBLT source FIFO is distinct from the display
+FIFO. All GD5446 PCI profiles now retain the width of host writes to
+the primary linear and banked apertures, rather than dispatching a
+DWORD as four independent byte writes. After the last source byte,
+padding in that bus cycle must not become a framebuffer write. The
+revision B swap and alternate aperture behavior remains unchanged.
+See TRM sections 5.10 and 9.4.5. GR31 bit 4 reports whether a buffered
+command is waiting, not source FIFO occupancy; no new command queue
+is introduced.
+
 Cirrus GD5446 display timing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

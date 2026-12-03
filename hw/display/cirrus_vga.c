@@ -1501,6 +1501,9 @@ static int cirrus_vga_read_sr(CirrusVGAState * s)
                    ((s->ddc.last_data && s->ddc.device_out) ? 0x80 : 0);
         }
         return s->vga.sr[8];
+    case 0x16:                  // Display FIFO threshold
+        return s->vga.sr[0x16] &
+               (s->device_id == CIRRUS_ID_CLGD5446 ? 0x0f : 0xff);
     case 0x05:                  // ???
     case 0x07:                  // Extended Sequencer Mode
     case 0x09:                  // Scratch Register 0
@@ -1514,7 +1517,6 @@ static int cirrus_vga_read_sr(CirrusVGAState * s)
     case 0x13:                  // Graphics Cursor Pattern Address
     case 0x14:                  // Scratch Register 2
     case 0x15:                  // Scratch Register 3
-    case 0x16:                  // Performance Tuning Register
     case 0x17:                  // Configuration Readback and Extended Control
     case 0x18:                  // Signature Generator Control
     case 0x19:                  // Signal Generator Result
@@ -1617,6 +1619,11 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
             s->vga.sr[8] = val;
         }
         break;
+    case 0x16:                  // Display FIFO threshold
+        /* GD5446 TRM 8.12: bits 7:4 are reserved. */
+        s->vga.sr[0x16] = val &
+                         (s->device_id == CIRRUS_ID_CLGD5446 ? 0x0f : 0xff);
+        break;
     case 0x07:                  // Extended Sequencer Mode
     case 0x09:                  // Scratch Register 0
     case 0x0a:                  // Scratch Register 1
@@ -1628,7 +1635,6 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
     case 0x13:                  // Graphics Cursor Pattern Address
     case 0x14:                  // Scratch Register 2
     case 0x15:                  // Scratch Register 3
-    case 0x16:                  // Performance Tuning Register
     case 0x18:                  // Signature Generator Control
     case 0x19:                  // Signature Generator Result
     case 0x1a:                  // Signature Generator Result
@@ -2542,8 +2548,8 @@ static void cirrus_vga_mem_write(void *opaque,
     }
 }
 
-static uint64_t cirrus_gd5446b_mem_read(void *opaque, hwaddr addr,
-                                         unsigned size)
+static uint64_t cirrus_gd5446_mem_read(void *opaque, hwaddr addr,
+                                       unsigned size)
 {
     uint64_t value = 0;
 
@@ -2553,8 +2559,8 @@ static uint64_t cirrus_gd5446b_mem_read(void *opaque, hwaddr addr,
     return value;
 }
 
-static void cirrus_gd5446b_mem_write(void *opaque, hwaddr addr,
-                                     uint64_t value, unsigned size)
+static void cirrus_gd5446_mem_write(void *opaque, hwaddr addr,
+                                    uint64_t value, unsigned size)
 {
     CirrusVGAState *s = opaque;
 
@@ -2569,9 +2575,9 @@ static void cirrus_gd5446b_mem_write(void *opaque, hwaddr addr,
     }
 }
 
-static const MemoryRegionOps cirrus_gd5446b_mem_ops = {
-    .read = cirrus_gd5446b_mem_read,
-    .write = cirrus_gd5446b_mem_write,
+static const MemoryRegionOps cirrus_gd5446_mem_ops = {
+    .read = cirrus_gd5446_mem_read,
+    .write = cirrus_gd5446_mem_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
@@ -3444,6 +3450,9 @@ static int cirrus_post_load(void *opaque, int version_id)
 
     s->vga.gr[0x00] = s->cirrus_shadow_gr0 & 0x0f;
     s->vga.gr[0x01] = s->cirrus_shadow_gr1 & 0x0f;
+    if (s->device_id == CIRRUS_ID_CLGD5446) {
+        s->vga.sr[0x16] &= 0x0f;
+    }
 
     cirrus_update_bank_ptr(s, 0);
     cirrus_update_bank_ptr(s, 1);
@@ -3597,8 +3606,8 @@ static void cirrus_reset(void *opaque)
     }
 }
 
-static uint64_t cirrus_gd5446b_linear_read(void *opaque, hwaddr addr,
-                                            unsigned size)
+static uint64_t cirrus_gd5446_linear_read(void *opaque, hwaddr addr,
+                                          unsigned size)
 {
     uint64_t value = 0;
 
@@ -3608,8 +3617,8 @@ static uint64_t cirrus_gd5446b_linear_read(void *opaque, hwaddr addr,
     return value;
 }
 
-static void cirrus_gd5446b_linear_write(void *opaque, hwaddr addr,
-                                        uint64_t value, unsigned size)
+static void cirrus_gd5446_linear_write(void *opaque, hwaddr addr,
+                                       uint64_t value, unsigned size)
 {
     CirrusVGAState *s = opaque;
     bool mmio = (s->vga.sr[0x17] & 0x44) == 0x44 &&
@@ -3625,9 +3634,9 @@ static void cirrus_gd5446b_linear_write(void *opaque, hwaddr addr,
     }
 }
 
-static const MemoryRegionOps cirrus_gd5446b_linear_ops = {
-    .read = cirrus_gd5446b_linear_read,
-    .write = cirrus_gd5446b_linear_write,
+static const MemoryRegionOps cirrus_gd5446_linear_ops = {
+    .read = cirrus_gd5446_linear_read,
+    .write = cirrus_gd5446_linear_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
@@ -3701,8 +3710,8 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
                        0x20000);
 
     memory_region_init_io(&s->low_mem, owner,
-                          s->gd5446_revision == CIRRUS_GD5446_REV_B ?
-                          &cirrus_gd5446b_mem_ops : &cirrus_vga_mem_ops, s,
+                          s->device_id == CIRRUS_ID_CLGD5446 ?
+                          &cirrus_gd5446_mem_ops : &cirrus_vga_mem_ops, s,
                           "cirrus-low-memory", 0x20000);
     memory_region_add_subregion(&s->low_mem_container, 0, &s->low_mem);
     for (i = 0; i < 2; ++i) {
@@ -3744,8 +3753,8 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     /* On the VLB interface A[21:2] selects a 4 MiB window. GD5430
      * physical VRAM is at most 2 MiB; the linear handler wraps accesses. */
     memory_region_init_io(&s->cirrus_linear_io, owner,
-                          s->gd5446_revision == CIRRUS_GD5446_REV_B ?
-                          &cirrus_gd5446b_linear_ops : &cirrus_linear_io_ops, s,
+                          s->device_id == CIRRUS_ID_CLGD5446 ?
+                          &cirrus_gd5446_linear_ops : &cirrus_linear_io_ops, s,
                           "cirrus-linear-io",
                           (bustype == CIRRUS_BUSTYPE_VLBFAST ||
                            bustype == CIRRUS_BUSTYPE_VLBSLOW ||
