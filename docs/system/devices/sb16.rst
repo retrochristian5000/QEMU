@@ -237,7 +237,7 @@ status remains busy until its byte completes, including backend retries.
 A DSP byte arriving during an MPU transmission waits in one pending slot.
 DSP reset cancels only DSP-owned output; MPU reset preserves DSP-owned
 output. Machine reset cancels both. These arbitration rules are explicit
-emulation conventions, not measured CT1741 behavior. Timestamped interrupt-driven DSP UART remains unimplemented. The native DSP
+emulation conventions, not measured CT1741 behavior. The native DSP
 compatibility parser still only consumes 38h parameters. Reference:
 Creative Hardware Programming Guide, chapter 6, command 38h (p. 6-14).
 
@@ -282,7 +282,7 @@ Entering either UART mode saves the prior DSP polling mode and
 discards queued DSP-owned frames, retaining MPU-owned data. This
 queue transition is an emulation convention, not verified hardware
 behavior. See Creative Hardware Programming Guide, pp. 5-3–5-4 and
-6-12. Timestamped interrupt-driven command 37h remains unsupported.
+6-12.
 
 A raw character backend is optional. Without one, MIDI output leaves
 the virtual UART without producing sound. To capture outgoing bytes
@@ -726,3 +726,16 @@ at the backend. 30h replaces 31h and vice versa; this mode-transition
 policy is provisional. Warm UART exit restores the prior non-UART mode.
 The DSP data and acknowledgement ports are unchanged from 35h. See
 Creative Hardware Programming Guide, pp. 2-5, 5-4 and 6-12.
+
+Firmware-backed command 37h combines the 36h timestamped UART receiver
+with the DSP MIDI interrupt mechanism used by 35h, via action 18.
+The interrupt is asserted once per complete four-byte record publication,
+not for intermediate mailbox writes or outgoing bytes. The guest can read
+all four bytes before acknowledgement, or acknowledge via DSP base+0Eh
+before draining the record. Reading data does not acknowledge the IRQ.
+Warm UART exit discards a partially read record and clears the MIDI latch
+without clearing other pending IRQ sources. The timestamp epoch, bounded
+queue and MPU arbitration are inherited from the existing UART modes.
+An unacknowledged IRQ can coalesce later receive events; exact hardware
+latency and overrun behavior remain unverified. See Creative Hardware
+Programming Guide, p. 6-13.

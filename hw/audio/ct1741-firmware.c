@@ -117,6 +117,9 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
             if (s->packet_written == 0x0f) {
                 s->packet_pos = 0;
                 s->packet_count = 4;
+                if (s->midi_interrupt && s->midi_irq) {
+                    s->midi_irq(s->action_opaque);
+                }
             }
             s->packet_written = 0;
         }
@@ -155,6 +158,7 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
             if (value == CT1741_ACTION_MIDI_INPUT_IRQ ||
                 value == CT1741_ACTION_MIDI_POLL ||
                 value == CT1741_ACTION_MIDI_TIMESTAMP ||
+                value == CT1741_ACTION_MIDI_TIMESTAMP_IRQ ||
                 value == CT1741_ACTION_MIDI_UART ||
                 value == CT1741_ACTION_MIDI_UART_IRQ) {
                 if (s->midi_output_latched) {
@@ -169,11 +173,14 @@ static void xwrite(void *opaque, uint16_t addr, uint8_t value)
                 s->midi_input_interrupt = false;
             }
             if (value == CT1741_ACTION_MIDI_TIMESTAMP ||
+                value == CT1741_ACTION_MIDI_TIMESTAMP_IRQ ||
                 value == CT1741_ACTION_MIDI_UART ||
                 value == CT1741_ACTION_MIDI_UART_IRQ) {
                 s->midi_uart = true;
-                s->midi_timestamp = value == CT1741_ACTION_MIDI_TIMESTAMP;
-                s->midi_interrupt = value == CT1741_ACTION_MIDI_UART_IRQ;
+                s->midi_timestamp = value == CT1741_ACTION_MIDI_TIMESTAMP ||
+                                    value == CT1741_ACTION_MIDI_TIMESTAMP_IRQ;
+                s->midi_interrupt = value == CT1741_ACTION_MIDI_UART_IRQ ||
+                                    value == CT1741_ACTION_MIDI_TIMESTAMP_IRQ;
             }
             s->action(s->action_opaque, value, s->args);
         }

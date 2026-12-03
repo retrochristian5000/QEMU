@@ -699,13 +699,15 @@ static void sb16_firmware_action(void *opaque, uint8_t action,
         ct1741_dac_pause(s, (args[0] | (args[1] << 8)) + 1);
         return;
     case CT1741_ACTION_MIDI_TIMESTAMP:
+    case CT1741_ACTION_MIDI_TIMESTAMP_IRQ:
     case CT1741_ACTION_MIDI_UART:
     case CT1741_ACTION_MIDI_UART_IRQ:
         s->dsp_midi_irq = false;
         qemu_set_irq(s->pic, !!(sb16_irq_status(s) & 7));
         if (s->mpu) {
             mpu401_uart_dsp_uart_enter(DEVICE(s->mpu),
-                                      action == CT1741_ACTION_MIDI_TIMESTAMP);
+                                      action == CT1741_ACTION_MIDI_TIMESTAMP ||
+                                      action == CT1741_ACTION_MIDI_TIMESTAMP_IRQ);
             return;
         }
         break;
