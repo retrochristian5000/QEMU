@@ -48,7 +48,11 @@ select_yacc()
     for name in WHP_YACC_SEED YACC; do
         case "$name" in
             WHP_YACC_SEED) value=${WHP_YACC_SEED:-} ;;
-            YACC) value=${YACC:-} ;;
+            YACC)
+                value=${YACC:-}
+                # Accept Bison Yacc mode, not arbitrary flags.
+                value=${value%" -y"}
+                ;;
         esac
         [ -n "$value" ] || continue
         if selected=$(resolve_yacc "$value"); then

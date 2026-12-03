@@ -297,8 +297,11 @@ Fork mode uses the combined repository at
 exact committed tree to an isolated, revision-specific work directory.
 The Binutils revision participates in the installed toolchain marker
 and Meson ROM cache. Bison and Flex are resolved before either GNU
-source build. Binutils is configured for the same freestanding target
-as GCC, staged, and qualified before GCC starts. The release fallback
+source build. The Bison seed supplies a native executable: ``BISON`` uses
+that executable directly, while ``YACC`` appends ``-y`` so Automake parser
+rules receive ``y.tab.c`` and ``y.tab.h``. Binutils is configured for
+the same freestanding target as GCC, staged, and qualified before GCC
+starts. The release fallback
 still uses the verified Binutils 2.44 and GCC 14.2.0 archives.
 
 The combined source retains GDB, gdbserver and simulator code. The

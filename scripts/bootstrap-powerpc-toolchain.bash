@@ -891,8 +891,8 @@ if [[ "$gcc_source_mode" == fork ]]; then
     bootstrap_stage="checking GNU fork parser generators"
     source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
     whp_select_seed_directory "$SOURCE_DIR"
-    YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"
-    BISON="$YACC"
+    BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
+    YACC="$BISON -y"
     export YACC BISON
     if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
         printf 'error: GNU forks require Flex 2.x\n' >&2

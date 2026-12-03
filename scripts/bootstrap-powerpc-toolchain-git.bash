@@ -52,8 +52,8 @@ done
 # GCC/binutils generated parsers require Bison, not macOS's legacy yacc.
 # Resolve once through the QEMU seed so version checks and source builds use
 # the same binary even when Homebrew installs a keg-only Bison.
-YACC="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
-BISON="$YACC"
+BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
+YACC="$BISON -y"
 export YACC BISON
 
 if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then

@@ -85,6 +85,34 @@ with tempfile.TemporaryDirectory(prefix="whp-yacc-seed-") as temporary:
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(good)
 
+    result = invoke(
+        ["--print-seed"],
+        {**env, "WHP_YACC_SEED": "", "YACC": f"{good} -y"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(good)
+    result = invoke(
+        ["--print-seed"],
+        {**env, "WHP_YACC_SEED": "", "YACC": f"{good} -y -d"},
+    )
+    assert result.returncode != 0
+
+    # Both GNU lanes must pass Yacc mode only through YACC.
+    for bootstrap in (POWERPC, ROOT / "scripts/bootstrap-powerpc-toolchain.bash"):
+        lines = bootstrap.read_text(encoding="utf-8").splitlines()
+        start = next(i for i, line in enumerate(lines)
+                     if 'BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"' in line)
+        commands = "\n".join(line.strip() for line in lines[start:start + 3])
+        result = subprocess.run(
+            ["/bin/sh", "-ec", commands + '\n"$BISON" grammar.y\n$YACC -d grammar.y'],
+            env={**env, "SEEDS_DIR": str(SEED.parent)},
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [
+            "forwarded:grammar.y", "forwarded:-y -d grammar.y",
+        ]
+
     # A keg-only Homebrew Bison can be selected without linking it into PATH.
     prefix = root / "brew-prefix"
     installed = prefix / "opt/bison/bin/bison"
@@ -127,7 +155,4 @@ with tempfile.TemporaryDirectory(prefix="whp-yacc-seed-") as temporary:
                       {**brew_env, "WHP_MACOS_DEPENDENCY_PROVIDER": "macports"})
     assert selected.returncode != 0 or selected.stdout.strip() != str(installed)
 
-powerpc_source = POWERPC.read_text(encoding="utf-8")
-assert 'seeds/yacc.sh" --print-seed' in powerpc_source
-assert 'export YACC BISON' in powerpc_source
 print("Yacc seed: native Bison admission and forwarding verified")
