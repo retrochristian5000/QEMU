@@ -131,6 +131,19 @@ static void sb16_legacy_init(Object *obj)
     object_property_set_uint(obj, "version", board->versions[0], &error_abort);
 }
 
+/* CT1740-era Creative User's Guide, chapter 2 and appendix C.
+ * These are published connector specifications, not host audio power. */
+static const struct {
+    const char *name;
+    uint32_t value;
+    const char *description;
+} ct1740_output_specs[] = {
+    { "speaker-pmpo-4ohm-mw", 4000, "Advertised PMPO per channel at 4 ohms (mW)" },
+    { "speaker-max-8ohm-mw", 2000, "Advertised maximum per channel at 8 ohms (mW)" },
+    { "speaker-4ohm-mvrms", 3000, "Specified speaker output at 4 ohms (mV RMS)" },
+    { "line-10kohm-mvrms", 800, "Specified line output at 10 kohms (mV RMS)" },
+};
+
 static void sb16_legacy_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
@@ -141,6 +154,17 @@ static void sb16_legacy_class_init(ObjectClass *klass, const void *data)
     dc->hotpluggable = false;
     dc->vmsd = &board->vmstate;
     sb16_legacy_add_midi_properties(dc);
+
+    if (!strcmp(board->type, TYPE_CREATIVE_SB16)) {
+        for (size_t i = 0; i < ARRAY_SIZE(ct1740_output_specs); i++) {
+            object_class_property_add_uint32_ptr(
+                klass, ct1740_output_specs[i].name,
+                &ct1740_output_specs[i].value, OBJ_PROP_FLAG_READ);
+            object_class_property_set_description(
+                klass, ct1740_output_specs[i].name,
+                ct1740_output_specs[i].description);
+        }
+    }
 }
 
 static void sb16_legacy_register_types(void)

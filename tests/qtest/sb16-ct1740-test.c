@@ -1036,6 +1036,42 @@ static void test_ct1740_firmware_dac_pause(void)
     qtest_quit(s);
 }
 
+static void test_ct1740_output_specs(QTestState *s)
+{
+    static const struct {
+        const char *name;
+        uint32_t value;
+    } specs[] = {
+        { "speaker-pmpo-4ohm-mw", 4000 },
+        { "speaker-max-8ohm-mw", 2000 },
+        { "speaker-4ohm-mvrms", 3000 },
+        { "line-10kohm-mvrms", 800 },
+    };
+
+    for (size_t i = 0; i < ARRAY_SIZE(specs); i++) {
+        QDict *reply = qtest_qmp(s,
+            "{'execute':'qom-get','arguments':"
+            "{'path':'/machine/peripheral/card','property':%s}}",
+            specs[i].name);
+
+        g_assert_false(qdict_haskey(reply, "error"));
+        g_assert_cmpuint(qdict_get_int(reply, "return"), ==, specs[i].value);
+        qobject_unref(reply);
+        reply = qtest_qmp(s,
+            "{'execute':'qom-set','arguments':"
+            "{'path':'/machine/peripheral/card','property':%s,'value':0}}",
+            specs[i].name);
+        g_assert_true(qdict_haskey(reply, "error"));
+        qobject_unref(reply);
+        reply = qtest_qmp(s,
+            "{'execute':'qom-get','arguments':"
+            "{'path':'/machine/peripheral/card','property':%s}}",
+            specs[i].name);
+        g_assert_cmpuint(qdict_get_int(reply, "return"), ==, specs[i].value);
+        qobject_unref(reply);
+    }
+}
+
 static void test_ct1740_alias(void)
 {
     static const char *const names[] = { "sb16", "sb16-ct1740" };
@@ -1049,6 +1085,7 @@ static void test_ct1740_alias(void)
         g_assert_nonnull(strstr(tree, "dev: sb16-ct1740,"));
         g_assert_true(qtest_qom_get_bool(s, "/machine/peripheral/card",
                                          "realized"));
+        test_ct1740_output_specs(s);
         qtest_outb(s, 0x226, 1);
         qtest_outb(s, 0x226, 0);
         g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);

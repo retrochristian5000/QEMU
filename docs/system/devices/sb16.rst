@@ -704,6 +704,50 @@ Qtests check guest memory, neighboring bytes, DREQ, terminal count,
 IRQ absence, sequence progression and reset cancellation. Firmware
 cases require QTEST_CT1741_FIRMWARE.
 
+Electrical output specification
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The CT1740 profile (including the sb16 alias) exposes these read-only
+QOM hardware specifications in integer milli-units, per channel:
+
+.. list-table::
+   :header-rows: 1
+
+   * - QOM property
+     - Value
+   * - ``speaker-pmpo-4ohm-mw``
+     - 4000 (advertised PMPO)
+   * - ``speaker-max-8ohm-mw``
+     - 2000 (advertised maximum)
+   * - ``speaker-4ohm-mvrms``
+     - 3000 (specified maximum speaker voltage)
+   * - ``line-10kohm-mvrms``
+     - 800 (specified maximum line voltage)
+
+Creative's User's Guide, chapter 2, lists the advertised maximum powers;
+appendix C, p. C-3, identifies the 4-ohm figure as PMPO. Appendix C,
+p. C-10, specifies the output voltages and loads. At 3 V RMS into a
+resistive 4-ohm load, V_rms squared divided by R gives 2.25 W average
+power. This is a derived figure, not a measured continuous amplifier
+rating. The line output is a separate high-impedance signal path,
+not a speaker amplifier.
+
+These values describe the published specifications only. QEMU emits
+normalized digital PCM, not electrical voltage or current. Do not use
+PMPO as a PCM gain or clipping threshold. The physical amplifier,
+speaker load, supply current and distortion are not simulated; other
+board revisions and the generic profile do not inherit these values.
+No new guest-visible mixer registers or migration fields are introduced.
+
+For example, with ``-device sb16,id=card,audiodev=snd``, use QMP
+``qom-get`` on ``/machine/peripheral/card`` and property
+``speaker-pmpo-4ohm-mw``. The alias QTest checks these values and rejects
+attempts to modify them.
+
+Reference: Creative Sound Blaster 16 User's Guide, pp. 2-2, 2-5, C-3,
+C-10:
+https://datassette.s3.us-west-004.backblazeb2.com/manuais/sound_blaster_16_users_guide.pdf
+
 PCM output mixer
 ~~~~~~~~~~~~~~~~
 
