@@ -137,6 +137,14 @@ glue(glue(glue(cirrus_colorexpand_transp_, ROP_NAME), _),DEPTH)
     int dstskipleft = srcskipleftbits * (DEPTH / 8);
 #endif
 
+    /* GR33[3]: clipping must not suppress foreground pixels. */
+    if (s->device_id == CIRRUS_ID_CLGD5446 &&
+        (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
+        dstskipleft = 0;
+        srcskipleftbits = 0;
+        srcskipleftbytes = 0;
+    }
+
     if (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) {
         bits_xor = 0xff;
         /* GD5446 8-bpp: only the source sense changes (TRM 5.12). */
@@ -201,6 +209,15 @@ glue(glue(glue(cirrus_colorexpand_, ROP_NAME), _),DEPTH)
     unsigned bitmask;
     int srcskipleft = s->vga.gr[0x2f] & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
+    int bgclip = 0;
+
+    /* Packed 24-bit color expansion requires transparency (TRM 5.9). */
+    if (DEPTH != 24 && s->device_id == CIRRUS_ID_CLGD5446 &&
+        (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
+        bgclip = dstskipleft;
+        srcskipleft = 0;
+        dstskipleft = 0;
+    }
 
     colors[0] = s->cirrus_blt_bgcol;
     colors[1] = s->cirrus_blt_fgcol;
@@ -214,7 +231,9 @@ glue(glue(glue(cirrus_colorexpand_, ROP_NAME), _),DEPTH)
                 bits = cirrus_src(s, srcaddr++);
             }
             col = colors[!!(bits & bitmask)];
-            PUTPIXEL(s, addr, col);
+            if (x >= bgclip || (bits & bitmask)) {
+                PUTPIXEL(s, addr, col);
+            }
             addr += (DEPTH / 8);
             bitmask >>= 1;
         }
@@ -259,6 +278,12 @@ glue(glue(glue(cirrus_colorexpand_pattern_transp_, ROP_NAME), _),DEPTH)
     int srcskipleft = s->vga.gr[0x2f] & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
 #endif
+
+    if (s->device_id == CIRRUS_ID_CLGD5446 &&
+        (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
+        dstskipleft = 0;
+        srcskipleft = 0;
+    }
 
     if (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) {
         bits_xor = 0xff;
@@ -307,6 +332,15 @@ glue(glue(glue(cirrus_colorexpand_pattern_, ROP_NAME), _),DEPTH)
     unsigned int col;
     int srcskipleft = s->vga.gr[0x2f] & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
+    int bgclip = 0;
+
+    /* Packed 24-bit color expansion requires transparency (TRM 5.9). */
+    if (DEPTH != 24 && s->device_id == CIRRUS_ID_CLGD5446 &&
+        (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
+        bgclip = dstskipleft;
+        srcskipleft = 0;
+        dstskipleft = 0;
+    }
 
     colors[0] = s->cirrus_blt_bgcol;
     colors[1] = s->cirrus_blt_fgcol;
@@ -318,7 +352,9 @@ glue(glue(glue(cirrus_colorexpand_pattern_, ROP_NAME), _),DEPTH)
         addr = dstaddr + dstskipleft;
         for (x = dstskipleft; x < bltwidth; x += (DEPTH / 8)) {
             col = colors[(bits >> bitpos) & 1];
-            PUTPIXEL(s, addr, col);
+            if (x >= bgclip || ((bits >> bitpos) & 1)) {
+                PUTPIXEL(s, addr, col);
+            }
             addr += (DEPTH / 8);
             bitpos = (bitpos - 1) & 7;
         }

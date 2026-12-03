@@ -939,6 +939,66 @@ static void test_gd5446b_pattern_row(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_gd5446b_bgclip(gconstpointer opaque)
+{
+    unsigned mode = GPOINTER_TO_UINT(opaque);
+    bool transparent = mode & 8;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t src = 0x118;
+    const uint32_t dst = 0x300;
+    const uint8_t bitmap = 0xa5;
+    QTestState *qts = qtest_init("-M pc -device gd5446b-pci,addr=4,romfile=");
+
+    cirrus_pci_command(qts, config, 0);
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 0x06, 0x12);
+    vga_seq_write(qts, 0x07, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    qtest_writeb(qts, lfb + src, bitmap);
+
+    vga_gfx_write(qts, 0x00, 0x19);
+    vga_gfx_write(qts, 0x01, 0xe3);
+    vga_gfx_write(qts, 0x20, 7);
+    vga_gfx_write(qts, 0x22, 0);
+    vga_gfx_write(qts, 0x24, 8);
+    vga_gfx_write(qts, 0x28, dst & 0xff);
+    vga_gfx_write(qts, 0x29, dst >> 8);
+    vga_gfx_write(qts, 0x2c, src & 0xff);
+    vga_gfx_write(qts, 0x2d, src >> 8);
+    vga_gfx_write(qts, 0x2f, 4);
+    vga_gfx_write(qts, 0x30, 0x80 | mode);
+    vga_gfx_write(qts, 0x32, 0x0d);
+
+    /* Compare ordinary clipping and GR33[3] background-only clipping. */
+    for (unsigned bgclip = 0; bgclip < 2; bgclip++) {
+        for (unsigned x = 0; x <= 8; x++) {
+            qtest_writeb(qts, lfb + dst + x, 0x77);
+        }
+        vga_gfx_write(qts, 0x33, bgclip ? 8 : 0);
+        vga_gfx_write(qts, 0x31, 2);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+        for (unsigned x = 0; x < 8; x++) {
+            bool fg = bitmap & (0x80 >> x);
+            uint8_t expected = 0x77;
+
+            if (x >= 4 || (bgclip && fg)) {
+                if (fg) {
+                    expected = 0xe3;
+                } else if (!transparent) {
+                    expected = 0x19;
+                }
+            }
+            g_assert_cmphex(qtest_readb(qts, lfb + dst + x), ==, expected);
+        }
+        g_assert_cmphex(qtest_readb(qts, lfb + dst + 8), ==, 0x77);
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_blt_pause(gconstpointer opaque)
 {
     const bool alternate = GPOINTER_TO_INT(opaque);
@@ -1902,6 +1962,14 @@ int main(int argc, char **argv)
                                 "gd5446a-pci", test_cirrus_pci_identity);
         }
         if (qtest_has_device("gd5446b-pci")) {
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-linear",
+                                GUINT_TO_POINTER(0), test_gd5446b_bgclip);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-transparent",
+                                GUINT_TO_POINTER(8), test_gd5446b_bgclip);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-pattern",
+                                GUINT_TO_POINTER(0x40), test_gd5446b_bgclip);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-pattern-transparent",
+                                GUINT_TO_POINTER(0x48), test_gd5446b_bgclip);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-pattern-color",
                                 GINT_TO_POINTER(0), test_gd5446b_pattern_row);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-pattern-mono",

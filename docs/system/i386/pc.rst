@@ -1308,8 +1308,9 @@ Suggested comparison:
 Relevant implementation and tests:
 
 * ``hw/display/cirrus_vga.c``: chip identification, register decoding,
-  framebuffer access and BitBLT. Video-to-CPU BitBLT is currently
-  unimplemented; this is a candidate gap, not a confirmed driver call.
+  framebuffer access and BitBLT. The GD5446 manual (5.9) reserves
+  GR30[1] and specifies display memory as the destination; the generic
+  video-to-CPU stub is not a missing GD5446 hardware feature.
 * ``hw/display/cirrus_vga_rop.h`` and ``cirrus_vga_rop2.h``:
   raster operations, color expansion and pattern fills.
 * ``hw/display/cirrus_vga_overlay.h``: partial GD5446 video-window
