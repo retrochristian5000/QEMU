@@ -25,6 +25,7 @@ struct MC146818RtcState {
     MemoryRegion coalesced_io;
     uint8_t cmos_data[128];
     uint8_t cmos_index;
+    bool strict_periodic_flag;
     bool nmi_mask_output;
     qemu_irq nmi_mask_irq;
     uint8_t isairq;

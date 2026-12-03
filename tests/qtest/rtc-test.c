@@ -684,6 +684,59 @@ static void periodic_timer(void)
                     NANOSECONDS_PER_SECOND * 0.5);
 }
 
+static uint8_t rtc_read_reg(QTestState *s, uint8_t reg)
+{
+    qtest_outb(s, 0x70, reg);
+    return qtest_inb(s, 0x71);
+}
+
+static void rtc_write_reg(QTestState *s, uint8_t reg, uint8_t val)
+{
+    qtest_outb(s, 0x70, reg);
+    qtest_outb(s, 0x71, val);
+}
+
+static void test_periodic_flag(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc -nodefaults -rtc clock=vm "
+                               "-global mc146818rtc.strict-periodic-flag=%s",
+                               strict ? "on" : "off");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    rtc_write_reg(s, RTC_REG_B, REG_B_24H);
+    rtc_write_reg(s, RTC_REG_A, 0x2f); /* 2 Hz */
+    rtc_read_reg(s, RTC_REG_C);
+    qtest_clock_step(s, 500 * SCALE_MS + 1);
+    g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & (REG_C_PF | REG_C_IRQF),
+                    ==, strict ? REG_C_PF : 0);
+    g_assert(!qtest_get_irq(s, RTC_ISA_IRQ));
+    g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_PF, ==, 0);
+
+    /* More than one period elapses; PF must latch without asserting IRQ. */
+    qtest_clock_step(s, 1250 * SCALE_MS);
+    g_assert(!qtest_get_irq(s, RTC_ISA_IRQ));
+    rtc_write_reg(s, RTC_REG_B, REG_B_24H | REG_B_PIE);
+    if (strict) {
+        g_assert(qtest_get_irq(s, RTC_ISA_IRQ));
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & (REG_C_PF | REG_C_IRQF),
+                        ==, REG_C_PF | REG_C_IRQF);
+        g_assert(!qtest_get_irq(s, RTC_ISA_IRQ));
+    }
+
+    /* RESET clears the interrupt enables but not the selected rate. */
+    rtc_write_reg(s, RTC_REG_B, REG_B_24H | REG_B_UIE | REG_B_PIE);
+    qtest_system_reset(s);
+    if (strict) {
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_B) &
+                        (REG_B_PIE | REG_B_AIE | REG_B_UIE | REG_B_SQWE),
+                        ==, 0);
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_A) & 0x7f, ==, 0x2f);
+        g_assert(!qtest_get_irq(s, RTC_ISA_IRQ));
+    }
+    qtest_quit(s);
+}
+
 static void test_explicit_rtc(void)
 {
     QTestState *s = qtest_init("-machine microvm,rtc=off -nodefaults "
@@ -734,6 +787,10 @@ int main(int argc, char **argv)
     qtest_add_func("/rtc/update/uip-stuck", uip_stuck);
     qtest_add_func("/rtc/misc/fuzz-registers", fuzz_registers);
     qtest_add_func("/rtc/periodic/interrupt", periodic_timer);
+    qtest_add_data_func("/rtc/periodic/pf-without-pie", GINT_TO_POINTER(1),
+                        test_periodic_flag);
+    qtest_add_data_func("/rtc/periodic/pf-compat", GINT_TO_POINTER(0),
+                        test_periodic_flag);
     if (qtest_has_machine("microvm")) {
         qtest_add_func("/rtc/device/explicit", test_explicit_rtc);
     }

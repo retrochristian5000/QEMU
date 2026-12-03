@@ -142,6 +142,40 @@ static uint32_t rtc_periodic_clock_ticks(MC146818RtcState *s)
 }
 
 /*
+ * MC146818A register C: PF latches independently of PIE. When IRQ8 is
+ * disabled, keep the next tap deadline but do not schedule a host timer.
+ * Materialize PF before an access that can observe or change that state.
+ */
+static void rtc_poll_periodic_flag(MC146818RtcState *s, bool restart)
+{
+    uint32_t period;
+    int64_t now, clock;
+
+    if (!s->strict_periodic_flag ||
+        (s->cmos_data[RTC_REG_B] & REG_B_PIE)) {
+        return;
+    }
+
+    period = periodic_period_to_clock(s->cmos_data[RTC_REG_A] & 0xf);
+    if (!period) {
+        s->next_periodic_time = -1;
+        return;
+    }
+
+    now = qemu_clock_get_ns(rtc_clock);
+    if (!restart && s->next_periodic_time >= 0 &&
+        now < s->next_periodic_time) {
+        return;
+    }
+    if (!restart && s->next_periodic_time >= 0) {
+        s->cmos_data[RTC_REG_C] |= REG_C_PF;
+    }
+    clock = muldiv64(now, RTC_CLOCK_RATE, NANOSECONDS_PER_SECOND);
+    clock += period - clock % period;
+    s->next_periodic_time = periodic_clock_to_ns(clock) + 1;
+}
+
+/*
  * handle periodic timer. @old_period indicates the periodic timer update
  * is just due to period adjustment.
  */
@@ -157,6 +191,7 @@ static void periodic_timer_update(MC146818RtcState *s, int64_t current_time,
     if (!period) {
         s->irq_coalesced = 0;
         timer_del(s->periodic_timer);
+        rtc_poll_periodic_flag(s, true);
         return;
     }
 
@@ -464,6 +499,7 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
             }
             break;
         case RTC_REG_A:
+            rtc_poll_periodic_flag(s, false);
             update_periodic_timer = (s->cmos_data[RTC_REG_A] ^ data) & 0x0f;
             old_period = rtc_periodic_clock_ticks(s);
 
@@ -498,6 +534,7 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
             check_update_timer(s);
             break;
         case RTC_REG_B:
+            rtc_poll_periodic_flag(s, false);
             update_periodic_timer = (s->cmos_data[RTC_REG_B] ^ data)
                                        & REG_B_PIE;
             old_period = rtc_periodic_clock_ticks(s);
@@ -697,6 +734,7 @@ static uint64_t cmos_ioport_read(void *opaque, hwaddr addr,
             }
             break;
         case RTC_REG_C:
+            rtc_poll_periodic_flag(s, false);
             ret = s->cmos_data[s->cmos_index];
             qemu_irq_lower(s->irq);
             s->cmos_data[RTC_REG_C] = 0x00;
@@ -758,6 +796,7 @@ static int rtc_pre_save(void *opaque)
     MC146818RtcState *s = opaque;
 
     rtc_update_time(s);
+    rtc_poll_periodic_flag(s, false);
 
     return 0;
 }
@@ -934,6 +973,7 @@ static void rtc_realizefn(DeviceState *dev, Error **errp)
     }
 
     s->periodic_timer = timer_new_ns(rtc_clock, rtc_periodic_timer, s);
+    rtc_poll_periodic_flag(s, true);
     s->update_timer = timer_new_ns(rtc_clock, rtc_update_timer, s);
     check_update_timer(s);
 
@@ -992,6 +1032,8 @@ static const Property mc146818rtc_properties[] = {
     DEFINE_PROP_INT32("base_year", MC146818RtcState, base_year, 1980),
     DEFINE_PROP_UINT16("iobase", MC146818RtcState, io_base, RTC_ISA_BASE),
     DEFINE_PROP_UINT8("irq", MC146818RtcState, isairq, RTC_ISA_IRQ),
+    DEFINE_PROP_BOOL("strict-periodic-flag", MC146818RtcState,
+                     strict_periodic_flag, false),
     DEFINE_PROP_BOOL("nmi-mask-output", MC146818RtcState,
                      nmi_mask_output, false),
     DEFINE_PROP_LOSTTICKPOLICY("lost_tick_policy", MC146818RtcState,
@@ -1009,6 +1051,13 @@ static void rtc_reset_enter(Object *obj, ResetType type)
     }
 
     s->cmos_data[RTC_REG_B] &= ~(REG_B_PIE | REG_B_AIE | REG_B_SQWE);
+    if (s->strict_periodic_flag) {
+        /* MC146818A RESET clears UIE as well as PIE, AIE and SQWE. */
+        s->cmos_data[RTC_REG_B] &= ~REG_B_UIE;
+        timer_del(s->periodic_timer);
+        rtc_poll_periodic_flag(s, true);
+        s->period = 0;
+    }
     s->cmos_data[RTC_REG_C] &= ~(REG_C_UF | REG_C_IRQF | REG_C_PF | REG_C_AF);
     check_update_timer(s);
 
