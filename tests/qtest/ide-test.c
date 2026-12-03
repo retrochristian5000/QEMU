@@ -1862,6 +1862,92 @@ static void test_xm6202b_legacy_boot_reads(void)
     ide_test_quit(qts);
 }
 
+static void xm6202b_expect_sense(QTestState *qts, uint8_t key, uint8_t asc)
+{
+    const uint8_t sense[12] = { 0x03, 0, 0, 0, 18 };
+    uint8_t reply[18];
+
+    xm6202b_secondary_packet(qts, sense, 2048, reply, sizeof(reply), false);
+    g_assert_cmphex(reply[0], ==, 0x70);
+    g_assert_cmphex(reply[2], ==, key);
+    g_assert_cmphex(reply[7], ==, 10);
+    g_assert_cmphex(ldl_be_p(reply + 3), ==, 0);
+    g_assert_cmphex(reply[12], ==, asc);
+    g_assert_cmphex(reply[13], ==, 0);
+}
+
+static void test_xm6202b_sense_lifecycle(void)
+{
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    const uint8_t tur[12] = { 0 };
+    const uint8_t inquiry[12] = { 0x12, 0, 0, 0, 36 };
+    const uint8_t unsupported[12] = { 0xff };
+    const uint8_t sense_zero[12] = { 0x03 };
+    const uint8_t sense_full[12] = { 0x03, 0, 0, 0, 18 };
+    const uint8_t sense_short[12] = { 0x03, 0, 0, 0, 4 };
+    uint8_t reply[36];
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    g_assert_cmpint(fclose(fh), ==, 0);
+
+    qts = ide_test_start("-nodefaults -drive if=none,media=cdrom,id=sr0 "
+                         "-device toshiba-xm-6202b,id=sense-cd,"
+                         "drive=sr0,bus=ide.1,unit=0");
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    /* No medium: one sense report, then no residual key or ASC. */
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+    xm6202b_expect_sense(qts, 2, 0x3a);
+    xm6202b_expect_sense(qts, 0, 0);
+
+    /* A short allocation returns the requested prefix, consuming sense. */
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense_short, 4, reply, 4, false);
+    g_assert_cmphex(reply[0], ==, 0x70);
+    g_assert_cmphex(reply[2], ==, 2);
+    xm6202b_expect_sense(qts, 0, 0);
+
+    /* A later I/O command supersedes ordinary, unconsumed sense. */
+    xm6202b_secondary_packet(qts, unsupported, 0, NULL, 0, true);
+    xm6202b_secondary_packet(qts, inquiry, 2048, reply, 36, false);
+    xm6202b_expect_sense(qts, 0, 0);
+
+    /* No allocation needs no data phase or byte-count limit. */
+    xm6202b_secondary_packet(qts, unsupported, 0, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense_zero, 0, NULL, 0, false);
+    xm6202b_expect_sense(qts, 0, 0);
+
+    /* Invalid data-phase setup must not consume a pending sense report. */
+    xm6202b_secondary_packet(qts, unsupported, 0, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense_full, 0, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense_full, 1, NULL, 0, true);
+    xm6202b_expect_sense(qts, 5, 0x20);
+
+    qtest_qmp_assert_success(qts,
+        "{'execute':'blockdev-change-medium','arguments':"
+        "{'id':'sense-cd','filename':%s,'format':'raw'}}", tmp_path[0]);
+
+    /* Preserve the existing two-stage media-change notification. */
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+    xm6202b_expect_sense(qts, 2, 0x3a);
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+    /* INQUIRY is allowed during UA and must not discard it. */
+    xm6202b_secondary_packet(qts, inquiry, 2048, reply, 36, false);
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+    assert_bit_set(qtest_inb(qts, 0x171), 0x20);
+    xm6202b_expect_sense(qts, 6, 0x28);
+    xm6202b_expect_sense(qts, 0, 0);
+    xm6202b_secondary_packet(qts, tur, 0, NULL, 0, false);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_oti910_profile(void)
 {
     QTestState *qts;
@@ -2475,6 +2561,8 @@ int main(int argc, char **argv)
                        test_xm6202b_capabilities);
         qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",
                        test_xm6202b_legacy_boot_reads);
+        qtest_add_func("/ide/toshiba-xm-6202b/sense-lifecycle",
+                       test_xm6202b_sense_lifecycle);
         qtest_add_data_func("/ide/legacy-model/ide-cd", "ide-cd",
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/oti-910", "oti-910",

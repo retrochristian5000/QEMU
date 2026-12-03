@@ -1255,7 +1255,16 @@ The default Toshiba profile has a qtest covering secondary-master IRQ15,
 descriptor and catalog reads, 32 KiB PIO phases and recovery from an
 out-of-range READ(12). The fixture is synthetic, not a bootable Linux ISO.
 
+The ATAPI sense lifecycle also clears both sense key and additional sense
+code after retrieval, expires ordinary sense on subsequent I/O, preserves
+pending unit attention across INQUIRY and reports command completion with
+CoD and IO set. A separate Toshiba qtest covers empty media, insertion,
+repeated unit attention, zero allocation and invalid PIO byte counts.
+
 Historical implementation references:
+
+* SFF-8020i, CD-ROM Packet Commands, REQUEST SENSE and unit attention:
+  https://www.jmargolin.com/project/SFF8020i.pdf
 
 * https://qemu.googlesource.com/seabios/+/refs/heads/1.10-stable/src/cdrom.c
 * https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/ide/ide-cd.c

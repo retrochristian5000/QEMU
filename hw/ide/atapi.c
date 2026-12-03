@@ -515,8 +515,9 @@ static void ide_atapi_cmd_check_status(IDEState *s)
 {
     trace_ide_atapi_cmd_check_status(s);
     s->error = MC_ERR | (UNIT_ATTENTION << 4);
-    s->status = ERR_STAT;
-    s->nsector = 0;
+    s->status = READY_STAT | ERR_STAT;
+    s->nsector = (s->nsector & ~7) | ATAPI_INT_REASON_IO | ATAPI_INT_REASON_CD;
+    ide_transfer_stop(s);
     ide_bus_set_irq(s->bus);
 }
 /* ATAPI DMA support */
@@ -773,16 +774,28 @@ static void cmd_request_sense(IDEState *s, uint8_t *buf)
 {
     int max_len = buf[4];
 
+    if (max_len && !validate_bcl(s)) {
+        return;
+    }
+    if (!s->atapi_dma && max_len > 1 && atapi_byte_count_limit(s) == 1) {
+        atapi_abort_bcl(s);
+        return;
+    }
+
     memset(buf, 0, 18);
-    buf[0] = 0x70 | (1 << 7);
+    buf[0] = 0x70; /* Current fixed-format sense; no valid information field. */
     buf[2] = s->sense_key;
     buf[7] = 10;
     buf[12] = s->asc;
 
-    if (s->sense_key == UNIT_ATTENTION) {
-        s->sense_key = NO_SENSE;
-    }
+    /* The response buffer owns the reported condition from here on. */
+    s->sense_key = NO_SENSE;
+    s->asc = 0;
 
+    if (!max_len) {
+        ide_atapi_cmd_ok(s);
+        return;
+    }
     ide_atapi_cmd_reply(s, 18, max_len);
 }
 
@@ -1397,7 +1410,7 @@ static const struct AtapiCmd {
     int flags;
 } atapi_cmd_table[0x100] = {
     [ 0x00 ] = { cmd_test_unit_ready,               CHECK_READY | NONDATA },
-    [ 0x03 ] = { cmd_request_sense,                 ALLOW_UA },
+    [ 0x03 ] = { cmd_request_sense,                 ALLOW_UA | CONDDATA },
     [ 0x12 ] = { cmd_inquiry,                       ALLOW_UA },
     [ 0x1b ] = { cmd_start_stop_unit,               NONDATA }, /* [1] */
     [ 0x1e ] = { cmd_prevent_allow_medium_removal,  NONDATA },
@@ -1441,6 +1454,14 @@ void ide_atapi_cmd(IDEState *s)
         ide_atapi_cmd_check_status(s);
         return;
     }
+
+    /* Ordinary sense expires on the next I/O command, but pending unit
+     * attention survives commands permitted to run while it is pending. */
+    if (cmd->handler != cmd_request_sense && s->sense_key != UNIT_ATTENTION) {
+        s->sense_key = NO_SENSE;
+        s->asc = 0;
+    }
+
     /*
      * When a CD gets changed, we have to report an ejected state and
      * then a loaded state to guests so that they detect tray
