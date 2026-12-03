@@ -132,10 +132,11 @@ static const uint32_t pcm_gain[] = {
     42142461, 53054215, 66791300, 84085265, 105857077, 133266164,
 };
 
-static uint32_t ct1745_pcm_gain(const uint8_t regs[256], unsigned int channel)
+static uint32_t ct1745_source_gain(const uint8_t regs[256],
+                                   unsigned int source, unsigned int channel)
 {
     unsigned int level = (regs[0x30 + channel] >> 3) +
-                         (regs[0x32 + channel] >> 3) +
+                         (regs[source + channel] >> 3) +
                          3 * (regs[0x41 + channel] >> 6);
 
     return pcm_gain[level];
@@ -182,6 +183,23 @@ static int16_t pcm_output(int64_t sample, bool speaker_softclip)
     return sample < 0 ? -magnitude : magnitude;
 }
 
+/*
+ * Wave Blaster stereo return shares the FM/MIDI attenuator pair, not
+ * the DSP voice pair. Keep native-endian samples for the synth backend.
+ * The separate host voice cannot yet share the final analog sum.
+ */
+void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames)
+{
+    uint32_t left = ct1745_source_gain(regs, 0x34, 0);
+    uint32_t right = ct1745_source_gain(regs, 0x34, 1);
+
+    for (size_t i = 0; i < frames; i++) {
+        pcm[0] = pcm_output((int64_t)pcm[0] * left / (1 << 24), false);
+        pcm[1] = pcm_output((int64_t)pcm[1] * right / (1 << 24), false);
+        pcm += 2;
+    }
+}
+
 /* One-pole digital shelves, not a measured CT1745 analog response.
  * Filter states use Q8 samples; the coefficient is Q16. */
 static unsigned int tone_alpha(unsigned int rate, unsigned int omega)
@@ -222,7 +240,7 @@ static int64_t pcm_tone(const uint8_t regs[256], CT1745ToneState *tone,
     x += low * bass_delta / (1 << 24);
     if (!treble_delta && !bass_delta) {
         /* Retain bit-exact neutral PCM behavior, including rounding. */
-        return (int64_t)sample * ct1745_pcm_gain(regs, channel) /
+        return (int64_t)sample * ct1745_source_gain(regs, 0x32, channel) /
                (1 << 24);
     }
     return x * pcm_gain[62 + post] / (INT64_C(1) << 32);

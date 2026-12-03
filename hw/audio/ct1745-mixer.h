@@ -7,6 +7,9 @@
 void ct1745_reset(uint8_t regs[256]);
 bool ct1745_write(uint8_t regs[256], uint8_t reg, uint8_t value);
 
+/* Apply CT1745 MIDI/master/output gain to native-endian stereo frames. */
+void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames);
+
 typedef struct CT1745ToneState {
     int64_t treble_lp[2];
     int64_t bass_lp[2];

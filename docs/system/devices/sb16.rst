@@ -355,6 +355,55 @@ IRQ, DMA channel, PnP identity or EMU8000 registers are allocated.
 Disabling the gameport does not disable MIDI, as Creative's SB16 manual
 specifies.
 
+Physical header and signal directions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Creative's later Sound Blaster 16 Getting Started guide, appendix D,
+table D-15, documents the 26-pin Wave Blaster connector. Directions
+below are relative to the host sound card; the table is a connector
+family reference, not a continuity measurement of a CT1740 specimen.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Pins
+     - Signals
+     - Emulation
+   * - 4
+     - MIDI transmit
+     - Shared UART serial output
+   * - 8
+     - MIDI receive
+     - Not connected in the virtual header
+   * - 20, 24
+     - Right and left analog audio returns
+     - Optional SoundFont stereo source
+   * - 26
+     - Active-low reset
+     - Internal synth reset on machine reset only
+   * - 6, 10, 14
+     - VCC
+     - Not electrically modeled
+   * - 18, 22
+     - +12 V, -12 V
+     - Not electrically modeled
+   * - 1, 3, 5, 7, 9, 11
+     - Digital ground
+     - Not electrically modeled
+   * - 15, 17, 19, 21, 23, 25
+     - Analog ground
+     - Not electrically modeled
+   * - 2, 12, 13, 16
+     - No connection
+     - Unused
+
+No external reset signal is carried by the raw character endpoint.
+A specific daughterboard's pin 8 wiring and reset timing must be
+verified before enabling bidirectional or pin-level behavior.
+The header is not an ISA expansion bus and does not add guest ports.
+Reference: Creative Sound Blaster 16 Getting Started, table D-15:
+https://manualzz.com/doc/68303449/creative-structures-sound-blaster-16-getting-started
+
 For example, observe both outputs without sound synthesis::
 
     -audiodev none,id=snd -chardev ringbuf,id=external,size=4096 \\
@@ -392,9 +441,14 @@ QEMU owns the stereo audio voice and output backend; Fsynth does not
 open another audio driver. MIDI frames reach the synth once at the
 existing UART completion deadline, independent of backend retry.
 The synth uses 44.1 kHz stereo, 64 voices and one synthesis core, with
-bounded 512-frame PCM staging and retained short writes. The CT1745
-master and MIDI register values apply an approximate linear gain to
-newly rendered PCM. This is not calibrated analog attenuation.
+bounded 512-frame PCM staging and retained short writes. The stereo
+return uses the CT1745 MIDI volume registers 34h/35h, master 30h/31h
+and output gain 41h/42h with the same fixed-point logarithmic gain
+table as DSP PCM. Voice registers 32h/33h do not affect this source.
+Gain is applied once when rendering a new buffer, not again on retry.
+The separate host voice clips independently: common tone filtering,
+speaker soft clipping after summation and physical analog mixing
+remain unimplemented for the daughterboard return.
 Machine reset clears the synthesizer and partial stream, while the
 MPU UART reset command only resets the UART. Already queued backend
 audio may still drain. No new ISA I/O, IRQ, DMA or PnP identity is added.
@@ -402,8 +456,8 @@ The optional endpoint can coexist with the external raw MIDI outputs.
 
 This is generic SoundFont synthesis, not a CT1900, CT1910, DB50XG or
 SCB-55 hardware model. No instrument ROM is bundled. The exact analog
-mixer curve, effects, input routing and sample-accurate guest MIDI/audio
-synchronization remain future work. The generic SB16 is unchanged and
+mixer response beyond the shared gain table, effects, input routing and
+sample-accurate guest MIDI/audio synchronization remain future work. The generic SB16 is unchanged and
 the named board remains unmigratable. A missing library or invalid
 SoundFont fails explicitly instead of silently producing no sound.
 Set ``QTEST_WAVEBLASTER_SOUNDFONT`` to a local SF2 fixture for the optional

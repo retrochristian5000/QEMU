@@ -166,6 +166,40 @@ static void test_speaker_softclip(void)
     g_assert_cmpint(sample(out + 2), ==, 0);
 }
 
+static void test_midi_return(void)
+{
+    uint8_t regs[256] = { 0 };
+    int16_t pcm[] = { 16384, -16384, 0, 0 };
+
+    ct1745_reset(regs);
+    ct1745_midi_gain(regs, pcm, 2);
+    g_assert_cmpint(pcm[0], ==, 652);
+    g_assert_cmpint(pcm[1], ==, -652);
+    g_assert_cmpint(pcm[2], ==, 0);
+    g_assert_cmpint(pcm[3], ==, 0);
+
+    /* Voice gain changes must not affect the daughterboard return. */
+    ct1745_write(regs, 0x30, 0xf8);
+    ct1745_write(regs, 0x34, 0xf8);
+    ct1745_write(regs, 0x32, 0);
+    ct1745_write(regs, 0x33, 0xf8);
+    pcm[0] = 16384;
+    pcm[1] = -16384;
+    ct1745_midi_gain(regs, pcm, 1);
+    g_assert_cmpint(pcm[0], ==, 16384);
+    g_assert_cmpint(pcm[1], ==, -652);
+
+    ct1745_write(regs, 0x41, 0xc0);
+    ct1745_write(regs, 0x31, 0xf8);
+    ct1745_write(regs, 0x35, 0xf8);
+    ct1745_write(regs, 0x42, 0xc0);
+    pcm[0] = 32767;
+    pcm[1] = -32768;
+    ct1745_midi_gain(regs, pcm, 1);
+    g_assert_cmpint(pcm[0], ==, 32767);
+    g_assert_cmpint(pcm[1], ==, -32768);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -173,5 +207,6 @@ int main(int argc, char **argv)
     g_test_add_func("/ct1745/pcm/gain", test_gain);
     g_test_add_func("/ct1745/pcm/tone", test_tone);
     g_test_add_func("/ct1745/pcm/speaker-softclip", test_speaker_softclip);
+    g_test_add_func("/ct1745/midi/return", test_midi_return);
     return g_test_run();
 }

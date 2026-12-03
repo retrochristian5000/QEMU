@@ -10,6 +10,7 @@
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "waveblaster-synth.h"
+#include "ct1745-mixer.h"
 
 #ifdef CONFIG_FSYNTH
 #include <fluidsynth.h>
@@ -32,24 +33,6 @@ struct WaveBlasterSynth {
     bool render_error_logged;
 };
 
-/*
- * First-pass linear gain for the CT1745 master and MIDI volume controls.
- * This is not the physical logarithmic attenuation curve or analog mixer.
- */
-static void waveblaster_apply_volume(WaveBlasterSynth *s, size_t frames)
-{
-    unsigned int left = (s->mixer_regs[0x30] >> 3) *
-                        (s->mixer_regs[0x34] >> 3);
-    unsigned int right = (s->mixer_regs[0x31] >> 3) *
-                         (s->mixer_regs[0x35] >> 3);
-
-    for (size_t i = 0; i < frames; i++) {
-        s->pcm[2 * i] = (int32_t)s->pcm[2 * i] * (int)left / (31 * 31);
-        s->pcm[2 * i + 1] =
-            (int32_t)s->pcm[2 * i + 1] * (int)right / (31 * 31);
-    }
-}
-
 static void waveblaster_audio(void *opaque, int avail)
 {
     WaveBlasterSynth *s = opaque;
@@ -70,7 +53,7 @@ static void waveblaster_audio(void *opaque, int avail)
                     s->render_error_logged = true;
                 }
             }
-            waveblaster_apply_volume(s, frames);
+            ct1745_midi_gain(s->mixer_regs, s->pcm, frames);
             s->offset = 0;
             s->pending = frames * WAVE_FRAME_BYTES;
         }
