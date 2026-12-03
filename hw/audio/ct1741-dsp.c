@@ -13,12 +13,10 @@ int ct1741_unimplemented_arg_count(uint8_t cmd)
     switch (cmd) {
     case 0x16: /* Single-cycle 2-bit ADPCM */
     case 0x17: /* With reference byte */
-    case 0x24: /* Single-cycle 8-bit ADC */
         return 2;
     case 0x38: /* DSP MIDI output */
         return 1;
     case 0x1f: /* Auto-init 2-bit ADPCM */
-    case 0x2c: /* Auto-init 8-bit ADC */
     case 0x30: /* MIDI input */
     case 0x31:
     case 0x34: /* DSP UART MIDI modes */
@@ -28,6 +26,23 @@ int ct1741_unimplemented_arg_count(uint8_t cmd)
         return 0;
     default:
         return -1;
+    }
+}
+
+void ct1741_adc_encode(int16_t sample, bool wide, bool is_signed,
+                       uint8_t *dst)
+{
+    /* Bias first so 8-bit quantization uses the high byte for either sign. */
+    uint16_t value = (int32_t)sample + 32768;
+
+    if (is_signed) {
+        value ^= 0x8000;
+    }
+    if (wide) {
+        dst[0] = value & 0xff;
+        dst[1] = value >> 8;
+    } else {
+        dst[0] = value >> 8;
     }
 }
 

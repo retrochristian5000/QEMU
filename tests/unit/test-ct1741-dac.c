@@ -47,10 +47,33 @@ static void test_capacity(void)
     g_assert_cmpuint(dac.remainder, ==, 0);
 }
 
+static void test_adc_encode(void)
+{
+    uint8_t bytes[2];
+
+    for (int i = INT16_MIN; i <= INT16_MAX; i++) {
+        unsigned int u = i - INT16_MIN;
+        unsigned int s = u ^ 0x8000;
+
+        bytes[1] = 0x55;
+        ct1741_adc_encode(i, false, false, bytes);
+        g_assert_cmphex(bytes[0], ==, u >> 8);
+        g_assert_cmphex(bytes[1], ==, 0x55);
+        ct1741_adc_encode(i, false, true, bytes);
+        g_assert_cmphex(bytes[0], ==, s >> 8);
+        g_assert_cmphex(bytes[1], ==, 0x55);
+        ct1741_adc_encode(i, true, false, bytes);
+        g_assert_cmphex(bytes[0] | (bytes[1] << 8), ==, u);
+        ct1741_adc_encode(i, true, true, bytes);
+        g_assert_cmphex(bytes[0] | (bytes[1] << 8), ==, s);
+    }
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ct1741/dac/hold", test_hold);
     g_test_add_func("/ct1741/dac/capacity", test_capacity);
+    g_test_add_func("/ct1741/adc/encode", test_adc_encode);
     return g_test_run();
 }

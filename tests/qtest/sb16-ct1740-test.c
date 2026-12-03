@@ -323,7 +323,7 @@ static uint8_t ct1741_response(QTestState *s, uint8_t cmd)
 static void test_ct1741_commands(gconstpointer data)
 {
     const char *type = data;
-    static const uint8_t two_args[] = { 0x16, 0x17, 0x24, 0x74,
+    static const uint8_t two_args[] = { 0x16, 0x17, 0x74,
                                         0x75, 0x76, 0x77 };
     QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
                                "-device %s,audiodev=snd", type);
@@ -601,6 +601,108 @@ static void test_sb16_machine_reset(gconstpointer data)
         g_assert_cmphex(qtest_readb(s, 0x1000), ==, 0x11);
         g_assert_cmphex(qtest_inb(s, 0x08) & 0x20, ==, 0);
     }
+    qtest_quit(s);
+}
+
+static void test_ct1740_adc_dma(gconstpointer data)
+{
+    unsigned int flags = GPOINTER_TO_UINT(data);
+    bool wide = flags & 1, is_signed = flags & 2;
+    bool stereo = flags & 4, continuous = flags & 8;
+    bool legacy = flags & 16;
+    unsigned int address = wide ? 0x0800 : 0x1000;
+    unsigned int addr_port = wide ? 0xc4 : 0x02;
+    unsigned int count_port = wide ? 0xc6 : 0x03;
+    unsigned int clear_port = wide ? 0xd8 : 0x0c;
+    unsigned int status_port = wide ? 0xd0 : 0x08;
+    unsigned int mask_port = wide ? 0xd4 : 0x0a;
+    unsigned int mode_port = wide ? 0xd6 : 0x0b;
+    unsigned int bytes = wide ? 128 : 64;
+    uint8_t irq = wide ? 2 : 1;
+    uint8_t buffer[130], expected[130];
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                               "-audiodev none,id=snd -device sb16,audiodev=snd");
+
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_outb(s, mask_port, 5);
+    qtest_outb(s, clear_port, 0);
+    qtest_outb(s, addr_port, address & 0xff);
+    qtest_outb(s, addr_port, address >> 8);
+    qtest_outb(s, count_port, 63);
+    qtest_outb(s, count_port, 0);
+    qtest_outb(s, wide ? 0x8b : 0x83, 0);
+    /* Device-to-memory transfer; independently enable DMA auto-init. */
+    qtest_outb(s, mode_port, continuous ? 0x55 : 0x45);
+    if (!wide) {
+        qtest_outb(s, 0xd6, 0xc0);
+        qtest_outb(s, 0xd4, 0);
+    }
+    memset(buffer, 0x5a, sizeof(buffer));
+    memset(expected, 0x5a, sizeof(expected));
+    for (unsigned int i = 0; i < bytes; i++) {
+        expected[i + 1] = !is_signed && (!wide || (i & 1)) ? 0x80 : 0;
+    }
+    qtest_memwrite(s, 0xfff, buffer, bytes + 2);
+    qtest_inb(s, status_port);
+    qtest_outb(s, mask_port, 1);
+    qtest_outb(s, 0x22c, 0x42);
+    qtest_outb(s, 0x22c, 0x2b);
+    qtest_outb(s, 0x22c, 0x11);
+    if (legacy) {
+        if (continuous) {
+            qtest_outb(s, 0x22c, 0x48);
+            qtest_outb(s, 0x22c, 63);
+            qtest_outb(s, 0x22c, 0);
+            qtest_outb(s, 0x22c, 0x2c);
+        } else {
+            qtest_outb(s, 0x22c, 0x24);
+            qtest_outb(s, 0x22c, 63);
+            qtest_outb(s, 0x22c, 0);
+        }
+    } else {
+        qtest_outb(s, 0x22c, (wide ? 0xb8 : 0xc8) | (continuous ? 4 : 0));
+        qtest_outb(s, 0x22c, (is_signed ? 0x10 : 0) | (stereo ? 0x20 : 0));
+        qtest_outb(s, 0x22c, 63);
+        qtest_outb(s, 0x22c, 0);
+    }
+
+    /* Recording is paced, not an instantaneous buffer fill. */
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_memread(s, 0xfff, buffer, bytes + 2);
+    for (unsigned int i = 0; i < bytes + 2; i++) {
+        g_assert_cmphex(buffer[i], ==, 0x5a);
+    }
+    for (unsigned int block = 0; block < (continuous ? 2 : 1); block++) {
+        unsigned int elapsed;
+
+        for (elapsed = 0; elapsed < 100; elapsed++) {
+            qtest_clock_step(s, 1000000);
+            if (mixer_read(s, 0x220, 0x82) & irq) {
+                break;
+            }
+        }
+        g_assert_cmpuint(elapsed, <, 100);
+        g_assert_cmphex(qtest_inb(s, status_port) & 2, ==, 2);
+        qtest_memread(s, 0xfff, buffer, bytes + 2);
+        g_assert_cmpmem(buffer, bytes + 2, expected, bytes + 2);
+        qtest_inb(s, wide ? 0x22f : 0x22e);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & irq, ==, 0);
+    }
+    if (continuous) {
+        qtest_outb(s, 0x22c, wide ? 0xd5 : 0xd0);
+        g_assert_cmphex(qtest_inb(s, status_port) & 0x20, ==, 0);
+        qtest_clock_step(s, 20000000);
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & irq, ==, 0);
+        qtest_outb(s, 0x22c, wide ? 0xd6 : 0xd4);
+    }
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    qtest_clock_step(s, 20000000);
+    g_assert_cmphex(qtest_inb(s, status_port) & 0x20, ==, 0);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
     qtest_quit(s);
 }
 
@@ -1184,6 +1286,18 @@ int main(int argc, char **argv)
                             test_sb16_machine_reset);
         qtest_add_func("/ct1740/alias", test_ct1740_alias);
         qtest_add_func("/ct1740/direct-adc", test_ct1740_direct_adc);
+        qtest_add_data_func("/ct1740/adc/pcm8-unsigned", GUINT_TO_POINTER(0),
+                            test_ct1740_adc_dma);
+        qtest_add_data_func("/ct1740/adc/pcm16-signed-stereo", GUINT_TO_POINTER(7),
+                            test_ct1740_adc_dma);
+        qtest_add_data_func("/ct1740/adc/pcm8-signed-auto", GUINT_TO_POINTER(10),
+                            test_ct1740_adc_dma);
+        qtest_add_data_func("/ct1740/adc/pcm16-unsigned-auto", GUINT_TO_POINTER(13),
+                            test_ct1740_adc_dma);
+        qtest_add_data_func("/ct1740/adc/legacy-single", GUINT_TO_POINTER(16),
+                            test_ct1740_adc_dma);
+        qtest_add_data_func("/ct1740/adc/legacy-auto", GUINT_TO_POINTER(24),
+                            test_ct1740_adc_dma);
         qtest_add_func("/ct1740/speaker-softclip", test_ct1740_speaker_softclip);
         qtest_add_data_func("/ct1740/firmware/8052", "intel-8052",
                             test_ct1740_firmware);

@@ -6,6 +6,8 @@
 
 /* Returns -1 for commands not handled by this unsupported-command table. */
 int ct1741_unimplemented_arg_count(uint8_t cmd);
+void ct1741_adc_encode(int16_t sample, bool wide, bool is_signed,
+                       uint8_t *dst);
 unsigned int ct1741_pcm_block_bytes(uint16_t length, bool wide);
 
 /* Direct DAC samples are held in virtual time and resampled to this

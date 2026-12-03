@@ -86,6 +86,13 @@ struct SB16State {
     bool capture_line_in;
     SWVoiceIn *capture_voice;
     CT1745Inputs capture_inputs;
+    bool adc_dma;
+    QEMUTimer *adc_timer;
+    int64_t adc_last_ns;
+    uint64_t adc_fraction;
+    unsigned int adc_rate;
+    unsigned int adc_credit; /* Individual samples, not frames or bytes. */
+    unsigned int adc_channel;
     bool direct_active;
     IsaDma *isa_dma;
     IsaDma *isa_hdma;
@@ -206,6 +213,36 @@ static void speaker (SB16State *s, int on)
     /* DSP 4.xx speaker status is not an analog output mute. */
 }
 
+static void sb16_capture_open(SB16State *s);
+static void sb16_capture_stop(SB16State *s);
+
+/* Limit catch-up after masked DMA or a long virtual-time jump. */
+#define SB16_ADC_CREDIT_MAX 4096
+#define SB16_ADC_TICK_NS 1000000
+
+static void sb16_adc_tick(void *opaque)
+{
+    SB16State *s = opaque;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t elapsed, samples;
+    IsaDma *dma = s->use_hdma ? s->isa_hdma : s->isa_dma;
+    int channel = s->use_hdma ? s->hdma : s->dma;
+
+    if (!s->adc_dma || !s->dma_running) {
+        return;
+    }
+    elapsed = MIN(MAX(now - s->adc_last_ns, 0), 100000000);
+    s->adc_last_ns = now;
+    samples = elapsed * s->adc_rate * (1 + s->fmt_stereo) + s->adc_fraction;
+    s->adc_fraction = samples % NANOSECONDS_PER_SECOND;
+    s->adc_credit = MIN(s->adc_credit + samples / NANOSECONDS_PER_SECOND,
+                        SB16_ADC_CREDIT_MAX);
+    timer_mod(s->adc_timer, now + SB16_ADC_TICK_NS);
+    if (s->adc_credit) {
+        ISADMA_GET_CLASS(dma)->hold_DREQ(dma, channel);
+    }
+}
+
 static void control (SB16State *s, int hold)
 {
     int dma = s->use_hdma ? s->hdma : s->dma;
@@ -214,6 +251,21 @@ static void control (SB16State *s, int hold)
     s->dma_running = hold;
 
     ldebug("hold %d high %d dma %d", hold, s->use_hdma, dma);
+
+    if (s->adc_dma) {
+        s->adc_credit = 0;
+        s->adc_fraction = 0;
+        if (hold) {
+            sb16_capture_open(s);
+            s->adc_last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            timer_mod(s->adc_timer, s->adc_last_ns + SB16_ADC_TICK_NS);
+        } else {
+            timer_del(s->adc_timer);
+            k->release_DREQ(isa_dma, dma);
+            sb16_capture_stop(s);
+        }
+        return;
+    }
 
     if (hold) {
         if (s->legacy_board) {
@@ -377,7 +429,7 @@ static void sb16_capture_stop(SB16State *s)
     s->capture_inputs = (CT1745Inputs) { 0 };
 }
 
-static uint8_t sb16_direct_adc(SB16State *s)
+static void sb16_capture_open(SB16State *s)
 {
     const struct audsettings as = {
         .freq = 44100,
@@ -385,7 +437,6 @@ static uint8_t sb16_direct_adc(SB16State *s)
         .fmt = AUDIO_FORMAT_S16,
         .big_endian = HOST_BIG_ENDIAN,
     };
-    int16_t out[2];
 
     if (s->capture_line_in && !s->capture_voice) {
         s->capture_voice = audio_be_open_in(s->audio_be, NULL, "sb16-line-in",
@@ -396,6 +447,13 @@ static uint8_t sb16_direct_adc(SB16State *s)
             qemu_log_mask(LOG_GUEST_ERROR, "sb16: unable to open line input\n");
         }
     }
+}
+
+static uint8_t sb16_direct_adc(SB16State *s)
+{
+    int16_t out[2];
+
+    sb16_capture_open(s);
     ct1745_capture(s->mixer_regs, &s->capture_inputs, out);
     /* Direct ADC is unsigned 8-bit mono from the left input mixer. */
     return ((int32_t)out[0] + 32768) / 256;
@@ -450,9 +508,38 @@ static void ct1741_stop_previous_dma(SB16State *s)
         control(s, 0);
     }
     s->dma_paused = false;
+    s->adc_dma = false;
     if (s->legacy_board) {
         s->tone = (CT1745ToneState) { 0 };
     }
+}
+
+static void sb16_start_adc(SB16State *s, bool wide, bool stereo,
+                           bool is_signed, bool auto_init, unsigned int bytes)
+{
+    if (!bytes) {
+        return;
+    }
+    ct1741_stop_previous_dma(s);
+    s->adc_dma = true;
+    s->adc_channel = 0;
+    s->use_hdma = wide;
+    s->fmt_bits = wide ? 16 : 8;
+    s->fmt_stereo = stereo;
+    s->fmt_signed = is_signed;
+    s->dma_auto = auto_init;
+    s->block_size = bytes;
+    s->left_till_irq = bytes;
+    s->align = wide ? 1 : 0;
+    s->audio_free = 0;
+    if (s->time_const >= 0) {
+        int divisor = 256 - s->time_const;
+
+        s->freq = (1000000 + divisor / 2) / divisor;
+        s->time_const = -1;
+    }
+    s->adc_rate = restrict_sampling_rate(s->freq > 0 ? s->freq : 11025);
+    control(s, 1);
 }
 
 static void dma_cmd8 (SB16State *s, int mask, int dma_len)
@@ -834,7 +921,7 @@ static void command (SB16State *s, uint8_t cmd)
     }
 
     if (cmd > 0xaf && cmd < 0xd0) {
-        if (cmd & 8) {
+        if ((cmd & 8) && !s->legacy_board) {
             sb16_log_unimp(s, "command 0x%02x: ADC not implemented\n", cmd);
         }
 
@@ -898,6 +985,20 @@ static void command (SB16State *s, uint8_t cmd)
             dma_cmd8 (s, DMA8_AUTO, -1);
             break;
 
+        case 0x24:              /* Single-cycle legacy ADC */
+            if (s->legacy_board) {
+                s->needed_bytes = 2;
+                break;
+            }
+            goto warn;
+
+        case 0x2c:              /* Auto-init legacy ADC */
+            if (s->legacy_board && s->block_size > 0) {
+                sb16_start_adc(s, false, false, false, true, s->block_size);
+                break;
+            }
+            goto warn;
+
         case 0x20:              /* Direct ADC */
             if (s->legacy_board) {
                 dsp_out_data(s, sb16_direct_adc(s));
@@ -926,6 +1027,9 @@ static void command (SB16State *s, uint8_t cmd)
             s->freq = -1;
             s->time_const = -1;
             s->needed_bytes = 2;
+            if (s->legacy_board) {
+                break;
+            }
             goto warn;
 
         case 0x45:
@@ -1129,6 +1233,11 @@ static void complete (SB16State *s)
         if (s->legacy_board && ((s->cmd & 1) || (d0 & ~0x30))) {
             sb16_log_unimp(s, "invalid PCM command or mode 0x%02x/0x%02x\n",
                           s->cmd, d0);
+        } else if (s->legacy_board && (s->cmd & 8)) {
+            bool wide = s->cmd < 0xc0;
+
+            sb16_start_adc(s, wide, d0 & 0x20, d0 & 0x10, s->cmd & 4,
+                           ct1741_pcm_block_bytes(d1 + (d2 << 8), wide));
         } else if (s->cmd & 8) {
             warn_report("sb16: ADC params cmd = 0x%x d0 = %d, d1 = %d, d2 = %d",
                    s->cmd, d0, d1, d2);
@@ -1217,6 +1326,13 @@ static void complete (SB16State *s)
 
         case 0x14:
             dma_cmd8 (s, 0, dsp_get_lohi (s) + 1);
+            break;
+
+        case 0x24:
+            if (s->legacy_board) {
+                sb16_start_adc(s, false, false, false, false,
+                               dsp_get_lohi(s) + 1);
+            }
             break;
 
         case 0x40:
@@ -1406,6 +1522,7 @@ static void reset (SB16State *s)
     dsp_out_data (s, 0xaa);
     speaker (s, 0);
     control (s, 0);
+    s->adc_dma = false;
     legacy_reset (s);
     if (s->legacy_board) {
         s->dma_paused = false;
@@ -1844,6 +1961,56 @@ static int write_audio (SB16State *s, int nchan, int dma_pos,
     return net;
 }
 
+static int sb16_adc_dma_write(SB16State *s, int nchan, int pos, int len)
+{
+    IsaDma *dma = s->use_hdma ? s->isa_hdma : s->isa_dma;
+    IsaDmaClass *k = ISADMA_GET_CLASS(dma);
+    unsigned int width = s->use_hdma ? 2 : 1;
+    uint8_t buf[1024];
+    int16_t input[2];
+    unsigned int count, accepted;
+    int done;
+
+    count = MIN(s->adc_credit, sizeof(buf) / width);
+    count = MIN(count, (len - pos) / width);
+    count = MIN(count, s->left_till_irq / width);
+    if (!count) {
+        return pos;
+    }
+    ct1745_capture(s->mixer_regs, &s->capture_inputs, input);
+    for (unsigned int i = 0; i < count; i++) {
+        unsigned int ch = s->fmt_stereo ? (s->adc_channel + i) & 1 : 0;
+
+        ct1741_adc_encode(input[ch], width == 2, s->fmt_signed,
+                          buf + i * width);
+    }
+    done = k->write_memory(dma, nchan, buf, pos, count * width);
+    if (done <= 0) {
+        return pos;
+    }
+    accepted = MIN((unsigned int)done / width, count);
+    pos += accepted * width;
+    s->adc_credit -= accepted;
+    if (s->fmt_stereo) {
+        s->adc_channel = (s->adc_channel + accepted) & 1;
+    }
+    s->left_till_irq -= accepted * width;
+    if (!s->left_till_irq) {
+        s->left_till_irq = s->block_size;
+        s->mixer_regs[0x82] |= s->use_hdma ? 2 : 1;
+        qemu_irq_raise(s->pic);
+        if (!s->dma_auto) {
+            control(s, 0);
+            s->adc_dma = false;
+            return pos;
+        }
+    }
+    if (!s->adc_credit) {
+        k->release_DREQ(dma, nchan);
+    }
+    return pos;
+}
+
 static int SB_read_DMA (void *opaque, int nchan, int dma_pos, int dma_len)
 {
     SB16State *s = opaque;
@@ -1878,6 +2045,10 @@ static int SB_read_DMA (void *opaque, int nchan, int dma_pos, int dma_len)
 
     if (s->left_till_irq < 0) {
         s->left_till_irq = s->block_size;
+    }
+
+    if (s->adc_dma) {
+        return sb16_adc_dma_write(s, nchan, dma_pos, dma_len);
     }
 
     if (s->voice) {
@@ -1950,6 +2121,9 @@ static void SB_audio_callback (void *opaque, int free)
 {
     SB16State *s = opaque;
 
+    if (s->adc_dma) {
+        return;
+    }
     if (s->direct_active) {
         uint8_t rendered[4096];
         size_t credit = MAX(free, 0) / 4;
@@ -2227,6 +2401,14 @@ static void sb16_unrealize(DeviceState *dev)
 {
     SB16State *s = SB16(dev);
 
+    if (s->adc_dma) {
+        control(s, 0);
+        s->adc_dma = false;
+    }
+    if (s->adc_timer) {
+        timer_free(s->adc_timer);
+        s->adc_timer = NULL;
+    }
     sb16_capture_stop(s);
     ct1741_stop_direct(s);
     ct1741_cancel_dma_id(s);
@@ -2355,6 +2537,10 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         sb16_remove_mpu(s);
         sb16_remove_gameport(s);
         return;
+    }
+
+    if (s->legacy_board) {
+        s->adc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sb16_adc_tick, s);
     }
 
     isa_register_portio_list(isadev, &s->portio_list, s->port,

@@ -174,7 +174,7 @@ mono from the left input mixer, with no DMA request or completion IRQ.
 With no connected input, the result is 80h (silence). An optional
 ``capture-line-in=on`` property maps the configured host audio backend's
 stereo input to the virtual line connector. This is disabled by default;
-a guest direct ADC command opens capture lazily and DSP/machine reset
+a guest ADC command opens capture lazily and DSP/machine reset
 or unrealize closes it. The host input may be a microphone depending
 on backend configuration. The callback retains the most recent complete
 stereo frame at 44100 Hz; this is a sample-and-hold approximation,
@@ -183,7 +183,37 @@ silent at the device integration boundary. They are represented in
 the independently tested routing helper for future integration.
 The generic board is unchanged. Host capture with external DSP
 firmware is explicitly rejected until the mailbox supports ADC data.
-Legacy and SB16 DMA recording commands remain unsupported.
+Buffered ADC recording
+~~~~~~~~~~~~~~~~~~~~~~
+
+The named compatibility DSP accepts 24h (single-cycle unsigned mono
+8-bit), 2Ch (auto-init unsigned mono 8-bit, length from 48h), and the
+SB16 B8h/BAh/BCh/BEh and C8h/CAh/CCh/CEh recording commands. SB16
+mode bits select signedness and stereo; the count is individual
+samples minus one, with two bytes per 16-bit sample. FIFO selection
+does not model a separate hardware FIFO. DMA writes little-endian
+encoded samples to guest memory on the selected ISA channel, preserving
+stereo phase across partial transfers. The DSP completes blocks with
+the width-specific interrupt; the controller owns terminal count and
+auto-init reload. D0h/D4h and D5h/D6h pause/resume the matching width,
+and DAh/D9h exit auto-init at the next DSP block boundary.
+
+A 1 ms virtual timer accrues fractional sample credit at the configured
+rate, even with no host source (silence). At most 4096 individual samples
+are retained as credit, not as stored audio; elapsed catch-up is capped
+at 100 ms per tick. The optional host input still uses the latest 44.1 kHz
+stereo frame rather than a timestamped input FIFO, so this is paced
+sample-and-hold recording, not accurate host resampling. Pausing drops
+outstanding credit and closes input; resume begins a fresh timing
+interval. New playback or recording cancels the previous transfer;
+DSP/machine reset cancels capture. No simultaneous DMA playback and
+recording is implemented. External DSP firmware continues to lack ADC
+actions; the generic SB16 is unchanged. Unit tests exhaustively cover
+sample encoding and QTests exercise silent guest DMA, neighbor bytes,
+terminal count, IRQ acknowledgment, pause and reset.
+
+Reference: Creative Hardware Programming Guide, chapters 3 and 6,
+especially the DSP 4.xx single-cycle and auto-init DMA tables.
 
 Reference: Creative Hardware Programming Guide, figure 4-5 and
 pp. 4-16 through 4-17:
@@ -199,7 +229,7 @@ sample width or channel count. Both direct sample-rate and legacy time
 constant settings select the timer rate. An explicit 41h/42h rate
 supersedes a prior 40h time constant in both named-board DSP paths.
 The shared playback clock remains a modeling limitation; this change
-does not implement ADC or independent full-duplex sample clocks.
+does not implement independent full-duplex sample clocks.
 The completion sets the 8-bit
 DSP IRQ source at its virtual-time deadline, even for sub-millisecond
 pauses; DSP reset cancels the pending timer. This does not model mixing
@@ -224,14 +254,14 @@ the controller's own auto-init mode is enabled. DSP block IRQs remain
 independent of controller terminal count. The generic SB16 retains its
 historical wrapping behavior.
 
-Unsupported ADPCM (16h/17h/1Fh), ADC (24h/2Ch) and DSP MIDI commands
+Unsupported ADPCM (16h/17h/1Fh) and DSP MIDI commands
 (30h/31h/34h-38h) are recognized for command framing only. Parameter
 bytes are consumed without starting playback, recording or UART mode.
 Incomplete commands are discarded on reset; unsupported ADPCM and E2h
 parameters cannot contaminate the following command. MPU-401 UART is
 still a separate interface. In the native compatibility parser this
 change does not implement DSP MIDI,
-ADPCM decoding, ADC, DMA identification, independent capture timing,
+ADPCM decoding, independent capture clocks,
 direct DAC playback, or cycle-accurate DSP firmware behavior.
 The generic SB16 retains the prior command semantics and migration state.
 
@@ -698,7 +728,7 @@ https://github.com/bochs-emu/Bochs/blob/master/bochs/iodev/sound/sb16.cc
 The CT1740 QTest exercises these exchanges at the default and alternate
 I/O bases and with the optional provider ROM. This is a compatibility
 contract, not proof of full Windows 98 support. Use legacy ISA hardware
-installation rather than selecting an ISA PnP card. ADC capture, OPL3 and
+installation rather than selecting an ISA PnP card. Firmware ADC capture, OPL3 and
 ISA PnP enumeration remain outside the current implementation.
 
 Experimental CT1741 firmware execution
