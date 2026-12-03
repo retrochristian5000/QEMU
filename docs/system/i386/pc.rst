@@ -1657,3 +1657,36 @@ References:
 
 * https://www.elhvb.com/mobokive/Archive/Intel/VS440FX_28181203.pdf
 * https://www.bitsavers.org/components/intel/pci/290550-001_82371FB_82371SB_PCI_ISA_IDE_Xcelerator_199605.pdf
+
+
+Experimental Intel VS440FX motherboard
+---------------------------------------
+
+The new ``pc-vs440fx`` machine is a distinct board-specific development
+target, based on Intel Technical Product Specification 281812-003
+(October 1996), rather than a rename of every 440FX-based machine.
+It shares the current chipset and peripheral implementation with
+``pc-i440fx``, but defaults to one CPU, 64 MiB RAM, PIIX3, ACPI off
+and HPET off. RAM is limited to 8 through 256 MiB in 8 MiB increments;
+actual paired SIMM population and row geometry are not yet enforced.
+The temporary Pentium II CPU model is a P6-class surrogate, not an
+authentic Socket 8 Pentium Pro implementation.
+
+The original board has PIIX3 at PCI device 07h and expansion devices
+at 0Bh, 0Fh, 11h and 13h (Table 11). This initial profile still uses
+the shared QEMU placement at device 01h. Relocating it requires
+coordinated firmware, interrupt-routing and slot changes. National
+PC87308/87307 Super I/O, optional Crystal CS4236 audio, management
+extension ASIC, authentic ATX/APM shutdown and board firmware are
+unfinished. No retail board SMBIOS identity is fabricated. Existing
+default add-in VGA/network/storage choices are representative, not
+claimed to be soldered onto the Intel board.
+
+Use ``-M pc-vs440fx`` for a new experimental test guest; use
+``-M pc-i440fx`` for the established chipset machine. The ``pc``
+alias remains with the established machine pending board validation
+and a deliberate default selection. This preserves existing VM
+configurations while enabling other 440FX-based boards to be modeled
+independently.
+
+Reference: https://www.infania.net/misc/moboarchive/Intel/VS440FX_28181203.pdf

@@ -166,10 +166,33 @@ static void test_piix3_native_apm(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_vs440fx_defaults(void)
+{
+    QTestState *s = qtest_init("-M pc-vs440fx,usb=on -nodefaults");
+    QDict *reply = qtest_qmp_assert_success_ref(s,
+                         "{'execute':'query-memory-size-summary'}");
+    QDict *memory = qdict_get_qdict(reply, "return");
+
+    g_assert_cmpuint(qdict_get_int(memory, "base-memory"), ==, 64 * 1024 * 1024);
+    qobject_unref(reply);
+
+    /* Initial board profile retains the shared PC PCI placement.
+     * Do not claim that device 07h and expansion slot routing are done. */
+    g_assert_cmphex(chipset_id(s, 0), ==, 0x12378086);
+    g_assert_cmphex(chipset_id(s, 8), ==, 0x70008086);
+    g_assert_cmphex(chipset_id(s, 9), ==, 0x70108086);
+    g_assert_cmphex(chipset_id(s, 10), ==, 0x70208086);
+    g_assert_cmphex(chipset_id(s, 11), ==, UINT32_MAX);
+    qtest_outb(s, 0xb2, 0x5a);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0x5a);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/piix/config/pc-alias", test_pc_alias);
+    qtest_add_func("/piix/config/vs440fx-defaults", test_vs440fx_defaults);
     qtest_add_data_func("/piix/config/native-apm/on", GINT_TO_POINTER(1),
                         test_piix3_native_apm);
     qtest_add_data_func("/piix/config/native-apm/off", GINT_TO_POINTER(0),

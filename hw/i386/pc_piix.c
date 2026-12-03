@@ -759,6 +759,46 @@ static void pc_hardware_compat_machine_options(MachineClass *m)
 DEFINE_PC_MACHINE(hardware, "pc-hardware", pc_i440fx_init,
                   pc_hardware_compat_machine_options);
 
+/*
+ * Intel VS440FX, TPS 281812-003. Keep board policy separate from the
+ * reusable chipset profile. PCI slot routing, Super I/O, optional audio
+ * and the Socket 8 CPU model still need board-specific implementation.
+ */
+static void pc_vs440fx_init(MachineState *machine)
+{
+    PCMachineState *pcms = PC_MACHINE(machine);
+
+    if (machine->ram_size < 8 * MiB || machine->ram_size > 256 * MiB ||
+        machine->ram_size % (8 * MiB)) {
+        error_report("pc-vs440fx requires 8 MiB to 256 MiB of RAM "
+                     "in 8 MiB increments");
+        exit(EXIT_FAILURE);
+    }
+    if (strcmp(pcms->south_bridge, TYPE_PIIX3_DEVICE)) {
+        error_report("pc-vs440fx requires the PIIX3 southbridge");
+        exit(EXIT_FAILURE);
+    }
+
+    pc_i440fx_init(machine);
+}
+
+static void pc_vs440fx_machine_options(MachineClass *m)
+{
+    pc_i440fx_desktop_options(m);
+    m->desc = "Experimental Intel VS440FX motherboard (1996)";
+    m->default_ram_size = 64 * MiB;
+    m->max_cpus = 1;
+    m->has_hotpluggable_cpus = false;
+    /* Pentium II is a temporary P6-class surrogate, not Socket 8. */
+    m->default_cpu_type = X86_CPU_TYPE_NAME("pentium2");
+    m->default_machine_opts =
+        "firmware=bios-256k.bin,vmport=off,acpi=off,hpet-mode=off,"
+        "ide-hd-model=auto,ide-cd-model=toshiba-xm-6202b";
+}
+
+DEFINE_PC_MACHINE(vs440fx, "pc-vs440fx", pc_vs440fx_init,
+                  pc_vs440fx_machine_options);
+
 static void pc_laptop_machine_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
