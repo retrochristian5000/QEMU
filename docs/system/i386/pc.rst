@@ -1271,3 +1271,64 @@ that prefix the named CPU flags remain mandatory. Direct ``make -C roms``
 builds also prefer a complete ``i386-none-elf-`` suite on PATH, preserving
 the native or host cross-compiler fallback and explicit prefix overrides. CPU-specific binaries remain opt-in; this is not a new
 ISA backend or an automatic change to the guest CPU selection.
+
+
+Windows 9x Cirrus display-driver diagnostics
+-------------------------------------------
+
+The Microsoft Windows 95 installation media and later DirectX
+distributions contain separate ``CIRRUS.DRV`` and ``CIRRUSMM.DRV``
+display drivers. Microsoft KB Q140237 associates the latter with
+GD5429/5430/5434 and documents a 640x480, 256-color drawing issue for
+which the generic Cirrus driver was a workaround. Q188481 and Q234854
+also associate the MM driver with GD5436 and GD5446. Q190929 lists
+companion DLLs and the separate CIRRUSLG family. These records do not
+establish that all listed chips implement the same feature set or that
+all copies of the driver are interchangeable.
+
+For GD5446B testing, select ``-vga none -device gd5446b-pci`` and keep
+the CPU, RAM, VGA ROM, VRAM size and Windows/DirectX version constant.
+Record the active display driver and associated INF installation
+section, hardware ID and file versions, rather than assuming that a
+file present on the installation media is active. Compare the generic
+and model-specific driver only if Windows offers both for that card.
+Use an authorized disposable guest copy or snapshot for driver changes.
+
+Suggested comparison:
+
+* GDI: 640x480 at 256 colors, palette changes, text, clipping,
+  patterned brushes, overlapping copies, cursor and screen redraw.
+* DirectDraw: enumerate hardware capabilities, exercise primary and
+  offscreen surfaces, color keys, locks and blits.
+* Video: test overlays, YUV and RGB formats, scaling and buffer
+  selection only where the driver reports support.
+* Record failures with the active driver and exact mode; a failure
+  also present on physical hardware is not automatically a QEMU bug.
+
+Relevant implementation and tests:
+
+* ``hw/display/cirrus_vga.c``: chip identification, register decoding,
+  framebuffer access and BitBLT. Video-to-CPU BitBLT is currently
+  unimplemented; this is a candidate gap, not a confirmed driver call.
+* ``hw/display/cirrus_vga_rop.h`` and ``cirrus_vga_rop2.h``:
+  raster operations, color expansion and pattern fills.
+* ``hw/display/cirrus_vga_overlay.h``: partial GD5446 video-window
+  implementation. Horizontal scaling, key-enabled modes and several
+  pixel formats are not yet rendered by its decoder.
+* ``hw/display/cirrus_vga_vport.h``: video-port register behavior.
+* ``tests/qtest/display-vga-test.c`` and
+  ``tests/unit/test-cirrus-overlay.c``: existing device and overlay
+  regression coverage. Passing these does not certify Windows drivers.
+
+Do not change PCI or CRTC identity merely to force a particular driver.
+Verify register semantics against the appropriate chip manual before
+extending hardware support. No Microsoft driver binary is required by
+the emulator build or these tests.
+
+References (archived Microsoft KB articles):
+
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/140237
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/188481
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/234854
+* https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/143327
+* https://jeffpar.github.io/kbarchive/kb/190/Q190929/
