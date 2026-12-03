@@ -214,7 +214,7 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``12`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``13`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.
@@ -352,3 +352,23 @@ enabled. Full upstream builds from the pinned source remain possible
 outside this lean firmware bootstrap; no source files are removed.
 The marker schema change invalidates previously installed bootstrap
 toolchains so they are rebuilt using this component selection.
+
+
+Lean GCC firmware compiler
+--------------------------
+
+The PowerPC GNU bootstrap already selects C alone, disables LTO and NLS,
+and uses all-gcc and install-gcc rather than building every target library.
+It now explicitly disables target libstdc++ and rejects an installation
+containing a target g++ or c++ executable. Native C++ remains mandatory for
+building modern GCC itself; this is distinct from the target frontend.
+The pinned GCC fork accepts --no-gettext in its prerequisite helper and
+WHP_GCC_DOCS=no in its compiler Makefile. Fork mode uses both controls,
+retaining GMP, MPFR and MPC plus the host parser generators, and avoiding
+implicit GCC Info/man generation and installation. Explicit documentation
+targets and ordinary GCC builds retain their upstream behavior. The
+release and upstream Git comparison modes retain their existing
+MAKEINFO=true policy and do not require the fork-only controls.
+This is a compiler-only bootstrap: no target libc, C++ runtime or libgcc
+archive is built here. OpenBIOS supplies its own runtime as appropriate;
+other consumers requiring libgcc must qualify it separately.

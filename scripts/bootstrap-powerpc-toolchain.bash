@@ -420,6 +420,10 @@ toolchain_is_usable()
         [[ -x "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
     done
 
+    # This bootstrap installs a target C compiler, not C++.
+    [[ ! -e "$prefix_dir/bin/${TOOLCHAIN_TARGET}-g++" &&
+       ! -e "$prefix_dir/bin/${TOOLCHAIN_TARGET}-c++" ]] || return 1
+
     case "$("$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc" -dumpmachine)" in
         "$TOOLCHAIN_TARGET") return 0 ;;
         powerpc-unknown-elf)
@@ -431,7 +435,7 @@ toolchain_is_usable()
 
 marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=12
+BOOTSTRAP_SCHEMA=13
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -983,7 +987,12 @@ fi
 validate_source_triplets "$gcc_src" GCC
 
 bootstrap_stage="preparing GCC prerequisites"
-if [[ "$gcc_source_mode" != fork ]]; then
+gcc_prereq_args=(--no-isl)
+gcc_make_args=(MAKEINFO=true)
+if [[ "$gcc_source_mode" == fork ]]; then
+    gcc_prereq_args+=(--no-gettext)
+    gcc_make_args+=(WHP_GCC_DOCS=no)
+else
     sed -i.bak \
         "s|base_url='http://gcc.gnu.org/pub/gcc/infrastructure/'|base_url='https://gcc.gnu.org/pub/gcc/infrastructure/'|" \
         "$gcc_src/contrib/download_prerequisites"
@@ -995,7 +1004,7 @@ fi
 (
     cd "$gcc_src"
     if CONFIG_SHELL="$config_shell" SHELL="$config_shell" \
-        ./contrib/download_prerequisites --no-isl; then
+        ./contrib/download_prerequisites "${gcc_prereq_args[@]}"; then
         :
     else
         status=$?
@@ -1047,6 +1056,7 @@ mkdir -p "$gcc_build"
         --disable-libquadmath \
         --disable-libsanitizer \
         --disable-libssp \
+        --disable-libstdcxx \
         --disable-lto \
         --disable-multilib \
         --disable-nls \
@@ -1056,11 +1066,11 @@ mkdir -p "$gcc_build"
         --enable-languages=c
     env "${common_host_env[@]}" "${target_tool_env[@]}" \
         STAGE1_CFLAGS="$TOOLCHAIN_HOST_CFLAGS" \
-        "$MAKE_CMD" -j"$JOBS" MAKEINFO=true \
+        "$MAKE_CMD" -j"$JOBS" "${gcc_make_args[@]}" \
         "CC_FOR_BUILD=$toolchain_cc_for_build" \
         "CXX_FOR_BUILD=$toolchain_cxx_for_build" all-gcc
     env "${common_host_env[@]}" "${target_tool_env[@]}" \
-        "$MAKE_CMD" MAKEINFO=true \
+        "$MAKE_CMD" "${gcc_make_args[@]}" \
         "CC_FOR_BUILD=$toolchain_cc_for_build" \
         "CXX_FOR_BUILD=$toolchain_cxx_for_build" \
         DESTDIR="$stage_root" install-gcc

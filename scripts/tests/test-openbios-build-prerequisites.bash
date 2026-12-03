@@ -102,4 +102,28 @@ assert 'install-gas install-binutils install-ld' in stage
 assert stage.count('"${binutils_make_args[@]}"') == 2
 PY
 
+# Verify the separate GCC stage retains the native C++ build role but
+# requests only the target C compiler.
+python3 - "$ROOT/scripts/bootstrap-powerpc-toolchain.bash" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text()
+prereqs = source.split('bootstrap_stage="preparing GCC prerequisites"', 1)[1]
+prereqs = prereqs.split('target_tool_env=(', 1)[0]
+assert 'gcc_prereq_args=(--no-isl)' in prereqs
+assert 'gcc_prereq_args+=(--no-gettext)' in prereqs
+assert 'gcc_make_args+=(WHP_GCC_DOCS=no)' in prereqs
+stage = source.split('bootstrap_stage="configuring and building GCC"', 1)[1]
+stage = stage.split('bootstrap_stage="validating complete staged', 1)[0]
+for flag in ('--enable-languages=c', '--disable-libstdcxx',
+             '--disable-bootstrap', '--disable-lto', '--disable-nls',
+             '--disable-threads', '--without-headers'):
+    assert flag in stage, flag
+assert 'all-gcc' in stage and 'install-gcc' in stage
+assert 'all-target-libgcc' not in stage
+assert stage.count('"${gcc_make_args[@]}"') == 2
+assert 'CXX_FOR_BUILD=$toolchain_cxx_for_build' in stage
+PY
+
 printf 'OpenBIOS build prerequisites: verified\n'
