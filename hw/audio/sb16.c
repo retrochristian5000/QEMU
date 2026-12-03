@@ -455,12 +455,23 @@ static void sb16_capture_open(SB16State *s)
     }
 }
 
+/* Both direct ADC and DMA recording sample the same physical input bus. */
+static void sb16_capture_sample(SB16State *s, int16_t out[2])
+{
+    CT1745Inputs inputs = s->capture_inputs;
+
+    if (s->mpu) {
+        mpu401_uart_waveblaster_return(DEVICE(s->mpu), inputs.midi);
+    }
+    ct1745_capture(s->mixer_regs, &inputs, out);
+}
+
 static uint8_t sb16_direct_adc(SB16State *s)
 {
     int16_t out[2];
 
     sb16_capture_open(s);
-    ct1745_capture(s->mixer_regs, &s->capture_inputs, out);
+    sb16_capture_sample(s, out);
     /* Direct ADC is unsigned 8-bit mono from the left input mixer. */
     return ((int32_t)out[0] + 32768) / 256;
 }
@@ -2070,7 +2081,7 @@ static int sb16_adc_dma_write(SB16State *s, int nchan, int pos, int len)
     if (!count) {
         return pos;
     }
-    ct1745_capture(s->mixer_regs, &s->capture_inputs, input);
+    sb16_capture_sample(s, input);
     for (unsigned int i = 0; i < count; i++) {
         unsigned int ch = s->fmt_stereo ? (s->adc_channel + i) & 1 : 0;
 

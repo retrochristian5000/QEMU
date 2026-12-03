@@ -259,6 +259,45 @@ static void test_capture(void)
     g_assert_cmpint(out[1], ==, -32768);
 }
 
+static void test_midi_capture_isolation(void)
+{
+    uint8_t regs[256] = { 0 };
+    CT1745Inputs in = { .midi = { 8192, -4096 } };
+    int16_t out[2];
+
+    ct1745_reset(regs);
+    ct1745_write(regs, 0x34, 0xf8);
+    ct1745_write(regs, 0x35, 0xf8);
+    ct1745_write(regs, 0x3d, 0x40);
+    ct1745_write(regs, 0x3e, 0x20);
+    ct1745_capture(regs, &in, out);
+    g_assert_cmpint(out[0], ==, 8192);
+    g_assert_cmpint(out[1], ==, -4096);
+
+    /* Even minimum master/voice gain and maximum output gain
+     * must not change the independently routed analog return. */
+    ct1745_write(regs, 0x30, 0);
+    ct1745_write(regs, 0x31, 0);
+    ct1745_write(regs, 0x32, 0);
+    ct1745_write(regs, 0x33, 0);
+    ct1745_write(regs, 0x41, 0xc0);
+    ct1745_write(regs, 0x42, 0xc0);
+    ct1745_capture(regs, &in, out);
+    g_assert_cmpint(out[0], ==, 8192);
+    g_assert_cmpint(out[1], ==, -4096);
+
+    ct1745_write(regs, 0x3d, 0x20);
+    ct1745_write(regs, 0x3e, 0x40);
+    ct1745_capture(regs, &in, out);
+    g_assert_cmpint(out[0], ==, -4096);
+    g_assert_cmpint(out[1], ==, 8192);
+    ct1745_write(regs, 0x3d, 0);
+    ct1745_write(regs, 0x3e, 0);
+    ct1745_capture(regs, &in, out);
+    g_assert_cmpint(out[0], ==, 0);
+    g_assert_cmpint(out[1], ==, 0);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -268,5 +307,6 @@ int main(int argc, char **argv)
     g_test_add_func("/ct1745/pcm/speaker-softclip", test_speaker_softclip);
     g_test_add_func("/ct1745/midi/return", test_midi_return);
     g_test_add_func("/ct1745/capture/routing", test_capture);
+    g_test_add_func("/ct1745/capture/midi-isolation", test_midi_capture_isolation);
     return g_test_run();
 }

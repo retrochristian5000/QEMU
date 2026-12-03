@@ -279,9 +279,10 @@ a guest ADC command opens capture lazily and DSP/machine reset
 or unrealize closes it. The host input may be a microphone depending
 on backend configuration. The callback retains the most recent complete
 stereo frame at 44100 Hz; this is a sample-and-hold approximation,
-not a sample-accurate ADC clock. The other connector sources remain
-silent at the device integration boundary. They are represented in
-the independently tested routing helper for future integration.
+not a sample-accurate ADC clock. The optional Wave Blaster SoundFont
+source also feeds the MIDI input selector, independently of host line
+capture. Microphone, CD and real FM sources remain silent at the
+device integration boundary.
 The generic board is unchanged. Host capture with external DSP
 firmware is explicitly rejected until the mailbox supports ADC data.
 Buffered ADC recording
@@ -611,6 +612,15 @@ return uses the CT1745 MIDI volume registers 34h/35h, master 30h/31h
 and output gain 41h/42h with the same fixed-point logarithmic gain
 table as DSP PCM. Voice registers 32h/33h do not affect this source.
 Gain is applied once when rendering a new buffer, not again on retry.
+The same board return feeds the ADC through registers 3Dh/3Eh bits
+5/6, with MIDI source attenuation and ADC gain applied only once.
+The synth retains a bounded raw stereo buffer alongside the output
+buffer and publishes the most recent complete frame accepted by the
+backend, before output gain. Direct ADC and DMA share this tap.
+No attached synth yields silence. Machine reset clears the tap;
+DSP reset or closing host line capture does not reset the synth.
+This is sample-and-hold capture tied to host output consumption,
+not a synchronized ADC FIFO or a common analog summing bus.
 The separate host voice clips independently: common tone filtering,
 speaker soft clipping after summation and physical analog mixing
 remain unimplemented for the daughterboard return.
@@ -621,13 +631,14 @@ The optional endpoint can coexist with the external raw MIDI outputs.
 
 This is generic SoundFont synthesis, not a CT1900, CT1910, DB50XG or
 SCB-55 hardware model. No instrument ROM is bundled. The exact analog
-mixer response beyond the shared gain table, effects, input routing and
-sample-accurate guest MIDI/audio synchronization remain future work. The generic SB16 is unchanged and
+mixer response beyond the shared gain table, effects, remaining analog
+sources and sample-accurate guest MIDI/audio synchronization remain future work. The generic SB16 is unchanged and
 the named board remains unmigratable. A missing library or invalid
 SoundFont fails explicitly instead of silently producing no sound.
 Set ``QTEST_WAVEBLASTER_SOUNDFONT`` to a local SF2 fixture for the optional
-QTest startup, MIDI transmission and machine reset case; the error case
-runs without a fixture.
+QTest startup, MIDI transmission, ADC routing and machine reset cases
+on CT1740 and CT2230. The fixture must have an audible program 0 at
+note 60. The error case runs without a fixture.
 
 References: Creative Sound Blaster 16 User's Guide, pp. 2-3 to 2-4,
 Appendix A-8, Appendix C-3:

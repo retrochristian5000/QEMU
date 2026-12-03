@@ -448,6 +448,13 @@ bool mpu401_uart_attach_waveblaster(DeviceState *dev, AudioBackend *be,
     return s->synth != NULL;
 }
 
+void mpu401_uart_waveblaster_return(DeviceState *dev, int16_t frame[2])
+{
+    MPU401UARTState *s = MPU401_UART(dev);
+
+    waveblaster_synth_get_return(s->synth, frame);
+}
+
 static void mpu_unrealize(DeviceState *dev)
 {
     MPU401UARTState *s = MPU401_UART(dev);

@@ -18,6 +18,9 @@ bool mpu401_uart_attach_waveblaster(DeviceState *dev, AudioBackend *be,
                                    const char *soundfont,
                                    const uint8_t *mixer_regs, Error **errp);
 
+/* Read the daughterboard analog return before mixer gain. */
+void mpu401_uart_waveblaster_return(DeviceState *dev, int16_t frame[2]);
+
 /* Non-UART SB-MIDI uses the board's shared physical serial output. */
 bool mpu401_uart_dsp_busy(DeviceState *dev);
 bool mpu401_uart_dsp_write(DeviceState *dev, uint8_t value);

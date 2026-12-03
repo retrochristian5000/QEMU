@@ -14,5 +14,7 @@ WaveBlasterSynth *waveblaster_synth_new(AudioBackend *be, const char *soundfont,
 void waveblaster_synth_free(WaveBlasterSynth *s);
 void waveblaster_synth_reset(WaveBlasterSynth *s);
 void waveblaster_synth_write(WaveBlasterSynth *s, uint8_t byte);
+/* Most recent accepted stereo frame, before mixer gain; absent is silence. */
+void waveblaster_synth_get_return(WaveBlasterSynth *s, int16_t frame[2]);
 
 #endif

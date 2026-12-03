@@ -138,9 +138,23 @@ static void test_sb16_soundfont_error(void)
 }
 
 #ifdef CONFIG_FSYNTH
-static void test_sb16_soundfont(void)
+static void wave_mixer_write(QTestState *s, uint8_t reg, uint8_t value)
 {
+    qtest_outb(s, 0x224, reg);
+    qtest_outb(s, 0x225, value);
+}
+
+static uint8_t wave_adc_read(QTestState *s)
+{
+    qtest_outb(s, 0x22c, 0x20);
+    return qtest_inb(s, 0x22a);
+}
+
+static void test_sb16_soundfont(gconstpointer opaque)
+{
+    const char *board = opaque;
     const char *font = g_getenv("QTEST_WAVEBLASTER_SOUNDFONT");
+    bool audible = false;
     static const uint8_t notes[] = { 0x90, 60, 100, 0x80, 60, 0 };
     QTestState *s;
 
@@ -152,18 +166,44 @@ static void test_sb16_soundfont(void)
     g_auto(GStrv) parts = g_strsplit(font, ",", -1);
     g_autofree char *escaped = g_strjoinv(",,", parts);
     g_autofree char *device = g_strdup_printf(
-        "sb16,id=card,audiodev=snd,waveblaster-soundfont=%s", escaped);
+        "%s,id=card,audiodev=snd,waveblaster-soundfont=%s", board, escaped);
     g_autofree char *arg = g_shell_quote(device);
 
     s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd -device %s", arg);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
     enter_uart(s, 0x330);
+    wave_mixer_write(s, 0x34, 0xf8);
+    wave_mixer_write(s, 0x35, 0xf8);
+    wave_mixer_write(s, 0x30, 0);
+    wave_mixer_write(s, 0x31, 0);
+    wave_mixer_write(s, 0x3f, 0xc0);
+    wave_mixer_write(s, 0x3d, 0);
     for (size_t i = 0; i < ARRAY_SIZE(notes); i++) {
         qtest_outb(s, 0x330, notes[i]);
         qtest_clock_step(s, MIDI_FRAME_NS);
         g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+        if (i == 2) {
+            /* Fixture must contain an audible program 0, MIDI note 60. */
+            for (unsigned int tick = 0; tick < 250; tick++) {
+                qtest_clock_step(s, 1000000);
+                wave_mixer_write(s, 0x3d, 0);
+                g_assert_cmphex(wave_adc_read(s), ==, 0x80);
+                wave_mixer_write(s, 0x3d, 0x60);
+                audible |= wave_adc_read(s) != 0x80;
+                if (audible) {
+                    break;
+                }
+            }
+            g_assert_true(audible);
+        }
     }
     qtest_system_reset(s);
     g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    wave_mixer_write(s, 0x3d, 0x60);
+    g_assert_cmphex(wave_adc_read(s), ==, 0x80);
     qtest_quit(s);
 }
 #endif
@@ -718,7 +758,12 @@ int main(int argc, char **argv)
             qtest_add_func("/mpu401/sb16/soundfont-error",
                            test_sb16_soundfont_error);
 #ifdef CONFIG_FSYNTH
-            qtest_add_func("/mpu401/sb16/soundfont", test_sb16_soundfont);
+            qtest_add_data_func("/mpu401/sb16/soundfont", "sb16",
+                                test_sb16_soundfont);
+            if (qtest_has_device("sb16-ct2230")) {
+                qtest_add_data_func("/mpu401/ct2230/soundfont",
+                                    "sb16-ct2230", test_sb16_soundfont);
+            }
 #endif
             qtest_add_data_func("/mpu401/sb16/waveblaster", "sb16-ct1740",
                                 test_sb16_waveblaster);

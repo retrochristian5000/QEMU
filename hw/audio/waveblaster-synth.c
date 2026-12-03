@@ -27,6 +27,8 @@ struct WaveBlasterSynth {
     fluid_midi_stream_t *stream;
     const uint8_t *mixer_regs;
     int16_t pcm[WAVE_FRAMES * 2];
+    int16_t raw[WAVE_FRAMES * 2];
+    int16_t return_frame[2];
     size_t offset;
     size_t pending;
     bool input_error_logged;
@@ -53,6 +55,8 @@ static void waveblaster_audio(void *opaque, int avail)
                     s->render_error_logged = true;
                 }
             }
+            /* The ADC tap precedes MIDI/master/output attenuation. */
+            memcpy(s->raw, s->pcm, frames * WAVE_FRAME_BYTES);
             ct1745_midi_gain(s->mixer_regs, s->pcm, frames);
             s->offset = 0;
             s->pending = frames * WAVE_FRAME_BYTES;
@@ -69,6 +73,10 @@ static void waveblaster_audio(void *opaque, int avail)
             break;
         }
         assert(written <= bytes && written % WAVE_FRAME_BYTES == 0);
+        /* Publish only a complete frame actually accepted by the backend. */
+        memcpy(s->return_frame,
+               (uint8_t *)s->raw + s->offset + written - WAVE_FRAME_BYTES,
+               WAVE_FRAME_BYTES);
         s->pending -= written;
         s->offset += written;
         avail -= (int)written;
@@ -153,6 +161,7 @@ void waveblaster_synth_reset(WaveBlasterSynth *s)
         fluid_synth_system_reset(s->synth);
         s->offset = 0;
         s->pending = 0;
+        memset(s->return_frame, 0, sizeof(s->return_frame));
         s->input_error_logged = false;
         s->render_error_logged = false;
     }
@@ -165,6 +174,15 @@ void waveblaster_synth_write(WaveBlasterSynth *s, uint8_t byte)
         qemu_log_mask(LOG_GUEST_ERROR,
                       "Wave Blaster: Fsynth rejected a MIDI message\n");
         s->input_error_logged = true;
+    }
+}
+
+void waveblaster_synth_get_return(WaveBlasterSynth *s, int16_t frame[2])
+{
+    if (s) {
+        memcpy(frame, s->return_frame, sizeof(s->return_frame));
+    } else {
+        frame[0] = frame[1] = 0;
     }
 }
 
@@ -188,6 +206,11 @@ void waveblaster_synth_reset(WaveBlasterSynth *s)
 
 void waveblaster_synth_write(WaveBlasterSynth *s, uint8_t byte)
 {
+}
+
+void waveblaster_synth_get_return(WaveBlasterSynth *s, int16_t frame[2])
+{
+    frame[0] = frame[1] = 0;
 }
 
 #endif
