@@ -129,6 +129,54 @@ References:
 * https://www.vogons.org/viewtopic.php?t=49764
 * https://www.elhvb.com/mobokive/th99/i/C-D/53584.htm
 
+CT2230 component architecture (research target)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Sound Blaster 16 denotes a board family, not a single ASIC. Creative's
+Hardware Programming Guide, figure 1-5, separates the first-generation
+CT1746 ISA interface, CT1741 DSP, optional CT1748 CSP, 16-bit AD/DA,
+FM synthesizer and CT1745 mixer. Later boards change the composition
+without abandoning the SB16 programming interface.
+
+The CT2230 Multi-CD design is a useful second-generation target:
+
+* CT1747: ISA interface ASIC incorporating the Yamaha YMF262 OPL3
+  synthesizer; the OPL logo identifies the licensed FM implementation.
+* CT1741: DSP, with reported revisions 4.11 and 4.13.
+* CT1745A, CT1745-S or CT1745A-S: mixer, depending on board revision.
+* CT1703 family: audio conversion, with suffix dependent on specimen.
+* CT1748A: optional CSP/ASP signal processing; population varies.
+* Wave Blaster header, analog inputs and outputs, game/MIDI connector,
+  PC speaker input and Panasonic/Sony/Mitsumi CD interfaces; connector
+  population varies by revision.
+
+A reported CT1715A marking remains unresolved; do not assign it a
+function or equate it with CT1741 or CT1745A without a readable
+specimen photograph or documentation.
+
+The CT2230 uses software-selected IRQ and DMA resources with
+jumper-selected I/O and feature settings (Creative's Auto Init
+configuration, distinct from ISA PnP and DSP auto-init DMA transfers).
+The current named CT17xx implementation instead keeps resources fixed
+and does not implement OPL3, the CSP, or storage controllers.
+Consequently CT2230 is not registered as a new QOM device in this
+research pass. A future profile should reuse the CT1741 DSP and
+CT1745 mixer, but implement resource reassignment with conflict
+checking and rollback, CT1747 FM decode and audio routing, and
+board-specific connector population. Do not change the existing sb16
+alias or claim a fully implemented board by adding its model name.
+
+References:
+
+* https://pdos.csail.mit.edu/6.828/2018/readings/hardware/SoundBlaster.pdf
+  (Creative Hardware Programming Guide, figure 1-5).
+* https://www.dosdays.co.uk/topics/Manufacturers/creative/ct2230.php
+  (board revisions and configuration).
+* https://retronn.de/imports/hwgal/hw_ct2230.html
+  (documented CT1703-A, CT1747, CT1741, CT1748A and CT1745A specimen).
+* https://blog.purplepa.ws/the-legendary-sound-blaster/
+  (board revision and component observations).
+
 CT1745 mixer register behavior
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
