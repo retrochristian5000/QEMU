@@ -712,6 +712,7 @@ static GlobalProperty pc_desktop_defaults[] = {
     { TYPE_PIIX3_DEVICE, "strict-reset-control", "on" },
     { TYPE_PIIX3_DEVICE, "native-apm", "on" },
     { "piix3-ide", "strict-bmiba", "on" },
+    { "piix3-ide", "strict-timing-regs", "on" },
     /* GD5446 is a PCI-only part: its legacy ranges follow PCI_COMMAND. */
     { "gd5446-pci", "pci-legacy-decode", "on" },
 };

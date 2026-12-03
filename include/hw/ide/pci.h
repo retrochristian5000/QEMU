@@ -52,6 +52,7 @@ struct PCIIDEState {
     qemu_irq isa_irq[2];
     uint32_t secondary; /* used only for cmd646 */
     bool piix3_strict_bmiba;
+    bool piix3_strict_timing_regs;
     bool piix4_strict_timing_regs; /* PIIX4 configuration policy */
     MemoryRegion bmdma_bar;
     MemoryRegion cmd_bar[2];

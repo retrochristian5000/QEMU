@@ -1262,6 +1262,21 @@ and regular status acknowledges it. This removes redundant interrupt
 routing work without changing the PIO transfer width or advertised speed.
 The asynchronous read bounce buffer remains necessary for reset safety.
 
+The desktop PIIX3 IDE controller enables ``strict-timing-regs``: primary
+and secondary IDETIM (40h and 42h) and SIDETIM (44h) retain guest timing
+configuration with reserved bits masked and reset to zero. PIIX3 has no
+PIIX4 UDMA timing registers. These are PCI configuration semantics only:
+IDE decode, physical IORDY sampling, prefetch and cycle pacing are not
+modeled by this policy. Generic and versioned machines retain the
+previous default. The policy can be disabled with
+``-global piix3-ide.strict-timing-regs=off``.
+
+References: Intel 82371FB/82371SB, 290550-002, IDETIM and SIDETIM;
+Linux drivers/ata/ata_piix.c, PIO timing programming.
+
+* https://www.alldatasheet.com/html-pdf/66091/INTEL/82371SB/6676/51/82371SB.html
+* https://github.com/torvalds/linux/blob/master/drivers/ata/ata_piix.c
+
 The ATAPI sense lifecycle also clears both sense key and additional sense
 code after retrieval, expires ordinary sense on subsequent I/O, preserves
 pending unit attention across INQUIRY and reports command completion with

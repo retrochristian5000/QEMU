@@ -118,9 +118,9 @@ static void bmdma_setup_bar(PCIIDEState *d)
 }
 
 enum {
-    PIIX4_IDETIM_PRIMARY = 0x40,
-    PIIX4_IDETIM_SECONDARY = 0x42,
-    PIIX4_SIDETIM = 0x44,
+    PIIX_IDETIM_PRIMARY = 0x40,
+    PIIX_IDETIM_SECONDARY = 0x42,
+    PIIX_SIDETIM = 0x44,
     PIIX4_UDMACTL = 0x48,
     PIIX4_UDMATIM = 0x4a,
 };
@@ -229,8 +229,41 @@ static void pci_piix_ide_exitfn(PCIDevice *dev)
     }
 }
 
+/*
+ * Intel [1], IDETIM and SIDETIM. PIIX3 has separate slave timing
+ * banks but no UDMA timing registers. Model configuration readback
+ * and reset only; do not introduce artificial host I/O delays.
+ */
+static void piix3_ide_reset(DeviceState *dev)
+{
+    PCIIDEState *d = PCI_IDE(dev);
+    PCIDevice *pd = PCI_DEVICE(dev);
+
+    piix_ide_reset(dev);
+    if (d->piix3_strict_timing_regs) {
+        memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
+               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
+    }
+}
+
+static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
+{
+    PCIIDEState *d = PCI_IDE(dev);
+
+    if (d->piix3_strict_timing_regs) {
+        memset(dev->wmask + PIIX_IDETIM_PRIMARY, 0,
+               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
+        pci_set_word(dev->wmask + PIIX_IDETIM_PRIMARY, 0xf3ff);
+        pci_set_word(dev->wmask + PIIX_IDETIM_SECONDARY, 0xf3ff);
+        dev->wmask[PIIX_SIDETIM] = 0xff;
+    }
+    pci_piix_ide_realize(dev, errp);
+}
+
 static const Property piix3_ide_properties[] = {
     DEFINE_PROP_BOOL("strict-bmiba", PCIIDEState, piix3_strict_bmiba, false),
+    DEFINE_PROP_BOOL("strict-timing-regs", PCIIDEState,
+                     piix3_strict_timing_regs, false),
 };
 
 /* NOTE: for the PIIX3, the IRQs and IOports are hardcoded */
@@ -239,9 +272,9 @@ static void piix3_ide_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
 
-    device_class_set_legacy_reset(dc, piix_ide_reset);
+    device_class_set_legacy_reset(dc, piix3_ide_reset);
     dc->vmsd = &vmstate_ide_pci;
-    k->realize = pci_piix_ide_realize;
+    k->realize = pci_piix3_ide_realize;
     k->exit = pci_piix_ide_exitfn;
     k->vendor_id = PCI_VENDOR_ID_INTEL;
     k->device_id = PCI_DEVICE_ID_INTEL_82371SB_1;
@@ -270,8 +303,8 @@ static void piix4_ide_reset(DeviceState *dev)
 
     piix_ide_reset(dev);
     if (d->piix4_strict_timing_regs) {
-        memset(pd->config + PIIX4_IDETIM_PRIMARY, 0,
-               PIIX4_UDMATIM + 2 - PIIX4_IDETIM_PRIMARY);
+        memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
+               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
     }
 }
 
@@ -282,11 +315,11 @@ static void pci_piix4_ide_realize(PCIDevice *dev, Error **errp)
     if (d->piix4_strict_timing_regs) {
         /* Intel [2]: IDETIM bits 11:10, UDMACTL bits 7:4,
          * and the high two bits of each UDMATIM nibble are reserved. */
-        memset(dev->wmask + PIIX4_IDETIM_PRIMARY, 0,
-               PIIX4_UDMATIM + 2 - PIIX4_IDETIM_PRIMARY);
-        pci_set_word(dev->wmask + PIIX4_IDETIM_PRIMARY, 0xf3ff);
-        pci_set_word(dev->wmask + PIIX4_IDETIM_SECONDARY, 0xf3ff);
-        dev->wmask[PIIX4_SIDETIM] = 0xff;
+        memset(dev->wmask + PIIX_IDETIM_PRIMARY, 0,
+               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
+        pci_set_word(dev->wmask + PIIX_IDETIM_PRIMARY, 0xf3ff);
+        pci_set_word(dev->wmask + PIIX_IDETIM_SECONDARY, 0xf3ff);
+        dev->wmask[PIIX_SIDETIM] = 0xff;
         dev->wmask[PIIX4_UDMACTL] = 0x0f;
         pci_set_word(dev->wmask + PIIX4_UDMATIM, 0x3333);
     }
