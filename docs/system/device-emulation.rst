@@ -240,6 +240,7 @@ Emulated Devices
    devices/net.rst
    devices/nvme.rst
    devices/pcmcia-pc-card.rst
+   devices/rendition-verite.rst
    devices/scsi/index.rst
    devices/usb-u2f.rst
    devices/usb.rst
