@@ -259,7 +259,30 @@ static void rtc_periodic_timer(void *opaque)
 {
     MC146818RtcState *s = opaque;
 
-    periodic_timer_update(s, s->next_periodic_time, s->period, false);
+    if (s->strict_periodic_flag && s->period &&
+        s->lost_tick_policy == LOST_TICK_POLICY_DISCARD &&
+        (s->cmos_data[RTC_REG_B] & REG_B_PIE)) {
+        int64_t now = qemu_clock_get_ns(rtc_clock);
+
+        /*
+         * PF is a latch, not an interrupt counter (MC146818A reg C).
+         * Under discard policy, do not replay overdue ticks individually.
+         * Keep the oscillator phase and leave slew reinjection unchanged.
+         */
+        if (now >= s->next_periodic_time) {
+            int64_t next = rtc_discard_next_periodic(s->next_periodic_time,
+                                                     now, s->period);
+
+            trace_mc146818_rtc_periodic_deadline(s->next_periodic_time,
+                                                now, next);
+            s->next_periodic_time = next;
+            timer_mod(s->periodic_timer, next);
+        } else {
+            periodic_timer_update(s, s->next_periodic_time, s->period, false);
+        }
+    } else {
+        periodic_timer_update(s, s->next_periodic_time, s->period, false);
+    }
     s->cmos_data[RTC_REG_C] |= REG_C_PF;
     if (s->cmos_data[RTC_REG_B] & REG_B_PIE) {
         s->cmos_data[RTC_REG_C] |= REG_C_IRQF;

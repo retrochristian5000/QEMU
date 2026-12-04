@@ -737,6 +737,51 @@ static void test_periodic_flag(gconstpointer opaque)
     qtest_quit(s);
 }
 
+/* Check late-callback arithmetic independently of qtest's timer stepping. */
+static void test_periodic_discard_deadline(void)
+{
+    const uint32_t period = 4; /* 8192 Hz */
+    const int64_t first = 7;
+    const int64_t due = periodic_clock_to_ns(first) + 1;
+
+    g_assert_cmpint(rtc_discard_next_periodic(due, due, period), ==,
+                    periodic_clock_to_ns(first + period) + 1);
+    /* A long host stall must not change the original oscillator phase. */
+    for (int64_t missed = 1; missed <= 8192; missed *= 2) {
+        int64_t edge = first + missed * period;
+        int64_t now = periodic_clock_to_ns(edge) + 1;
+        int64_t next = periodic_clock_to_ns(edge + period) + 1;
+
+        g_assert_cmpint(rtc_discard_next_periodic(due, now, period), ==, next);
+        g_assert_cmpint(rtc_discard_next_periodic(due, next - 2, period), ==,
+                        next);
+    }
+}
+
+static void test_periodic_discard_latch(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -rtc clock=vm "
+                              "-global mc146818rtc.lost_tick_policy=discard");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    rtc_write_reg(s, RTC_REG_B, REG_B_24H);
+    rtc_write_reg(s, RTC_REG_A, 0x26); /* 1024 Hz */
+    rtc_read_reg(s, RTC_REG_C);
+    rtc_write_reg(s, RTC_REG_B, REG_B_24H | REG_B_PIE);
+    qtest_clock_step(s, 20 * SCALE_MS);
+    g_assert_true(qtest_get_irq(s, RTC_ISA_IRQ));
+    g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & (REG_C_PF | REG_C_IRQF),
+                    ==, REG_C_PF | REG_C_IRQF);
+    g_assert_false(qtest_get_irq(s, RTC_ISA_IRQ));
+    g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_PF, ==, 0);
+    qtest_clock_step(s, 2 * SCALE_MS);
+    g_assert_true(qtest_get_irq(s, RTC_ISA_IRQ));
+    g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & (REG_C_PF | REG_C_IRQF),
+                    ==, REG_C_PF | REG_C_IRQF);
+    g_assert_false(qtest_get_irq(s, RTC_ISA_IRQ));
+    qtest_quit(s);
+}
+
 static void test_shutdown_code(gconstpointer opaque)
 {
     bool strict = GPOINTER_TO_INT(opaque);
@@ -839,6 +884,8 @@ int main(int argc, char **argv)
     qtest_add_func("/rtc/update/uip-stuck", uip_stuck);
     qtest_add_func("/rtc/misc/fuzz-registers", fuzz_registers);
     qtest_add_func("/rtc/periodic/interrupt", periodic_timer);
+    qtest_add_func("/rtc/periodic/discard-deadline", test_periodic_discard_deadline);
+    qtest_add_func("/rtc/periodic/discard-latch", test_periodic_discard_latch);
     qtest_add_data_func("/rtc/shutdown-code/strict", GINT_TO_POINTER(1),
                         test_shutdown_code);
     qtest_add_data_func("/rtc/shutdown-code/compat", GINT_TO_POINTER(0),

@@ -86,4 +86,17 @@ static inline int64_t periodic_clock_to_ns(int64_t clocks)
     return muldiv64(clocks, NANOSECONDS_PER_SECOND, RTC_CLOCK_RATE);
 }
 
+/* Advance a due deadline in oscillator ticks, not rounded ns intervals. */
+static inline int64_t rtc_discard_next_periodic(int64_t deadline, int64_t now,
+                                                uint32_t period)
+{
+    int64_t first = muldiv64(deadline, RTC_CLOCK_RATE,
+                             NANOSECONDS_PER_SECOND);
+    int64_t current = muldiv64(now, RTC_CLOCK_RATE,
+                               NANOSECONDS_PER_SECOND);
+    int64_t elapsed = current - first;
+
+    return periodic_clock_to_ns(first + (elapsed / period + 1) * period) + 1;
+}
+
 #endif
