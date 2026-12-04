@@ -1139,20 +1139,60 @@ static void test_i440fx_uart_profile(gconstpointer opaque)
 /* Read each response as the guest consumes it, allowing the character
  * backend to deliver the next byte. No real network or phone line.
  */
-static void modem_command(QTestState *qts, const char *command,
-                          const char *expected)
+static void modem_command_at(QTestState *qts, uint16_t base,
+                             const char *command, const char *expected)
 {
     GString *response = g_string_new(NULL);
 
     for (const char *p = command; *p; p++) {
-        qtest_outb(qts, 0x2f8, *p);
-        while (qtest_inb(qts, 0x2fd) & 1) {
+        qtest_outb(qts, base, *p);
+        while (qtest_inb(qts, base + 5) & 1) {
             g_assert_cmpuint(response->len, <, 256);
-            g_string_append_c(response, qtest_inb(qts, 0x2f8));
+            g_string_append_c(response, qtest_inb(qts, base));
         }
     }
     g_assert_nonnull(strstr(response->str, expected));
     g_string_free(response, true);
+}
+
+static void modem_command(QTestState *qts, const char *command,
+                          const char *expected)
+{
+    modem_command_at(qts, 0x2f8, command, expected);
+}
+
+static void test_i440fx_dataport_3740_ports(gconstpointer opaque)
+{
+    static const uint16_t bases[] = { 0x3f8, 0x2f8, 0x3e8, 0x2e8 };
+    unsigned index = GPOINTER_TO_UINT(opaque);
+    unsigned other = index ^ 1;
+    uint16_t base = bases[index];
+    uint16_t other_base = bases[other];
+    QTestState *qts = qtest_initf(
+        "-M pc -nodefaults -serial none "
+        "-chardev modem,id=m,model=att-paradyne-3740,host=127.0.0.1,port=54321 "
+        "-device ns16550a,index=%u,chardev=m "
+        "-chardev null,id=other -device ns16550a,index=%u,chardev=other",
+        index, other);
+
+    /* The line endpoint is fixed; only the computer's UART moves. */
+    qtest_outb(qts, base + 7, 0x55);
+    qtest_outb(qts, other_base + 7, 0xaa);
+    g_assert_cmphex(qtest_inb(qts, base + 7), ==, 0x55);
+    g_assert_cmphex(qtest_inb(qts, other_base + 7), ==, 0xaa);
+
+    qtest_outb(qts, base + 3, 3);
+    qtest_outb(qts, other_base + 3, 3);
+    qtest_outb(qts, other_base + 4, 3);
+    g_assert_cmphex(qtest_inb(qts, base + 6) & 0x10, ==, 0);
+    qtest_outb(qts, base + 4, 3);
+    g_assert_cmphex(qtest_inb(qts, base + 6) & 0x10, ==, 0x10);
+
+    /* No ATD is sent: the test never opens a TCP connection. */
+    modem_command_at(qts, base, "ATE0\r", "OK");
+    modem_command_at(qts, base, "ATI0\r", "28800");
+    g_assert_cmphex(qtest_inb(qts, other_base + 5) & 1, ==, 0);
+    qtest_quit(qts);
 }
 
 static void test_i440fx_isa_modem(gconstpointer opaque)
@@ -3075,6 +3115,13 @@ int main(int argc, char **argv)
     }
     if (qtest_has_device("att-paradyne-3740") &&
         qtest_has_device("ns16550a")) {
+        for (unsigned n = 0; n < 4; n++) {
+            g_autofree char *path =
+                g_strdup_printf("i440fx/isa/modem/3740-com%u", n + 1);
+
+            qtest_add_data_func(path, GUINT_TO_POINTER(n),
+                                test_i440fx_dataport_3740_ports);
+        }
         qtest_add_data_func("i440fx/isa/modem/3740-legacy-name",
                             "att-paradyne-dataport-3740", test_i440fx_isa_modem);
         qtest_add_data_func("i440fx/isa/modem/3740-line-integrated",
