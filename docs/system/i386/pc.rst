@@ -1596,6 +1596,46 @@ image implicates scanout invalidation rather than stored colors.
 
 Reference: https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf
 
+Windows 98 Cirrus legacy identifier
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Microsoft's Hardware Design Guide for Windows 95, Appendix B,
+Table B.8, assigns PNP0905 to Cirrus Logic VGA and PNP0900 to
+VGA-compatible displays. A reported *PNP0905 identifier alone
+does not establish that an ISA card is present. Distinguish a
+driver matching ID from an independent device instance in
+HKLM\Enum\ROOT, HKLM\Enum\PCI or another enumerator branch.
+A persisted ROOT record can remain after hardware changes;
+it does not prove current firmware enumeration.
+
+The GD5446B's PCI identity is 1013:00B8 and its VGA-compatible
+I/O and A0000h-BFFFFh aperture belong to the same card.
+Do not disable those ranges to hide a presumed second adapter.
+The current PIIX ACPI generator has no PNP0905/PNP0900 VGA
+device declaration. The pinned SeaBIOS fixed PnP nodes describe
+PCI/ISA buses, PIC, DMA, PIT and RTC only; its built-in VGA ROM
+header has a zero PnP expansion-header pointer. A custom option
+ROM or different installed firmware still needs verification.
+
+The fw_cfg/pci-vga/no-legacy-hid QTest checks that the GD5446B
+configuration's serialized DSDT contains neither ID in EisaId
+integer or NUL-terminated string form. It complements the
+existing PCI single-identity and firmware VGA identity tests;
+it is a byte-level guard, not a guest AML enumeration test.
+
+For the reported AOL color fault, inspect the Windows registry
+read-only: record the exact Enum instance path, HardwareID,
+CompatibleIDs, Driver and ConfigFlags if present, and follow
+Driver to HKLM\System\CurrentControlSet\Services\Class\Display
+to identify the selected INF section and driver files. Record
+whether Device Manager shows two display instances and their
+resource/status entries. Do not delete registry entries or
+switch ACPI mode without an authorized disposable guest copy.
+A duplicate active device is a hypothesis, not a confirmed cause.
+
+Reference: https://www.bitsavers.org/pdf/microsoft/windows_95/Hardware_Design_Guide_for_Windows_95_1994.pdf
+(Table B.8, printed page 296).
+
 Shared virtual display driver (VxD)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

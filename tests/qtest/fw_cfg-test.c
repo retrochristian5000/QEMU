@@ -440,6 +440,49 @@ static void test_acpi1_fadt(gconstpointer opaque)
     qtest_quit(s);
 }
 
+/* PCI VGA owns its legacy decoding; no independent ACPI VGA node. */
+static void test_pc_pci_vga_no_legacy_hid(void)
+{
+    QTestState *s = qtest_init("-M pc-i440fx,acpi=on -nodefaults "
+                              "-vga none -device gd5446b-pci");
+    QFWCFG *fw_cfg = pc_fw_cfg_init(s);
+    uint8_t first;
+    size_t len = qfw_cfg_get_file(fw_cfg, "etc/acpi/tables", &first, 1);
+    g_autofree uint8_t *tables = NULL;
+    size_t end;
+    static const uint8_t compressed[][5] = {
+        { 0x0c, 0x41, 0xd0, 0x09, 0x00 },
+        { 0x0c, 0x41, 0xd0, 0x09, 0x05 },
+    };
+    static const char *const strings[] = { "PNP0900", "PNP0905" };
+
+    g_assert_cmpuint(len, >=, 64 + 36);
+    g_assert_cmpuint(len, <=, 16 * MiB);
+    tables = g_malloc(len);
+    g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/acpi/tables",
+                                     tables, len), ==, len);
+    g_assert_cmpmem(tables + 64, 4, "DSDT", 4);
+    end = 64 + (size_t)ldl_le_p(tables + 68);
+    g_assert_cmpuint(end, >=, 64 + 36);
+    g_assert_cmpuint(end, <=, len);
+
+    /* Check both AML EisaId integer and literal string encodings.
+     * This is a conservative byte-level guard, not an AML parser. */
+    for (size_t i = 64 + 36; i < end; i++) {
+        for (size_t k = 0; k < ARRAY_SIZE(compressed); k++) {
+            if (end - i >= sizeof(compressed[k])) {
+                g_assert_cmpint(memcmp(tables + i, compressed[k],
+                                       sizeof(compressed[k])), !=, 0);
+            }
+            if (end - i >= 8) {
+                g_assert_cmpint(memcmp(tables + i, strings[k], 8), !=, 0);
+            }
+        }
+    }
+    pc_fw_cfg_uninit(fw_cfg);
+    qtest_quit(s);
+}
+
 static void test_piix_pic_resources(gconstpointer opaque)
 {
     unsigned int flags = GPOINTER_TO_UINT(opaque);
@@ -1076,6 +1119,11 @@ int main(int argc, char **argv)
                             test_piix_dma_pit_resources);
         qtest_add_data_func("fw_cfg/piix-pic/absent", GINT_TO_POINTER(0),
                             test_piix_pic_resources);
+    }
+    if (qtest_has_machine("pc-i440fx") && qtest_has_device("PIIX4_PM") &&
+        qtest_has_device("gd5446b-pci")) {
+        qtest_add_func("fw_cfg/pci-vga/no-legacy-hid",
+                       test_pc_pci_vga_no_legacy_hid);
     }
     qtest_add_func("fw_cfg/read_boundaries", test_fw_cfg_read_boundaries);
     if (qtest_has_machine("pc")) {
