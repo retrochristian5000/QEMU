@@ -107,13 +107,14 @@ static void worldport_attr_write(PCMCIACardState *card, uint32_t address,
     }
 }
 
-static uint16_t worldport_common_read(PCMCIACardState *card, uint32_t address)
+static uint16_t worldport_common_read(PCMCIACardState *card, uint32_t address,
+                                      unsigned size)
 {
     return 0xffff;
 }
 
 static void worldport_common_write(PCMCIACardState *card, uint32_t address,
-                                   uint16_t value)
+                                   uint16_t value, unsigned size)
 {
 }
 

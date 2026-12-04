@@ -330,6 +330,16 @@ static void test_i82092aa_worldport(void)
         }
     }
 
+    /* Common memory is not the attribute CIS and is absent on this card. */
+    exca_write(dev, bar, I82092AA_EXCA_MEM0 + 5, 0x3f);
+    g_assert_cmphex(qtest_readb(qts, WORLDPORT_ATTR_BASE), ==, 0xff);
+    g_assert_cmphex(qtest_readw(qts, WORLDPORT_ATTR_BASE), ==, 0xffff);
+    qtest_writeb(qts, WORLDPORT_ATTR_BASE, 0);
+    qtest_writew(qts, WORLDPORT_ATTR_BASE, 0);
+    g_assert_cmphex(qtest_readw(qts, WORLDPORT_ATTR_BASE), ==, 0xffff);
+    exca_write(dev, bar, I82092AA_EXCA_MEM0 + 5, 0x7f);
+    g_assert_cmphex(qtest_readb(qts, WORLDPORT_ATTR_BASE), ==, CISTPL_VERS_1);
+
     /* Enable WorldPort configuration index 1 through its COR. */
     qtest_writeb(qts, WORLDPORT_ATTR_BASE + WORLDPORT_CONFIG_BASE, 0x01);
     g_assert_cmphex(qtest_readb(qts,

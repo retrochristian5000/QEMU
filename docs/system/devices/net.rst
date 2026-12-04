@@ -154,7 +154,9 @@ access is split into two byte transactions; in a 16-bit window
 it remains one word transaction. This enables a future Ethernet
 wrapper to distinguish byte-wide registers from packet data ports.
 It does not itself add an Ethernet PC Card or emulate a CardBus
-bridge, and the common-memory callbacks remain unchanged.
+bridge. Common-memory callbacks also preserve the requested byte
+or word width; attribute memory remains byte-addressed. This does
+not yet model every ExCA memory-window width or timing selection.
 
 References:
 
@@ -165,6 +167,45 @@ References:
   <https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/net/pcmcia/pcnet_cs.c>`_.
 * `Linux historical Xircom CardBus driver
   <https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/net/pcmcia/xircom_tulip_cb.c>`_.
+
+Noteworthy NWCOMB01 Ethernet/modem research
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Toshiba's T2400CS/CT accessory catalog lists NWCOMB01/T as a
+14,400 bps XJack Ethernet/modem PC Card. The archived Megahertz
+driver package lists the hardware identifier
+``PCMCIA\\NOTEWORTHY-ETHERNET/MODEM_COMBO-798C`` and separate
+network and modem interfaces. The same package supports the
+Megahertz EM1144 and XJEM1144 family and contains MFMHZ.INF,
+NETMHZ.INF, MDMMHZ.INF and MHZC92.VXD.
+
+The Linux smc91c92_cs driver identifies related Megahertz
+EM1144T and XJEM1144/CCEM1144 products. This makes the SMC
+LAN91C9x family a strong Ethernet-controller candidate, not a
+verified NWCOMB01 chip marking. The exact controller revision,
+modem DSP, UART implementation and retail CIS are unknown.
+The existing LAN91C111 model is a later controller with a
+different revision register and 8 KiB packet-buffer model;
+do not merely rename it as a LAN91C92 or LAN91C94.
+
+A future combination card needs a single physical PC Card
+with separate network and serial functions, card-specific
+configuration registers, I/O decode and interrupt arbitration.
+CISTPL_LONGLINK_MFC (06h) is the standard multifunction CIS
+link tuple; its presence in the original NWCOMB01 CIS has not
+been verified. Keep the card's actual CIS and configuration
+layout distinct from any reconstructed test profile.
+
+References:
+
+* `Toshiba T2400CS/CT accessory catalog
+  <https://conventionalmemories.com/Toshiba/TECHaccess/tech2hpp.htm>`_.
+* `Archived Megahertz driver inventory
+  <https://www.driverguide.com/driver/detail.php?driverid=95495>`_.
+* `Linux smc91c92_cs driver
+  <https://sources.debian.org/src/linux/3.16.7-ckt9-2/drivers/net/ethernet/smsc/smc91c92_cs.c>`_.
+* `PCMCIA Programmer's Guide, CIS definitions
+  <https://pcmcia-cs.sourceforge.net/ftp/doc/PCMCIA-PROG-4.html>`_.
 
 PCI and PCI Express attachment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

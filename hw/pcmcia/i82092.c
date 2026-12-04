@@ -148,9 +148,11 @@ static uint64_t i82092aa_card_io_read(void *opaque, hwaddr addr,
         if (ioctl & I365_IOCTL_16BIT(window->map)) {
             return pcmcia_bus_io_read(bus, card_addr, 2);
         }
-        /* In 8-bit mode, a host word access is two byte transactions. */
-        return pcmcia_bus_io_read(bus, card_addr, 1) |
-               (pcmcia_bus_io_read(bus, card_addr + 1, 1) << 8);
+        /* Sequence the two byte cycles, including register side effects. */
+        uint16_t low = pcmcia_bus_io_read(bus, card_addr, 1);
+        uint16_t high = pcmcia_bus_io_read(bus, card_addr + 1, 1);
+
+        return low | (high << 8);
     }
     return pcmcia_bus_io_read(bus, card_addr, 1);
 }
@@ -208,10 +210,7 @@ static uint64_t i82092aa_card_mem_read(void *opaque, hwaddr addr,
         return value;
     }
 
-    if (size == 2) {
-        return pcmcia_bus_common_read(bus, card_addr);
-    }
-    return pcmcia_bus_common_read(bus, card_addr) & 0xff;
+    return pcmcia_bus_common_read(bus, card_addr, size);
 }
 
 static void i82092aa_card_mem_write(void *opaque, hwaddr addr,
@@ -230,11 +229,7 @@ static void i82092aa_card_mem_write(void *opaque, hwaddr addr,
         return;
     }
 
-    if (size == 2) {
-        pcmcia_bus_common_write(bus, card_addr, value);
-    } else {
-        pcmcia_bus_common_write(bus, card_addr, value & 0xff);
-    }
+    pcmcia_bus_common_write(bus, card_addr, value, size);
 }
 
 static const MemoryRegionOps i82092aa_card_mem_ops = {
