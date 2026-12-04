@@ -167,6 +167,48 @@ References:
 * `Linux 2.6.27 cirrusfb memory detection
   <https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/v2.6.27/drivers/video/cirrusfb.c>`_.
 
+Genoa WindowsVGA 24
+===================
+
+The archived Genoa 8500/8500VL Windows VGA 24 driver readme
+identifies both CL-GD5426 and CL-GD5428. Surviving 8500VL boards
+include examples of both controllers. The WindowsVGA 24 Turbo
+label in the Microsoft DirectX driver inventory is therefore
+not sufficient to select a single silicon revision or bus.
+The similarly named Windows VGA 24+ uses a different, S3-based
+controller.
+
+The named ``gd5426`` and ``gd5428`` ISA chip profiles accept
+``vgamem_mb=1`` or ``vgamem_mb=2`` (the existing default).
+SR0F reset memory-size reporting follows the allocated memory
+using the existing Cirrus register encodings. The shared bank
+decoder also uses the installed allocation: an out-of-range
+bank retains the existing open-bus behavior rather than exposing
+the larger allocation. The generic ISA profile still requires
+2 MiB. Use matching VRAM sizes for migration.
+
+For example::
+
+    -vga none -device gd5426,vgamem_mb=1
+
+This is a chip-level configuration, not a registered Genoa board.
+It does not establish the exact Turbo ROM revision, the VLB
+linear-aperture straps, the DRAM chip organization or all
+differences in the GD5428 accelerator. The 512 KiB silicon
+configuration and VLB wrappers for these chips remain unimplemented.
+
+References:
+
+* `Genoa Windows VGA 24 8500/8500VL driver installation readme
+  <https://driverzone.com/drivers/genoa/video/win31/85vl_v20.htm>`_.
+* `DOS Days, Genoa Systems board history
+  <https://www.dosdays.co.uk/topics/Manufacturers/genoa.php>`_.
+* `CL-GD542X Technical Reference Manual, January 1994
+  <https://bitsavers.trailing-edge.com/components/cirrusLogic/graphics/CL-GD542X_Technical_Reference_Manual_Jan1994.pdf>`_,
+  table 2-1 and figure 3-1.
+* `Microsoft KB175894, Video Adapter Drivers Included with DirectX 5
+  <https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/175894>`_.
+
 Emulated Devices
 ~~~~~~~~~~~~~~~~
 

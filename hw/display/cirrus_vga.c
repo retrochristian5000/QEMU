@@ -3615,7 +3615,11 @@ static void cirrus_reset(void *opaque)
         s->vga.sr[0x15] = 0x04; /* memory size, 3=2MB, 4=4MB */
     } else {
         s->vga.sr[0x1F] = 0x22;         // MemClock
-        s->vga.sr[0x0F] = s->device_id == CIRRUS_ID_CLGD5422 ?
+        /* Report installed memory, rather than the chip's maximum. */
+        s->vga.sr[0x0F] = (s->device_id == CIRRUS_ID_CLGD5422 ||
+                          ((s->device_id == CIRRUS_ID_CLGD5426 ||
+                            s->device_id == CIRRUS_ID_CLGD5428) &&
+                           s->real_vram_size == MiB)) ?
                          CIRRUS_MEMSIZE_1M : CIRRUS_MEMSIZE_2M;
         s->vga.sr[0x17] = s->bustype;
         if (s->device_id == CIRRUS_ID_CLGD5430) {

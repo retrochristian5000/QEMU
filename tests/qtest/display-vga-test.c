@@ -128,6 +128,46 @@ static void test_isa_cirrus_gd5426_profile(void)
     test_isa_cirrus_profile_for("gd5426", 0x90);
 }
 
+static void test_isa_cirrus_installed_memory(gconstpointer opaque)
+{
+    const char *model = opaque;
+
+    for (unsigned mb = 1; mb <= 2; mb++) {
+        QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                    "-device %s,vgamem_mb=%u", model, mb);
+
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        vga_seq_write(qts, 0x06, 0x12);
+        g_assert_cmphex(vga_crtc_read(qts, 0x27), ==,
+                        !strcmp(model, "gd5426") ? 0x90 : 0x98);
+        g_assert_cmphex(vga_seq_read(qts, 0x0f) & 0x18, ==,
+                        mb == 1 ? 0x10 : 0x18);
+
+        /* Packed pixels, separate banks, 16 KiB bank granularity. */
+        vga_seq_write(qts, 0x07, 0x01);
+        vga_gfx_write(qts, 0x0b, 0x21);
+        vga_gfx_write(qts, 0x09, 0);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0x5a);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
+
+        /* Bank 0x40 starts at 1 MiB: outside the smaller allocation. */
+        vga_gfx_write(qts, 0x09, 0x40);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0xa5);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==,
+                        mb == 1 ? 0xff : 0xa5);
+        vga_gfx_write(qts, 0x09, 0);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
+
+        /* Exercise bank 1 independently of bank 0. */
+        vga_gfx_write(qts, 0x0a, 0x40);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + 0x8000, 0x69);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE + 0x8000),
+                        ==, mb == 1 ? 0xff : 0x69);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x5a);
+        qtest_quit(qts);
+    }
+}
+
 static void test_isa_cirrus_gd5422_profile(void)
 {
     QTestState *qts = qtest_init("-vga none -device gd5422");
@@ -2472,12 +2512,20 @@ int main(int argc, char **argv)
         (!strcmp(arch, "i386") || !strcmp(arch, "x86_64"))) {
         qtest_add_func("/display/isa/cirrus-gd5428-profile",
                        test_isa_cirrus_gd5428_profile);
+        if (qtest_has_machine("pc")) {
+            qtest_add_data_func("/display/isa/gd5428-installed-memory",
+                                "gd5428", test_isa_cirrus_installed_memory);
+        }
     }
 
     if (qtest_has_device("gd5426") &&
         (!strcmp(arch, "i386") || !strcmp(arch, "x86_64"))) {
         qtest_add_func("/display/isa/cirrus-gd5426-profile",
                        test_isa_cirrus_gd5426_profile);
+        if (qtest_has_machine("pc")) {
+            qtest_add_data_func("/display/isa/gd5426-installed-memory",
+                                "gd5426", test_isa_cirrus_installed_memory);
+        }
     }
 
     if (qtest_has_device("gd5422") &&

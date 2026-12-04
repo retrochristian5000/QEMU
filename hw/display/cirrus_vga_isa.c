@@ -56,14 +56,17 @@ struct ISACirrusGD5422State {
 
 static void isa_cirrus_vga_realize(DeviceState *dev, Error **errp,
                                    CirrusVGAState *cirrus, int device_id,
-                                   unsigned int vram_mb)
+                                   unsigned int min_vram_mb,
+                                   unsigned int max_vram_mb)
 {
     ISADevice *isadev = ISA_DEVICE(dev);
     VGACommonState *s = &cirrus->vga;
 
-    if (s->vram_size_mb != vram_mb) {
-        error_setg(errp, "Invalid Cirrus ISA VRAM size '%u', expected %u",
-                   s->vram_size_mb, vram_mb);
+    if (s->vram_size_mb != min_vram_mb &&
+        s->vram_size_mb != max_vram_mb) {
+        error_setg(errp, "Invalid Cirrus ISA VRAM size '%u' "
+                   "(supported: %u or %u MiB)",
+                   s->vram_size_mb, min_vram_mb, max_vram_mb);
         return;
     }
     if (!vga_common_init(s, OBJECT(dev), errp)) {
@@ -84,7 +87,7 @@ static void isa_cirrus_vga_realizefn(DeviceState *dev, Error **errp)
     ISACirrusVGAState *d = ISA_CIRRUS_VGA(dev);
 
     isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
-                           CIRRUS_ID_CLGD5428, 2);
+                           CIRRUS_ID_CLGD5428, 2, 2);
 }
 
 static void isa_cirrus_gd5426_realizefn(DeviceState *dev, Error **errp)
@@ -92,7 +95,7 @@ static void isa_cirrus_gd5426_realizefn(DeviceState *dev, Error **errp)
     ISACirrusVGAState *d = ISA_CIRRUS_VGA(dev);
 
     isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
-                           CIRRUS_ID_CLGD5426, 2);
+                           CIRRUS_ID_CLGD5426, 1, 2);
 }
 
 static void isa_cirrus_gd5422_realizefn(DeviceState *dev, Error **errp)
@@ -101,7 +104,7 @@ static void isa_cirrus_gd5422_realizefn(DeviceState *dev, Error **errp)
 
     d->cirrus_vga.enable_blitter = false;
     isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
-                           CIRRUS_ID_CLGD5422, 1);
+                           CIRRUS_ID_CLGD5422, 1, 1);
 }
 
 static const Property isa_cirrus_gd5422_properties[] = {
@@ -175,10 +178,19 @@ static const TypeInfo isa_cirrus_gd5422_info = {
     .class_init = isa_cirrus_gd5422_class_init,
 };
 
+static void isa_cirrus_gd5428_realizefn(DeviceState *dev, Error **errp)
+{
+    ISACirrusVGAState *d = ISA_CIRRUS_VGA(dev);
+
+    isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
+                           CIRRUS_ID_CLGD5428, 1, 2);
+}
+
 static void isa_cirrus_gd5428_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    dc->realize = isa_cirrus_gd5428_realizefn;
     dc->desc = "Cirrus Logic CL-GD5428 ISA VGA";
     dc->fw_name = "isa-cirrus-gd5428";
 }
