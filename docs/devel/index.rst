@@ -34,5 +34,6 @@ the :ref:`tcg_internals`.
    testing/index
    index-api
    index-internals
+   isa-iochrdy
    index-tcg
    codebase
