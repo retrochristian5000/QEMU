@@ -345,6 +345,52 @@ static void test_sawtooth_uninorth_registers(void)
 }
 
 
+static void check_uninorth_native_config(QTestState *qts, uint64_t config_addr,
+                                         uint64_t config_data, unsigned slot,
+                                         uint32_t expected_id)
+{
+    uint32_t cfa0 = 1U << slot;
+    uint32_t of_bdf = (1U << 31) | (PCI_DEVFN(slot, 0) << 8);
+
+    /* Real UniNorth selects a root slot with a one-hot CFA0 address. */
+    write_le32(qts, config_addr, cfa0);
+    g_assert_cmphex(read_le32(qts, config_data), ==, expected_id);
+
+    /*
+     * Native config data has eight byte lanes. Exercise a write at
+     * offset four, then read the same register the OpenBIOS way.
+     */
+    write_le32(qts, config_addr, cfa0 | (PCI_CACHE_LINE_SIZE & ~7U));
+    qtest_writeb(qts, config_data + (PCI_CACHE_LINE_SIZE & 7U), 0x20);
+    write_le32(qts, config_addr, of_bdf | PCI_CACHE_LINE_SIZE);
+    g_assert_cmphex(qtest_readb(qts, config_data), ==, 0x20);
+
+    /* The existing OpenBIOS selector still finds the same device. */
+    write_le32(qts, config_addr, of_bdf);
+    g_assert_cmphex(read_le32(qts, config_data), ==, expected_id);
+}
+
+static void test_sawtooth_uninorth_native_config(void)
+{
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64") ||
+        !qtest_has_device("ati-rage128p")) {
+        g_test_skip("Sawtooth Rage 128 Pro not available");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults -vga none "
+                     "-device ati-rage128p,bus=pci.0,addr=0x10");
+    check_uninorth_native_config(
+        qts, UNINORTH_AGP_CONFIG_ADDR, UNINORTH_AGP_CONFIG_DATA, 16,
+        (PCI_DEVICE_ID_ATI_RAGE128_PF << 16) | PCI_VENDOR_ID_ATI);
+    check_uninorth_native_config(
+        qts, 0xf4800000, 0xf4c00000, 11,
+        (PCI_DEVICE_ID_APPLE_UNI_N_I_PCI << 16) | PCI_VENDOR_ID_APPLE);
+    qtest_quit(qts);
+}
+
 /* Inspect the actual rendered pixel, not just the stored CRTC bits. */
 static void rage128_expect_first_pixel(QTestState *qts, uint8_t blue)
 {
@@ -701,6 +747,8 @@ int main(int argc, char **argv)
     if (qtest_has_machine("powermac3_1")) {
         qtest_add_func("/ppc/uninorth/sawtooth-registers",
                        test_sawtooth_uninorth_registers);
+        qtest_add_func("/ppc/uninorth/sawtooth-native-config",
+                       test_sawtooth_uninorth_native_config);
         qtest_add_func("/ppc/display/sawtooth-rage128-firmware-mmio",
                        test_sawtooth_rage128_firmware_mmio);
         qtest_add_data_func("/ppc/macio/mac99-ata-map", GINT_TO_POINTER(0),

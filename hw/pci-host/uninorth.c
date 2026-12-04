@@ -258,7 +258,8 @@ static void pci_unin_agp_init(Object *obj)
     /* Uninorth AGP bus */
     memory_region_init_io(&h->conf_mem, OBJECT(h), &pci_host_conf_le_ops,
                           obj, "unin-agp-conf-idx", 0x1000);
-    memory_region_init_io(&h->data_mem, OBJECT(h), &pci_host_data_le_ops,
+    /* Native Mac PCI drivers use CFA0/CFA1, not only the OpenBIOS format. */
+    memory_region_init_io(&h->data_mem, OBJECT(h), &unin_data_ops,
                           obj, "unin-agp-conf-data", 0x1000);
 
     /*
@@ -315,7 +316,8 @@ static void pci_unin_internal_init(Object *obj)
     /* Uninorth internal bus */
     memory_region_init_io(&h->conf_mem, OBJECT(h), &pci_host_conf_le_ops,
                           obj, "unin-pci-conf-idx", 0x1000);
-    memory_region_init_io(&h->data_mem, OBJECT(h), &pci_host_data_le_ops,
+    /* Native Mac PCI drivers use CFA0/CFA1, not only the OpenBIOS format. */
+    memory_region_init_io(&h->data_mem, OBJECT(h), &unin_data_ops,
                           obj, "unin-pci-conf-data", 0x1000);
 
     memory_region_init(&s->pci_mmio, OBJECT(s), "unin-internal-pci-mmio",
