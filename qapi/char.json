@@ -465,8 +465,9 @@
 #
 # @host: optional TCP host used by ATD dialing
 #
-# @port: optional TCP service/port used by ATD dialing.  Must be
-#     specified together with @host.
+# @port: optional remote TCP service/port used by ATD dialing.  Must
+#     be specified together with @host.  This is a line-side byte-stream
+#     endpoint, not the guest UART I/O address or COM index.
 #
 # Since: 11.1
 ##
