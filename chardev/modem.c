@@ -1078,6 +1078,29 @@ static void modem_report_profile(ModemChardev *modem)
                              "REQUESTED MODULATION: V.21");
         }
         if (modem->model->dataport_3740_line) {
+            /*
+             * A Hayes-compatible error-control setup is a request,
+             * not evidence of a negotiated LAP-M or MNP connection.
+             * In particular the Express reference duplicates N6;
+             * do not assign an unverified fallback policy to N7.
+             */
+            switch (modem->operating_mode) {
+            case MODEM_MODE_DIRECT:
+                modem_queue_line(modem, "REQUESTED LINK: DIRECT");
+                break;
+            case MODEM_MODE_ASYNC_BUFFERED:
+                modem_queue_line(modem, "REQUESTED LINK: NORMAL BUFFERED");
+                break;
+            case MODEM_MODE_ASYNC_RELIABLE:
+                if (modem->reliable_mode >= 6) {
+                    modem_queue_line(modem,
+                        "REQUESTED LINK: V.42/MNP (FALLBACK UNVERIFIED)");
+                }
+                break;
+            default:
+                break;
+            }
+            modem_queue_line(modem, "LINE ERROR CONTROL: NOT NEGOTIATED");
             g_clear_pointer(&line, g_free);
             line = g_strdup_printf("%%M%d %%B%s%d S76:%03d S78:%03d",
                                    modem->v34_modulation,

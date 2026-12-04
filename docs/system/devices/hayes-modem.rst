@@ -688,7 +688,35 @@ an AOL setup entry selecting the DataPort 14.4/FAX profile. These are
 cross-model configuration references, not proof that AOL 4.0 has the
 same script layout or that the Windows INF matches another device.
 No original AOL 4.0 modem database was recovered in this comparison.
+
+The user observed automatic selection of "Hayes Compatible (error
+correcting)" for att-paradyne-3740 and a separate "Hayes Compatible
+(default)" entry in AOL 4.0. The archived ModemHelp Hayes inventory
+provides two independently documented reference strings::
+
+  AT&FE1Q0V1&D2X4&C1
+  AT&F&C1&D2&K3&Q5E1V1Q0X4
+
+The second explicitly requests RTS/CTS and asynchronous error control.
+Both converge on the same current synthetic 3740 factory settings
+(&Q5, \N6, \Q3, %C1); the first does not disable error control.
+The unit test checks both full strings and the &Q0/5/6 transitions.
+The 3740 &V diagnostic distinguishes direct, buffered and requested
+V.42/MNP modes without inventing the ambiguous \N6/\N7 fallback
+semantics. It explicitly reports that line error control has not
+been negotiated, even when a TCP byte transport is connected.
+The Express hardware table documents V.42, V.42bis and MNP5, but
+accepting a setup command or matching an AOL label is not proof of
+original firmware identification or actual error-control processing.
+The previously observed AOL setup AT&F&D0X4 remains a separate
+observation, not an assumed match for either archived string.
+
 References:
+
+* https://www.modemhelp.net/h/hayes.shtml
+* https://stason.org/TULARC/pc/modems-telephone-ISDN/P-R/PARADYNE-CORPORATION-Modem-DATAPORT-EXPRESS-3740.html
+* https://manualzilla.com/doc/7343442/atandt-dataport-pcx-modem-user-s-guide (B-17, &Q modes)
+
 
 * https://support.dynabook.com/support/viewContentDetail?contentId=108465
 * https://www.manualshelf.com/manual/at-t/dataport-pcx-modem/user-s-guide-english/page-26.html

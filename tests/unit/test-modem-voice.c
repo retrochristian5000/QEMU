@@ -808,6 +808,65 @@ static void test_paradyne_3740_profile(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+/*
+ * Archived Hayes reference strings, not recovered AOL database entries.
+ * Both select the same 3740 factory policy; acceptance is not negotiation.
+ */
+static void test_dataport_hayes_profiles(void)
+{
+    static const char *const setup[] = {
+        "AT&FE1Q0V1&D2X4&C1\r",
+        "AT&F&C1&D2&K3&Q5E1V1Q0X4\r",
+    };
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-hayes-profiles", "att-paradyne-3740");
+    const char *reply;
+    g_autofree char *baseline = NULL;
+
+    modem_frontend_init(&fe, &out, chr);
+    for (unsigned i = 0; i < G_N_ELEMENTS(setup); i++) {
+        assert_response_contains(modem_command(&fe, &out,
+                                 "ATE0&Q0&K0%C0\r"), "\r\nOK\r\n");
+        assert_response_contains(modem_command(&fe, &out, setup[i]),
+                                 "\r\nOK\r\n");
+        reply = modem_command(&fe, &out, "AT&V\r");
+        assert_response_contains(reply, "E1 Q0 V1 X4");
+        assert_response_contains(reply, "&C1 &D2 %C1");
+        assert_response_contains(reply, "\\N6 \\Q3 DCE:28800");
+        assert_response_contains(reply, "&Q5");
+        assert_response_contains(reply,
+                                 "REQUESTED LINK: V.42/MNP");
+        assert_response_contains(reply, "LINE ERROR CONTROL: NOT NEGOTIATED");
+        if (!baseline) {
+            baseline = g_strdup(reply);
+        } else {
+            g_assert_cmpstr(reply, ==, baseline);
+        }
+    }
+
+    /* Explicit mode changes must not be confused with the dialer labels. */
+    assert_response_contains(modem_command(&fe, &out, "ATE0&Q0\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N1 \\Q3");
+    assert_response_contains(reply, "REQUESTED LINK: DIRECT");
+    assert_response_contains(modem_command(&fe, &out, "AT&Q6\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N0 \\Q3");
+    assert_response_contains(reply, "REQUESTED LINK: NORMAL BUFFERED");
+    assert_response_contains(modem_command(&fe, &out, "AT&Q5\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "\\N6 \\Q3");
+    assert_response_contains(reply, "REQUESTED LINK: V.42/MNP");
+    assert_response_contains(reply, "LINE ERROR CONTROL: NOT NEGOTIATED");
+    assert_response_contains(modem_command(&fe, &out, "ATD0\r"),
+                             "\r\nNO DIALTONE\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 /* Reference-based probe replies, not a verified historical CRC. */
 static void test_paradyne_3740_unimodem_probe(void)
 {
@@ -2357,6 +2416,7 @@ int main(int argc, char **argv)
     g_test_add_func("/modem/hardware-reset", test_hardware_reset);
     g_test_add_func("/modem/paradyne/3711", test_paradyne_3711_profile);
     g_test_add_func("/modem/paradyne/3740", test_paradyne_3740_profile);
+    g_test_add_func("/modem/paradyne/hayes-profiles", test_dataport_hayes_profiles);
     g_test_add_func("/modem/paradyne/3740-command-log",
                     test_dataport_command_log);
     g_test_add_func("/modem/paradyne/3740-indicators",
