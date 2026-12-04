@@ -375,6 +375,9 @@ static void i8257_channel_run(I8257State *d, int ichan)
         if (r->mode & 0x10) {
             /* Auto-init reloads the address and count at terminal count. */
             i8257_init_chan(d, ichan);
+        } else if (d->piix_82c37) {
+            /* A non-auto-init 82C37 channel is masked at terminal count. */
+            d->mask |= 1 << ichan;
         }
     }
 }

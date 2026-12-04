@@ -932,6 +932,72 @@ static void test_read_dma_error(void)
     qtest_quit(s);
 }
 
+/* PIIX terminal count and direction errors must agree with FDC results. */
+static void test_piix_dma_completion(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                              "-device floppy,id=floppy0");
+    const uint8_t cmd[] = { 0x46, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
+    const uint8_t modes[] = { 0x4a, 0x46, 0x56 };
+    uint8_t original[512], actual[512];
+
+    qtest_irq_intercept_in(s, "ioapic");
+    swap_test_insert(s, test_image);
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x1c);
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+    swap_test_seek(s, 1);
+    swap_test_seek(s, 0);
+    qtest_outb(s, 0xd4, 0); /* Unmask cascade channel 4. */
+    for (unsigned pass = 0; pass < ARRAY_SIZE(modes); pass++) {
+        bool wrong = pass == 0;
+        bool autoinit = pass == 2;
+
+        memset(original, 0xa5, sizeof(original));
+        qtest_memwrite(s, 0x8000, original, sizeof(original));
+        qtest_outb(s, 0x0a, 6);
+        qtest_inb(s, 0x08); /* Clear previous TC bits. */
+        qtest_outb(s, 0x0c, 0);
+        qtest_outb(s, 0x04, 0);
+        qtest_outb(s, 0x04, 0x80);
+        qtest_outb(s, 0x0c, 0);
+        qtest_outb(s, 0x05, 0xff);
+        qtest_outb(s, 0x05, 1);
+        qtest_outb(s, 0x81, 0);
+        qtest_outb(s, 0x0b, modes[pass]);
+        qtest_outb(s, 0x0a, 2);
+        for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+            assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM);
+            qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+        }
+        for (int i = 0; i < 10 && !qtest_get_irq(s, FLOPPY_IRQ); i++) {
+            qtest_clock_step(s, 1000000);
+        }
+        g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+        uint8_t st0 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        uint8_t st1 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        g_assert_cmphex(st0 & 0xc0, ==, wrong ? 0x40 : 0);
+        g_assert_cmphex(st1, ==, wrong ? 0x10 : 0);
+        for (int i = 0; i < 5; i++) {
+            qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        }
+        g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+        g_assert_cmphex(qtest_inb(s, 0x08) & 4, ==, wrong ? 0 : 4);
+        g_assert_cmphex(qtest_inb(s, 0x08) & 4, ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x0f) & 4, ==,
+                        !wrong && !autoinit ? 4 : 0);
+        qtest_outb(s, 0x0c, 0);
+        g_assert_cmphex(qtest_inb(s, 0x05), ==, 0xff);
+        g_assert_cmphex(qtest_inb(s, 0x05), ==, wrong || autoinit ? 1 : 0xff);
+        qtest_memread(s, 0x8000, actual, sizeof(actual));
+        if (!wrong) {
+            memset(original, 0, sizeof(original));
+        }
+        g_assert_cmpmem(actual, sizeof(actual), original, sizeof(original));
+        swap_test_seek(s, 0);
+    }
+    qtest_quit(s);
+}
+
 static void test_verify(void)
 {
     uint8_t ret;
@@ -1231,6 +1297,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/read_id", test_read_id);
     qtest_add_func("/fdc/verify", test_verify);
     qtest_add_func("/fdc/read-dma-error", test_read_dma_error);
+    qtest_add_func("/fdc/piix-dma-completion", test_piix_dma_completion);
     qtest_add_func("/fdc/media_insert", test_media_insert);
     qtest_add_func("/fdc/read_no_dma_1", test_read_no_dma_1);
     qtest_add_func("/fdc/read_no_dma_18", test_read_no_dma_18);

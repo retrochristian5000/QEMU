@@ -764,6 +764,7 @@ enum {
 enum {
     FD_SR1_MA       = 0x01, /* Missing address mark */
     FD_SR1_NW       = 0x02, /* Not writable */
+    FD_SR1_OR       = 0x10, /* Overrun/underrun */
     FD_SR1_EC       = 0x80, /* End of cylinder */
 };
 
@@ -1781,7 +1782,7 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
 {
     FDCtrl *fdctrl;
     FDrive *cur_drv;
-    int len, start_pos, rel_pos;
+    int len, rel_pos, transferred = 0, done;
     uint8_t status0 = 0x00, status1 = 0x00, status2 = 0x00;
     IsaDmaClass *k;
 
@@ -1793,26 +1794,31 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
     }
     if (fdctrl->msr & FD_MSR_RQM) {
         FLOPPY_DPRINTF("Not in DMA transfer mode !\n");
-        return 0;
+        return dma_pos;
     }
     k = ISADMA_GET_CLASS(fdctrl->dma);
     cur_drv = get_cur_drv(fdctrl);
     if (fdctrl->data_dir == FD_DIR_SCANE || fdctrl->data_dir == FD_DIR_SCANL ||
         fdctrl->data_dir == FD_DIR_SCANH)
         status2 = FD_SR2_SNS;
-    if (dma_len > fdctrl->data_len)
-        dma_len = fdctrl->data_len;
+    if (dma_pos < 0 || dma_pos >= dma_len ||
+        fdctrl->data_pos >= fdctrl->data_len) {
+        goto dma_error;
+    }
+    /* DMA positions are relative to the programmed buffer, not the FDC
+     * command. A later command may continue a partially consumed buffer. */
+    dma_len = MIN((unsigned)(dma_len - dma_pos),
+                  fdctrl->data_len - fdctrl->data_pos);
     if (cur_drv->blk == NULL) {
         if (fdctrl->data_dir == FD_DIR_WRITE)
             fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM | FD_SR0_SEEK, 0x00, 0x00);
         else
             fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, 0x00, 0x00);
-        len = 0;
         goto transfer_error;
     }
     rel_pos = fdctrl->data_pos % FD_SECTOR_LEN;
-    for (start_pos = fdctrl->data_pos; fdctrl->data_pos < dma_len;) {
-        len = dma_len - fdctrl->data_pos;
+    while (transferred < dma_len) {
+        len = dma_len - transferred;
         if (len + rel_pos > FD_SECTOR_LEN)
             len = FD_SECTOR_LEN - rel_pos;
         FLOPPY_DPRINTF("copy %d bytes (%d %d %d) %d pos %d %02x "
@@ -1829,7 +1835,6 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
                                fd_sector(cur_drv));
                 /* Do not deliver fabricated data or report a successful
                  * DMA transfer after a backing-store read failure. */
-                len = fdctrl->data_pos - start_pos;
                 fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM,
                                      FD_SR1_MA, 0x00);
                 goto transfer_error;
@@ -1838,8 +1843,13 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
         switch (fdctrl->data_dir) {
         case FD_DIR_READ:
             /* READ commands */
-            k->write_memory(fdctrl->dma, nchan, fdctrl->fifo + rel_pos,
-                            fdctrl->data_pos, len);
+            done = k->write_memory(fdctrl->dma, nchan,
+                                   fdctrl->fifo + rel_pos,
+                                   dma_pos + transferred, len);
+            if (done != len) {
+                transferred += MAX(0, MIN(done, len));
+                goto dma_error;
+            }
             break;
         case FD_DIR_WRITE:
             /* WRITE commands */
@@ -1853,12 +1863,18 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
                 goto transfer_error;
             }
 
-            k->read_memory(fdctrl->dma, nchan, fdctrl->fifo + rel_pos,
-                           fdctrl->data_pos, len);
+            done = k->read_memory(fdctrl->dma, nchan,
+                                  fdctrl->fifo + rel_pos,
+                                  dma_pos + transferred, len);
+            if (done != len) {
+                transferred += MAX(0, MIN(done, len));
+                goto dma_error;
+            }
             if (fdctrl_accounted_sector_io(cur_drv->blk, fd_offset(cur_drv),
                                       fdctrl->fifo, true) < 0) {
                 FLOPPY_DPRINTF("error writing sector %d\n",
                                fd_sector(cur_drv));
+                transferred += len;
                 fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM | FD_SR0_SEEK, 0x00, 0x00);
                 goto transfer_error;
             }
@@ -1871,21 +1887,28 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
             {
                 uint8_t tmpbuf[FD_SECTOR_LEN];
                 int ret;
-                k->read_memory(fdctrl->dma, nchan, tmpbuf, fdctrl->data_pos,
-                               len);
+                done = k->read_memory(fdctrl->dma, nchan, tmpbuf,
+                                      dma_pos + transferred, len);
+                if (done != len) {
+                    transferred += MAX(0, MIN(done, len));
+                    goto dma_error;
+                }
                 ret = memcmp(tmpbuf, fdctrl->fifo + rel_pos, len);
                 if (ret == 0) {
                     status2 = FD_SR2_SEH;
+                    transferred += len;
                     goto end_transfer;
                 }
                 if ((ret < 0 && fdctrl->data_dir == FD_DIR_SCANL) ||
                     (ret > 0 && fdctrl->data_dir == FD_DIR_SCANH)) {
                     status2 = 0x00;
+                    transferred += len;
                     goto end_transfer;
                 }
             }
             break;
         }
+        transferred += len;
         fdctrl->data_pos += len;
         rel_pos = fdctrl->data_pos % FD_SECTOR_LEN;
         if (rel_pos == 0) {
@@ -1895,18 +1918,20 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
         }
     }
  end_transfer:
-    len = fdctrl->data_pos - start_pos;
     FLOPPY_DPRINTF("end transfer %d %d %d\n",
-                   fdctrl->data_pos, len, fdctrl->data_len);
+                   fdctrl->data_pos, transferred, fdctrl->data_len);
     if (fdctrl->data_dir == FD_DIR_SCANE ||
         fdctrl->data_dir == FD_DIR_SCANL ||
         fdctrl->data_dir == FD_DIR_SCANH)
         status2 = FD_SR2_SEH;
-    fdctrl->data_len -= len;
+    fdctrl->data_len -= transferred;
     fdctrl_stop_transfer(fdctrl, status0, status1, status2);
- transfer_error:
+    goto transfer_error;
 
-    return len;
+ dma_error:
+    fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_OR, 0x00);
+ transfer_error:
+    return dma_pos + transferred;
 }
 
 /* Data register : 0x05 */
