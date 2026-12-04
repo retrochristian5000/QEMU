@@ -162,6 +162,7 @@ struct ModemChardev {
     bool verbose;
     bool connected;
     bool offline_line; /* ISA hardware profiles have no attached line. */
+    bool three_wire_cable;
     bool dialing;
     bool command_mode;
     bool carrier_follows_connection;
@@ -2545,7 +2546,8 @@ static int modem_chr_ioctl(Chardev *chr, int cmd, void *arg)
     case CHR_IOCTL_SERIAL_SET_TIOCM:
     {
         int old = modem->tiocm;
-        int input = *(int *)arg & MODEM_INPUT_LINES;
+        int input = modem->three_wire_cable ? 0 :
+                    *(int *)arg & MODEM_INPUT_LINES;
 
         modem->tiocm = (modem->tiocm & MODEM_OUTPUT_LINES) | input;
         modem_update_carrier(modem);
@@ -2573,7 +2575,7 @@ static int modem_chr_ioctl(Chardev *chr, int cmd, void *arg)
         return 0;
     }
     case CHR_IOCTL_SERIAL_GET_TIOCM:
-        *(int *)arg = modem->tiocm;
+        *(int *)arg = modem->three_wire_cable ? 0 : modem->tiocm;
         return 0;
     default:
         return -ENOTSUP;
@@ -2621,6 +2623,18 @@ static bool modem_chr_open(Chardev *chr,
     if (!modem->model) {
         error_setg(errp, "Unsupported modem model '%s'", model_name);
         return false;
+    }
+
+    if (backend && backend->u.modem.data && backend->u.modem.data->cable) {
+        const char *cable = backend->u.modem.data->cable;
+
+        if (!modem->model->dataport_3740_line ||
+            (strcmp(cable, "full") && strcmp(cable, "three-wire"))) {
+            error_setg(errp, "Invalid cable '%s' for modem model '%s'",
+                       cable, model_name);
+            return false;
+        }
+        modem->three_wire_cable = !strcmp(cable, "three-wire");
     }
 
     if (modem->model->lucent_v34plus) {
@@ -2703,6 +2717,7 @@ static void modem_chr_parse(QemuOpts *opts, ChardevBackend *backend,
     modem->model = g_strdup(qemu_opt_get(opts, "model"));
     modem->host = g_strdup(qemu_opt_get(opts, "host"));
     modem->port = g_strdup(qemu_opt_get(opts, "port"));
+    modem->cable = g_strdup(qemu_opt_get(opts, "cable"));
 }
 
 static void modem_chr_finalize(Object *obj)
