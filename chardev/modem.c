@@ -190,6 +190,7 @@ struct ModemChardev {
     bool dataport_line_flow;
     int dataport_idle_minutes;
 
+    int rpi_mode; /* Requested host protocol mode, not an active link. */
     int service_class;
     uint8_t fax_dcc[8]; /* Class 2 requested capabilities, not negotiated. */
     int voice_line;
@@ -620,6 +621,13 @@ static void modem_model_defaults(ModemChardev *modem)
         modem->sreg[41] = 3;
         modem->sreg[46] = 138;
         modem_rockwell_reliable_mode(modem, 3);
+        if (modem->model->rockwell_winrpi) {
+            /* No onboard ECC is supplied by this host-assisted profile. */
+            modem->compression = false;
+            modem->sreg[41] = 0;
+            modem->sreg[46] = 136;
+            modem_rockwell_reliable_mode(modem, 0);
+        }
     }
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
@@ -627,6 +635,7 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->dataport_line_flow = false;
     modem->dataport_idle_minutes = 0;
     modem->connect_speed = modem->model->connect_speed;
+    modem->rpi_mode = 0;
     modem->service_class = 0;
     memset(modem->fax_dcc, 0, sizeof(modem->fax_dcc));
     if (modem->model->max_fax_rate) {
@@ -959,6 +968,13 @@ static void modem_report_profile(ModemChardev *modem)
                                modem->sreg[31], modem->sreg[37]);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Maximum line rate: 14400");
+    }
+    if (modem->model->rockwell_winrpi) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("+H%d RPI DTE:%d",
+                               modem->rpi_mode, modem->rpi_mode * 19200);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "Host ECC required; RPI link not implemented");
     }
     if (modem->model->packard_bell_f114) {
         g_clear_pointer(&line, g_free);
@@ -1577,6 +1593,23 @@ static bool modem_handle_dataport_fax(ModemChardev *modem,
 static bool modem_handle_extended(ModemChardev *modem, const char **command)
 {
     const char *p = *command;
+
+    if (g_str_has_prefix(p, "+H")) {
+        int mode;
+
+        if (!modem->model->rockwell_winrpi) {
+            return false;
+        }
+        p += 2;
+        mode = modem_parse_number(&p, -1);
+        /* RPI+ (+H11) is a different protocol and is not supplied. */
+        if (mode < 0 || mode > 3) {
+            return false;
+        }
+        modem->rpi_mode = mode;
+        *command = p;
+        return true;
+    }
 
     if (modem_handle_service_class(modem, command, "+FCLASS") ||
         modem_handle_service_class(modem, command, "#CLS")) {
@@ -2479,6 +2512,7 @@ static bool modem_chr_open(Chardev *chr,
         if (modem->tcp_host) {
             error_setg(errp, "%s reference profile has no line transport",
                        modem->model->intel_144ex ? "Intel 14.4EX" :
+                       modem->model->rockwell_winrpi ? "Rockwell WinRPI" :
                        modem->model->rockwell_v32bis ? "Rockwell V.32bis" :
                        "RC288DPi");
             return false;

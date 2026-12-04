@@ -116,6 +116,36 @@ Supported models are:
   files in AOL 3.0, not the contents of either AOL 4.0 selection:
   https://www.somanuals.com/html/10/Intel-Network-Router-PRO-100-User-Manual.html
 
+``rockwell-winrpi-v32bis``
+  Offline Rockwell Protocol Interface command profile, prompted by the
+  AOL 4.0 selection "Rockwell (WinRPI) V.32bis". Unlike full hardware
+  ECC modems, RPI relies on software in the guest PC for error correction
+  and compression. The historical WinRPI 14400 initialization reference is::
+
+    AT&F&C1&D3&K3+H3
+
+  +H0 disables the requested RPI mode; +H1, +H2 and +H3 request
+  19200, 38400 and 57600 bit/s DTE rates respectively. The underlying
+  telephone-line maximum remains 14400 bit/s. &V reports the requested
+  mode and rate (zero for disabled, not the current UART baud).
+  The request does not reprogram the emulated UART or establish an
+  RPI session. +H11 (RPI+) is deliberately rejected, as are other
+  unsupported values. The mode is volatile and reset by &F and Z,
+  a conservative emulation policy pending original firmware evidence.
+  The conventional Rockwell V.32bis profile rejects +H commands.
+  The shared RC144 command subset records other configuration
+  preferences but supplies no onboard ECC; the initial compression
+  preference is disabled. ATI3 identifies the RPI family explicitly
+  as QEMU emulation. No RPI packet protocol, original firmware,
+  fax/voice, physical line, or TCP transport is implemented.
+  The precise AOL initialization record is still unrecovered.
+
+  References: Rockwell RC288ACx/RC144ACx reference, introduction
+  and section 3.2.5 (+Hn):
+  https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+  and historical Rockwell initialization strings:
+  https://www.modemhelp.net/r/rockwell.shtml
+
 ``intel-14.4ex``
   External Intel 14.4 Kbit/s V.32bis data modem command profile. Historical
   initialization lists and IBM's OS/2 debugging handbook establish

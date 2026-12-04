@@ -2195,6 +2195,58 @@ static void char_modem_rockwell_v32bis_test(void)
     g_string_free(output, true);
 }
 
+static void char_modem_rockwell_winrpi_test(void)
+{
+    Chardev *chr = char_modem_new("rockwell-winrpi", "rockwell-winrpi-v32bis",
+                                  &error_abort);
+    CharFrontend fe = { 0 };
+    GString *output = g_string_new(NULL);
+
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read,
+                             char_modem_profile_read, NULL, NULL,
+                             output, NULL, true);
+    char_modem_profile_command(&fe, output, "ATE0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATI3\r", "Rockwell RPI");
+    char_modem_profile_command(&fe, output, "AT&V\r", "+H0 RPI DTE:0");
+    g_assert_nonnull(strstr(output->str, "%C0"));
+    /* Historical WinRPI initialization reference, not AOL's own record. */
+    char_modem_profile_command(&fe, output, "AT&F&C1&D3&K3+H3\r", "OK");
+    for (unsigned mode = 0; mode <= 3; mode++) {
+        g_autofree char *cmd = g_strdup_printf("AT+H%uE0\r", mode);
+        g_autofree char *status = g_strdup_printf("+H%u RPI DTE:%u",
+                                                  mode, mode * 19200);
+
+        char_modem_profile_command(&fe, output, cmd, "OK");
+        char_modem_profile_command(&fe, output, "AT&V\r", status);
+    }
+    char_modem_profile_command(&fe, output, "AT+H11\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT+H4\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT+H\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT&V\r", "+H3 RPI DTE:57600");
+    char_modem_profile_command(&fe, output, "ATX3D5551212\r", "NO CARRIER");
+    char_modem_profile_command(&fe, output, "AT&W0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATZ0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "+H0 RPI DTE:0");
+    char_modem_profile_command(&fe, output, "AT+H2&F E0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "+H0 RPI DTE:0");
+    char_modem_profile_command(&fe, output, "AT+FCLASS=?\r", "\r\n0\r\n");
+
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+
+    /* The conventional Rockwell profile must not acquire RPI capability. */
+    chr = char_modem_new("rockwell-no-rpi", "rockwell-v32bis", &error_abort);
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read,
+                             char_modem_profile_read, NULL, NULL,
+                             output, NULL, true);
+    char_modem_profile_command(&fe, output, "AT+H3\r", "ERROR");
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+    g_string_free(output, true);
+}
+
 static void char_modem_invalid_model_test(void)
 {
     Error *err = NULL;
@@ -2330,6 +2382,8 @@ int main(int argc, char **argv)
                     char_modem_packard_bell_f114_test);
     g_test_add_func("/char/modem/model/rockwell-v32bis",
                     char_modem_rockwell_v32bis_test);
+    g_test_add_func("/char/modem/model/rockwell-winrpi-v32bis",
+                    char_modem_rockwell_winrpi_test);
     g_test_add_func("/char/modem/model/invalid",
                     char_modem_invalid_model_test);
     g_test_add_func("/char/modem/tcp/config",
