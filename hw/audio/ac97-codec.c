@@ -183,7 +183,9 @@ static bool ac97_codec_reg_valid(const AC97Codec *codec, unsigned reg)
     case AC97_CODEC_STORAGE_U16_OFFSETS:
         return reg < codec->data_size / sizeof(uint16_t);
     case AC97_CODEC_STORAGE_LE_BYTES:
-        return !(reg & 1) && reg + 2 <= codec->data_size;
+        /* Subtract only after checking capacity; reg + 2 can wrap. */
+        return !(reg & 1) && codec->data_size >= sizeof(uint16_t) &&
+               reg <= codec->data_size - sizeof(uint16_t);
     default:
         return false;
     }
