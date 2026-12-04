@@ -170,6 +170,7 @@ if have_system
     'test-vga-scanout': [],
     'test-vga-palette': [],
     'test-cirrus-overlay': [],
+    'test-cirrus-copy': [],
     'test-edid-input': [meson.project_source_root() / 'hw/display/edid-generate.c'],
     'test-dvdrom': [meson.project_source_root() / 'hw/block/dvdrom.c'],
     'test-cdrom-sector': [],

@@ -46,6 +46,7 @@
 #include "ui/pixel_ops.h"
 #include "vga_regs.h"
 #include "cirrus_vga_internal.h"
+#include "cirrus_vga_copy.h"
 #include "cirrus_vga_overlay.h"
 #include "cirrus_vga_vport.h"
 #include "qom/object.h"
@@ -843,85 +844,38 @@ static int cirrus_bitblt_videotovideo_patterncopy(CirrusVGAState * s)
     return cirrus_bitblt_common_patterncopy(s);
 }
 
-static int cirrus_do_copy(CirrusVGAState *s, int dst, int src, int w, int h)
+static int cirrus_bitblt_videotovideo_copy(CirrusVGAState *s)
 {
-    int sx = 0, sy = 0;
-    int dx = 0, dy = 0;
-    int depth = 0;
-    int notify = 0;
+    bool copied = false;
 
-    /*
-     * Only a shared VRAM surface already contains the result of a BitBLT.
-     * Shadow surfaces must be converted by the VGA refresh before notifying
-     * the display backend; an early notification would upload stale pixels.
-     */
-    if (!surface_is_allocated(qemu_console_surface(s->vga.con)) &&
-        (*s->cirrus_rop == cirrus_bitblt_rop_fwd_src ||
-         *s->cirrus_rop == cirrus_bitblt_rop_bkwd_src)) {
-
-        int width, height;
-
-        depth = s->vga.get_bpp(&s->vga) / 8;
-        if (!depth) {
-            return 0;
-        }
-        s->vga.get_resolution(&s->vga, &width, &height);
-
-        /* extra x, y */
-        sx = (src % ABS(s->cirrus_blt_srcpitch)) / depth;
-        sy = (src / ABS(s->cirrus_blt_srcpitch));
-        dx = (dst % ABS(s->cirrus_blt_dstpitch)) / depth;
-        dy = (dst / ABS(s->cirrus_blt_dstpitch));
-
-        /* normalize width */
-        w /= depth;
-
-        /* if we're doing a backward copy, we have to adjust
-           our x/y to be the upper left corner (instead of the lower
-           right corner) */
-        if (s->cirrus_blt_dstpitch < 0) {
-            sx -= (s->cirrus_blt_width / depth) - 1;
-            dx -= (s->cirrus_blt_width / depth) - 1;
-            sy -= s->cirrus_blt_height - 1;
-            dy -= s->cirrus_blt_height - 1;
-        }
-
-        /* are we in the visible portion of memory? */
-        if (sx >= 0 && sy >= 0 && dx >= 0 && dy >= 0 &&
-            (sx + w) <= width && (sy + h) <= height &&
-            (dx + w) <= width && (dy + h) <= height) {
-            notify = 1;
-        }
-    }
-
-    (*s->cirrus_rop) (s, s->cirrus_blt_dstaddr,
-                      s->cirrus_blt_srcaddr,
-                      s->cirrus_blt_dstpitch, s->cirrus_blt_srcpitch,
-                      s->cirrus_blt_width, s->cirrus_blt_height);
-
-    if (notify) {
-        qemu_console_update(s->vga.con, dx, dy,
-                            s->cirrus_blt_width / depth,
-                            s->cirrus_blt_height);
-    }
-
-    /* Dirty tracking drives the normal VGA scanout, including shadow copies. */
-
-    cirrus_invalidate_region(s, s->cirrus_blt_dstaddr,
-                                s->cirrus_blt_dstpitch, s->cirrus_blt_width,
-                                s->cirrus_blt_height);
-
-    return 1;
-}
-
-static int cirrus_bitblt_videotovideo_copy(CirrusVGAState * s)
-{
-    if (blit_is_unsafe(s, false))
+    if (blit_is_unsafe(s, false)) {
         return 0;
+    }
 
-    return cirrus_do_copy(s, s->cirrus_blt_dstaddr - s->vga.params.start_addr,
-                          s->cirrus_blt_srcaddr - s->vga.params.start_addr,
-                          s->cirrus_blt_width, s->cirrus_blt_height);
+    if (!s->cirrus_srccounter &&
+        (s->cirrus_rop == cirrus_bitblt_rop_fwd_src ||
+         s->cirrus_rop == cirrus_bitblt_rop_bkwd_src)) {
+        copied = cirrus_copy_rect(s->vga.vram_ptr, s->cirrus_addr_mask + 1,
+                                  s->cirrus_blt_dstaddr,
+                                  s->cirrus_blt_srcaddr,
+                                  s->cirrus_blt_dstpitch,
+                                  s->cirrus_blt_srcpitch,
+                                  s->cirrus_blt_width,
+                                  s->cirrus_blt_height,
+                                  s->cirrus_rop == cirrus_bitblt_rop_bkwd_src);
+    }
+    if (!copied) {
+        (*s->cirrus_rop)(s, s->cirrus_blt_dstaddr,
+                         s->cirrus_blt_srcaddr,
+                         s->cirrus_blt_dstpitch, s->cirrus_blt_srcpitch,
+                         s->cirrus_blt_width, s->cirrus_blt_height);
+    }
+
+    /* Let VGA scanout coalesce updates for both shared and shadow surfaces. */
+    cirrus_invalidate_region(s, s->cirrus_blt_dstaddr,
+                             s->cirrus_blt_dstpitch, s->cirrus_blt_width,
+                             s->cirrus_blt_height);
+    return 1;
 }
 
 /***************************************
