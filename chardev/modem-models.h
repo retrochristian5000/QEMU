@@ -35,6 +35,7 @@ typedef struct ModemModel {
     bool data_only;
     bool paradyne_commands;
     bool rockwell_rc288dpi;
+    bool intel_144ex;
     bool dataport_3740_line;
     int max_reliable_mode;
     const char *identification[11];

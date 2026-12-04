@@ -1991,6 +1991,65 @@ static void char_modem_explicit_model_test(void)
     object_unparent(OBJECT(chr));
 }
 
+static int intel_modem_can_read(void *opaque)
+{
+    return 4096;
+}
+
+static void intel_modem_read(void *opaque, const uint8_t *buf, int size)
+{
+    g_string_append_len(opaque, (const char *)buf, size);
+}
+
+static void intel_modem_command(CharFrontend *fe, GString *output,
+                                const char *command, const char *expected)
+{
+    g_string_truncate(output, 0);
+    g_assert_cmpint(qemu_chr_fe_write(fe, (const uint8_t *)command,
+                                     strlen(command)), ==, strlen(command));
+    if (expected) {
+        g_assert_nonnull(strstr(output->str, expected));
+    } else {
+        g_assert_cmpuint(output->len, ==, 0);
+    }
+}
+
+static void char_modem_intel_144ex_test(void)
+{
+    Chardev *chr = char_modem_new("intel-ex", "intel-14.4ex", &error_abort);
+    CharFrontend fe = { 0 };
+    GString *output = g_string_new(NULL);
+
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, intel_modem_can_read, intel_modem_read,
+                             NULL, NULL, output, NULL, true);
+    intel_modem_command(&fe, output, "ATE0\r", "OK");
+    intel_modem_command(&fe, output, "AT\\N3%C1&C1&D0\\Q3\r", "OK");
+    intel_modem_command(&fe, output, "AT&V\r", "\\N3 \\Q3 -J1 DCE:14400");
+    intel_modem_command(&fe, output, "AT&FX3\\N3-J1%C0E0Q0\r", "OK");
+    intel_modem_command(&fe, output, "AT\\Q0-J0&W\r", "OK");
+    intel_modem_command(&fe, output, "AT&F E0\r", "OK");
+    intel_modem_command(&fe, output, "ATZ\r", "OK");
+    intel_modem_command(&fe, output, "AT&V\r", "\\N3 \\Q0 -J0 DCE:14400");
+    intel_modem_command(&fe, output, "AT\\Q9\r", "ERROR");
+    intel_modem_command(&fe, output, "AT-J2\r", "ERROR");
+    intel_modem_command(&fe, output, "AT\\N9\r", "ERROR");
+    intel_modem_command(&fe, output, "AT% C9\r", "ERROR");
+    intel_modem_command(&fe, output, "AT+FCLASS=?\r", "0\r");
+    intel_modem_command(&fe, output, "ATI3\r", "Intel 14.4EX (QEMU");
+    intel_modem_command(&fe, output, "ATI2\r", "ERROR");
+    intel_modem_command(&fe, output, "ATD5551212\r", "NO DIALTONE");
+    /* IBM's quiet initialization must still execute the subsequent &W. */
+    intel_modem_command(&fe, output, "AT&F E0 Q1 &D0 \\Q1 S0=1 &W\r", NULL);
+    intel_modem_command(&fe, output, "ATQ0\r", "OK");
+    intel_modem_command(&fe, output, "AT&V\r", "\\N0 \\Q1");
+    g_assert_nonnull(strstr(output->str, "S00:001"));
+
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+    g_string_free(output, true);
+}
+
 static void char_modem_invalid_model_test(void)
 {
     Error *err = NULL;
@@ -2118,6 +2177,8 @@ int main(int argc, char **argv)
                     char_modem_default_model_test);
     g_test_add_func("/char/modem/model/explicit",
                     char_modem_explicit_model_test);
+    g_test_add_func("/char/modem/model/intel-14.4ex",
+                    char_modem_intel_144ex_test);
     g_test_add_func("/char/modem/model/invalid",
                     char_modem_invalid_model_test);
     g_test_add_func("/char/modem/tcp/config",

@@ -105,6 +105,7 @@ typedef struct ModemStoredProfile {
     bool carrier_follows_connection;
     bool cts_follows_dtr;
     bool compression;
+    bool v42_detect;
     int dtr_mode;
     int x_mode;
     int w_mode;
@@ -166,6 +167,7 @@ struct ModemChardev {
     bool carrier_follows_connection;
     bool cts_follows_dtr;
     bool compression;
+    bool v42_detect;
     int dtr_mode;
     int x_mode;
     int w_mode;
@@ -584,6 +586,7 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->carrier_follows_connection = true;
     modem->cts_follows_dtr = modem->model->paradyne_commands;
     modem->compression = true;
+    modem->v42_detect = true;
     modem->dtr_mode = 2;
     modem->x_mode = 4;
     modem->w_mode = 1;
@@ -654,6 +657,7 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->carrier_follows_connection = modem->carrier_follows_connection;
     profile->cts_follows_dtr = modem->cts_follows_dtr;
     profile->compression = modem->compression;
+    profile->v42_detect = modem->v42_detect;
     profile->dtr_mode = modem->dtr_mode;
     profile->x_mode = modem->x_mode;
     profile->w_mode = modem->w_mode;
@@ -688,6 +692,7 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->carrier_follows_connection = profile->carrier_follows_connection;
     modem->cts_follows_dtr = profile->cts_follows_dtr;
     modem->compression = profile->compression;
+    modem->v42_detect = profile->v42_detect;
     modem->dtr_mode = profile->dtr_mode;
     modem->x_mode = profile->x_mode;
     modem->w_mode = profile->w_mode;
@@ -715,7 +720,8 @@ static void modem_reset(ModemChardev *modem, unsigned index)
 {
     modem_hangup(modem, false);
     modem_model_defaults(modem);
-    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi) {
+    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
+        modem->model->intel_144ex) {
         modem_restore_profile(modem, index);
     }
     modem->command_len = 0;
@@ -935,6 +941,14 @@ static void modem_report_profile(ModemChardev *modem)
         line = g_strdup_printf("\\V%d", modem->single_line_connect);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Negotiation preferences only");
+    }
+    if (modem->model->intel_144ex) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\N%d \\Q%d -J%d DCE:%d",
+                               modem->reliable_mode, modem->flow_control_mode,
+                               modem->v42_detect, modem->connect_speed);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "Requested settings only");
     }
     if (modem->model->paradyne_commands) {
         g_clear_pointer(&line, g_free);
@@ -1771,6 +1785,10 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             break;
         case 'Z':
             value = modem_parse_number(&p, 0);
+            if (modem->model->intel_144ex && value != 0) {
+                modem_result(modem, MODEM_RESULT_ERROR);
+                return;
+            }
             if ((modem->model->paradyne_commands ||
                  modem->model->rockwell_rc288dpi) &&
                 (value < 0 ||
@@ -1851,6 +1869,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 char operation = p[-1];
 
                 value = modem_parse_number(&p, 0);
+                if (modem->model->intel_144ex) {
+                    /* Only the documented unnumbered &W is established. */
+                    if (operation != 'W' || value != 0) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    modem_store_profile(modem, 0);
+                    break;
+                }
                 if ((!modem->model->paradyne_commands &&
                      !modem->model->rockwell_rc288dpi) || value < 0 ||
                     (unsigned)value >= ARRAY_SIZE(modem->stored_profiles)) {
@@ -1903,7 +1930,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             }
             case 'C':
                 value = modem_parse_number(&p, 0);
-                if ((modem->model->paradyne_commands && value > 1) ||
+                if (((modem->model->paradyne_commands ||
+                      modem->model->intel_144ex) && value > 1) ||
                     (modem->model->rockwell_rc288dpi && value > 3)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -1945,6 +1973,19 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
+            break;
+        case '-':
+            if (!modem->model->intel_144ex || *p != 'J') {
+                modem_result(modem, MODEM_RESULT_ERROR);
+                return;
+            }
+            p++;
+            value = modem_parse_number(&p, -1);
+            if (value < 0 || value > 1) {
+                modem_result(modem, MODEM_RESULT_ERROR);
+                return;
+            }
+            modem->v42_detect = value;
             break;
         case '+':
         case '#':
@@ -2030,6 +2071,14 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;
                     }
+                } else if (modem->model->intel_144ex) {
+                    if (value != 0 && value != 3) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    modem->reliable_mode = value;
+                    modem->operating_mode = value == 3 ?
+                        MODEM_MODE_ASYNC_RELIABLE : MODEM_MODE_ASYNC_BUFFERED;
                 } else if (modem->model->paradyne_commands) {
                     if (value > modem->model->max_reliable_mode) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -2042,12 +2091,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 }
                 break;
             case 'Q':
-                if (!modem->model->paradyne_commands) {
+                if (!modem->model->paradyne_commands &&
+                    !modem->model->intel_144ex) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
                 value = modem_parse_number(&p, -1);
-                if (value < 0 || value > 4) {
+                if (value < 0 || value > 4 ||
+                    (modem->model->intel_144ex && value != 0 &&
+                     value != 1 && value != 3)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
@@ -2286,9 +2338,10 @@ static bool modem_chr_open(Chardev *chr,
         return false;
     }
 
-    if (modem->model->rockwell_rc288dpi) {
+    if (modem->model->rockwell_rc288dpi || modem->model->intel_144ex) {
         if (modem->tcp_host) {
-            error_setg(errp, "RC288DPi reference profile has no line transport");
+            error_setg(errp, "%s reference profile has no line transport",
+                       modem->model->intel_144ex ? "Intel 14.4EX" : "RC288DPi");
             return false;
         }
         modem->offline_line = true;
@@ -2303,7 +2356,8 @@ static bool modem_chr_open(Chardev *chr,
     modem->command_mode = true;
     modem_hangup(modem, false);
     modem_model_defaults(modem);
-    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi) {
+    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
+        modem->model->intel_144ex) {
         for (unsigned i = 0; i < ARRAY_SIZE(modem->stored_profiles); i++) {
             modem_store_profile(modem, i);
         }

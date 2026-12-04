@@ -94,6 +94,16 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Rockwell RC288DPi reference profile",
     },
     {
+        .name = "intel-14.4ex",
+        .connect_speed = 14400,
+        .data_only = true,
+        .intel_144ex = true,
+        .identification = {
+            [3] = "Intel 14.4EX (QEMU command profile)",
+        },
+        .percent_version = "QEMU Intel 14.4EX profile",
+    },
+    {
         .name = MODEM_PARADYNE_3711,
         .connect_speed = 14400,
         .paradyne_commands = true,

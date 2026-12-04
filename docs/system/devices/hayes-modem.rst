@@ -75,6 +75,30 @@ Supported models are:
   and `DataPort Express 3740 <https://arvutimuuseum.ee/th99/t/A-B/51464.htm>`_
   hardware command tables.
 
+``intel-14.4ex``
+  External Intel 14.4 Kbit/s V.32bis data modem command profile. Historical
+  initialization lists and IBM's OS/2 debugging handbook establish
+  \N3, %C0/1, \Q0/1/3 and &W usage. \Q1 selects software flow control;
+  \Q3 selects the requested RTS/CTS mode. \N0/3 select buffered or
+  automatic reliability preferences. -J0/1 records the V.42 detection
+  preference, corroborated by later Intel command documentation.
+  &W (profile 0) stores settings in memory, Z restores them, and &F
+  restores synthetic factory defaults without erasing the saved profile.
+  &V reports the requested settings, not original Intel firmware output.
+  ATI3 and %V are explicitly synthetic; no original checksum or PnP
+  response is claimed. Only service class 0 is accepted. There is no
+  telephone line, TCP transport, DSP, fax or real negotiation.
+  The exact Windows 98 MDMINTEL.INF has not been recovered; the archived
+  modem database references that filename and the model, including
+  -J1. The original V1545 command reference remains unavailable.
+  Other command values and nonvolatile persistence are not established.
+  References:
+  https://www.stason.org/TULARC/pc/modems-telephone-ISDN/I-L/INTEL-CORPORATION-Modem-14-4EX.html
+  https://web.mit.edu/unna/mirrors/www.mug.jhmi.edu/mirrors/InfoAlley/1095/02/modem2.html
+  https://www.bitsavers.org/pdf/ibm/pc/os2/OS2_3.x/SG24-4641_OS2_Debugging_Handbook_Vol_2_Using_the_Debug_Kernel_and_Dump_Formatter_Feb96.pdf
+  https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
+  https://manuzoid.com/manuals/R5ppE-Intel%20MD566X%20Modem%20User%20Manual
+
 ``att-paradyne-dataport-3711``
   AT&T/Paradyne DataPort Express 3711 command profile. The historical 3711
   was an ISA 14.4 Kbit/s data/fax modem; QEMU models only its serial command
