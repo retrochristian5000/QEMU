@@ -124,7 +124,8 @@ void helper_write_crN(CPUX86State *env, int reg, target_ulong t0)
     case 3:
         if ((env->efer & MSR_EFER_LMA) &&
                 (t0 & ((~0ULL) << env_archcpu(env)->phys_bits))) {
-            cpu_vmexit(env, SVM_EXIT_ERR, 0, GETPC());
+            /* MOV CR3 faults before committing a reserved-bit write. */
+            raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
         }
         if (!(env->efer & MSR_EFER_LMA)) {
             t0 &= 0xffffffffUL;

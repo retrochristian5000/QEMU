@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io a20-tlb
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io a20-tlb cr3-tlb
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -82,6 +82,9 @@ rep-io: $(I386_SYSTEM_SRC)/rep-io.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 a20-tlb: $(I386_SYSTEM_SRC)/a20-tlb.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+cr3-tlb: $(I386_SYSTEM_SRC)/cr3-tlb.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
@@ -103,3 +106,5 @@ run-tsc-msr-max: QEMU_OPTS := -cpu max,vendor=AuthenticAMD,tsc-frequency=2000000
 run-rep-io: QEMU_OPTS := -cpu pentium_mmx,apic=off -drive if=ide,index=0,format=raw,file.driver=null-co,file.size=16777216 $(QEMU_OPTS)
 
 run-a20-tlb: QEMU_OPTS := -cpu pentium_mmx -M pc -m 32M $(QEMU_OPTS)
+
+run-cr3-tlb: QEMU_OPTS := -cpu pentium_mmx -M pc -m 32M $(QEMU_OPTS)
