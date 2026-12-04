@@ -1821,6 +1821,54 @@ unimplemented. No AGP aperture or new PCI device is synthesized.
 Reference: https://media.digikey.com/pdf/Data%20Sheets/Intel%20PDFs/82443BX.pdf
 
 
+440FX family data paths and audio investigation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Intel 290549-001 (May 1996), sections 3.2 and 4.4, describes the
+82441FX PMC and 82442FX DBX as the two cooperating host-bridge
+chips. The PMC controls PCI and DRAM transactions, while DBX
+provides the data path and buffering. The original I/O companion
+is the 82371SB PIIX3. This combination is not specific to Venus:
+Intel AP440FX, DB440FX and PD440FX specifications, section 1.7,
+also identify these components. Board-specific memory population
+and audio devices must not be inferred from the common chipset.
+
+In the current source, hw/pci-host/i440fx.c owns PMC configuration
+and memory mappings. Its native PCI identity is 8086:1237; do not
+create a fictitious independently enumerable 82442FX function.
+The strict timing policy includes the following configuration
+registers:
+
+* 0Dh MLT: master latency timer.
+* 53h DBC: DBX buffer control (reset 80h).
+* 58h DRAMT: DRAM timing.
+* 70h MTT: multi-transaction timer.
+* 71h CLT: CPU latency timer.
+
+These fields currently provide configuration state, not a timed
+PCI arbiter or DBX transaction queue. The datasheet's section 4.4
+describes arbitration and allocation of bus bandwidth; register
+readback alone does not demonstrate those behaviors.
+
+For ISA audio, follow the actual path from main memory through
+the PMC/DBX and PIIX3 integrated DMA controllers to the SB16
+DSP and mixer. In QEMU the ISA DMA transfer implementation is
+hw/dma/i8257.c; audio transfer and host backend pacing are in
+hw/audio/sb16.c. Distinguish guest DMA byte position, terminal
+count, completion interrupt and host audio frame acceptance.
+Compare those events before attributing dropouts to the host
+bridge. Do not impose an arbitrary PCI or DRAM delay on ISA
+audio callbacks, or infer physical amplifier gain from chipset
+bandwidth. A real transaction-timing implementation would need
+a shared arbitration model and deterministic multi-device tests.
+
+References:
+
+* https://www.bitsavers.org/components/intel/_dataSheets/290549-001_440FX_PCIset_82441FX_82442FX_Prelim_199605.pdf
+* https://www.elhvb.com/mboards/intel/files/1990s/TechnicalProductSpec/AP440FX.PDF
+* https://www.infania.net/misc/moboarchive/POWER_UTILS/cd4/intel/28297101.pdf
+* https://bitsavers.org/components/intel/_dataSheets/282952-001_PD440FX_Motherboard_Tech_199704.pdf
+
 440FX deturbo and auxiliary configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
