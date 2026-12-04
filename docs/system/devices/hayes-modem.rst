@@ -1008,3 +1008,47 @@ References:
 
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/181599
 * https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/311357
+
+
+AT&T Microelectronics data-pump research
+----------------------------------------
+
+The Windows 98 label "Victory 14400 E (AT&T chipset)" is a useful
+board identification lead, but the original INF, board markings
+and firmware have not been recovered. Do not register it as a
+DataPort alias or assume a specific AT command dialect.
+
+AT&T's 1993 product selection guide distinguishes the DSP16A-based
+data pump from complete modem chipsets containing a controller and
+firmware. The V.32bis generation uses a separate interface chip,
+DSP and line codec; the HSM144xD family is a candidate for 14.4
+Kbit/s modem designs, not an identification of this board.
+The V32PID interface is a separate PCMCIA attachment option.
+
+The reusable header ``include/hw/cpu/dsp16a-arith.h``
+implements fixed-point arithmetic primitives from the January 1989
+WE DSP16/DSP16A information manual, section 2.5.1:
+
+* signed 16-by-16 multiplication (x and the high half of y);
+* product alignment controlled by AUC[1:0], including rejection
+  of the reserved fourth encoding;
+* sign extension and raw 36-bit accumulator addition;
+* optional saturation to signed 32-bit range on accumulator transfer.
+
+The deterministic unit test covers every x word against six boundary
+multipliers, both low halves of y, product alignments, accumulator
+wrap and saturation. This is not an instruction decoder, complete
+DSP execution engine, original modem firmware, or V.32bis data pump.
+Status flags, parallel/serial interfaces and cycle timing remain
+unimplemented. Existing modem profiles are unchanged.
+
+References:
+
+* AT&T Microelectronics, 1993 Product Selection Guide, data
+  communications section:
+  https://www.bitsavers.org/components/att/1993_ATT_Microelectronic_Products_Selection_Guide.pdf
+* AT&T, WE DSP16 and DSP16A Digital Signal Processor Information
+  Manual, January 1989, sections 2.5 and 3.4:
+  https://www.bitsavers.org/components/att/dsp/WE_DSP-16_DSP_Information_Manual_Jan89.pdf
+* US5809068A, example PCMCIA modem using the AT&T data pump:
+  https://patents.google.com/patent/US5809068A/en
