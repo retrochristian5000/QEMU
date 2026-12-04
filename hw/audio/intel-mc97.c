@@ -118,7 +118,8 @@ static AC97Codec intel_mc97_codec(IntelMC97State *s)
 
 static uint32_t intel_mc97_ready_bit(const IntelMC97State *s)
 {
-    if (s->glob_cnt & MC97_GC_ACLINK_OFF) {
+    if (!(s->glob_cnt & MC97_GC_COLD_RESET) ||
+        (s->glob_cnt & MC97_GC_ACLINK_OFF)) {
         return 0;
     }
 
@@ -189,8 +190,10 @@ static void intel_mc97_reset(DeviceState *dev)
 {
     IntelMC97State *s = INTEL_MC97(dev);
 
-    s->glob_cnt = MC97_GC_COLD_RESET;
+    s->glob_cnt = 0;
     s->glob_sta = 0;
+    s->bm[0].cr = 0;
+    s->bm[1].cr = 0;
     intel_mc97_reset_link(s);
 }
 
@@ -199,7 +202,8 @@ static bool intel_mc97_decode_codec(IntelMC97State *s, hwaddr addr,
 {
     unsigned slot = addr / MC97_CODEC_STRIDE;
 
-    if (slot >= MC97_MAX_CODECS || slot != s->codec_slot) {
+    if (!intel_mc97_ready_bit(s) || (addr & 1) ||
+        slot >= MC97_MAX_CODECS || slot != s->codec_slot) {
         return false;
     }
 
@@ -304,7 +308,7 @@ static void intel_mc97_bm_write(IntelMC97State *s, unsigned index,
     switch (reg) {
     case 0x00:
         if (size == 4) {
-            r->bdbar = value & ~3u;
+            r->bdbar = value & ~7u;
         }
         break;
     case 0x05:
@@ -314,10 +318,8 @@ static void intel_mc97_bm_write(IntelMC97State *s, unsigned index,
         break;
     case 0x06:
         if (size == 1 || size == 2) {
-            uint16_t writable = value & ~MC97_SR_RO_MASK;
-
-            r->sr |= writable & ~MC97_SR_WCLEAR_MASK;
-            r->sr &= ~(writable & MC97_SR_WCLEAR_MASK);
+            /* Reserved and read-only bits cannot be set by software. */
+            r->sr &= ~(value & MC97_SR_WCLEAR_MASK);
             intel_mc97_update_irq(s);
         }
         break;
@@ -328,12 +330,15 @@ static void intel_mc97_bm_write(IntelMC97State *s, unsigned index,
             if (val & MC97_CR_RR) {
                 intel_mc97_reset_bm(s, index);
             } else {
+                bool starting = !(r->cr & MC97_CR_RPBM) &&
+                                (val & MC97_CR_RPBM);
+
                 r->cr = val;
-                if (val & MC97_CR_RPBM) {
+                if (starting) {
                     r->sr &= ~MC97_SR_DCH;
                     r->civ = r->piv;
                     r->piv = (r->piv + 1) & 0x1f;
-                } else {
+                } else if (!(val & MC97_CR_RPBM)) {
                     r->sr |= MC97_SR_DCH;
                 }
             }
@@ -392,10 +397,11 @@ static void intel_mc97_nabm_write(void *opaque, hwaddr addr, uint64_t value,
         if (size == 4) {
             uint32_t val = value & MC97_GC_VALID_MASK;
 
-            if (val & (MC97_GC_COLD_RESET | MC97_GC_WARM_RESET)) {
+            if (!(val & MC97_GC_COLD_RESET) &&
+                (s->glob_cnt & MC97_GC_COLD_RESET)) {
                 intel_mc97_reset_link(s);
             }
-            /* Warm reset is a self-clearing command bit. */
+            /* Warm reset restores the link without clearing codec registers. */
             val &= ~MC97_GC_WARM_RESET;
             s->glob_cnt = val;
         }
@@ -441,6 +447,21 @@ static int intel_mc97_post_load(void *opaque, int version_id)
 {
     IntelMC97State *s = opaque;
 
+    /* Incoming migration data must not select storage outside codec_data. */
+    if (s->codec_slot >= MC97_MAX_CODECS || !s->codec_vendor_id ||
+        s->codec_vendor_id == UINT32_MAX) {
+        return -EINVAL;
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(s->bm); i++) {
+        IntelMC97BMRegs *r = &s->bm[i];
+
+        if (r->civ >= 32 || r->lvi >= 32 || r->piv >= 32) {
+            return -EINVAL;
+        }
+        /* Normalize values accepted by older versions of this model. */
+        r->bdbar &= ~7u;
+        r->sr &= MC97_SR_RO_MASK | MC97_SR_WCLEAR_MASK;
+    }
     intel_mc97_update_irq(s);
     return 0;
 }
