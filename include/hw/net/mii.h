@@ -71,6 +71,9 @@
 #define MII_BMSR_JABBER     (1 << 1)  /* Jabber detected */
 #define MII_BMSR_EXTCAP     (1 << 0)  /* Ext-reg capability */
 
+#define MII_BMSR_10T_MODES  (MII_BMSR_10T_HD | MII_BMSR_10T_FD)
+#define MII_BMSR_100TX_MODES (MII_BMSR_100TX_HD | MII_BMSR_100TX_FD)
+
 #define MII_ANAR_RFAULT     (1 << 13) /* Say we can detect faults */
 #define MII_ANAR_PAUSE_ASYM (1 << 11) /* Try for asymmetric pause */
 #define MII_ANAR_PAUSE      (1 << 10) /* Try for pause */
@@ -80,6 +83,9 @@
 #define MII_ANAR_10         (1 << 5)
 #define MII_ANAR_CSMACD     (1 << 0)
 #define MII_ANAR_SELECT     (0x001f)  /* Selector bits */
+
+#define MII_ANAR_10T_MODES  (MII_ANAR_10 | MII_ANAR_10FD)
+#define MII_ANAR_100TX_MODES (MII_ANAR_TX | MII_ANAR_TXFD)
 
 #define MII_ANLPAR_ACK      (1 << 14)
 #define MII_ANLPAR_PAUSEASY (1 << 11) /* can pause asymmetrically */

@@ -11,6 +11,36 @@ devices or the non-privileged user mode network stack), or to other
 guest instances running in another QEMU process (e.g. by using the
 socket host network backend).
 
+Ethernet controller families
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The PC Ethernet devices are grouped by nominal hardware capabilities, not
+by host backend or attachment bus:
+
+* Legacy 10 Mb/s Ethernet: NE2000 ISA and PCI, Novell/Eagle NE2000,
+  AMD PCnet-PCI II (including the Am79C970A profile) and LANCE.
+  The 10BASE-T physical layer was introduced by IEEE 802.3i;
+  legacy controllers may also represent coaxial or AUI hardware.
+* Fast Ethernet (10/100 Mb/s): RTL8139, Intel PRO/100 (i8255x) and
+  DEC Tulip. IEEE 802.3u introduced 100BASE-TX and other 100 Mb/s
+  media.
+* Gigabit Ethernet (10/100/1000 Mb/s): Intel e1000, e1000e and igb.
+  IEEE 802.3ab defines 1000BASE-T.
+* Paravirtual Ethernet: virtio-net and vmxnet3. These do not emulate
+  a particular copper PHY; their link reporting follows their device
+  interface specifications.
+
+These groupings do not guarantee support for every medium, link mode,
+or physical-layer timing behavior. Device-specific register semantics,
+duplex and negotiation capabilities remain with the individual models.
+A shared packet backend does not imply a shared PHY. Ethernet II
+EtherType framing and IEEE 802.2 LLC/SNAP framing are also independent
+of the nominal link rate; see :rfc:`894` and :rfc:`1042`.
+
+For the historical IEEE amendments, see
+`IEEE Ethernet Through the Years
+<https://standards.ieee.org/beyond-standards/ethernet-50th-anniversary/>`_.
+
 Using TAP network interfaces
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

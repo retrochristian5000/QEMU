@@ -44,6 +44,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/units.h"
+#include "hw/net/mii.h"
 #include "hw/pci/pci_device.h"
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
@@ -312,7 +313,13 @@ typedef enum {
 /* Default values for MDI (PHY) registers */
 static const uint16_t eepro100_mdi_default[] = {
     /* MDI Registers 0 - 6, 7 */
-    0x3000, 0x780d, 0x02a8, 0x0154, 0x05e1, 0x0000, 0x0000, 0x0000,
+    MII_BMCR_SPEED100 | MII_BMCR_AUTOEN,
+    MII_BMSR_10T_MODES | MII_BMSR_100TX_MODES |
+        MII_BMSR_AUTONEG | MII_BMSR_EXTCAP | MII_BMSR_LINK_ST,
+    0x02a8, 0x0154,
+    MII_ANAR_10T_MODES | MII_ANAR_100TX_MODES |
+        MII_ANAR_PAUSE | MII_ANAR_CSMACD,
+    0x0000, 0x0000, 0x0000,
     /* MDI Registers 8 - 15 */
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
     /* MDI Registers 16 - 31 */

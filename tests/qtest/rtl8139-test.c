@@ -8,6 +8,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "hw/net/mii.h"
 #include "libqtest-single.h"
 #include "libqos/pci-pc.h"
 #include "qemu/timer.h"
@@ -194,6 +195,12 @@ static void test_init(void)
     dev_bar = qpci_iomap(pcidev, 0, &barsize);
 
     qpci_device_enable(pcidev);
+
+    /* Fast Ethernet must not advertise Gigabit extended status. */
+    g_assert_cmphex(qpci_io_readw(pcidev, dev_bar, 0x64) &
+                    ~MII_BMSR_LINK_ST, ==, 0x7829);
+    g_assert_cmphex(qpci_io_readw(pcidev, dev_bar, 0x66), ==, 0x05e1);
+    g_assert_cmphex(qpci_io_readw(pcidev, dev_bar, 0x68), ==, 0x05e1);
 
     test_timer();
 }

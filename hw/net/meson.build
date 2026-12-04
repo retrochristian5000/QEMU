@@ -1,26 +1,47 @@
+# 10 Mb/s legacy Ethernet
+ethernet_10_ss = ss.source_set()
+ethernet_10_ss.add(when: 'CONFIG_NE2000_COMMON', if_true: files('ne2000.c'))
+ethernet_10_ss.add(when: 'CONFIG_NE2000_PCI', if_true: files('ne2000-pci.c'))
+ethernet_10_ss.add(when: 'CONFIG_PCNET_PCI', if_true: files('pcnet-pci.c'))
+ethernet_10_ss.add(when: 'CONFIG_PCNET_COMMON', if_true: files('pcnet.c'))
+ethernet_10_ss.add(when: 'CONFIG_NE2000_ISA', if_true: files('ne2000-isa.c'))
+ethernet_10_ss.add(when: 'CONFIG_LANCE', if_true: files('lance.c'))
+system_ss.add_all(ethernet_10_ss)
+
+# 10/100 Mb/s Fast Ethernet
+ethernet_fast_ss = ss.source_set()
+ethernet_fast_ss.add(when: 'CONFIG_EEPRO100_PCI', if_true: files('eepro100.c'))
+ethernet_fast_ss.add(when: 'CONFIG_RTL8139_PCI', if_true: files('rtl8139.c'))
+ethernet_fast_ss.add(when: 'CONFIG_TULIP', if_true: files('tulip.c'))
+system_ss.add_all(ethernet_fast_ss)
+
+# 10/100/1000 Mb/s Gigabit Ethernet
+ethernet_gigabit_ss = ss.source_set()
+ethernet_gigabit_ss.add(when: 'CONFIG_E1000_PCI', if_true: files('e1000.c', 'e1000x_common.c'))
+ethernet_gigabit_ss.add(when: 'CONFIG_E1000E_PCI_EXPRESS', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
+ethernet_gigabit_ss.add(when: 'CONFIG_E1000E_PCI_EXPRESS', if_true: files('e1000e.c', 'e1000e_core.c', 'e1000x_common.c'))
+ethernet_gigabit_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
+ethernet_gigabit_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('igb.c', 'igbvf.c', 'igb_core.c'))
+system_ss.add_all(ethernet_gigabit_ss)
+
+# Paravirtual PCI Ethernet
+ethernet_virtual_ss = ss.source_set()
+ethernet_virtual_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
+ethernet_virtual_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('vmxnet3.c'))
+ethernet_virtual_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('net_rx_pkt.c'))
+ethernet_virtual_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('virtio-net.c'))
+if have_vhost_net
+  ethernet_virtual_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('vhost_net.c'))
+endif
+system_ss.add_all(ethernet_virtual_ss)
+
+# Platform-specific Ethernet and shared device support
 system_ss.add(when: 'CONFIG_DP8393X', if_true: files('dp8393x.c'))
 system_ss.add(when: 'CONFIG_XEN_BUS', if_true: files('xen_nic.c'))
-system_ss.add(when: 'CONFIG_NE2000_COMMON', if_true: files('ne2000.c'))
-
-# PCI network cards
-system_ss.add(when: 'CONFIG_NE2000_PCI', if_true: files('ne2000-pci.c'))
-system_ss.add(when: 'CONFIG_EEPRO100_PCI', if_true: files('eepro100.c'))
-system_ss.add(when: 'CONFIG_PCNET_PCI', if_true: files('pcnet-pci.c'))
-system_ss.add(when: 'CONFIG_PCNET_COMMON', if_true: files('pcnet.c'))
-system_ss.add(when: 'CONFIG_E1000_PCI', if_true: files('e1000.c', 'e1000x_common.c'))
-system_ss.add(when: 'CONFIG_E1000E_PCI_EXPRESS', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
-system_ss.add(when: 'CONFIG_E1000E_PCI_EXPRESS', if_true: files('e1000e.c', 'e1000e_core.c', 'e1000x_common.c'))
-system_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
-system_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('igb.c', 'igbvf.c', 'igb_core.c'))
-system_ss.add(when: 'CONFIG_RTL8139_PCI', if_true: files('rtl8139.c'))
-system_ss.add(when: 'CONFIG_TULIP', if_true: files('tulip.c'))
-system_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
-system_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('vmxnet3.c'))
 
 system_ss.add(when: 'CONFIG_SMC91C111', if_true: files('smc91c111.c'))
 system_ss.add(when: 'CONFIG_LAN9118', if_true: files('lan9118.c'))
 system_ss.add(when: 'CONFIG_LAN9118_PHY', if_true: files('lan9118_phy.c'))
-system_ss.add(when: 'CONFIG_NE2000_ISA', if_true: files('ne2000-isa.c'))
 system_ss.add(when: 'CONFIG_OPENCORES_ETH', if_true: files('opencores_eth.c'))
 system_ss.add(when: 'CONFIG_XILINX_AXI', if_true: files('xilinx_axienet.c'))
 system_ss.add(when: 'CONFIG_ALLWINNER_EMAC', if_true: files('allwinner_emac.c'))
@@ -31,7 +52,6 @@ system_ss.add(when: 'CONFIG_MARVELL_88W8618', if_true: files('mv88w8618_eth.c'))
 
 system_ss.add(when: 'CONFIG_CADENCE', if_true: files('cadence_gem.c'))
 system_ss.add(when: 'CONFIG_STELLARIS_ENET', if_true: files('stellaris_enet.c'))
-system_ss.add(when: 'CONFIG_LANCE', if_true: files('lance.c'))
 system_ss.add(when: 'CONFIG_LASI_82596', if_true: files('lasi_i82596.c'))
 system_ss.add(when: 'CONFIG_I82596_COMMON', if_true: files('i82596.c'))
 system_ss.add(when: 'CONFIG_SUNHME', if_true: files('sunhme.c'))
@@ -44,12 +64,6 @@ system_ss.add(when: 'CONFIG_COLDFIRE', if_true: files('mcf_fec.c'))
 specific_ss.add(when: 'CONFIG_PSERIES', if_true: files('spapr_llan.c'))
 system_ss.add(when: 'CONFIG_XILINX_ETHLITE', if_true: files('xilinx_ethlite.c'))
 
-system_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('net_rx_pkt.c'))
-system_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('virtio-net.c'))
-
-if have_vhost_net
-  system_ss.add(when: 'CONFIG_VIRTIO_NET', if_true: files('vhost_net.c'))
-endif
 stub_ss.add(files('vhost_net-stub.c'))
 
 system_ss.add(when: 'CONFIG_ETSEC', if_true: files(
