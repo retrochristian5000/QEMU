@@ -1844,6 +1844,166 @@ static void test_gd5446b_crtc_legacy(void)
     qtest_quit(qts);
 }
 
+static void gd5446_palette_entry(QTestState *qts, uint8_t index,
+                                  uint8_t r, uint8_t g, uint8_t b)
+{
+    qtest_outb(qts, VGA_PEL_IW, index);
+    qtest_outb(qts, VGA_PEL_D, r);
+    qtest_outb(qts, VGA_PEL_D, g);
+    qtest_outb(qts, VGA_PEL_D, b);
+}
+
+static void gd5446_palette_expect(QTestState *qts, uint8_t index,
+                                   uint8_t r, uint8_t g, uint8_t b)
+{
+    qtest_outb(qts, VGA_PEL_IR, index);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, r);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, g);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, b);
+}
+
+static void test_gd5446_palette_reload(gconstpointer opaque)
+{
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 0x12, 0);
+    qtest_outb(qts, VGA_PEL_IW, 0);
+    /* Two consecutive full-palette replacements, including index wrap. */
+    for (unsigned pass = 0; pass < 2; pass++) {
+        qtest_outb(qts, VGA_PEL_IW, 0);
+        for (unsigned i = 0; i < 256; i++) {
+            qtest_outb(qts, VGA_PEL_D, i ^ (pass ? 0xff : 0));
+            qtest_outb(qts, VGA_PEL_D, i + 17);
+            qtest_outb(qts, VGA_PEL_D, i + 43);
+        }
+        g_assert_cmphex(qtest_inb(qts, VGA_PEL_IW), ==, 0);
+        qtest_outb(qts, VGA_PEL_IR, 0);
+        for (unsigned i = 0; i < 256; i++) {
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==,
+                            (i ^ (pass ? 0xff : 0)) & 0x3f);
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, (i + 17) & 0x3f);
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, (i + 43) & 0x3f);
+        }
+    }
+
+    gd5446_palette_entry(qts, 0x2a, 0, 0, 0x3f);
+    gd5446_palette_entry(qts, 0xaa, 0x20, 0x10, 0);
+
+    /* Abandon a partially written RGB entry. The old color survives. */
+    qtest_outb(qts, VGA_PEL_IW, 0x2a);
+    qtest_outb(qts, VGA_PEL_D, 0x3f);
+    qtest_outb(qts, VGA_PEL_D, 0x10);
+    gd5446_palette_expect(qts, 0x2a, 0, 0, 0x3f);
+    gd5446_palette_expect(qts, 0xaa, 0x20, 0x10, 0);
+
+    /* Mask applies to pixel lookup, not the CPU's palette address. */
+    qtest_outb(qts, VGA_PEL_MSK, 0x7f);
+    gd5446_palette_expect(qts, 0xaa, 0x20, 0x10, 0);
+    gd5446_palette_entry(qts, 0xff, 0xff, 0x80, 0x40);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_IW), ==, 0);
+    gd5446_palette_expect(qts, 0xff, 0x3f, 0, 0);
+    gd5446_palette_expect(qts, 0x2a, 0, 0, 0x3f);
+    qtest_quit(qts);
+}
+
+/* Exercise the actual indexed scanout through QMP screendump. */
+static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
+                                  const uint8_t right[3])
+{
+    g_autofree char *filename = NULL;
+    g_autofree char *contents = NULL;
+    gsize length;
+    unsigned width, height, maxval;
+    int header = 0;
+    int fd = g_file_open_tmp("cirrus-palette-XXXXXX", &filename, NULL);
+
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    qtest_qmp_assert_success(qts,
+                             "{'execute':'screendump',"
+                             "'arguments':{'filename':%s}}", filename);
+    g_assert_true(g_file_get_contents(filename, &contents, &length, NULL));
+    g_assert_cmpint(unlink(filename), ==, 0);
+    g_assert_cmpint(sscanf(contents, "P6 %u %u %u%n",
+                          &width, &height, &maxval, &header), ==, 3);
+    g_assert_cmpuint(width, ==, 64);
+    g_assert_cmpuint(height, ==, 32);
+    g_assert_cmpuint(maxval, ==, 255);
+    g_assert_cmpint(header, >, 0);
+    g_assert_cmpuint(length, ==, header + 1 + width * height * 3);
+    g_assert_cmpint(contents[header], ==, '\n');
+
+    for (unsigned y = 0; y < height; y++) {
+        for (unsigned x = 0; x < width; x++) {
+            const uint8_t *rgb = (uint8_t *)contents + header + 1 +
+                                 3 * (y * width + x);
+
+            g_assert_cmpmem(rgb, 3, x < width / 2 ? left : right, 3);
+        }
+    }
+}
+
+static void test_gd5446_palette_scanout(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t brown[] = { 128, 64, 0 };
+    static const uint8_t green[] = { 0, 255, 0 };
+    uint8_t pixels[64 * 32];
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 1, 1);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x12, 0);
+    vga_gfx_write(qts, 5, 0x40);
+    vga_gfx_write(qts, 6, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 0);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 8);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, 0x3c0, 0x20); /* Enable display. */
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 0x2a, 0, 0, 0x3f);
+    gd5446_palette_entry(qts, 0xaa, 0x20, 0x10, 0);
+
+    for (unsigned i = 0; i < sizeof(pixels); i++) {
+        pixels[i] = i % 64 < 32 ? 0x2a : 0xaa;
+    }
+    qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+    gd5446_expect_scanout(qts, blue, brown);
+    /* The palette alone changes: framebuffer contents must not change. */
+    gd5446_palette_entry(qts, 0xaa, 0, 0x3f, 0);
+    gd5446_expect_scanout(qts, blue, green);
+    qtest_outb(qts, VGA_PEL_MSK, 0x7f);
+    gd5446_expect_scanout(qts, blue, blue);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_expect_scanout(qts, blue, green);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_crtc_font_address(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -2439,6 +2599,10 @@ int main(int argc, char **argv)
                                 GINT_TO_POINTER(1), test_gd5446b_pc97);
             qtest_add_func("/display/pci/cirrus-gd5446b-port-wiring",
                            test_gd5446b_port_wiring);
+            qtest_add_data_func("/display/pci/gd5446b-palette-reload",
+                                "gd5446b-pci", test_gd5446_palette_reload);
+            qtest_add_data_func("/display/pci/gd5446b-palette-scanout",
+                                "gd5446b-pci", test_gd5446_palette_scanout);
             qtest_add_func("/display/pci/cirrus-gd5446b-swapped-apertures",
                            test_gd5446b_swapped_apertures);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-native",
@@ -2502,6 +2666,10 @@ int main(int argc, char **argv)
             }
             qtest_add_func("/display/pci/cirrus-gd5446-dac-sequence",
                            test_gd5446_dac_sequence);
+            qtest_add_data_func("/display/pci/gd5446-palette-reload",
+                                "gd5446-pci", test_gd5446_palette_reload);
+            qtest_add_data_func("/display/pci/gd5446-palette-scanout",
+                                "gd5446-pci", test_gd5446_palette_scanout);
             qtest_add_data_func("/display/pci/cirrus-gd5446-profile",
                                 GINT_TO_POINTER(0),
                                 test_cirrus_named_pci_profile);

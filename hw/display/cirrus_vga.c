@@ -1693,6 +1693,10 @@ static int cirrus_vga_read_palette(CirrusVGAState * s)
                                        s->vga.dac_sub_index];
     } else {
         val = s->vga.palette[s->vga.dac_read_index * 3 + s->vga.dac_sub_index];
+        /* GD5446 TRM 2.2.12: the main LUT stores 18-bit RGB entries. */
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            val &= 0x3f;
+        }
     }
     if (++s->vga.dac_sub_index == 3) {
         s->vga.dac_sub_index = 0;
@@ -1724,7 +1728,16 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
                 }
             }
         } else {
-            memcpy(&s->vga.palette[s->vga.dac_write_index * 3], s->vga.dac_cache, 3);
+            uint8_t *rgb = &s->vga.palette[s->vga.dac_write_index * 3];
+
+            if (s->device_id == CIRRUS_ID_CLGD5446) {
+                /* Commit the complete six-bit RGB triplet together. */
+                for (unsigned i = 0; i < 3; i++) {
+                    rgb[i] = s->vga.dac_cache[i] & 0x3f;
+                }
+            } else {
+                memcpy(rgb, s->vga.dac_cache, 3);
+            }
         }
         s->vga.dac_sub_index = 0;
         s->vga.dac_write_index++;
@@ -3476,6 +3489,11 @@ static const VMStateDescription vmstate_cirrus_ddc = {
 static int cirrus_post_load(void *opaque, int version_id)
 {
     CirrusVGAState *s = opaque;
+
+    /* Reject malformed DAC component positions before indexing the LUT. */
+    if (s->vga.dac_sub_index >= 3) {
+        return -EINVAL;
+    }
 
     /* Older streams can contain the former out-of-range reset counter. */
     if (s->device_id == CIRRUS_ID_CLGD5446 &&

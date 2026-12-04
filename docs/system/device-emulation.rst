@@ -209,6 +209,37 @@ References:
 * `Microsoft KB175894, Video Adapter Drivers Included with DirectX 5
   <https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/175894>`_.
 
+Cirrus GD5446 indexed-color palette
+------------------------------------
+
+In Windows 98, an application can realize a logical palette into the
+shared 256-entry display palette. Colors in other windows can change
+as a result even on physical hardware. A persistent incorrect color,
+or failure to restore the prior palette, needs separate investigation.
+
+The GD5446 palette DAC stores 256 18-bit RGB entries (six bits per
+component). The guest writes three successive components to port 3C9h;
+the entry commits after the blue component. The pixel mask at 3C6h
+affects the lookup index, not the CPU's palette address or RGB values.
+The normal display LUT now stores and reads six-bit components for the
+GD5446 profiles, while retaining the separate cursor LUT behavior.
+Older migrated LUT values are masked at readback. No migration layout
+change is required.
+
+The display tests exercise full palette replacement, index wrap,
+abandoned RGB writes and mask-independent palette addressing. An
+indexed framebuffer scanout test changes blue/brown regions to
+blue/green by changing the palette alone, and verifies pixel-mask
+aliasing and restoration using QMP screendump.
+
+These tests isolate palette semantics from BitBLT, Windows GDI palette
+realization and actual application behavior. They do not establish
+that any particular application color corruption has been resolved.
+
+Reference: CL-GD5446 Technical Reference Manual, November 1996,
+sections 2.2.12 and 4.9--4.13:
+https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf
+
 Emulated Devices
 ~~~~~~~~~~~~~~~~
 
