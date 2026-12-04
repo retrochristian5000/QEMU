@@ -1902,7 +1902,12 @@ static void test_pc_a20_wiring(gconstpointer opaque)
 
     if (combined) {
         set_keyboard_a20(qts, false);
-        assert_cpu_a20(qts, false);
+        for (unsigned i = 0; i < 16; i++) {
+            qtest_outb(qts, 0x92, 2);
+            assert_cpu_a20(qts, true);
+            qtest_outb(qts, 0x92, 0);
+            assert_cpu_a20(qts, false);
+        }
         qtest_system_reset(qts);
         assert_cpu_a20(qts, true);
         /* The reset keyboard output is high even without a GPIO event. */
