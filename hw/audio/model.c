@@ -28,6 +28,20 @@
 #include "qapi/error.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/audio/model.h"
+#include "hw/audio/pcspk.h"
+#include "qemu/module.h"
+
+static const TypeInfo pcspk_route_info = {
+    .name = TYPE_PCSPK_ROUTE,
+    .parent = TYPE_INTERFACE,
+    .class_size = sizeof(PCSpkRouteClass),
+};
+
+static void pcspk_route_register(void)
+{
+    type_register_static(&pcspk_route_info);
+}
+type_init(pcspk_route_register);
 
 struct audio_model {
     const char *name;

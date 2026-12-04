@@ -584,6 +584,39 @@ frame, but cannot retract bytes already delivered. The daughterboard
 endpoint does not provide MIDI input or generate IRQs. Unconnected
 endpoints discard output.
 
+Motherboard PC speaker input
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Named SB16 boards accept an optional ``pcspk-in=on`` cable from
+the realized motherboard PC speaker on the same ISA bus. For example::
+
+    -audiodev none,id=snd -device sb16-ct2230,audiodev=snd,pcspk-in=on
+
+Do not also select the machine's ``pcspk-audiodev`` property;
+an already owned speaker or missing speaker rejects the attachment.
+The source retains its PIT channel 2 mode-3 generator and port 61h
+gate/data controls, and opens one stereo voice on the SB16 backend.
+The default standalone mono speaker path is unchanged. An optional
+QOM interface avoids a build-time dependency of SB16 on PCSPK.
+
+Creative's Hardware Programming Guide, figure 4-4 and p. 4-16,
+describes mono PC speaker volume register 3Bh, bits 7:6, as
+-18, -12, -6 and 0 dB. The board applies this attenuation, independent
+left/right master and output gain, and optional per-source speaker
+soft clipping. Minimum volume is attenuation, not a mute. DSP speaker
+status (D1h/D3h) and ADC selector bits do not gate this signal.
+The PC speaker is output-only; no ADC input is invented.
+
+This reuses the existing bounded generator and advances phase only
+for accepted frames. As with the Wave Blaster return, the separate
+host voice is not a common analog summing bus; tone filters and
+post-sum clipping are not modeled on this connection. Other PIT
+modes and direct bit-banged speaker audio are unchanged limitations.
+Machine reset clears the gate/data state and resets mixer gain;
+DSP-only reset does not disconnect the motherboard cable.
+
+Reference: https://www.scs.stanford.edu/05au-cs240c/lab/hardware/SoundBlaster.pdf
+
 Optional SoundFont synthesis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

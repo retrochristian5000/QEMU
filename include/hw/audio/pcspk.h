@@ -25,6 +25,22 @@
 #ifndef HW_PCSPK_H
 #define HW_PCSPK_H
 
+#include "qom/object.h"
+#include "qemu/audio.h"
+
 #define TYPE_PC_SPEAKER "isa-pcspk"
+#define TYPE_PCSPK_ROUTE "pcspk-route"
+
+/* Optional board audio cable. The source owns PIT timing and its voice;
+ * the destination supplies a mono U8 to native S16 stereo renderer. */
+typedef void (*PCSpkRender)(void *opaque, const uint8_t *src,
+                            size_t frames, int16_t *dst);
+
+typedef struct PCSpkRouteClass {
+    InterfaceClass parent_class;
+    bool (*attach)(DeviceState *dev, AudioBackend *be, PCSpkRender render,
+                   void *opaque, Error **errp);
+    void (*detach)(DeviceState *dev, void *opaque);
+} PCSpkRouteClass;
 
 #endif /* HW_PCSPK_H */

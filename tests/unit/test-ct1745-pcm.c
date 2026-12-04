@@ -298,6 +298,43 @@ static void test_midi_capture_isolation(void)
     g_assert_cmpint(out[1], ==, 0);
 }
 
+static void test_pcspk_gain(void)
+{
+    uint8_t regs[256] = { 0 };
+    const uint8_t samples[] = { 160, 96, 128 };
+    static const int expected[] = { 1031, 2057, 4105, 8192 };
+    int16_t out[6];
+
+    ct1745_reset(regs);
+    ct1745_write(regs, 0x30, 0xf8);
+    ct1745_write(regs, 0x31, 0xf8);
+    for (unsigned int level = 0; level < 4; level++) {
+        ct1745_write(regs, 0x3b, level << 6);
+        ct1745_pcspk_render(regs, samples, 3, false, out);
+        for (unsigned int ch = 0; ch < 2; ch++) {
+            g_assert_cmpint(out[ch], ==, expected[level]);
+            g_assert_cmpint(out[2 + ch], ==, -expected[level]);
+            g_assert_cmpint(out[4 + ch], ==, 0);
+        }
+    }
+
+    /* Independent master channels; voice and ADC do not gate PC speaker. */
+    ct1745_write(regs, 0x31, 0);
+    ct1745_write(regs, 0x32, 0);
+    ct1745_write(regs, 0x33, 0);
+    ct1745_write(regs, 0x3c, 0);
+    ct1745_write(regs, 0x3d, 0x7f);
+    ct1745_pcspk_render(regs, samples, 3, false, out);
+    g_assert_cmpint(out[0], ==, 8192);
+    g_assert_cmpint(out[1], ==, 6);
+    ct1745_write(regs, 0x41, 0xc0);
+    ct1745_pcspk_render(regs, samples, 3, false, out);
+    g_assert_cmpint(out[0], ==, 32767);
+    ct1745_pcspk_render(regs, samples, 3, true, out);
+    g_assert_cmpint(out[0], ==, 32767);
+    g_assert_cmpint(out[2], ==, -32767);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -307,6 +344,7 @@ int main(int argc, char **argv)
     g_test_add_func("/ct1745/pcm/speaker-softclip", test_speaker_softclip);
     g_test_add_func("/ct1745/midi/return", test_midi_return);
     g_test_add_func("/ct1745/capture/routing", test_capture);
+    g_test_add_func("/ct1745/pcspk/gain", test_pcspk_gain);
     g_test_add_func("/ct1745/capture/midi-isolation", test_midi_capture_isolation);
     return g_test_run();
 }

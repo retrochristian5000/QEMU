@@ -24,6 +24,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/audio/model.h"
+#include "hw/audio/pcspk.h"
 #include "qemu/audio.h"
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
@@ -85,6 +86,8 @@ struct SB16State {
     CT1741DAC direct_dac;
     CT1745ToneState tone;
     bool speaker_softclip;
+    bool pcspk_in;
+    DeviceState *pcspk_source;
     bool opl3_probe;
     CT1747 fm;
     PortioList fm_local_ports;
@@ -2529,10 +2532,50 @@ static void sb16_firmware_reset(DeviceState *dev)
     }
 }
 
+static void sb16_pcspk_render(void *opaque, const uint8_t *src,
+                              size_t frames, int16_t *dst)
+{
+    SB16State *s = opaque;
+
+    ct1745_pcspk_render(s->mixer_regs, src, frames, s->speaker_softclip, dst);
+}
+
+static PCSpkRouteClass *sb16_pcspk_class(DeviceState *dev)
+{
+    return (PCSpkRouteClass *)object_class_dynamic_cast(
+        object_get_class(OBJECT(dev)), TYPE_PCSPK_ROUTE);
+}
+
+static bool sb16_attach_pcspk(SB16State *s, ISABus *bus, Error **errp)
+{
+    BusChild *kid;
+
+    QTAILQ_FOREACH(kid, &BUS(bus)->children, sibling) {
+        DeviceState *dev = DEVICE(kid->child);
+        PCSpkRouteClass *rc = sb16_pcspk_class(dev);
+
+        if (dev->realized && rc) {
+            if (!rc->attach(dev, s->audio_be, sb16_pcspk_render, s, errp)) {
+                return false;
+            }
+            s->pcspk_source = dev;
+            object_ref(OBJECT(dev));
+            return true;
+        }
+    }
+    error_setg(errp, "sb16: pcspk-in requires a realized motherboard speaker");
+    return false;
+}
+
 static void sb16_unrealize(DeviceState *dev)
 {
     SB16State *s = SB16(dev);
 
+    if (s->pcspk_source) {
+        sb16_pcspk_class(s->pcspk_source)->detach(s->pcspk_source, s);
+        object_unref(OBJECT(s->pcspk_source));
+        s->pcspk_source = NULL;
+    }
     if (s->adc_dma) {
         control(s, 0);
         s->adc_dma = false;
@@ -2690,6 +2733,15 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         return;
     }
 
+    if (s->pcspk_in && !sb16_attach_pcspk(s, bus, errp)) {
+        timer_free(s->aux_ts);
+        s->aux_ts = NULL;
+        ct1741_fw_free(s->firmware);
+        s->firmware = NULL;
+        sb16_remove_mpu(s);
+        sb16_remove_gameport(s);
+        return;
+    }
     if (s->legacy_board) {
         s->adc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, sb16_adc_tick, s);
     }
@@ -2734,6 +2786,7 @@ static const Property sb16_legacy_midi_properties[] = {
     DEFINE_PROP_STRING("dsp-firmware", SB16State, dsp_firmware),
     DEFINE_PROP_STRING("dsp-cpu", SB16State, dsp_cpu),
     DEFINE_PROP_BOOL("speaker-softclip", SB16State, speaker_softclip, false),
+    DEFINE_PROP_BOOL("pcspk-in", SB16State, pcspk_in, false),
     DEFINE_PROP_BOOL("capture-line-in", SB16State, capture_line_in, false),
     DEFINE_PROP_BOOL("opl3-probe", SB16State, opl3_probe, false),
 };

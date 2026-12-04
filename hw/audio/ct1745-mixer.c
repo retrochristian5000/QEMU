@@ -200,6 +200,27 @@ void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames)
     }
 }
 
+void ct1745_pcspk_render(const uint8_t regs[256], const uint8_t *src,
+                          size_t frames, bool softclip, int16_t *dst)
+{
+    /* 3Bh: -18, -12, -6, 0 dB; master and output gain per side. */
+    unsigned int speaker = 22 + 3 * (regs[0x3b] >> 6);
+    uint32_t gain[2];
+
+    for (unsigned int ch = 0; ch < 2; ch++) {
+        gain[ch] = pcm_gain[speaker + (regs[0x30 + ch] >> 3) +
+                            3 * (regs[0x41 + ch] >> 6)];
+    }
+    for (size_t i = 0; i < frames; i++) {
+        int32_t sample = ((int32_t)src[i] - 128) * 256;
+
+        for (unsigned int ch = 0; ch < 2; ch++) {
+            *dst++ = pcm_output((int64_t)sample * gain[ch] / (1 << 24),
+                                softclip);
+        }
+    }
+}
+
 /*
  * Figure 4-5: attenuate individual sources, sum the selected signals
  * independently, then apply the ADC input gain. Keep the sum wide.

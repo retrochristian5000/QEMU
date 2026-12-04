@@ -1373,11 +1373,35 @@ static void test_ct2230_resources(void)
     qtest_quit(s);
 }
 
+static void test_sb16_pcspk(gconstpointer opaque)
+{
+    const char *board = opaque;
+    QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device %s,audiodev=snd,pcspk-in=on", board);
+
+    mixer_write(s, 0x220, 0x3b, 0xc0);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x3b), ==, 0xc0);
+    qtest_outb(s, 0x43, 0xb6); /* Channel 2, mode 3, low/high. */
+    qtest_outb(s, 0x42, 0xa9);
+    qtest_outb(s, 0x42, 0x04);
+    qtest_outb(s, 0x61, 3);
+    qtest_clock_step(s, 20000000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 3, ==, 3);
+    qtest_outb(s, 0x22c, 0xd3);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 3, ==, 3);
+    qtest_outb(s, 0x61, 0);
+    qtest_system_reset(s);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x3b), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 2, ==, 0);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct2230")) {
         qtest_add_func("/ct2230/resources", test_ct2230_resources);
+        qtest_add_data_func("/ct2230/pcspk", "sb16-ct2230", test_sb16_pcspk);
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct1740")) {
         qtest_add_data_func("/ct1740/default", GUINT_TO_POINTER(0),
@@ -1389,6 +1413,7 @@ int main(int argc, char **argv)
                             test_sb16_machine_reset);
         qtest_add_func("/ct1740/alias", test_ct1740_alias);
         qtest_add_func("/ct1740/direct-adc", test_ct1740_direct_adc);
+        qtest_add_data_func("/ct1740/pcspk", "sb16-ct1740", test_sb16_pcspk);
         qtest_add_func("/ct1747/port-timers", test_ct1747_probe);
         qtest_add_data_func("/ct1740/adc/pcm8-unsigned", GUINT_TO_POINTER(0),
                             test_ct1740_adc_dma);

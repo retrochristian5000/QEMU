@@ -10,6 +10,10 @@ bool ct1745_write(uint8_t regs[256], uint8_t reg, uint8_t value);
 /* Apply CT1745 MIDI/master/output gain to native-endian stereo frames. */
 void ct1745_midi_gain(const uint8_t regs[256], int16_t *pcm, size_t frames);
 
+/* PC speaker is a mono output-only source, with four 6 dB steps. */
+void ct1745_pcspk_render(const uint8_t regs[256], const uint8_t *src,
+                          size_t frames, bool softclip, int16_t *dst);
+
 /* Source order matches input selector bits 0 through 6. */
 typedef struct CT1745Inputs {
     int16_t mic;

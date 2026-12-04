@@ -54,6 +54,9 @@ struct PCSpkState {
     uint8_t sample_buf[PCSPK_BUF_LEN];
     AudioBackend *audio_be;
     SWVoiceOut *voice;
+    AudioBackend *route_be;
+    PCSpkRender route_render;
+    void *route_opaque;
     PITCommonState *pit;
     unsigned int pit_count;
     uint32_t phase;
@@ -111,6 +114,9 @@ static void pcspk_callback(void *opaque, int free)
     PCSpkState *s = opaque;
     PITChannelInfo ch;
     uint32_t count, period;
+    unsigned int frame_bytes = s->route_render ? 4 : 1;
+    int16_t stereo[PCSPK_BUF_LEN * 2];
+    AudioBackend *be = s->route_render ? s->route_be : s->audio_be;
 
     pit_get_channel_info(s->pit, 2, &ch);
     count = ch.mode == 3 && ch.gate && s->data_on &&
@@ -122,8 +128,9 @@ static void pcspk_callback(void *opaque, int free)
     }
     period = count * PCSPK_SAMPLE_RATE;
 
-    while (free > 0) {
-        unsigned int n = MIN((unsigned int)free, sizeof(s->sample_buf));
+    while (free >= (int)frame_bytes) {
+        unsigned int n = MIN((unsigned int)free / frame_bytes,
+                             sizeof(s->sample_buf));
         unsigned int written;
 
         if (period) {
@@ -140,7 +147,13 @@ static void pcspk_callback(void *opaque, int free)
         } else {
             memset(s->sample_buf, 128, n);
         }
-        written = audio_be_write(s->audio_be, s->voice, s->sample_buf, n);
+        if (s->route_render) {
+            s->route_render(s->route_opaque, s->sample_buf, n, stereo);
+            written = audio_be_write(be, s->voice, stereo, n * frame_bytes);
+        } else {
+            written = audio_be_write(be, s->voice, s->sample_buf, n);
+        }
+        written = MIN(written, n * frame_bytes) / frame_bytes;
         if (!written) {
             break;
         }
@@ -148,7 +161,51 @@ static void pcspk_callback(void *opaque, int free)
             s->phase = pcspk_advance_phase(s->phase, period, PIT_FREQ,
                                            written);
         }
-        free -= written;
+        free -= written * frame_bytes;
+    }
+}
+
+static bool pcspk_route_attach(DeviceState *dev, AudioBackend *be,
+                               PCSpkRender render, void *opaque, Error **errp)
+{
+    PCSpkState *s = PC_SPEAKER(dev);
+    struct audsettings as = {
+        PCSPK_SAMPLE_RATE, 2, AUDIO_FORMAT_S16, HOST_BIG_ENDIAN
+    };
+    PITChannelInfo ch;
+
+    if (s->audio_be || s->voice || s->route_render) {
+        error_setg(errp, "pcspk: speaker audio already has an owner");
+        return false;
+    }
+    s->route_be = be;
+    s->route_render = render;
+    s->route_opaque = opaque;
+    s->voice = audio_be_open_out(be, NULL, "sb16-pcspk", s,
+                                 pcspk_callback, &as);
+    if (!s->voice) {
+        s->route_render = NULL;
+        s->route_opaque = NULL;
+        s->route_be = NULL;
+        error_setg(errp, "pcspk: unable to open board speaker voice");
+        return false;
+    }
+    pit_get_channel_info(s->pit, 2, &ch);
+    audio_be_set_active_out(be, s->voice, ch.gate && s->data_on);
+    return true;
+}
+
+static void pcspk_route_detach(DeviceState *dev, void *opaque)
+{
+    PCSpkState *s = PC_SPEAKER(dev);
+
+    if (s->route_render && s->route_opaque == opaque) {
+        audio_be_set_active_out(s->route_be, s->voice, false);
+        audio_be_close_out(s->route_be, s->voice);
+        s->voice = NULL;
+        s->route_render = NULL;
+        s->route_opaque = NULL;
+        s->route_be = NULL;
     }
 }
 
@@ -220,7 +277,8 @@ static void pcspk_io_write(void *opaque, hwaddr addr, uint64_t val,
         s->phase = 0;
     }
     if (s->voice) {
-        audio_be_set_active_out(s->audio_be, s->voice, gate & s->data_on);
+        audio_be_set_active_out(s->route_render ? s->route_be : s->audio_be,
+                                s->voice, gate & s->data_on);
     }
 }
 
@@ -275,7 +333,8 @@ static void pcspk_reset(DeviceState *dev)
     s->pit_count = 0;
     s->phase = 0;
     if (s->voice) {
-        audio_be_set_active_out(s->audio_be, s->voice, false);
+        audio_be_set_active_out(s->route_render ? s->route_be : s->audio_be,
+                                s->voice, false);
     }
 }
 
@@ -335,8 +394,8 @@ static int pcspk_post_load(void *opaque, int version_id)
     s->phase = 0;
     if (s->voice) {
         pit_get_channel_info(s->pit, 2, &ch);
-        audio_be_set_active_out(s->audio_be, s->voice,
-                                ch.gate && s->data_on);
+        audio_be_set_active_out(s->route_render ? s->route_be : s->audio_be,
+                                s->voice, ch.gate && s->data_on);
     }
     return 0;
 }
@@ -368,6 +427,11 @@ static const Property pcspk_properties[] = {
 static void pcspk_class_initfn(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    PCSpkRouteClass *rc = (PCSpkRouteClass *)object_class_dynamic_cast(
+        klass, TYPE_PCSPK_ROUTE);
+
+    rc->attach = pcspk_route_attach;
+    rc->detach = pcspk_route_detach;
 
     dc->realize = pcspk_realizefn;
     dc->desc = "PC speaker (PIT-driven motherboard audio)";
@@ -385,6 +449,10 @@ static const TypeInfo pcspk_info = {
     .instance_size  = sizeof(PCSpkState),
     .instance_init  = pcspk_initfn,
     .class_init     = pcspk_class_initfn,
+    .interfaces = (const InterfaceInfo[]) {
+        { TYPE_PCSPK_ROUTE },
+        { }
+    },
 };
 
 static void pcspk_register(void)
