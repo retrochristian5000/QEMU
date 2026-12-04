@@ -590,6 +590,40 @@ static void test_gd5446_single_identity(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_cirrus_legacy_eram(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device gd5446-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on,strict-legacy-eram=on");
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 0x06, 0x12);
+
+    for (unsigned packed = 0; packed < 2; packed++) {
+        uint8_t baseline = packed ? 0x69 : 0x5a;
+
+        vga_seq_write(qts, 0x07, packed);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE, baseline);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, baseline);
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE, baseline ^ 0xff);
+        qtest_outb(qts, VGA_MIS_W,
+                   VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, baseline);
+    }
+
+    /* MISC re-enable must not override the PCI memory command bit. */
+    cirrus_pci_command(qts, 0x80002000, PCI_COMMAND_IO);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR);
+    qtest_outb(qts, VGA_MIS_W,
+               VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    qtest_writeb(qts, VGA_LEGACY_MEM_BASE, 0xa5);
+    cirrus_pci_command(qts, 0x80002000, 3);
+    g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE), ==, 0x69);
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_legacy_decode(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -2220,6 +2254,10 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-legacy-decode",
                            test_cirrus_pci_legacy_decode);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_func("/display/pci/cirrus-legacy-eram",
+                               test_cirrus_legacy_eram);
+            }
             qtest_add_func("display/pci/cirrus-bar-relocation",
                            test_cirrus_bar_relocation);
         }

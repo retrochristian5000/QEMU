@@ -2348,6 +2348,8 @@ static void cirrus_mem_writeb_mode4and5_16bpp(CirrusVGAState * s,
  *
  ***************************************/
 
+static bool cirrus_legacy_eram_enabled(CirrusVGAState *s);
+
 static uint64_t cirrus_vga_mem_read(void *opaque,
                                     hwaddr addr,
                                     uint32_t size)
@@ -2357,6 +2359,10 @@ static uint64_t cirrus_vga_mem_read(void *opaque,
     unsigned bank_offset;
     uint32_t val;
 
+    if (!cirrus_legacy_eram_enabled(s) &&
+        (addr < 0x18000 || !(s->vga.sr[0x07] & 1))) {
+        return 0xff;
+    }
     if ((s->vga.sr[0x07] & 0x01) == 0) {
         return vga_mem_readb(&s->vga, addr);
     }
@@ -2432,6 +2438,10 @@ static void cirrus_vga_mem_write(void *opaque,
     unsigned bank_offset;
     unsigned mode;
 
+    if (!cirrus_legacy_eram_enabled(s) &&
+        (addr < 0x18000 || !(s->vga.sr[0x07] & 1))) {
+        return;
+    }
     if ((s->vga.sr[0x07] & 0x01) == 0) {
         vga_mem_writeb(&s->vga, addr, mem_value);
         return;
@@ -2519,7 +2529,8 @@ static void cirrus_gd5446_mem_write(void *opaque, hwaddr addr,
 {
     CirrusVGAState *s = opaque;
 
-    if (addr < 0x10000 && (s->vga.sr[7] & 1) &&
+    if (cirrus_legacy_eram_enabled(s) && addr < 0x10000 &&
+        (s->vga.sr[7] & 1) &&
         s->cirrus_srcptr != s->cirrus_srcptr_end &&
         !cirrus_blt_host_paused(s) && !cirrus_blt_alternate_source(s)) {
         cirrus_blt_source_write(s, value, size, 0);
@@ -3005,12 +3016,34 @@ static const MemoryRegionOps cirrus_swapped_blt_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
 
+/* CL-GD5446 TRM 4.5: MISC[1] enables display-memory response. */
+static bool cirrus_legacy_eram_enabled(CirrusVGAState *s)
+{
+    return !s->strict_legacy_eram ||
+           (s->vga.msr & VGA_MIS_ENB_MEM_ACCESS);
+}
+
+/*
+ * Gate the child regions, not the PCI VGA container: PCI command decoding
+ * independently controls that container. Keep the special MMIO/host-source
+ * handlers reachable when their extended windows are configured.
+ */
+static void cirrus_update_legacy_eram(CirrusVGAState *s)
+{
+    if (s->strict_legacy_eram) {
+        memory_region_set_enabled(&s->low_mem,
+                                  cirrus_legacy_eram_enabled(s) ||
+                                  (s->vga.sr[0x07] & 1));
+    }
+}
+
 static void map_linear_vram_bank(CirrusVGAState *s, unsigned bank)
 {
     MemoryRegion *mr = &s->cirrus_bank[bank];
     /* The RAM alias bypasses bank-limit checks in the byte handlers.
      * Use it only if the entire 32 KiB window is backed by installed VRAM. */
-    bool enabled = s->cirrus_bank_limit[bank] >= 0x8000
+    bool enabled = cirrus_legacy_eram_enabled(s) &&
+        s->cirrus_bank_limit[bank] >= 0x8000
         && s->cirrus_srcptr == s->cirrus_srcptr_end
         && (s->vga.sr[0x07] & 0x01)
         && !((s->vga.gr[0x0B] & 0x14) == 0x14)
@@ -3049,6 +3082,7 @@ static void cirrus_update_memory_access(CirrusVGAState *s)
     unsigned mode;
 
     memory_region_transaction_begin();
+    cirrus_update_legacy_eram(s);
     /* VLB cards decode the board-strapped high aperture only when
      * SR07[7:4] is nonzero. PCI uses BARs instead and is unaffected. */
     if (s->bustype == CIRRUS_BUSTYPE_VLBFAST ||
@@ -3230,6 +3264,9 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
         break;
     case 0x3c2:
         s->msr = val & ~0x10;
+        if (c->strict_legacy_eram) {
+            cirrus_update_memory_access(c);
+        }
         s->update_retrace_info(s);
         break;
     case 0x3c4:
@@ -3588,6 +3625,7 @@ static void cirrus_reset(void *opaque)
         }
     }
     s->vga.cr[0x27] = s->device_id;
+    cirrus_update_legacy_eram(s);
     if (s->bustype == CIRRUS_BUSTYPE_VLBFAST ||
         s->bustype == CIRRUS_BUSTYPE_VLBSLOW) {
         memory_region_set_enabled(&s->cirrus_linear_io,
@@ -3847,6 +3885,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
                    "(GPIO disabled)");
         return;
     }
+    if (s->strict_legacy_eram && device_id != CIRRUS_ID_CLGD5446) {
+        error_setg(errp, "strict-legacy-eram requires a GD5446 profile");
+        return;
+    }
     /* setup VGA */
     if (!vga_common_init(&s->vga, OBJECT(dev), errp)) {
         return;
@@ -3956,6 +3998,9 @@ static const Property pci_vga_cirrus_properties[] = {
      * coverage establishes that PCI-controlled decoding is safe by default. */
     DEFINE_PROP_BOOL("pci-legacy-decode", PCICirrusVGAState,
                      pci_legacy_decode, false),
+    /* Optional MISC[1] decoding; independent of PCI command routing. */
+    DEFINE_PROP_BOOL("strict-legacy-eram", PCICirrusVGAState,
+                     cirrus_vga.strict_legacy_eram, false),
     DEFINE_PROP_BOOL("precise-timing", PCICirrusVGAState,
                      precise_timing, false),
 };
