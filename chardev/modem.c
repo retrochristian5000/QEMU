@@ -2533,6 +2533,9 @@ static int modem_chr_ioctl(Chardev *chr, int cmd, void *arg)
     ModemChardev *modem = CHARDEV_MODEM(chr);
 
     switch (cmd) {
+    case CHR_IOCTL_SERIAL_MODEM_RESET:
+        qemu_modem_hardware_reset(chr);
+        return 0;
     case CHR_IOCTL_SERIAL_GET_CAPS:
         *(unsigned int *)arg = CHR_SERIAL_CAP_EMULATED_MODEM;
         return 0;
