@@ -116,6 +116,17 @@ static void test_serial_backend_change(void)
     qtest_qmp_assert_success(s,
         "{'execute':'chardev-change','arguments':{'id':'link',"
         "'backend':{'type':'null','data':{}}}}");
+    g_assert_cmphex(qtest_inb(s, COM1 + 6) & 0xf0, ==, 0xb0);
+
+    /* The new modem must receive the already asserted DTR before MSR
+     * is sampled, without introducing a spurious CTS transition. */
+    qtest_qmp_assert_success(s,
+        "{'execute':'chardev-change','arguments':{'id':'link',"
+        "'backend':{'type':'modem','data':{'model':'att-paradyne-3740'}}}}");
+    g_assert_cmphex(qtest_inb(s, COM1 + 6) & 0xf1, ==, 0x30);
+    qtest_qmp_assert_success(s,
+        "{'execute':'chardev-change','arguments':{'id':'link',"
+        "'backend':{'type':'null','data':{}}}}");
     qtest_outb(s, COM1, 'T');
     g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x61, ==, 0x60);
     qtest_outb(s, COM1 + 3, 0x43);
