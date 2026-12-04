@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -64,6 +64,12 @@ vme-cpuid-off: $(I386_SYSTEM_SRC)/vme-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINIL
 amd-sse4a: $(I386_SYSTEM_SRC)/amd-sse4a.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+amd-3dnow: $(I386_SYSTEM_SRC)/amd-3dnow.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_EXT=1 $< -o $@ $(LDFLAGS)
+
+amd-3dnow-base: $(I386_SYSTEM_SRC)/amd-3dnow.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_EXT=0 $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
@@ -78,3 +84,5 @@ run-pvi-flags: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-vme-cpuid: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-vme-cpuid-off: QEMU_OPTS := -cpu max,vme=off $(QEMU_OPTS)
 run-amd-sse4a: QEMU_OPTS := -cpu max $(QEMU_OPTS)
+run-amd-3dnow: QEMU_OPTS := -cpu max $(QEMU_OPTS)
+run-amd-3dnow-base: QEMU_OPTS := -cpu max,3dnowext=off $(QEMU_OPTS)

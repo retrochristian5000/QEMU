@@ -1410,18 +1410,34 @@ void helper_pfpnacc(CPUX86State *env, MMXReg *d, MMXReg *s)
 
 void helper_pfrcp(CPUX86State *env, MMXReg *d, MMXReg *s)
 {
-    d->MMX_S(0) = float32_div(float32_one, s->MMX_S(0), &env->mmx_status);
-    d->MMX_S(1) = d->MMX_S(0);
+    uint32_t bits = s->MMX_L(0);
+
+    /* AMD 21928G/0, table 14: signed zero yields signed maximum normal. */
+    if (!(bits & 0x7fffffff)) {
+        d->MMX_L(0) = (bits & 0x80000000) | 0x7f7fffff;
+    } else {
+        d->MMX_S(0) = float32_div(float32_one, s->MMX_S(0),
+                                  &env->mmx_status);
+    }
+    d->MMX_L(1) = d->MMX_L(0);
 }
 
 void helper_pfrsqrt(CPUX86State *env, MMXReg *d, MMXReg *s)
 {
-    d->MMX_L(1) = s->MMX_L(0) & 0x7fffffff;
-    d->MMX_S(1) = float32_div(float32_one,
-                              float32_sqrt(d->MMX_S(1), &env->mmx_status),
-                              &env->mmx_status);
-    d->MMX_L(1) |= s->MMX_L(0) & 0x80000000;
-    d->MMX_L(0) = d->MMX_L(1);
+    uint32_t bits = s->MMX_L(0);
+
+    /* AMD 21928G/0, table 18: preserve the sign, including signed zero. */
+    if (!(bits & 0x7fffffff)) {
+        d->MMX_L(0) = (bits & 0x80000000) | 0x7f7fffff;
+    } else {
+        d->MMX_L(0) = bits & 0x7fffffff;
+        d->MMX_S(0) = float32_div(float32_one,
+                                  float32_sqrt(d->MMX_S(0),
+                                               &env->mmx_status),
+                                  &env->mmx_status);
+        d->MMX_L(0) |= bits & 0x80000000;
+    }
+    d->MMX_L(1) = d->MMX_L(0);
 }
 
 void helper_pfsub(CPUX86State *env, MMXReg *d, MMXReg *s)

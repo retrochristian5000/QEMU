@@ -2969,6 +2969,10 @@ static void disas_insn(DisasContext *s, CPUState *cpu)
     if (!has_cpuid_feature(s, decode.e.cpuid)) {
         goto illegal_op;
     }
+    if (decode.e.gen == gen_3dnow &&
+        !gen_3dnow_check(s, decode.immediate)) {
+        return;
+    }
 
     /* Checks that result in #UD come first.  */
     if (decode.e.check) {

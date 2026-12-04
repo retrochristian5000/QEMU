@@ -501,23 +501,30 @@ static const SSEFunc_0_epp fns_3dnow[] = {
     [0xbf] = gen_helper_pavgusb,
 };
 
-static void gen_3dnow(DisasContext *s, X86DecodedInsn *decode)
+/* Validate the trailing opcode before loading a memory operand. */
+static bool gen_3dnow_check(DisasContext *s, uint8_t b)
 {
-    uint8_t b = decode->immediate;
-    SSEFunc_0_epp fn = b < ARRAY_SIZE(fns_3dnow) ? fns_3dnow[b] : NULL;
+    bool extended = b == 0x0c || b == 0x1c || b == 0x8a ||
+                    b == 0x8e || b == 0xbb;
 
-    if (!fn) {
+    /* AMD 22466D/0, chapter 2: these five require 3DNowExt. */
+    if (b >= ARRAY_SIZE(fns_3dnow) || !fns_3dnow[b] ||
+        (extended && !(s->cpuid_ext2_features & CPUID_EXT2_3DNOWEXT)) ||
+        (s->flags & HF_EM_MASK)) {
         gen_illegal_opcode(s);
-        return;
+        return false;
     }
     if (s->flags & HF_TS_MASK) {
         gen_NM_exception(s);
-        return;
+        return false;
     }
-    if (s->flags & HF_EM_MASK) {
-        gen_illegal_opcode(s);
-        return;
-    }
+    return true;
+}
+
+static void gen_3dnow(DisasContext *s, X86DecodedInsn *decode)
+{
+    uint8_t b = decode->immediate;
+    SSEFunc_0_epp fn = fns_3dnow[b];
 
     gen_helper_enter_mmx(tcg_env);
     if (fn == FN_3DNOW_MOVE) {
