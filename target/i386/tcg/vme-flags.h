@@ -20,6 +20,19 @@ static inline bool vme_if_allowed(uint32_t cr4, uint32_t flags,
     return (cr4 & required) && (!set || !(flags & VIP_MASK));
 }
 
+/*
+ * Intel SDM Vol. 3B, 20.3.2 and 20.4: a restored pending and enabled
+ * virtual interrupt faults at the next instruction in a CPL 3 task.
+ * This is not a physical interrupt and is independent of IF.
+ */
+static inline bool vme_pending_fault(uint32_t cr4, uint32_t flags)
+{
+    uint32_t required = (flags & VM_MASK) ? CR4_VME_MASK : CR4_PVI_MASK;
+
+    return (cr4 & required) &&
+           (flags & (VIP_MASK | VIF_MASK)) == (VIP_MASK | VIF_MASK);
+}
+
 /* Restricted VM86 IRET is available only with VME and a word frame. */
 static inline bool vme_iret_allowed(uint32_t cr4, bool wide)
 {

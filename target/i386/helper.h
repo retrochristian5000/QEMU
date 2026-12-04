@@ -5,6 +5,9 @@ DEF_HELPER_FLAGS_3(cc_compute_nz, TCG_CALL_NO_RWG_SE, tl, tl, tl, int)
 DEF_HELPER_3(write_eflags, void, env, tl, i32)
 DEF_HELPER_1(read_eflags, tl, env)
 DEF_HELPER_2(vme_set_if, void, env, int)
+#ifndef CONFIG_USER_ONLY
+DEF_HELPER_1(vme_pending, void, env)
+#endif
 DEF_HELPER_2(vme_check, void, env, int)
 DEF_HELPER_1(vme_read_flags, tl, env)
 DEF_HELPER_2(vme_write_flags, void, env, tl)

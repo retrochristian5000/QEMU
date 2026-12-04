@@ -66,6 +66,15 @@ fault:
     jne fail
     testl $0x20000, 12(%esp)
     jz fail
+    /* Entry fault: keep the exact IP and consume the deferred interrupt. */
+    testw %dx, %dx
+    jnz skip_fault
+    movl 12(%esp), %eax
+    andl $0x180000, %eax
+    cmpl $0x180000, %eax
+    jne fail
+    andl $~0x100000, 12(%esp)
+skip_fault:
     movzwl %dx, %eax
     addl %eax, 4(%esp)
     addl $4, %esp
@@ -85,10 +94,20 @@ monitor:
     iretl
 final_check:
     cmpw $2, %bx
-    jne fail
+    jne entry_check
     movl 8(%esp), %eax
     andl $0x180000, %eax
     cmpl $0x100000, %eax
+    jne fail
+    /* A privileged IRET can restore both flags. Fault before next IP. */
+    orl $0x80000, 8(%esp)
+    iretl
+entry_check:
+    cmpw $3, %bx
+    jne fail
+    movl 8(%esp), %eax
+    andl $0x180000, %eax
+    cmpl $0x80000, %eax
     jne fail
     xorl %eax, %eax
     jmp finish
@@ -174,7 +193,15 @@ bad_vip:
     popw %ax
     cmpw $0x0202, %ax
     jne vm_fail
+    expect 13, pending_entry, 0, 0x1000
     movw $2, %bx
+    int3
+pending_entry:
+    incw %bx
+    pushfw
+    popw %ax
+    testw $0x200, %ax
+    jz vm_fail
     int3
 vm_fail:
     xorw %bx, %bx

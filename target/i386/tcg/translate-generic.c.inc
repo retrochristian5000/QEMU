@@ -3532,6 +3532,26 @@ static void i386_tr_insn_start(DisasContextBase *dcbase, CPUState *cpu)
         pc_arg &= ~TARGET_PAGE_MASK;
     }
     tcg_gen_insn_start(pc_arg, dc->cc_op, 0);
+
+#ifndef CONFIG_USER_ONLY
+    /*
+     * A monitor IRET or task switch can restore VIP=VIF=1.
+     * Both exit the TB; ordinary instructions cannot create this pair.
+     * Check at TB entry (including direct chaining), using live flags
+     * rather than translation-time CR4 or EFLAGS values.
+     */
+    if (dc->base.num_insns == 1 && PE(dc) && CPL(dc) == 3 &&
+        !LMA(dc)) {
+        TCGv flags = tcg_temp_new();
+        TCGLabel *done = gen_new_label();
+
+        tcg_gen_ld_tl(flags, tcg_env, offsetof(CPUX86State, eflags));
+        tcg_gen_andi_tl(flags, flags, VIP_MASK | VIF_MASK);
+        tcg_gen_brcondi_tl(TCG_COND_NE, flags, VIP_MASK | VIF_MASK, done);
+        gen_helper_vme_pending(tcg_env);
+        gen_set_label(done);
+    }
+#endif
 }
 
 static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)

@@ -23,6 +23,15 @@ void helper_vme_set_if(CPUX86State *env, int set)
     }
 }
 
+#ifndef CONFIG_USER_ONLY
+void helper_vme_pending(CPUX86State *env)
+{
+    if (vme_pending_fault(env->cr[4], env->eflags)) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    }
+}
+#endif
+
 /* Check before any operand stack access, preserving fault priority. */
 void helper_vme_check(CPUX86State *env, int push)
 {
