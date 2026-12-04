@@ -3548,9 +3548,15 @@ static void cirrus_reset(void *opaque)
     cirrus_update_bank_ptr(s, 0);
     cirrus_update_bank_ptr(s, 1);
     cirrus_ddc_reset(s);
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
-        cirrus_update_shadow(s);
-    }
+    /* Reset cursor state alongside the sequencer registers. */
+    s->vga.hw_cursor_x = 0;
+    s->vga.hw_cursor_y = 0;
+    s->last_hw_cursor_size = 0;
+    s->last_hw_cursor_x = 0;
+    s->last_hw_cursor_y = 0;
+    s->last_hw_cursor_y_start = 0;
+    s->last_hw_cursor_y_end = 0;
+    cirrus_update_shadow(s);
     unmap_linear_vram(s);
     s->vga.sr[0x06] = 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {

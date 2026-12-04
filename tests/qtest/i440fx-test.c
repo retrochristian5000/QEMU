@@ -1634,6 +1634,7 @@ static void test_pc_shadow_reset(void)
     QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
     const uint32_t addresses[] = { 0xc0000, 0xe0000, 0xffff0 };
     uint8_t original[ARRAY_SIZE(addresses)];
+    uint8_t reset_vector = qtest_readb(qts, 0xfffffff0ULL);
     uint8_t vga_original = qtest_readb(qts, 0xa0000);
 
     g_assert_nonnull(dev);
@@ -1641,7 +1642,7 @@ static void test_pc_shadow_reset(void)
         original[i] = qtest_readb(qts, addresses[i]);
     }
 
-    for (unsigned pass = 0; pass < 2; pass++) {
+    for (unsigned pass = 0; pass < 8; pass++) {
         qpci_config_writeb(dev, 0x59, 0x30);
         for (unsigned reg = 0x5a; reg <= 0x5f; reg++) {
             qpci_config_writeb(dev, reg, 0x33);
@@ -1657,7 +1658,27 @@ static void test_pc_shadow_reset(void)
         qtest_writeb(qts, 0xa0000, vga_original ^ 0xff);
         g_assert_cmphex(qtest_readb(qts, 0xa0000), ==, vga_original ^ 0xff);
 
-        qtest_system_reset(qts);
+        /* Exercise each reboot route twice with dirty chipset state. */
+        switch (pass % 4) {
+        case 0:
+            qtest_system_reset(qts);
+            break;
+        case 1:
+            qtest_outb(qts, 0xcf9, 0x02);
+            qtest_outb(qts, 0xcf9, 0x06);
+            qtest_qmp_eventwait(qts, "RESET");
+            break;
+        case 2:
+            qtest_outb(qts, 0x92, qtest_inb(qts, 0x92) | 1);
+            qtest_qmp_eventwait(qts, "RESET");
+            g_assert_cmphex(qtest_inb(qts, 0x92) & 1, ==, 0);
+            break;
+        case 3:
+            qtest_outb(qts, 0x64, 0xfe);
+            qtest_qmp_eventwait(qts, "RESET");
+            break;
+        }
+        g_assert_cmphex(qtest_readb(qts, 0xfffffff0ULL), ==, reset_vector);
         for (unsigned reg = 0x59; reg <= 0x5f; reg++) {
             g_assert_cmphex(qpci_config_readb(dev, reg), ==, 0);
         }

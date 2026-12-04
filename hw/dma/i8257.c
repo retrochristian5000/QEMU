@@ -260,6 +260,11 @@ static void i8257_write_cont(void *opaque, hwaddr nport, uint64_t data,
         break;
 
     case 0x05:                  /* reset */
+        /* Do not carry a deferred DMA request across master clear. */
+        if (d->dma_bh_scheduled) {
+            qemu_bh_cancel(d->dma_bh);
+            d->dma_bh_scheduled = false;
+        }
         d->flip_flop = 0;
         d->mask = d->piix_82c37 ? 0x0f : 0xff;
         d->status = 0;
