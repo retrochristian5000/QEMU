@@ -94,6 +94,8 @@ main:
     movw $(vm_handler - vm_blob), 4 * \v
     movw $0x700, 4 * \v + 2
     .endr
+    movw $(vm_mux - vm_blob), 4 * 0x2f
+    movw $0x700, 4 * 0x2f + 2
     gate 3, vm_exit, 0xee00
 
     xorl %ebx, %ebx
@@ -115,6 +117,8 @@ trap_handler:
     iretl
 
 gp_handler:
+    testl $0x20000, 12(%esp)
+    jnz vm_mux_gp
     cmpl %ebx, (%esp)
     jne fail
     incl gp_seen
@@ -136,6 +140,27 @@ vm_exit:
     jne fail
     cmpw $3, %bx
     jne fail
+    cmpw $0x0a03, %cx
+    jne fail
+
+    /* Intercept the next INT 2Fh in the VM86 monitor, IOPL=0. */
+    orb $0x80, tss + 104 + (0x2f >> 3)
+    iretl
+
+vm_mux_gp:
+    movw $0x10, %dx
+    movw %dx, %ds
+    movw %dx, %es
+    cmpl $0, (%esp)
+    jne fail
+    cmpl $(vm_blocked - vm_blob), 4(%esp)
+    jne fail
+    cmpl $0x700, 8(%esp)
+    jne fail
+    cmpl $0x1000, 16(%esp)
+    jne fail
+    cmpw $0x1687, %ax
+    jne fail
     xorl %eax, %eax
     jmp finish
 fail:
@@ -152,12 +177,25 @@ vm_blob:
     int $0x80
     int $0xff
     .byte 0xcd, 3
+    movw $0x1600, %ax
+    int $0x2f
+    movw %ax, %cx
     int3
 vm_return:
+    movw $0x1687, %ax
+vm_blocked:
+    int $0x2f
     ud2
 vm_handler:
     incw %bx
     iretw
+vm_mux:
+    cmpw $0x1600, %ax
+    jne 1f
+    movw $0x0a03, %ax
+    iretw
+1:
+    ud2
 vm_end:
 
     .data

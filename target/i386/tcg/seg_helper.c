@@ -685,6 +685,32 @@ int exception_has_error_code(int intno)
     return 0;
 }
 
+/*
+ * Intel SDM, INT n and IRET: validate all real/VM86 stack slots before
+ * touching the frame. Preserve address-size wrapping between slots and
+ * the cached SS limit (including unreal mode). The original 8086 has
+ * no segment-limit exceptions.
+ */
+static void check_real_stack_frame(StackAccess *sa, unsigned int width,
+                                   bool push)
+{
+    CPUX86State *env = sa->env;
+    uint32_t limit = env->segs[R_SS].limit;
+
+    if (env->cpu_generation == X86_CPU_GENERATION_8086) {
+        return;
+    }
+    for (unsigned int i = 0; i < 3; i++) {
+        target_ulong sp = push ? sa->sp - (i + 1) * width :
+                                 sa->sp + i * width;
+        uint64_t offset = sp & sa->sp_mask;
+
+        if (offset + width - 1 > limit) {
+            raise_exception_err_ra(env, EXCP0C_STACK, 0, sa->ra);
+        }
+    }
+}
+
 #ifndef CONFIG_USER_ONLY
 /*
  * INT imm8 in VM86: consult the current 32-bit TSS before the IOPL
@@ -730,12 +756,7 @@ void helper_vme_int(CPUX86State *env, int vector, int next_eip_addend)
                 .sp_mask = 0xffff,
                 .mmu_index = x86_mmu_index_pl(env, 3),
             };
-            /* A word spanning the end of the segment faults. */
-            for (unsigned int i = 2; i <= 6; i += 2) {
-                if (((sa.sp - i) & 0xffff) == 0xffff) {
-                    raise_exception_err_ra(env, EXCP0C_STACK, 0, ra);
-                }
-            }
+            check_real_stack_frame(&sa, 2, true);
             pushw(&sa, vme_int_flags_image(flags));
             pushw(&sa, env->segs[R_CS].selector);
             pushw(&sa, env->eip + next_eip_addend);
@@ -1273,7 +1294,7 @@ static void do_interrupt_real(CPUX86State *env, int intno, int is_int,
         old_eip = env->eip;
     }
     old_cs = env->segs[R_CS].selector;
-    /* XXX: use SS segment size? */
+    check_real_stack_frame(&sa, 2, true);
     pushw(&sa, cpu_compute_eflags(env));
     pushw(&sa, old_cs);
     pushw(&sa, old_eip);
@@ -2147,6 +2168,7 @@ void helper_iret_real(CPUX86State *env, int shift)
     sa.sp = env->regs[R_ESP];
     sa.ss_base = env->segs[R_SS].base;
 
+    check_real_stack_frame(&sa, shift == 1 ? 4 : 2, false);
     if (shift == 1) {
         /* 32 bits */
         new_eip = popl(&sa);

@@ -702,6 +702,102 @@ static void test_pc_cs_limit(gconstpointer opaque)
 }
 
 /*
+ * INT 2Fh transports DOS/Windows multiplex calls; the handler is guest
+ * code. An invalid stack must fault before any of its frame is written.
+ */
+static void test_pc_int2f(gconstpointer opaque)
+{
+    bool bad_stack = GPOINTER_TO_INT(opaque);
+    static const uint8_t reset_code[] = {
+        0xea, 0x00, 0xe0, 0x00, 0xf0,
+    };
+    static const uint8_t code[] = {
+        0xfa,                         /* cli */
+        0x80, 0x3e, 0x03, 0x05, 0x00, /* cmp byte [0x503], 0 */
+        0x75, 0x18,                   /* jne second boot */
+        0xc6, 0x06, 0x03, 0x05, 0x53, /* marker = 'S' */
+        0xbc, 0x00, 0x70,             /* mov sp, 0x7000 (or 5) */
+        0xb8, 0x00, 0x16,             /* mov ax, 0x1600 */
+        0xcd, 0x2f,                   /* int 0x2f */
+        0xa3, 0x04, 0x05,             /* mov [0x504], ax */
+        0xc6, 0x06, 0x03, 0x05, 0x42, /* marker = 'B' */
+        0xf4, 0xeb, 0xfd,             /* hlt loop */
+        0xc6, 0x06, 0x03, 0x05, 0x52, /* second boot: marker = 'R' */
+        0xf4, 0xeb, 0xfd,
+    };
+    static const uint8_t handler[] = {
+        0xb8, 0x03, 0x0a,             /* synthetic AX response */
+        0xcf,                         /* iret */
+    };
+    const size_t size = 256 * 1024;
+    const size_t off = size - 0x2000;
+    g_autofree uint8_t *image = g_malloc(size);
+    g_autofree char *filename = NULL;
+    g_autofree char *quoted = NULL;
+    GError *error = NULL;
+    QTestState *qts;
+    int fd;
+    int64_t deadline;
+    uint8_t marker;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("INT 2Fh execution requires TCG");
+        return;
+    }
+    memset(image, 0xff, size);
+    memcpy(image + size - 16, reset_code, sizeof(reset_code));
+    memcpy(image + off, code, sizeof(code));
+    if (bad_stack) {
+        image[off + 14] = 5;
+        image[off + 15] = 0;
+    }
+    fd = g_file_open_tmp("qtest-pc-int2f-XXXXXX", &filename, &error);
+    g_assert_no_error(error);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_file_set_contents(filename, (const char *)image, size, &error);
+    g_assert_no_error(error);
+    quoted = g_shell_quote(filename);
+    qts = qtest_initf("-M pc,hpet=off -cpu pentium -smp 1 -nodefaults "
+                      "-accel tcg -S -bios %s", quoted);
+
+    qtest_writel(qts, 0x2f * 4, 0x00000800);
+    qtest_writel(qts, 12 * 4, 0x00000800);
+    qtest_writel(qts, 8 * 4, 0x00000800);
+    qtest_memwrite(qts, 0x800, handler, sizeof(handler));
+    qtest_writeb(qts, 0x503, 0);
+    qtest_writew(qts, 0x504, 0);
+    qtest_writew(qts, 1, 0xaaaa);
+    qtest_writew(qts, 3, 0xbbbb);
+    qtest_writew(qts, 0xffff, 0xcccc);
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+    deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+    do {
+        marker = qtest_readb(qts, 0x503);
+        if (marker == 'B' || marker == 'R') {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+    qtest_qmp_assert_success(qts, "{'execute':'stop'}");
+    if (bad_stack) {
+        /* #SS, then #DF, then shutdown/reset; no partial stack frame. */
+        g_assert_cmphex(marker, ==, 'R');
+        g_assert_cmphex(qtest_readw(qts, 1), ==, 0xaaaa);
+        g_assert_cmphex(qtest_readw(qts, 3), ==, 0xbbbb);
+        g_assert_cmphex(qtest_readw(qts, 0xffff), ==, 0xcccc);
+        g_assert_cmphex(qtest_readw(qts, 0x504), ==, 0);
+    } else {
+        g_assert_cmphex(marker, ==, 'B');
+        g_assert_cmphex(qtest_readw(qts, 0x504), ==, 0x0a03);
+        g_assert_cmphex(qtest_readw(qts, 0x6ffa), ==, 0xe015);
+        g_assert_cmphex(qtest_readw(qts, 0x6ffc), ==, 0xf000);
+    }
+    qtest_quit(qts);
+    unlink(filename);
+}
+
+/*
  * RETF imm16 releases bytes, not words. A 32-bit return frame in a
  * 16-bit stack segment still updates only SP, preserving upper ESP.
  */
@@ -3012,6 +3108,10 @@ int main(int argc, char **argv)
                         GUINT_TO_POINTER(2), test_pc_bios_entry);
     qtest_add_data_func("i440fx/firmware/entry-protected-pflash",
                         GUINT_TO_POINTER(3), test_pc_bios_entry);
+    qtest_add_data_func("i440fx/firmware/int2f", GINT_TO_POINTER(0),
+                        test_pc_int2f);
+    qtest_add_data_func("i440fx/firmware/int2f-stack-limit",
+                        GINT_TO_POINTER(1), test_pc_int2f);
     qtest_add_data_func("i440fx/firmware/cs-limit-jmp",
                         GUINT_TO_POINTER(0), test_pc_cs_limit);
     qtest_add_data_func("i440fx/firmware/cs-limit-call",
