@@ -135,6 +135,63 @@ static void test_serial_backend_change(void)
     qtest_quit(s);
 }
 
+#ifndef _WIN32
+static void test_serial_pending_backend_change(void)
+{
+    g_autofree char *dir = g_dir_make_tmp("serial-watch-XXXXXX", NULL);
+    g_autofree char *path = g_build_filename(dir, "uart", NULL);
+    g_autofree char *input = g_strconcat(path, ".in", NULL);
+    g_autofree char *output = g_strconcat(path, ".out", NULL);
+    char buf[4096] = { 0 };
+    QTestState *s;
+    int fd_in, fd_out;
+    ssize_t ret;
+
+    g_assert_nonnull(dir);
+    g_assert_cmpint(mkfifo(input, 0600), ==, 0);
+    g_assert_cmpint(mkfifo(output, 0600), ==, 0);
+    fd_in = open(input, O_RDWR | O_NONBLOCK);
+    fd_out = open(output, O_RDWR | O_NONBLOCK);
+    g_assert_cmpint(fd_in, >=, 0);
+    g_assert_cmpint(fd_out, >=, 0);
+
+    /* Saturate the output pipe without relying on host scheduling. */
+    do {
+        ret = RETRY_ON_EINTR(write(fd_out, buf, sizeof(buf)));
+    } while (ret > 0);
+    g_assert_cmpint(ret, ==, -1);
+    g_assert_cmpint(errno, ==, EAGAIN);
+    do {
+        ret = RETRY_ON_EINTR(write(fd_out, buf, 1));
+    } while (ret > 0);
+    g_assert_cmpint(ret, ==, -1);
+    g_assert_cmpint(errno, ==, EAGAIN);
+
+    s = qtest_initf("-M pc -nodefaults -serial none "
+                    "-chardev pipe,id=link,path=%s "
+                    "-device ns16550a,index=0,chardev=link", path);
+    qtest_outb(s, COM1 + 3, 3);
+    qtest_outb(s, COM1, 'A');
+    /* THRE is set, but the shift register is waiting on a write watch. */
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x60, ==, 0x20);
+
+    qtest_qmp_assert_success(s,
+        "{'execute':'chardev-change','arguments':{'id':'link',"
+        "'backend':{'type':'null','data':{}}}}");
+    /* No watch is available on null; the pending byte must finish. */
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x60, ==, 0x60);
+    qtest_outb(s, COM1, 'T');
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x60, ==, 0x60);
+
+    qtest_quit(s);
+    close(fd_out);
+    close(fd_in);
+    g_assert_cmpint(unlink(output), ==, 0);
+    g_assert_cmpint(unlink(input), ==, 0);
+    g_assert_cmpint(rmdir(dir), ==, 0);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -147,5 +204,9 @@ int main(int argc, char **argv)
     qtest_add_data_func("/serial/irq/dataport-3740-attached-msi",
                         GINT_TO_POINTER(1), test_dataport_msi);
     qtest_add_func("/serial/backend/change", test_serial_backend_change);
+#ifndef _WIN32
+    qtest_add_func("/serial/backend/pending-change",
+                    test_serial_pending_backend_change);
+#endif
     return g_test_run();
 }
