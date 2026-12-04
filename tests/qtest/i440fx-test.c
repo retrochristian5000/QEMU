@@ -1195,6 +1195,39 @@ static void test_i440fx_dataport_3740_ports(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_i440fx_dataport_3740_cable(gconstpointer opaque)
+{
+    bool full = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf(
+        "-M pc -nodefaults -serial none "
+        "-chardev modem,id=m,model=att-paradyne-3740,cable=%s "
+        "-device ns16550a,index=1,chardev=m",
+        full ? "full" : "three-wire");
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    qtest_outb(qts, 0x2fb, 3);
+    qtest_outb(qts, 0x2fc, 8);
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0xf0, ==, full ? 0x20 : 0);
+    qtest_outb(qts, 0x2f9, 8);
+    qtest_outb(qts, 0x2fc, 0x0b);
+    g_assert_cmpint(qtest_get_irq(qts, 3), ==, full);
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0xf1, ==, full ? 0x31 : 0);
+
+    modem_command(qts, "ATE0\r", "OK");
+    modem_command(qts, "ATI0\r", "28800");
+    modem_command(qts, "AT&C0\r", "OK");
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0x88, ==, full ? 0x88 : 0);
+    modem_command(qts, "AT&C1\r", "OK");
+    qtest_inb(qts, 0x2fe);
+
+    /* UART diagnostic loopback is independent of the external cable. */
+    qtest_outb(qts, 0x2fc, 0x1f);
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0xf0, ==, 0xf0);
+    qtest_outb(qts, 0x2fc, 0x0b);
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0xf0, ==, full ? 0x30 : 0);
+    qtest_quit(qts);
+}
+
 static void test_i440fx_isa_modem(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -3162,6 +3195,10 @@ int main(int argc, char **argv)
             qtest_add_data_func(path, GUINT_TO_POINTER(n),
                                 test_i440fx_dataport_3740_ports);
         }
+        qtest_add_data_func("i440fx/isa/modem/3740-cable-full",
+                            GINT_TO_POINTER(1), test_i440fx_dataport_3740_cable);
+        qtest_add_data_func("i440fx/isa/modem/3740-cable-three-wire",
+                            GINT_TO_POINTER(0), test_i440fx_dataport_3740_cable);
         qtest_add_data_func("i440fx/isa/modem/3740-legacy-name",
                             "att-paradyne-dataport-3740", test_i440fx_isa_modem);
         qtest_add_data_func("i440fx/isa/modem/3740-line-integrated",
