@@ -3054,6 +3054,10 @@ static inline bool hyperv_feat_enabled(X86CPU *cpu, int feat)
 static inline uint64_t cr4_reserved_bits(CPUX86State *env)
 {
     uint64_t reserved_bits = CR4_RESERVED_MASK;
+    /* Intel SDM, CPUID.01H:EDX.VME enumerates both VME and PVI. */
+    if (!(env->features[FEAT_1_EDX] & CPUID_VME)) {
+        reserved_bits |= CR4_VME_MASK | CR4_PVI_MASK;
+    }
     if (!env->features[FEAT_XSAVE]) {
         reserved_bits |= CR4_OSXSAVE_MASK;
     }

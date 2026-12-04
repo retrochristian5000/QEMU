@@ -170,10 +170,18 @@ static void test_feature_flag(const void *data)
     g_free(cmdline);
 }
 
-static void test_vme_filtered(const void *data)
+typedef struct VmeTestArgs {
+    const char *model;
+    const char *options;
+    bool enabled;
+    bool amd_alias;
+} VmeTestArgs;
+
+static void test_vme_feature(const void *data)
 {
-    const char *model = data;
-    g_autofree char *cmdline = g_strdup_printf("-cpu %s", model);
+    const VmeTestArgs *args = data;
+    g_autofree char *cmdline =
+        g_strdup_printf("-cpu %s%s", args->model, args->options);
     g_autofree char *path = NULL;
     QList *present, *filtered;
 
@@ -182,9 +190,14 @@ static void test_vme_filtered(const void *data)
     present = qobject_to(QList, qom_get(path, "feature-words"));
     filtered = qobject_to(QList, qom_get(path, "filtered-features"));
 
-    /* Requested VME must not be confused with supported VME. */
-    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") & 2, ==, 0);
-    g_assert_cmphex(get_feature_word(filtered, 1, 0, "EDX") & 2, ==, 2);
+    /* Check realized features, not the union of requested and filtered. */
+    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") & 2, ==,
+                    args->enabled ? 2 : 0);
+    g_assert_cmphex(get_feature_word(filtered, 1, 0, "EDX") & 2, ==, 0);
+    if (args->amd_alias) {
+        g_assert_cmphex(get_feature_word(present, 0x80000001, 0, "EDX") & 2,
+                        ==, args->enabled ? 2 : 0);
+    }
 
     qobject_unref(present);
     qobject_unref(filtered);
@@ -614,11 +627,23 @@ int main(int argc, char **argv)
         }
     }
 
-    for (unsigned i = 0; i < ARRAY_SIZE(p55c_models); i++) {
-        if (qtest_has_cpu_model(p55c_models[i])) {
+    static const VmeTestArgs vme_tests[] = {
+        { "pentium", "", true, false },
+        { "pentium_mmx", "", true, false },
+        { "pentium_mmx-v1", "", true, false },
+        { "pentium_mmx-v2", "", true, false },
+        { "pentium_mmx", ",vme=off", false, false },
+        { "max", ",vendor=AuthenticAMD", true, true },
+        { "max", ",vendor=AuthenticAMD,vme=off", false, true },
+    };
+    for (unsigned i = 0; i < ARRAY_SIZE(vme_tests); i++) {
+        const VmeTestArgs *args = &vme_tests[i];
+
+        if (qtest_has_cpu_model(args->model)) {
             g_autofree char *name = g_strdup_printf(
-                "/x86/cpuid/%s/vme-filtered", p55c_models[i]);
-            qtest_add_data_func(name, p55c_models[i], test_vme_filtered);
+                "/x86/cpuid/%s/vme-%s", args->model,
+                args->enabled ? "enabled" : "disabled");
+            qtest_add_data_func(name, args, test_vme_feature);
         }
     }
 

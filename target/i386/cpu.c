@@ -877,7 +877,14 @@ void x86_cpu_vendor_words2str(char *dst, uint32_t vendor1,
           CPUID_PAT | CPUID_FXSR | CPUID_MMX | CPUID_SSE | CPUID_SSE2 | \
           CPUID_PAE | CPUID_SEP | CPUID_APIC)
 
-#define TCG_FEATURES (CPUID_FP87 | CPUID_PSE | CPUID_TSC | CPUID_MSR | \
+/* VME/PVI are implemented by the generic system TCG translator. */
+#if !defined(CONFIG_USER_ONLY) && !defined(TARGET_X86_16BIT)
+#define TCG_VME_FEATURES CPUID_VME
+#else
+#define TCG_VME_FEATURES 0
+#endif
+#define TCG_FEATURES (CPUID_FP87 | TCG_VME_FEATURES | CPUID_PSE | \
+          CPUID_TSC | CPUID_MSR | \
           CPUID_PAE | CPUID_MCE | CPUID_CX8 | CPUID_APIC | CPUID_SEP | \
           CPUID_MTRR | CPUID_PGE | CPUID_MCA | CPUID_CMOV | CPUID_PAT | \
           CPUID_PSE36 | CPUID_CLFLUSH | CPUID_ACPI | CPUID_MMX | \
@@ -886,7 +893,6 @@ void x86_cpu_vendor_words2str(char *dst, uint32_t vendor1,
           /* partly implemented:
           CPUID_MTRR, CPUID_MCA, CPUID_CLFLUSH (needed for Win64) */
           /* missing:
-          CPUID_VME (VM86 redirection and flag paths need guest validation),
           CPUID_DTS, CPUID_SS, CPUID_TM, CPUID_PBE */
 
 /*

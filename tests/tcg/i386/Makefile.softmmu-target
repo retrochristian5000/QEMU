@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -55,6 +55,12 @@ vme-flags: $(I386_SYSTEM_SRC)/vme-flags.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_O
 pvi-flags: $(I386_SYSTEM_SRC)/pvi-flags.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+vme-cpuid: $(I386_SYSTEM_SRC)/vme-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_VME=1 $< -o $@ $(LDFLAGS)
+
+vme-cpuid-off: $(I386_SYSTEM_SRC)/vme-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_VME=0 $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
@@ -66,3 +72,5 @@ run-software-interrupts: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-max-tsc-aux: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-vme-flags: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-pvi-flags: QEMU_OPTS := -cpu max $(QEMU_OPTS)
+run-vme-cpuid: QEMU_OPTS := -cpu max $(QEMU_OPTS)
+run-vme-cpuid-off: QEMU_OPTS := -cpu max,vme=off $(QEMU_OPTS)
