@@ -183,6 +183,7 @@ Emulated Devices
    devices/cdrom-xa.rst
    devices/cxl.rst
    devices/display-edid.rst
+   devices/cirrus-laguna.rst
    devices/eltorito-readahead.rst
    devices/emmc.rst
    devices/hayes-modem.rst

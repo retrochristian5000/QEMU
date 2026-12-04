@@ -176,6 +176,9 @@
 #define PCI_DEVICE_ID_DEC_21143          0x0019
 
 #define PCI_VENDOR_ID_CIRRUS             0x1013
+#define PCI_DEVICE_ID_CIRRUS_GD5462      0x00d0
+#define PCI_DEVICE_ID_CIRRUS_GD5464      0x00d4
+#define PCI_DEVICE_ID_CIRRUS_GD5465      0x00d6
 
 #define PCI_VENDOR_ID_IBM                0x1014
 
