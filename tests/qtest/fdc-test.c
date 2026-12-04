@@ -1161,6 +1161,44 @@ static void test_i82078_reset_pending_io(void)
     qtest_quit(s);
 }
 
+/* Software resets leave motor outputs under DOR control. */
+static void test_i82078_motor_reset(void)
+{
+    QTestState *s = qtest_init("-machine pc -nodefaults "
+                              "-device floppy,id=floppy0 "
+                              "-device floppy,id=floppy1,unit=1");
+    const uint8_t values[] = { 0x0c, 0x1c, 0x2d, 0x3c, 0x3d, 0xfc };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
+        uint8_t dor = values[i];
+        uint8_t srb;
+
+        qtest_outb(s, FLOPPY_BASE + reg_dor, dor);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_dor), ==, dor);
+        srb = qtest_inb(s, FLOPPY_BASE + 1) & 0x23;
+        qtest_outb(s, FLOPPY_BASE + reg_dsr, 0x80);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_dor), ==, dor);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + 1) & 0x23, ==, srb);
+        for (int j = 0; j < 4; j++) {
+            fdc_config_cmd(s, CMD_SENSE_INT);
+            g_assert_cmphex(fdc_config_result(s), ==, 0xc0 + j);
+            fdc_config_result(s);
+        }
+        qtest_outb(s, FLOPPY_BASE + reg_dor, dor & ~4);
+        qtest_outb(s, FLOPPY_BASE + reg_dor, dor);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_dor), ==, dor);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + 1) & 0x23, ==, srb);
+        for (int j = 0; j < 4; j++) {
+            fdc_config_cmd(s, CMD_SENSE_INT);
+            fdc_config_result(s);
+            fdc_config_result(s);
+        }
+    }
+    qtest_system_reset(s);
+    assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_dor), 0xf0);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     int fd;
@@ -1181,6 +1219,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/cmos", test_cmos);
     qtest_add_func("/fdc/i82078/config-reset", test_i82078_config_reset);
     qtest_add_func("/fdc/i82078/reset-pending-io", test_i82078_reset_pending_io);
+    qtest_add_func("/fdc/i82078/motor-reset", test_i82078_motor_reset);
     qtest_add_func("/fdc/no_media_on_start", test_no_media_on_start);
     qtest_add_func("/fdc/read_without_media", test_read_without_media);
     qtest_add_func("/fdc/media_change", test_media_change);

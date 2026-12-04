@@ -1446,6 +1446,11 @@ static void fdctrl_write_rate(FDCtrl *fdctrl, uint32_t value)
         return;
     }
     FLOPPY_DPRINTF("select rate register set to 0x%02x\n", value);
+    uint8_t dor = fdctrl->dor;
+    uint8_t selected = fdctrl->cur_drv;
+    uint8_t motor_status = fdctrl->srb &
+                           (FD_SRB_MTR0 | FD_SRB_MTR1 | FD_SRB_DR0);
+
     /* Reset: autoclear */
     if (value & FD_DSR_SWRESET) {
         fdctrl->dor &= ~FD_DOR_nRESET;
@@ -1454,6 +1459,15 @@ static void fdctrl_write_rate(FDCtrl *fdctrl, uint32_t value)
     }
     if (value & FD_DSR_PWRDOWN) {
         fdctrl_reset(fdctrl, 1);
+    }
+    if (fdctrl->strict_config_reset &&
+        (value & (FD_DSR_SWRESET | FD_DSR_PWRDOWN))) {
+        /* Software reset must not change the DOR motor/select outputs. */
+        fdctrl->dor = dor;
+        fdctrl->cur_drv = selected;
+        fdctrl->srb = (fdctrl->srb &
+                       ~(FD_SRB_MTR0 | FD_SRB_MTR1 | FD_SRB_DR0)) |
+                      motor_status;
     }
     fdctrl->dsr = value;
 }
