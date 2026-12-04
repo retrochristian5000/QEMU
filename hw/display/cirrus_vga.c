@@ -200,6 +200,7 @@ struct PCICirrusVGAState {
 #define TYPE_PCI_CIRRUS_VGA "cirrus-vga-generic"
 #define TYPE_PCI_CIRRUS_VGA_EXPLICIT "cirrus-vga-generic-pci"
 #define TYPE_PCI_CIRRUS_GD5430 "gd5430-pci"
+#define TYPE_PCI_CIRRUS_GD5434 "gd5434-pci"
 #define TYPE_PCI_CIRRUS_GD5446 "gd5446-pci"
 #define TYPE_PCI_CIRRUS_GD5446A "gd5446a-pci"
 #define TYPE_PCI_CIRRUS_GD5446B "gd5446b-pci"
@@ -3622,6 +3623,15 @@ static void cirrus_reset(void *opaque)
             s->vga.sr[0x0f] = s->real_vram_size == MiB ?
                              CIRRUS_MEMSIZE_1M : CIRRUS_MEMSIZE_2M;
             s->vga.sr[0x15] = s->real_vram_size == MiB ? 2 : 3;
+        } else if (s->device_id == CIRRUS_ID_CLGD5434) {
+            /* SR0F bandwidth and bank-switching bits; driver memory probe. */
+            s->vga.sr[0x0f] = s->real_vram_size == MiB ?
+                             CIRRUS_MEMSIZE_1M : CIRRUS_MEMSIZE_2M;
+            if (s->real_vram_size == 4 * MiB) {
+                s->vga.sr[0x0f] |= CIRRUS_MEMSIZEEXT_DOUBLE;
+            }
+            s->vga.sr[0x15] = s->real_vram_size == MiB ? 2 :
+                              s->real_vram_size == 2 * MiB ? 3 : 4;
         }
     }
     s->vga.cr[0x27] = s->device_id;
@@ -3799,6 +3809,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
                           "cirrus-linear-io",
                           (bustype == CIRRUS_BUSTYPE_VLBFAST ||
                            bustype == CIRRUS_BUSTYPE_VLBSLOW ||
+                           s->device_id == CIRRUS_ID_CLGD5434 ||
                            s->gd5446_revision == CIRRUS_GD5446_REV_B) ?
                           4 * MiB : s->vga.vram_size_mb * MiB);
     memory_region_set_flush_coalesced(&s->cirrus_linear_io);
@@ -3862,7 +3873,17 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
      * Follow real hardware, cirrus card emulated has 4 MB video memory.
      * Also accept 8 MB/16 MB for backward compatibility.
      */
-    if (device_id == CIRRUS_ID_CLGD5430) {
+    if (device_id == CIRRUS_ID_CLGD5434) {
+        if (s->vga.vram_size_mb != 1 && s->vga.vram_size_mb != 2 &&
+            s->vga.vram_size_mb != 4) {
+            error_setg(errp, "GD5434 PCI supports vgamem_mb=1, 2 or 4");
+            return;
+        }
+        if (d->precise_timing) {
+            error_setg(errp, "GD5446 precise timing is not supported on GD5434");
+            return;
+        }
+    } else if (device_id == CIRRUS_ID_CLGD5430) {
         if (s->vga.vram_size_mb != 1 && s->vga.vram_size_mb != 2) {
             error_setg(errp, "GD5430 PCI supports vgamem_mb=1 or 2 "
                        "(512 KiB is not yet implemented)");
@@ -3967,7 +3988,8 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     /* XXX: s->vga.vram_size must be a power of two */
     /* TRM 7.4: PCI10[24:1] is reserved on revision B, including bit 3. */
     pci_register_bar(&d->dev, 0,
-                     s->gd5446_revision == CIRRUS_GD5446_REV_B ? 0 :
+                     (s->gd5446_revision == CIRRUS_GD5446_REV_B ||
+                      device_id == CIRRUS_ID_CLGD5434) ? 0 :
                      PCI_BASE_ADDRESS_MEM_PREFETCH, &s->pci_bar);
     if (high_aperture) {
         pci_register_bar(&d->dev, 1, 0, &s->cirrus_mmio_io);
@@ -4067,6 +4089,29 @@ static const TypeInfo cirrus_gd5430_pci_info = {
     .class_init = cirrus_gd5430_pci_class_init,
 };
 
+static void cirrus_gd5434_pci_init(Object *obj)
+{
+    PCICirrusVGAState *d = PCI_CIRRUS_VGA(obj);
+
+    d->cirrus_vga.vga.vram_size_mb = 2;
+    d->pci_legacy_decode = true;
+}
+
+static void cirrus_gd5434_pci_class_init(ObjectClass *klass, const void *data)
+{
+    PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+
+    k->device_id = CIRRUS_ID_CLGD5434;
+    DEVICE_CLASS(klass)->desc = "Cirrus Logic CL-GD5434 PCI VGA (experimental)";
+}
+
+static const TypeInfo cirrus_gd5434_pci_info = {
+    .name = TYPE_PCI_CIRRUS_GD5434,
+    .parent = TYPE_PCI_CIRRUS_VGA,
+    .instance_init = cirrus_gd5434_pci_init,
+    .class_init = cirrus_gd5434_pci_class_init,
+};
+
 /*
  * Named hardware profiles use the GD5446 clock and retrace model by
  * default. QOM initializes class property defaults before instance_init;
@@ -4145,6 +4190,7 @@ static void cirrus_vga_register_types(void)
     type_register_static(&cirrus_vga_info);
     type_register_static(&cirrus_vga_explicit_pci_info);
     type_register_static(&cirrus_gd5430_pci_info);
+    type_register_static(&cirrus_gd5434_pci_info);
     type_register_static(&cirrus_gd5446_pci_info);
     type_register_static(&cirrus_gd5446a_pci_info);
     type_register_static(&cirrus_gd5446b_pci_info);

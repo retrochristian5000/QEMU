@@ -128,6 +128,45 @@ VirtIO transport selectors retain architecture-dependent behavior;
 they are not physical hardware profiles.
 
 
+CL-GD5434 and Spider Graphics
+=============================
+
+The experimental ``gd5434-pci`` profile represents the Cirrus Logic
+CL-GD5434 Alpine controller, not a specific retail board. Period chipset
+lists associate Spider Graphics Spider 64 with CL-GD5434 on PCI and VLB,
+and Spider 32 VLB/32Plus VLB with CL-GD5428. Microsoft's KB175894 lists
+these models and the unrelated S3-based Spider Tarantula 64 separately.
+
+The GD5434 profile exposes PCI ID 1013:00A8, CR27 chip ID A8h,
+a non-prefetchable 16 MiB BAR0 with a 4 MiB display aperture, and no
+BAR1. Supported installed VRAM sizes are 1, 2 (default) and 4 MiB.
+SR0F reports the DRAM bandwidth and bank-switching configuration used
+by historical driver memory probes. PCI legacy command decoding is on
+by default. The shared Cirrus engine supplies the existing 22-bit
+BitBLT address masks and extended color registers.
+
+Use for experiments with the PCI chipset, for example::
+
+    -vga none -device gd5434-pci,vgamem_mb=2
+
+The shared SeaVGABIOS is not a Spider Graphics retail ROM. ROM execution,
+mode timing, exact DRAM aliasing, reserved registers, BitBLT timing and
+driver installation have not been validated for this profile. ISA and
+VLB wrappers, board-specific ROMs and board identities remain future
+work. No existing Cirrus device changes its defaults.
+
+References:
+
+* `Cirrus Logic Alpine Family Technical Reference Manual, February 1995
+  <https://www.vgamuseum.info/index.php/companies/item/download/1329_9aab8e020a5530d0e1ad621f0c48adb5>`_,
+  sections 2.1, 4.14, 4.18 and 4.19.
+* `Microsoft KB175894
+  <https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/175/894.HTM>`_.
+* `Period graphics chipset list
+  <https://groups.google.com/g/comp.sys.ibm.pc.hardware.video/c/JJsgjMzWWpc>`_.
+* `Linux 2.6.27 cirrusfb memory detection
+  <https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/v2.6.27/drivers/video/cirrusfb.c>`_.
+
 Emulated Devices
 ~~~~~~~~~~~~~~~~
 

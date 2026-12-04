@@ -440,6 +440,40 @@ static void test_gd5430_default_rom(void)
     qtest_quit(qts);
 }
 
+static void test_gd5434_pci_profile(gconstpointer opaque)
+{
+    unsigned mb = GPOINTER_TO_UINT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                  "-device gd5434-pci,addr=4,romfile=,"
+                                  "vgamem_mb=%u", mb);
+
+    qtest_outl(qts, 0xcf8, 0x80002000);
+    g_assert_cmphex(qtest_inl(qts, 0xcfc), ==, 0x00a81013);
+    qtest_outl(qts, 0xcf8, 0x80002010);
+    qtest_outl(qts, 0xcfc, UINT32_MAX);
+    g_assert_cmphex(qtest_inl(qts, 0xcfc), ==, 0xff000000);
+    qtest_outl(qts, 0xcfc, 0xe0000000);
+    qtest_outl(qts, 0xcf8, 0x80002014);
+    qtest_outl(qts, 0xcfc, UINT32_MAX);
+    g_assert_cmphex(qtest_inl(qts, 0xcfc), ==, 0);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 0x06, 0x12);
+    g_assert_cmphex(vga_crtc_read(qts, 0x27), ==, 0xa8);
+    g_assert_cmphex(vga_seq_read(qts, 0x0f) & 0x98, ==,
+                    mb == 1 ? 0x10 : mb == 2 ? 0x18 : 0x98);
+    vga_gfx_write(qts, 0x12, 0x5a);
+    g_assert_cmphex(vga_gfx_read(qts, 0x12), ==, 0x5a);
+    vga_gfx_write(qts, 0x2a, 0xff);
+    g_assert_cmphex(vga_gfx_read(qts, 0x2a), ==, 0x3f);
+
+    /* Check the default PCI legacy decode policy. */
+    cirrus_pci_command(qts, 0x80002000, 0);
+    g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+    qtest_quit(qts);
+}
+
 static void test_cirrus_named_pci_profile(gconstpointer opaque)
 {
     unsigned int gd5430_mb = GPOINTER_TO_UINT(opaque);
@@ -2306,6 +2340,14 @@ int main(int argc, char **argv)
 
     if (qtest_has_machine("pc") &&
         (!strcmp(arch, "i386") || !strcmp(arch, "x86_64"))) {
+        if (qtest_has_device("gd5434-pci")) {
+            qtest_add_data_func("/display/pci/gd5434-1mb",
+                                GUINT_TO_POINTER(1), test_gd5434_pci_profile);
+            qtest_add_data_func("/display/pci/gd5434-2mb",
+                                GUINT_TO_POINTER(2), test_gd5434_pci_profile);
+            qtest_add_data_func("/display/pci/gd5434-4mb",
+                                GUINT_TO_POINTER(4), test_gd5434_pci_profile);
+        }
         if (qtest_has_device("gd5430-pci")) {
             qtest_add_func("/display/pci/cirrus-gd5430-default-rom",
                            test_gd5430_default_rom);
