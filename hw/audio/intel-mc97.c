@@ -200,10 +200,14 @@ static void intel_mc97_reset(DeviceState *dev)
 static bool intel_mc97_decode_codec(IntelMC97State *s, hwaddr addr,
                                     AC97Codec *codec, unsigned *reg)
 {
-    unsigned slot = addr / MC97_CODEC_STRIDE;
+    unsigned slot;
 
-    if (!intel_mc97_ready_bit(s) || (addr & 1) ||
-        slot >= MC97_MAX_CODECS || slot != s->codec_slot) {
+    /* Check the full-width address before narrowing it to a slot. */
+    if (addr >= MC97_NAM_SIZE || (addr & 1) || !intel_mc97_ready_bit(s)) {
+        return false;
+    }
+    slot = addr / MC97_CODEC_STRIDE;
+    if (slot >= MC97_MAX_CODECS || slot != s->codec_slot) {
         return false;
     }
 
@@ -461,7 +465,10 @@ static int intel_mc97_post_load(void *opaque, int version_id)
         /* Normalize values accepted by older versions of this model. */
         r->bdbar &= ~7u;
         r->sr &= MC97_SR_RO_MASK | MC97_SR_WCLEAR_MASK;
+        r->cr &= MC97_CR_VALID_MASK & ~MC97_CR_RR;
     }
+    s->cas &= 1;
+    s->glob_cnt &= MC97_GC_VALID_MASK & ~MC97_GC_WARM_RESET;
     intel_mc97_update_irq(s);
     return 0;
 }
