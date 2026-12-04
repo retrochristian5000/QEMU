@@ -913,11 +913,27 @@ the exact modes 6 and 7; their existing numeric acceptance is retained.
 
 The BREAK policy is documented for both the 3711 and 3740 hardware
 tables. The six values describe discard, priority or ordered BREAK
-handling and whether to enter command mode. Only the configuration
-is implemented; serial BREAK delivery, buffer-discard effects and
-BREAK-triggered command-mode transitions are not yet emulated.
+handling and whether to enter command mode. Only the modem policy
+configuration is implemented; the backend does not yet act on a
+received BREAK, discard buffers or enter command mode because of it.
 No synthetic bytes are sent to the TCP peer. The separate &K command
 controls flow rather than BREAK; \B (transmit BREAK) remains unsupported.
+
+At the UART boundary, LCR bit 6 forces spacing on the external output.
+While asserted, ordinary transmit bytes are suppressed for in-process
+modems, but the UART transmitter still drains and reports THRE/TEMT.
+MCR loopback forces the external output to mark: entering loopback
+releases an external BREAK and leaving it restores the LCR-selected
+state. Physical serial backend byte writes retain their existing
+behavior. This models output selection, not BREAK duration or internal
+loopback BREAK reception. The DataPort register tests cover suppression
+with and without FIFO, release and reset on both attachment paths.
+
+References: PC16550D data sheet sections 8.1 and 8.8,
+https://www.alldatasheet.com/html-pdf/9301/NSC/PC16550D/641/15/PC16550D.html
+and https://www.alldatasheet.jp/html-pdf/9301/NSC/PC16550D/770/18/PC16550D.html;
+DataPort 3740 BREAK TYPE and BREAK SEND:
+https://www.stason.org/TULARC/pc/modems-telephone-ISDN/P-R/PARADYNE-CORPORATION-Modem-DATAPORT-EXPRESS-3740.html.
 
 Both user profiles initially contain factory defaults. Stored settings
 include the emulated writable S-registers, data reliability, compression,
