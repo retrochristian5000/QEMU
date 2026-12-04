@@ -1093,6 +1093,74 @@ static void test_i82078_config_reset(void)
     qtest_quit(s);
 }
 
+/* Exercise the reset sequence used by a protected-mode floppy driver. */
+static void test_i82078_reset_pending_io(void)
+{
+    QTestState *s = qtest_init("-machine pc -nodefaults "
+                              "-device floppy,id=floppy0");
+    const uint8_t cmd[] = { CMD_READ, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
+    uint8_t original[512], actual[512];
+
+    qtest_irq_intercept_in(s, "ioapic");
+    swap_test_insert(s, test_image);
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x1c);
+    swap_test_seek(s, 1);
+
+    /* A newly inserted disk must remain changed across software reset. */
+    swap_test_insert(s, test_image);
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+    fdc_config_cmd(s, CMD_READ_ID);
+    fdc_config_cmd(s, 0);
+
+    /* Hold reset while polling status and waiting past READ ID completion. */
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x18);
+    for (int i = 0; i < 4; i++) {
+        assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM);
+        assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_dor), 4);
+        qtest_clock_step(s, 20000000);
+        g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    }
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x1c);
+    g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+    for (int i = 0; i < 4; i++) {
+        fdc_config_cmd(s, CMD_SENSE_INT);
+        g_assert_cmphex(fdc_config_result(s), ==, 0xc0 + i);
+        fdc_config_result(s);
+    }
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+    swap_test_seek(s, 1);
+    swap_test_seek(s, 0);
+
+    /* Keep channel 2 masked so the read remains pending at the FDC. */
+    memset(original, 0xa5, sizeof(original));
+    qtest_memwrite(s, 0x8000, original, sizeof(original));
+    qtest_outb(s, 0x0a, 0x06);
+    qtest_outb(s, 0x0c, 0);
+    qtest_outb(s, 0x04, 0x00);
+    qtest_outb(s, 0x04, 0x80);
+    qtest_outb(s, 0x0c, 0);
+    qtest_outb(s, 0x05, 0xff);
+    qtest_outb(s, 0x05, 0x01);
+    qtest_outb(s, 0x81, 0);
+    qtest_outb(s, 0x0b, 0x46);
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+        fdc_config_cmd(s, cmd[i]);
+    }
+    assert_bit_set(qtest_inb(s, 0x08), 0x40); /* DMA2 request */
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x18);
+    assert_bit_clear(qtest_inb(s, 0x08), 0x40);
+    qtest_outb(s, 0x0a, 0x02);
+    qtest_clock_step(s, 100000000);
+    qtest_memread(s, 0x8000, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), original, sizeof(original));
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x1c);
+    g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     int fd;
@@ -1112,6 +1180,7 @@ int main(int argc, char **argv)
     qtest_irq_intercept_in(global_qtest, "ioapic");
     qtest_add_func("/fdc/cmos", test_cmos);
     qtest_add_func("/fdc/i82078/config-reset", test_i82078_config_reset);
+    qtest_add_func("/fdc/i82078/reset-pending-io", test_i82078_reset_pending_io);
     qtest_add_func("/fdc/no_media_on_start", test_no_media_on_start);
     qtest_add_func("/fdc/read_without_media", test_read_without_media);
     qtest_add_func("/fdc/media_change", test_media_change);

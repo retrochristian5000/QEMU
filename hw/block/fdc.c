@@ -1179,13 +1179,38 @@ static void fdctrl_raise_irq(FDCtrl *fdctrl)
     FLOPPY_DPRINTF("Set interrupt status to 0x%02x\n", fdctrl->status0);
 }
 
+/* Stop execution before a guest or system reset can reuse the FIFO. */
+static void fdctrl_quiesce(FDCtrl *fdctrl)
+{
+    bool dma_pending = fdctrl->phase == FD_PHASE_EXECUTION &&
+                       !(fdctrl->msr & FD_MSR_NONDMA) &&
+                       fdctrl->dma_chann != -1 && fdctrl->dma;
+
+    timer_del(fdctrl->result_timer);
+    fdctrl->data_state = 0;
+    fdctrl->data_dir = FD_DIR_WRITE;
+    fdctrl->msr = 0;
+    fdctrl_to_command_phase(fdctrl);
+    fdctrl_reset_irq(fdctrl);
+    fdctrl->reset_sensei = 0;
+
+    if (dma_pending) {
+        IsaDmaClass *k = ISADMA_GET_CLASS(fdctrl->dma);
+        k->release_DREQ(fdctrl->dma, fdctrl->dma_chann);
+    }
+}
+
 /* Reset controller */
 void fdctrl_reset(FDCtrl *fdctrl, int do_irq)
 {
     int i;
 
     FLOPPY_DPRINTF("reset controller\n");
-    fdctrl_reset_irq(fdctrl);
+    if (fdctrl->strict_config_reset) {
+        fdctrl_quiesce(fdctrl);
+    } else {
+        fdctrl_reset_irq(fdctrl);
+    }
     /*
      * Intel 82078, CONFIGURE and LOCK (sections 6.2.10, 6.2.20):
      * pin reset clears LOCK; DOR/DSR reset retains configuration only
@@ -1220,8 +1245,16 @@ void fdctrl_reset(FDCtrl *fdctrl, int do_irq)
     fdctrl->data_len = 0;
     fdctrl->data_state = 0;
     fdctrl->data_dir = FD_DIR_WRITE;
-    for (i = 0; i < MAX_FD; i++)
-        fd_recalibrate(&fdctrl->drives[i]);
+    for (i = 0; i < MAX_FD; i++) {
+        FDrive *drive = &fdctrl->drives[i];
+        uint8_t changed = drive->media_changed;
+
+        fd_recalibrate(drive);
+        /* Reset is not a physical step pulse acknowledging a disk swap. */
+        if (fdctrl->strict_config_reset) {
+            drive->media_changed = changed;
+        }
+    }
     fdctrl_to_command_phase(fdctrl);
     if (do_irq) {
         fdctrl->status0 |= FD_SR0_RDYCHG;
@@ -1327,6 +1360,22 @@ static void fdctrl_write_dor(FDCtrl *fdctrl, uint32_t value)
 {
     FLOPPY_DPRINTF("digital output register set to 0x%02x\n", value);
 
+    /* Reset */
+    if (!(value & FD_DOR_nRESET)) {
+        if (fdctrl->dor & FD_DOR_nRESET) {
+            FLOPPY_DPRINTF("controller enter RESET state\n");
+            if (fdctrl->strict_config_reset) {
+                fdctrl_quiesce(fdctrl);
+                fdctrl->msr = 0;
+            }
+        }
+    } else {
+        if (!(fdctrl->dor & FD_DOR_nRESET)) {
+            FLOPPY_DPRINTF("controller out of RESET state\n");
+            fdctrl_reset(fdctrl, 1);
+            fdctrl->dsr &= ~FD_DSR_PWRDOWN;
+        }
+    }
     /* Motors */
     if (value & FD_DOR_MOTEN0)
         fdctrl->srb |= FD_SRB_MTR0;
@@ -1343,18 +1392,6 @@ static void fdctrl_write_dor(FDCtrl *fdctrl, uint32_t value)
     else
         fdctrl->srb &= ~FD_SRB_DR0;
 
-    /* Reset */
-    if (!(value & FD_DOR_nRESET)) {
-        if (fdctrl->dor & FD_DOR_nRESET) {
-            FLOPPY_DPRINTF("controller enter RESET state\n");
-        }
-    } else {
-        if (!(fdctrl->dor & FD_DOR_nRESET)) {
-            FLOPPY_DPRINTF("controller out of RESET state\n");
-            fdctrl_reset(fdctrl, 1);
-            fdctrl->dsr &= ~FD_DSR_PWRDOWN;
-        }
-    }
     /* Selected drive */
     fdctrl->cur_drv = value & FD_DOR_SELMASK;
 
@@ -1389,6 +1426,9 @@ static uint32_t fdctrl_read_main_status(FDCtrl *fdctrl)
 {
     uint32_t retval = fdctrl->msr;
 
+    if (fdctrl->strict_config_reset && !(fdctrl->dor & FD_DOR_nRESET)) {
+        return 0;
+    }
     fdctrl->dsr &= ~FD_DSR_PWRDOWN;
     fdctrl->dor |= FD_DOR_nRESET;
 
@@ -1732,6 +1772,11 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
     IsaDmaClass *k;
 
     fdctrl = opaque;
+    if (fdctrl->strict_config_reset &&
+        (fdctrl->phase != FD_PHASE_EXECUTION ||
+         !(fdctrl->dor & FD_DOR_nRESET))) {
+        return dma_pos;
+    }
     if (fdctrl->msr & FD_MSR_RQM) {
         FLOPPY_DPRINTF("Not in DMA transfer mode !\n");
         return 0;
