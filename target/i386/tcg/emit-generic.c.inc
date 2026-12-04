@@ -3632,6 +3632,8 @@ static void gen_RDMSR(DisasContext *s, X86DecodedInsn *decode)
 {
     gen_update_cc_op(s);
     gen_update_eip_cur(s);
+    /* MSR 10h accesses the virtual clock, including under icount. */
+    translator_io_start(&s->base);
     gen_helper_rdmsr(tcg_env);
 }
 #else
@@ -4781,6 +4783,8 @@ static void gen_WRMSR(DisasContext *s, X86DecodedInsn *decode)
 {
     gen_update_cc_op(s);
     gen_update_eip_cur(s);
+    /* MSR 10h accesses the virtual clock, including under icount. */
+    translator_io_start(&s->base);
     gen_helper_wrmsr(tcg_env);
     s->base.is_jmp = DISAS_EOB_NEXT;
 }

@@ -173,6 +173,23 @@ void helper_wrmsr(CPUX86State *env)
         ((uint64_t)((uint32_t)env->regs[R_EDX]) << 32);
 
     switch ((uint32_t)env->regs[R_ECX]) {
+    case MSR_IA32_TSC:
+        if (!(env->features[FEAT_1_EDX] & CPUID_TSC)) {
+            goto error;
+        }
+        /*
+         * Intel SDM, Time-Stamp Counter: older Intel processors clear
+         * the upper dword on a write. AMD K6 and later AMD CPUs allow
+         * a full-width write. Do not overwrite the SVM VMCB offset.
+         */
+        if (IS_INTEL_CPU(env) &&
+            (x86_cpu_family(env->cpuid_version) < 0xf ||
+             (x86_cpu_family(env->cpuid_version) == 0xf &&
+              x86_cpu_model(env->cpuid_version) < 3))) {
+            val = (uint32_t)val;
+        }
+        env->tcg_tsc_bias = val - cpu_get_tsc(env) - env->tsc_offset;
+        break;
     case MSR_IA32_SYSENTER_CS:
         env->sysenter_cs = val & 0xffff;
         break;
@@ -367,6 +384,12 @@ void helper_rdmsr(CPUX86State *env)
     cpu_svm_check_intercept_param(env, SVM_EXIT_MSR, 0, GETPC());
 
     switch ((uint32_t)env->regs[R_ECX]) {
+    case MSR_IA32_TSC:
+        if (!(env->features[FEAT_1_EDX] & CPUID_TSC)) {
+            raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+        }
+        val = cpu_get_tsc(env) + env->tcg_tsc_bias + env->tsc_offset;
+        break;
     case MSR_IA32_SYSENTER_CS:
         val = env->sysenter_cs;
         break;

@@ -1073,6 +1073,24 @@ static const VMStateDescription vmstate_pkrs = {
     }
 };
 
+static bool tcg_tsc_bias_needed(void *opaque)
+{
+    X86CPU *cpu = opaque;
+
+    return cpu->env.tcg_tsc_bias != 0;
+}
+
+static const VMStateDescription vmstate_tcg_tsc_bias = {
+    .name = "cpu/tcg_tsc_bias",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = tcg_tsc_bias_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT64(env.tcg_tsc_bias, X86CPU),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static bool tsc_khz_needed(void *opaque)
 {
     X86CPU *cpu = opaque;
@@ -1883,6 +1901,7 @@ const VMStateDescription vmstate_x86_cpu = {
         &vmstate_xss,
         &vmstate_umwait,
         &vmstate_tsc_khz,
+        &vmstate_tcg_tsc_bias,
         &vmstate_msr_smi_count,
         &vmstate_pkru,
         &vmstate_pkrs,

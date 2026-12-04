@@ -2101,6 +2101,7 @@ typedef struct CPUArchState {
     uint64_t guest_ssp;
 
     uint64_t tsc_adjust;
+    uint64_t tcg_tsc_bias; /* Guest WRMSR adjustment, separate from SVM. */
     uint64_t tsc_deadline;
     uint64_t tsc_aux;
 
