@@ -388,7 +388,7 @@ static const TypeInfo isa_modem_types[] = {
         .class_data = "Paradyne DataPort Express 3711 ISA compatibility profile",
     }, {
         .name = "att-paradyne-3740",
-        .parent = TYPE_ISA_SERIAL,
+        .parent = TYPE_NS16550A,
         .instance_init = isa_modem_init,
         .class_init = isa_modem_class_init,
         .class_data = "ISA UART with AT&T Paradyne DataPort Express 3740 serial modem",
