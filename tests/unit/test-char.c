@@ -2151,7 +2151,7 @@ static void char_modem_rockwell_v32bis_test(void)
     char_modem_profile_command(&fe, output,
                                "AT&FE0V1Q0&C1&D2&K3\\N3%C3N1\r", "OK");
     char_modem_profile_command(&fe, output, "ATI0\r", "\r\n14400\r\n");
-    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:000");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:194 S37:000");
 
     for (unsigned i = 1; i < G_N_ELEMENTS(s37); i++) {
         g_autofree char *command = g_strdup_printf("ATF%u\r", i);
@@ -2160,20 +2160,29 @@ static void char_modem_rockwell_v32bis_test(void)
         if (s37[i] < 0) {
             char_modem_profile_command(&fe, output, command, "ERROR");
             char_modem_profile_command(&fe, output, "AT&V\r",
-                                       "N0 S31:000 S37:001");
+                                       "N0 S31:192 S37:001");
         } else {
             char_modem_profile_command(&fe, output, command, "OK");
             char_modem_profile_command(&fe, output, "AT&V\r", expected);
-            g_assert_nonnull(strstr(output->str, "N0 S31:000"));
+            g_assert_nonnull(strstr(output->str, "N0 S31:192"));
         }
     }
     char_modem_profile_command(&fe, output, "ATF0\r", "OK");
-    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:011");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:194 S37:011");
+    /* W and \V update the same status byte as N, without changing S37. */
+    char_modem_profile_command(&fe, output, "ATW1\\V1\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:199 S37:011");
+    char_modem_profile_command(&fe, output, "ATW2N0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATS31?\r", "\r\n201\r\n");
+    char_modem_profile_command(&fe, output, "ATW3\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT\\V2\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATS31=0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATS31?\r", "\r\n201\r\n");
     char_modem_profile_command(&fe, output, "ATN0S37=12&W0\r", "OK");
     char_modem_profile_command(&fe, output, "AT&FE0\r", "OK");
-    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:000");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:194 S37:000");
     char_modem_profile_command(&fe, output, "ATZ0\r", "OK");
-    char_modem_profile_command(&fe, output, "AT&V\r", "N0 S31:000 S37:012");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N0 S31:201 S37:012");
     char_modem_profile_command(&fe, output, "ATF11\r", "ERROR");
     char_modem_profile_command(&fe, output, "ATN2\r", "ERROR");
     char_modem_profile_command(&fe, output, "ATS37?\r", "\r\n012\r\n");

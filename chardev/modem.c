@@ -585,7 +585,8 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->sreg[30] = 0;
     modem->sreg[95] = 0;
     if (modem->model->rockwell_v32bis) {
-        modem->sreg[31] = 2; /* N1: automode enabled. */
+        /* RC144 reference S31: reserved bits 7:6 set, N1, W0, \\V0. */
+        modem->sreg[31] = 0xc2;
     }
 
     modem->echo = true;
@@ -597,7 +598,7 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->v42_detect = true;
     modem->dtr_mode = 2;
     modem->x_mode = 4;
-    modem->w_mode = 1;
+    modem->w_mode = modem->model->rockwell_v32bis ? 0 : 1;
     /* Compatibility defaults, not verified original Express ROM values. */
     modem->speaker_volume = 2;
     modem->speaker_mode = 1;
@@ -1834,6 +1835,10 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
+                /* S31 is command-owned in the RC144 reference profile. */
+                if (modem->model->rockwell_v32bis && reg == 31) {
+                    break;
+                }
                 /* Rockwell bit-mapped status is set by AT commands. */
                 if (!modem_uses_rockwell_commands(modem) ||
                     (reg != 39 && reg != 40 && reg != 41)) {
@@ -1852,6 +1857,9 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 return;
             }
             modem->w_mode = value;
+            if (modem->model->rockwell_v32bis) {
+                modem->sreg[31] = (modem->sreg[31] & ~0x0c) | (value << 2);
+            }
             break;
         case 'X':
             modem->x_mode = MIN(modem_parse_number(&p, 0), 4);
@@ -2235,6 +2243,9 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 }
                 /* Requested CONNECT format; no line negotiation yet. */
                 modem->single_line_connect = value == 1;
+                if (modem->model->rockwell_v32bis) {
+                    modem->sreg[31] = (modem->sreg[31] & ~1) | value;
+                }
                 break;
             case 'X':
                 value = modem_parse_number(&p, -1);

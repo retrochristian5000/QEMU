@@ -77,8 +77,13 @@ Supported models are:
 
 ``rockwell-v32bis``
   Offline RC144-family data command reference profile prompted by the
-  AOL 4.0 selection "Rockwell (Standard) V32bis". This is not a
-  recovered AOL modem database entry or a particular OEM modem ROM.
+  AOL 4.0 selections "Rockwell (Standard) V32bis" and
+  "Rockwell (Generic) V.32bis" observed in the guest. Keep these
+  application-side names distinct: neither initialization record has
+  been recovered, so their precise difference is unknown. This is a
+  shared chipset reference profile, not a recovered AOL modem database
+  entry or a particular OEM modem ROM. Do not invent distinct hardware
+  identities or factory defaults from the labels alone.
   The shared Rockwell command subset covers &K, \N, %C, &Q,
   S36/S39/S40/S41/S46/S48 and stored profiles. Only the new profile
   implements the RC144 F0/1/3-10 and N0/1 modulation controls:
@@ -86,7 +91,14 @@ Supported models are:
   set S37 according to the reference table; F2 is unsupported.
   N0 preserves S37. F0 also preserves S37, ignored in automode.
   S31 and S37 are saved with the existing emulated profile and
-  reported via &V. B0/B1 record the Bell/CCITT preference.
+  reported via &V. S31 resets to C2h (N1, W0, \V0); W0-2 update
+  bits 3:2 and \V0/1 updates bit 0 independently of N0/1.
+  S31 is treated as command-owned status; direct writes are accepted
+  without modifying it, an emulation policy rather than verified
+  original firmware behavior. B0/B1 record the Bell/CCITT preference.
+  W0/1/2 request DTE-speed, full, or DCE-speed reporting respectively;
+  the offline profile stores the selection but cannot generate genuine
+  negotiated CONNECT reports.
   These are configuration settings only; no line handshake,
   actual DSP or negotiated speed is provided. ATI0 reports the
   14400 product code, ATI3 is synthetic. No firmware checksum,
@@ -98,6 +110,11 @@ Supported models are:
   Reference: Rockwell AT Command Reference Manual, RC144 family,
   Fn, Nn, S31 and S37 sections:
   https://www.loescher-online.de/atcom.html
+  Rockwell RC288ACx/RC144ACx reference, section 4.2 (S31):
+  https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+  Intel documentation describes application-side MODEM.INI and MDM
+  files in AOL 3.0, not the contents of either AOL 4.0 selection:
+  https://www.somanuals.com/html/10/Intel-Network-Router-PRO-100-User-Manual.html
 
 ``intel-14.4ex``
   External Intel 14.4 Kbit/s V.32bis data modem command profile. Historical
