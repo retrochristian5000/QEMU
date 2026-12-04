@@ -389,6 +389,23 @@ The extracted volume may be HFS rather than a bootable hard disk or ISO CD,
 and the embedded Classic Macintosh program is not executed. A standalone
 ``.smi`` with its resource fork lost cannot be recovered by renaming it.
 
+Sawtooth ATA register map
+-------------------------
+
+The Sawtooth profile maps its ATA-3 optical channel at MacIO offset
+``0x20000`` and its ATA-4 hard-disk channel at ``0x1f000``, matching the
+Open Firmware paths in `Apple TN2001
+<https://leopard-adc.pepas.com/technotes/tn/tn2001.html>`__. Drive indexes
+do not change, and the old ``0x21000`` window remains an alias for older
+firmware. The paired OpenBIOS advertises the canonical ATA-4 path and keeps
+the existing emulated interrupt and DMA wiring. This does not add an extra
+ATA controller or implement new transfer speeds.
+
+Use the rebuilt QEMU and its matching OpenBIOS ROM together. If you saved
+an absolute Startup Disk path containing ``ata-3@21000`` in NVRAM, boot
+once with ``-boot c`` and reselect the Startup Disk in the guest to save
+the new path. The generic ``mac99`` profile keeps its historical layout.
+
 Classic Mac OS disk-driver updates
 ----------------------------------
 

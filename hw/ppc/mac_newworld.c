@@ -497,6 +497,7 @@ static void ppc_core99_init(MachineState *machine)
     qdev_prop_set_bit(dev, "has-pmu", has_pmu);
     qdev_prop_set_bit(dev, "has-adb", has_adb);
     qdev_prop_set_bit(dev, "has-screamer", sawtooth_topology);
+    qdev_prop_set_bit(dev, "sawtooth-ata-map", sawtooth_topology);
 
     /*
      * Original Sawtooth modem slot: KeyLargo SCC A carries the serial path.
@@ -723,6 +724,13 @@ static void ppc_core99_init(MachineState *machine)
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_ADDR, nvram_addr);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_FLAT, 0);
 
+    if (sawtooth_topology) {
+        static uint8_t ata_map_version = 1;
+
+        fw_cfg_add_file(fw_cfg, "etc/ppc/sawtooth-ata-map",
+                        &ata_map_version, sizeof(ata_map_version));
+    }
+
     /* MacOS NDRV VGA driver */
     filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, NDRV_VGA_FILENAME);
     if (filename) {
@@ -761,7 +769,9 @@ static char *core99_fw_dev_path(FWPathProvider *p, BusState *bus,
 
     if (!strcmp(object_get_typename(OBJECT(dev)), "macio-ide")) {
         macio_ide = MACIO_IDE(dev);
-        return g_strdup_printf("ata-3@%x", macio_ide->addr);
+        return g_strdup_printf("ata-%u@%x",
+                               macio_ide->addr == MACIO_SAWTOOTH_ATA4_OFFSET ?
+                               4U : 3U, macio_ide->addr);
     }
 
     if (!strcmp(object_get_typename(OBJECT(dev)), "ide-hd")) {

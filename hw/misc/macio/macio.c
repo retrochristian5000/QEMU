@@ -503,6 +503,23 @@ static void macio_newworld_realize(PCIDevice *d, Error **errp)
         object_unparent(OBJECT(&ns->screamer));
     }
 
+    if (ns->sawtooth_ata_map) {
+        MACIOIDEState *ata4 = &ns->ide[1];
+        uint32_t legacy_addr = ata4->addr;
+
+        /*
+         * The optical ATA-3 bus stays at 0x20000. Move only the HD
+         * controller's register window; keep the old window as an alias
+         * for firmware that still probes the generic mac99 offsets.
+         */
+        qdev_prop_set_uint32(DEVICE(ata4), "addr", MACIO_SAWTOOTH_ATA4_OFFSET);
+        memory_region_set_address(&ata4->mem, ata4->addr);
+        memory_region_init_alias(&ns->legacy_ata4, OBJECT(d),
+                                 "sawtooth-legacy-ata4", &ata4->mem, 0,
+                                 memory_region_size(&ata4->mem));
+        memory_region_add_subregion(&s->bar, legacy_addr, &ns->legacy_ata4);
+    }
+
     /* IDE buses */
     if (!macio_realize_ide(s, &ns->ide[0],
                            qdev_get_gpio_in(pic_dev, NEWWORLD_IDE0_IRQ),
@@ -635,6 +652,8 @@ static const Property macio_newworld_properties[] = {
     DEFINE_PROP_BOOL("keylargo-fcr", NewWorldMacIOState, has_keylargo_fcr,
                      true),
     DEFINE_PROP_BOOL("has-screamer", NewWorldMacIOState, has_screamer, false),
+    DEFINE_PROP_BOOL("sawtooth-ata-map", NewWorldMacIOState, sawtooth_ata_map,
+                     false),
 };
 
 static void macio_newworld_class_init(ObjectClass *oc, const void *data)

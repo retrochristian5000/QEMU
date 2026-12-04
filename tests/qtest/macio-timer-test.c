@@ -519,6 +519,52 @@ static void test_sawtooth_rage128_firmware_mmio(void)
     qtest_quit(qts);
 }
 
+static void test_keylargo_ata_map(gconstpointer opaque)
+{
+    bool sawtooth = GPOINTER_TO_INT(opaque);
+    uint64_t eide = MACIO_BAR_BASE + 0x20200;
+    uint64_t ultra = MACIO_BAR_BASE + 0x1f200;
+    uint64_t legacy = MACIO_BAR_BASE + 0x21200;
+    QTestState *qts;
+
+    if (sawtooth && (g_str_equal(qtest_get_arch(), "ppc64") ||
+                     !qtest_has_machine("powermac3_1"))) {
+        g_test_skip("PowerMac3,1 not available");
+        return;
+    }
+
+    qts = qtest_init(sawtooth ? "-M powermac3_1 -nodefaults" :
+                               "-M mac99 -nodefaults");
+    if (sawtooth) {
+        map_sawtooth_keylargo(qts);
+    } else {
+        bool u3 = g_str_equal(qtest_get_arch(), "ppc64");
+        uint64_t config_addr = u3 ? UNINORTH_AGP_CONFIG_ADDR : UNINORTH_CONFIG_ADDR;
+        uint64_t config_data = u3 ? UNINORTH_AGP_CONFIG_DATA : UNINORTH_CONFIG_DATA;
+        unsigned slot = find_keylargo_slot(qts, config_addr, config_data);
+
+        map_keylargo(qts, slot, config_addr, config_data);
+    }
+
+    /* Distinct timing registers let us identify both ATA controllers. */
+    write_le32(qts, eide, 0x11223344);
+    write_le32(qts, legacy, 0x55667788);
+    g_assert_cmphex(read_le32(qts, eide), ==, 0x11223344);
+    g_assert_cmphex(read_le32(qts, legacy), ==, 0x55667788);
+
+    if (sawtooth) {
+        g_assert_cmphex(read_le32(qts, ultra), ==, 0x55667788);
+        write_le32(qts, ultra, 0x0a0b0c0d);
+        g_assert_cmphex(read_le32(qts, legacy), ==, 0x0a0b0c0d);
+        g_assert_cmphex(read_le32(qts, eide), ==, 0x11223344);
+    } else {
+        write_le32(qts, ultra, 0x0a0b0c0d);
+        g_assert_cmphex(read_le32(qts, legacy), ==, 0x55667788);
+    }
+
+    qtest_quit(qts);
+}
+
 static void test_sawtooth_screamer_registers(void)
 {
     QTestState *qts;
@@ -657,6 +703,10 @@ int main(int argc, char **argv)
                        test_sawtooth_uninorth_registers);
         qtest_add_func("/ppc/display/sawtooth-rage128-firmware-mmio",
                        test_sawtooth_rage128_firmware_mmio);
+        qtest_add_data_func("/ppc/macio/mac99-ata-map", GINT_TO_POINTER(0),
+                            test_keylargo_ata_map);
+        qtest_add_data_func("/ppc/macio/sawtooth-ata-map", GINT_TO_POINTER(1),
+                            test_keylargo_ata_map);
         qtest_add_func("/ppc/macio/sawtooth-screamer-registers",
                        test_sawtooth_screamer_registers);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-registers",

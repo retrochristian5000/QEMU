@@ -73,6 +73,7 @@ struct MacIOBusState {
 };
 
 /* MacIO IDE */
+#define MACIO_SAWTOOTH_ATA4_OFFSET 0x1f000
 #define TYPE_MACIO_IDE "macio-ide"
 OBJECT_DECLARE_SIMPLE_TYPE(MACIOIDEState, MACIO_IDE)
 
@@ -145,6 +146,8 @@ struct NewWorldMacIOState {
     bool has_adb;
     bool has_keylargo_fcr;
     bool has_screamer;
+    bool sawtooth_ata_map;
+    MemoryRegion legacy_ata4;
     MemoryRegion fcr_mem;
     uint32_t fcr[5];
     OpenPICState pic;
