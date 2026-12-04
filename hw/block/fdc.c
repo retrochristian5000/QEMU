@@ -103,6 +103,7 @@ static BlockBackend *blk_create_empty_drive(void)
 OBJECT_DECLARE_SIMPLE_TYPE(FloppyBus, FLOPPY_BUS)
 
 static FDrive *get_drv(FDCtrl *fdctrl, int unit);
+static void fdctrl_abort_media_transfer(FDrive *drive);
 
 static const TypeInfo floppy_bus_info = {
     .name = TYPE_FLOPPY_BUS,
@@ -515,6 +516,8 @@ static void fd_change_cb(void *opaque, bool load, Error **errp)
         }
     }
 
+    /* Finish any old command before replacing its media geometry. */
+    fdctrl_abort_media_transfer(drive);
     drive->media_changed = 1;
     drive->media_validated = false;
     fd_revalidate(drive);
@@ -1564,6 +1567,22 @@ static void fdctrl_stop_transfer(FDCtrl *fdctrl, uint8_t status0,
 
     fdctrl_to_result_phase(fdctrl, 7);
     fdctrl_raise_irq(fdctrl);
+}
+
+/* A command belongs to the medium present when execution started. */
+static void fdctrl_abort_media_transfer(FDrive *drive)
+{
+    FDCtrl *fdctrl = drive->fdctrl;
+
+    if (fdctrl->phase != FD_PHASE_EXECUTION ||
+        get_drv(fdctrl, fdctrl->cur_drv) != drive) {
+        return;
+    }
+
+    /* Cancel delayed READ ID and discard any unfinished FIFO payload. */
+    timer_del(fdctrl->result_timer);
+    fdctrl->data_state &= ~FD_STATE_FORMAT;
+    fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0x00);
 }
 
 /* Prepare a data transfer (either DMA or FIFO) */

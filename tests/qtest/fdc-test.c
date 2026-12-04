@@ -374,6 +374,126 @@ static void test_media_change(void)
 
 }
 
+/* Read one track in PIO mode; keep command results separate from data. */
+static void swap_test_read(QTestState *s)
+{
+    const uint8_t cmd[] = { 0x46, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+        uint8_t msr = qtest_inb(s, FLOPPY_BASE + reg_msr);
+        assert_bit_set(msr, RQM);
+        assert_bit_clear(msr, DIO);
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+    }
+}
+
+static void swap_test_result(QTestState *s, bool failed)
+{
+    uint8_t msr = qtest_inb(s, FLOPPY_BASE + reg_msr);
+
+    assert_bit_set(msr, BUSY | RQM | DIO);
+    assert_bit_clear(msr, NONDMA);
+    g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+    uint8_t st0 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+    uint8_t st1 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+
+    if (failed) {
+        assert_bit_set(st0, 0x40);
+        assert_bit_set(st1, 0x01);
+    } else {
+        assert_bit_clear(st0, 0xc0);
+        g_assert_cmphex(st1, ==, 0);
+    }
+    for (int i = 0; i < 5; i++) {
+        qtest_inb(s, FLOPPY_BASE + reg_fifo);
+    }
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+}
+
+static void swap_test_seek(QTestState *s, uint8_t cyl)
+{
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, CMD_SEEK);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, 0);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, cyl);
+    g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, CMD_SENSE_INT);
+    qtest_inb(s, FLOPPY_BASE + reg_fifo);
+    g_assert_cmpuint(qtest_inb(s, FLOPPY_BASE + reg_fifo), ==, cyl);
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+}
+
+static void swap_test_insert(QTestState *s, const char *image)
+{
+    qtest_qmp_assert_success(s,
+        "{'execute':'blockdev-change-medium','arguments':{"
+        "'id':'floppy0','filename':%s,'format':'raw'}}", image);
+}
+
+/* Installers repeatedly replace media in a single physical drive. */
+static void test_installer_media_swap(void)
+{
+    char *second = NULL;
+    uint8_t marker[512];
+    int fd = g_file_open_tmp("qtest-floppy-swap.XXXXXX", &second, NULL);
+    QTestState *s;
+
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(ftruncate(fd, TEST_IMAGE_SIZE), ==, 0);
+    memset(marker, 0x5a, sizeof(marker));
+    g_assert_cmpint(write(fd, marker, sizeof(marker)), ==, sizeof(marker));
+    close(fd);
+
+    s = qtest_init("-machine pc -nodefaults -device floppy,id=floppy0");
+    qtest_irq_intercept_in(s, "ioapic");
+    swap_test_insert(s, test_image);
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x14); /* PIO, motor A */
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+    swap_test_seek(s, 1);
+    swap_test_seek(s, 0);
+
+    /* Leave the first disk's data in the controller FIFO. */
+    swap_test_read(s);
+    for (int i = 0; i < 16; i++) {
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), NONDMA | DIO);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_fifo), ==, 0);
+    }
+    swap_test_insert(s, second);
+    swap_test_result(s, true);
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+    swap_test_seek(s, 1);
+    swap_test_seek(s, 0);
+    assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+
+    /* A new command must read only the replacement medium. */
+    swap_test_read(s);
+    for (unsigned i = 0; i < sizeof(marker); i++) {
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), NONDMA | DIO);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_fifo), ==, marker[i]);
+    }
+    swap_test_result(s, false);
+
+    /* Swap again while a delayed READ ID command is outstanding. */
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, CMD_READ_ID);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, 0);
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    swap_test_insert(s, test_image);
+    swap_test_result(s, true);
+    qtest_clock_step(s, 100000000);
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+
+    /* New READ ID works normally after stepping on the new medium. */
+    swap_test_seek(s, 1);
+    swap_test_seek(s, 0);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, CMD_READ_ID);
+    qtest_outb(s, FLOPPY_BASE + reg_fifo, 0);
+    qtest_clock_step(s, 20000000);
+    swap_test_result(s, false);
+    qtest_quit(s);
+    unlink(second);
+    g_free(second);
+}
+
 static void test_sense_interrupt(void)
 {
     int drive = 0;
@@ -799,6 +919,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/no_media_on_start", test_no_media_on_start);
     qtest_add_func("/fdc/read_without_media", test_read_without_media);
     qtest_add_func("/fdc/media_change", test_media_change);
+    qtest_add_func("/fdc/installer-media-swap", test_installer_media_swap);
     qtest_add_func("/fdc/sense_interrupt", test_sense_interrupt);
     qtest_add_func("/fdc/relative_seek", test_relative_seek);
     qtest_add_func("/fdc/read_id", test_read_id);
