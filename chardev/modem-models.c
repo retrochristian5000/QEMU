@@ -114,6 +114,16 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Creative Modem Blaster 14.4 profile",
     },
     {
+        .name = "packard-bell-f114",
+        .connect_speed = 14400,
+        .data_only = true,
+        .packard_bell_f114 = true,
+        .identification = {
+            [3] = "Packard Bell F-114 (QEMU command profile)",
+        },
+        .percent_version = "QEMU Packard Bell F-114 profile",
+    },
+    {
         .name = MODEM_PARADYNE_3711,
         .connect_speed = 14400,
         .paradyne_commands = true,

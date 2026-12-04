@@ -2089,6 +2089,52 @@ static void char_modem_creative_blaster_test(void)
     g_string_free(output, true);
 }
 
+static void char_modem_packard_bell_f114_test(void)
+{
+    Chardev *chr = char_modem_new("packard-bell-f114",
+                                  "packard-bell-f114", &error_abort);
+    CharFrontend fe = { 0 };
+    GString *output = g_string_new(NULL);
+
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read,
+                             char_modem_profile_read, NULL, NULL,
+                             output, NULL, true);
+    /* Archived MDMGVC.INF Modem8 initialization. */
+    char_modem_profile_command(&fe, output,
+                               "ATE1V1&F\\N6\\Q3%C1S7=60\r",
+                               "\r\nOK\r\n");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N6 \\Q3 DCE:14400");
+    g_assert_nonnull(strstr(output->str, "S07:060"));
+    g_assert_nonnull(strstr(output->str, "%C1"));
+    /* The alternative driver references disable compression and flow. */
+    char_modem_profile_command(&fe, output, "AT&FX3\\N6%C0E0Q0\r",
+                               "\r\nOK\r\n");
+    char_modem_profile_command(&fe, output,
+                               "AT&FX3&K0\\N6%C0S0=1E0V0&W\r",
+                               "\r\n0\r\n");
+    char_modem_profile_command(&fe, output, "AT&F E0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATZ\r", "\r\n0\r\n");
+    char_modem_profile_command(&fe, output, "ATV1\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N6 \\Q0 DCE:14400");
+    g_assert_nonnull(strstr(output->str, "S00:001"));
+    g_assert_nonnull(strstr(output->str, "%C0"));
+    char_modem_profile_command(&fe, output, "ATD5551212\r", "NO CARRIER");
+    char_modem_profile_command(&fe, output, "ATX4D5551212\r", "NO DIALTONE");
+    char_modem_profile_command(&fe, output, "AT\\Q3&K0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N6 \\Q0 DCE:14400");
+    char_modem_profile_command(&fe, output, "AT\\N9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT\\Q9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT&K9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT&W1\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT+FCLASS=?\r", "\r\n0\r\n");
+    char_modem_profile_command(&fe, output, "ATI3\r", "Packard Bell F-114");
+
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+    g_string_free(output, true);
+}
+
 static void char_modem_invalid_model_test(void)
 {
     Error *err = NULL;
@@ -2220,6 +2266,8 @@ int main(int argc, char **argv)
                     char_modem_intel_144ex_test);
     g_test_add_func("/char/modem/model/creative-modem-blaster-14.4",
                     char_modem_creative_blaster_test);
+    g_test_add_func("/char/modem/model/packard-bell-f114",
+                    char_modem_packard_bell_f114_test);
     g_test_add_func("/char/modem/model/invalid",
                     char_modem_invalid_model_test);
     g_test_add_func("/char/modem/tcp/config",

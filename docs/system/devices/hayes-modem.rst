@@ -133,6 +133,42 @@ Supported models are:
   https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
   https://publications.gc.ca/collections/collection_2026/isde-ised/co23/Co23-8-61-1995.pdf
 
+``packard-bell-f114``
+  Offline 14.4 Kbit/s data-command profile for the Packard Bell
+  F-114 modem/fax. An archived Internet Explorer MDMGVC.INF identifies
+  Modem8 as UNIMODEM3F5F15FA and supplies the following initialization::
+
+    ATE1V1&F\N6\Q3%C1S7=60
+
+  The modem configuration database (page 23) supplies two further
+  reference sequences::
+
+    AT&FX3\N6%C0E0Q0
+    AT&FX3&K0\N6%C0S0=1E0V0&W
+
+  \N6 records the requested reliable mode; \N0 is a compatibility
+  choice for buffered operation. \Q3 selects requested RTS/CTS flow
+  control, while \Q0 and &K0 disable it. %C0/1 selects compression.
+  &W stores profile 0 in memory, Z restores it, and &F restores
+  synthetic defaults. &V reports settings and ATI3 is synthetic.
+  X3 blind dialing on the disconnected line reports NO CARRIER;
+  X4 reports NO DIALTONE. No calls or real handshakes are simulated.
+  Fax capability is historically indicated by the product name, but
+  the exact supported fax classes are unverified. Only class 0 is
+  exposed by this initial profile; fax/voice services are not emulated.
+
+  The GVC driver grouping does not establish the precise chipset.
+  The original Windows 98 INF, firmware replies, DIP-switch map,
+  ISA card wiring and physical line behavior remain unverified.
+  This is a serial backend, not a board or Plug and Play identity.
+
+  References:
+
+  * https://files.mpoli.fi/unpacked/software/win16/net/www/dlfull21.exe/_iew31_2.cab/mdmgvc.inf
+  * https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
+  * https://www.modemhelp.net/g/gvc.shtml
+  * https://www.oocities.org/sjg/upgrade/dismodem.html
+
 ``att-paradyne-dataport-3711``
   AT&T/Paradyne DataPort Express 3711 command profile. The historical 3711
   was an ISA 14.4 Kbit/s data/fax modem; QEMU models only its serial command
