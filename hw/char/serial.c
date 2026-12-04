@@ -516,10 +516,19 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
             }
 
             if (s->poll_msl >= 0) {
+                Chardev *chr = qemu_chr_fe_get_driver(&s->chr);
+
                 serial_update_tiocm(s);
-                /* Update the modem status after a one-character-send wait-time, since there may be a response
-                   from the device/computer at the other end of the serial line */
-                timer_mod(s->modem_status_poll, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + s->char_transmit_time);
+                if (chr && object_dynamic_cast(OBJECT(chr),
+                                               TYPE_CHARDEV_MODEM)) {
+                    /* The emulated modem changes its lines synchronously. */
+                    serial_update_msl(s);
+                } else {
+                    /* Allow external hardware time to respond. */
+                    timer_mod(s->modem_status_poll,
+                              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              s->char_transmit_time);
+                }
             }
             if (old_mcr & UART_MCR_LOOP) {
                 if (s->poll_msl >= 0) {
