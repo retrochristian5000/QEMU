@@ -270,6 +270,22 @@ static bool serial_has_emulated_modem(SerialState *s)
     return chr && object_dynamic_cast(OBJECT(chr), TYPE_CHARDEV_MODEM);
 }
 
+/* Loopback forces the external serial output to mark. */
+static int serial_external_break(SerialState *s)
+{
+    return !!(s->lcr & UART_LCR_SB) && !(s->mcr & UART_MCR_LOOP);
+}
+
+static void serial_update_break(SerialState *s)
+{
+    int enabled = serial_external_break(s);
+
+    if (enabled != s->last_break_enable) {
+        s->last_break_enable = enabled;
+        qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_SET_BREAK, &enabled);
+    }
+}
+
 static gboolean serial_watch_cb(void *do_not_use, GIOCondition cond,
                                 void *opaque)
 {
@@ -306,7 +322,8 @@ static void serial_xmit(SerialState *s)
         if (s->mcr & UART_MCR_LOOP) {
             /* in loopback mode, say that we just received a char */
             serial_receive1(s, &s->tsr, 1);
-        } else {
+        } else if (!(s->lcr & UART_LCR_SB) ||
+                   !serial_has_emulated_modem(s)) {
             int rc = qemu_chr_fe_write(&s->chr, &s->tsr, 1);
 
             if ((rc == 0 ||
@@ -326,6 +343,8 @@ static void serial_xmit(SerialState *s)
                 serial_update_msl(s);
             }
         }
+        /* During BREAK the modem sees spacing, not ordinary data bytes.
+         * The transmitter logic still drains normally. */
         s->tsr_retry = 0;
 
         /* Transmit another byte if it is already available. It is only
@@ -498,15 +517,9 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
         break;
     case 3:
         {
-            int break_enable;
             s->lcr = val;
             serial_update_parameters(s);
-            break_enable = !!(val & UART_LCR_SB);
-            if (break_enable != s->last_break_enable) {
-                s->last_break_enable = break_enable;
-                qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_SET_BREAK,
-                                  &break_enable);
-            }
+            serial_update_break(s);
         }
         break;
     case 4:
@@ -517,6 +530,7 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
                 break;
             }
 
+            serial_update_break(s);
             if (s->mcr & UART_MCR_LOOP) {
                 if (!(old_mcr & UART_MCR_LOOP) && s->poll_msl >= 0) {
                     serial_update_tiocm(s);
@@ -779,7 +793,7 @@ static int serial_post_load(void *opaque, int version_id)
         }
     }
 
-    s->last_break_enable = !!(s->lcr & UART_LCR_SB);
+    s->last_break_enable = serial_external_break(s);
     /* Initialize fcr via setter to perform essential side-effects */
     serial_write_fcr(s, s->fcr_vmstate);
     serial_update_parameters(s);
