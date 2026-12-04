@@ -937,6 +937,8 @@ static void modem_report_dataport_help(ModemChardev *modem)
                          "&M1-3/&Q1-3 - Synchronous configuration only");
         modem_queue_line(modem,
                          "%M/%BL - Requested V.34/V.FC/legacy rate");
+        modem_queue_line(modem,
+                         "\\B1-25 - BREAK request (line transport unavailable)");
     }
     modem_queue_line(modem, "Line modulation and reliability not negotiated");
 }
@@ -2247,6 +2249,21 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     modem->lapm_frame_size = 64 * (value + 1);
                 }
                 break;
+            case 'B':
+                value = modem_parse_number(&p, 3);
+                if (!modem->model->dataport_3740_line ||
+                    value < 1 || value > 25) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                trace_dataport_3740_break_request(
+                    qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), value * 100,
+                    modem->connected, modem->service_class);
+                /* Raw TCP cannot represent a modem-to-modem BREAK. */
+                modem_result(modem,
+                             !modem->connected || modem->service_class != 0 ?
+                             MODEM_RESULT_NO_CARRIER : MODEM_RESULT_ERROR);
+                return;
             case 'C':
                 value = modem_parse_number(&p, 0);
                 if (!modem->model->paradyne_commands || value > 2) {
