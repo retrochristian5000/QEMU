@@ -2966,6 +2966,69 @@ static void test_pc_no_i8042_a20(void)
     qtest_quit(qts);
 }
 
+static void test_intel_mc97_registers(gconstpointer opaque)
+{
+    unsigned slot = GPOINTER_TO_UINT(opaque);
+    unsigned codec = slot * 0x80;
+    unsigned absent = (slot ^ 1) * 0x80;
+    unsigned ready = slot ? 0x200 : 0x100;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -serial none "
+                                "-device intel-mc97,addr=4,codec-slot=%u",
+                                slot);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(4, 0));
+    QPCIBar nam, bm;
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_DEVICE_ID), ==, 0x2416);
+    nam = qpci_iomap(dev, 0, NULL);
+    bm = qpci_iomap(dev, 1, NULL);
+    qpci_device_enable(dev);
+
+    /* PCI reset holds AC_RST# low until software releases it. */
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x3c), ==, 0);
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x40) & 0x300, ==, 0);
+    g_assert_cmphex(qpci_io_readw(dev, nam, codec + 0x40), ==, 0xffff);
+    qpci_io_writel(dev, bm, 0x40, 0x8000);
+    qpci_io_writel(dev, bm, 0x3c, 2);
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x40) & 0x300, ==, ready);
+    g_assert_cmpuint(qpci_io_readw(dev, nam, codec + 0x40), ==, 8000);
+    g_assert_cmphex(qpci_io_readw(dev, nam, absent + 0x40), ==, 0xffff);
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x40) & 0x8000, ==, 0x8000);
+    qpci_io_writel(dev, bm, 0x40, 0x8000);
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x40) & 0x8000, ==, 0);
+
+    /* Warm reset must preserve codec configuration. */
+    qpci_io_writew(dev, nam, codec + 0x40, 9600);
+    qpci_io_writel(dev, bm, 0x3c, 0x0a);
+    g_assert_cmphex(qpci_io_readw(dev, nam, codec + 0x40), ==, 0xffff);
+    qpci_io_writel(dev, bm, 0x3c, 6);
+    g_assert_cmphex(qpci_io_readl(dev, bm, 0x3c), ==, 2);
+    g_assert_cmpuint(qpci_io_readw(dev, nam, codec + 0x40), ==, 9600);
+
+    for (unsigned channel = 0; channel < 0x20; channel += 0x10) {
+        qpci_io_writel(dev, bm, channel, 0x1234567f);
+        g_assert_cmphex(qpci_io_readl(dev, bm, channel), ==, 0x12345678);
+        qpci_io_writew(dev, bm, channel + 6, 0xffff);
+        g_assert_cmphex(qpci_io_readw(dev, bm, channel + 6), ==, 1);
+        qpci_io_writeb(dev, bm, channel + 0x0b, 1);
+        qpci_io_writeb(dev, bm, channel + 0x0b, 0x11);
+        g_assert_cmphex(qpci_io_readb(dev, bm, channel + 4), ==, 0);
+        g_assert_cmphex(qpci_io_readb(dev, bm, channel + 0x0a), ==, 1);
+        qpci_io_writeb(dev, bm, channel + 0x0b, 0);
+    }
+
+    /* Cold reset is active low and clears codec configuration. */
+    qpci_io_writel(dev, bm, 0x3c, 0);
+    qpci_io_writel(dev, bm, 0x3c, 2);
+    g_assert_cmpuint(qpci_io_readw(dev, nam, codec + 0x40), ==, 8000);
+    qpci_iounmap(dev, bm);
+    qpci_iounmap(dev, nam);
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     TestData data;
@@ -3161,6 +3224,12 @@ int main(int argc, char **argv)
         g_autofree char *path = g_strdup_printf("i440fx/bridge-profile/%zu", i);
 
         qtest_add_data_func(path, &bridges[i], test_pc_bridge_profile);
+    }
+    if (qtest_has_device("intel-mc97")) {
+        qtest_add_data_func("i440fx/mc97/primary", GUINT_TO_POINTER(0),
+                            test_intel_mc97_registers);
+        qtest_add_data_func("i440fx/mc97/secondary", GUINT_TO_POINTER(1),
+                            test_intel_mc97_registers);
     }
     if (qtest_has_device("isa-serial")) {
         qtest_add_func("i440fx/isa/serial-indices", test_i440fx_isa_serial_indices);
