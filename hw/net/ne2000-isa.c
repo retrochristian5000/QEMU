@@ -132,7 +132,7 @@ static void isa_ne2000_realizefn(DeviceState *dev, Error **errp)
                    isa->isairq);
         return;
     }
-    if (!bus->irqs_in || !bus->irqs_in[isa->isairq]) {
+    if (!isa_bus_get_irq(bus, isa->isairq)) {
         error_setg(errp, "NE2000 ISA IRQ %u is not connected on this bus",
                    isa->isairq);
         return;

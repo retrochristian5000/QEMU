@@ -8,6 +8,7 @@
 #include "hw/core/qdev.h"
 #include "qom/object.h"
 
+#define ISA_XT_NUM_IRQS 8
 #define ISA_NUM_IRQS 16
 
 #define TYPE_ISA_DEVICE "isa-device"
@@ -62,6 +63,7 @@ struct ISABus {
     MemoryRegion *address_space;
     MemoryRegion *address_space_io;
     qemu_irq *irqs_in;
+    unsigned int num_irqs;
     IsaDma *dma[2];
 };
 
@@ -83,7 +85,11 @@ ISABus *isa_bus_new(DeviceState *dev, MemoryRegion *address_space,
 ISABus *isa_bus_new_type(const char *bus_type, DeviceState *dev,
                          MemoryRegion *address_space,
                          MemoryRegion *address_space_io, Error **errp);
+/* AT-compatible default, or an explicitly smaller board IRQ topology. */
 void isa_bus_register_input_irqs(ISABus *bus, qemu_irq *irqs_in);
+void isa_bus_register_input_irqs_count(ISABus *bus, qemu_irq *irqs_in,
+                                       unsigned int count);
+/* The high DMA controller is optional on a PC/XT-style bus. */
 void isa_bus_dma(ISABus *bus, IsaDma *dma8, IsaDma *dma16);
 /**
  * isa_bus_get_dma: Return the ISA DMA controller for a peripheral channel.
@@ -99,7 +105,8 @@ IsaDma *isa_bus_get_dma(ISABus *bus, int nchan);
  * @bus: the #ISABus to plug ISA devices on.
  * @irqnum: the ISA IRQ number.
  *
- * Return IRQ @irqnum from the PIC associated on ISA @bus.
+ * Return IRQ @irqnum from the PIC associated on ISA @bus, or NULL
+ * when the board does not supply that route.
  */
 qemu_irq isa_bus_get_irq(ISABus *bus, unsigned irqnum);
 /* Return NULL if the matching ISA I/O space has no IRQ route. */

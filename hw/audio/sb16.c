@@ -1810,7 +1810,7 @@ static bool sb16_reconfigure_irq(SB16State *s, uint8_t value)
     int irq = irq_of_magic(value & 0x0f);
     BusChild *kid;
 
-    if (irq < 0 || !bus->irqs_in || !bus->irqs_in[irq]) {
+    if (irq < 0 || !isa_bus_get_irq(bus, irq)) {
         return false;
     }
     if (irq == s->irq) {
@@ -2673,13 +2673,14 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
                        sb16_legacy_model(OBJECT(dev)), s->dma, s->hdma);
             return;
         }
-        if (!bus->irqs_in || !bus->irqs_in[s->irq]) {
-            error_setg(errp, "sb16: %s has no ISA IRQ %u route",
-                       sb16_legacy_model(OBJECT(dev)), s->irq);
-            return;
-        }
     }
     s->pic = isa_bus_get_irq(bus, s->irq);
+    if (!s->pic) {
+        error_setg(errp, "sb16: %s has no ISA IRQ %u route",
+                   s->legacy_board ? sb16_legacy_model(OBJECT(dev)) : "generic",
+                   s->irq);
+        return;
+    }
 
     /* Fail before creating DSP timers or registering DMA callbacks. */
     if (!sb16_realize_gameport(s, bus, errp)) {

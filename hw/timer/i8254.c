@@ -555,7 +555,7 @@ static void pit_realizefn(DeviceState *dev, Error **errp)
         if (pit->iobase == UINT32_MAX) {
             pit->iobase = 0x40;
         }
-        if (!bus->irqs_in || !bus->irqs_in[0]) {
+        if (!isa_bus_get_irq(bus, 0)) {
             error_setg(errp, "%s: ISA IRQ0 is not connected",
                        object_get_typename(OBJECT(dev)));
             return;

@@ -93,22 +93,32 @@ ISABus *isa_bus_new(DeviceState *dev, MemoryRegion *address_space,
                             address_space_io, errp);
 }
 
+void isa_bus_register_input_irqs_count(ISABus *bus, qemu_irq *irqs_in,
+                                       unsigned int count)
+{
+    assert(count <= ISA_NUM_IRQS);
+    assert(!count || irqs_in);
+    bus->irqs_in = irqs_in;
+    bus->num_irqs = count;
+}
+
 void isa_bus_register_input_irqs(ISABus *bus, qemu_irq *irqs_in)
 {
-    bus->irqs_in = irqs_in;
+    isa_bus_register_input_irqs_count(bus, irqs_in,
+                                      irqs_in ? ISA_NUM_IRQS : 0);
 }
 
 qemu_irq isa_bus_get_irq(ISABus *bus, unsigned irqnum)
 {
-    assert(irqnum < ISA_NUM_IRQS);
-    assert(bus->irqs_in);
+    if (!bus || !bus->irqs_in || irqnum >= bus->num_irqs) {
+        return NULL;
+    }
     return bus->irqs_in[irqnum];
 }
 
 qemu_irq isa_io_get_irq(MemoryRegion *io, unsigned irqnum)
 {
-    if (!isabus || isabus->address_space_io != io || !isabus->irqs_in ||
-        irqnum >= ISA_NUM_IRQS) {
+    if (!isabus || isabus->address_space_io != io) {
         return NULL;
     }
     return isa_bus_get_irq(isabus, irqnum);
@@ -134,7 +144,7 @@ void isa_connect_gpio_out(ISADevice *isadev, int gpioirq, unsigned isairq)
 
 void isa_bus_dma(ISABus *bus, IsaDma *dma8, IsaDma *dma16)
 {
-    assert(bus && dma8 && dma16);
+    assert(bus && dma8);
     assert(!bus->dma[0] && !bus->dma[1]);
     bus->dma[0] = dma8;
     bus->dma[1] = dma16;

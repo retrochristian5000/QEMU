@@ -97,7 +97,7 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
                 continue;
             }
             if (automatic && isa->isairq == UINT32_MAX &&
-                (!bus->irqs_in || !bus->irqs_in[isa_serial_irq[isa->index]])) {
+                !isa_bus_get_irq(bus, isa_serial_irq[isa->index])) {
                 continue;
             }
             break;
@@ -125,8 +125,7 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
     if (isa->isairq == -1) {
         isa->isairq = isa_serial_irq[isa->index];
     }
-    if (isa->isairq >= ISA_NUM_IRQS || !bus->irqs_in ||
-        !bus->irqs_in[isa->isairq]) {
+    if (!isa_bus_get_irq(bus, isa->isairq)) {
         error_setg(errp, "isa-serial: COM%u IRQ %u is not connected on this bus",
                    isa->index + 1, isa->isairq);
         return;
