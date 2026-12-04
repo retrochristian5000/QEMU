@@ -366,9 +366,30 @@ existing AT-command engine. No original modem ROM, exact internal
 card design, ISA PnP identifier, analog telephone DSP, fax signal
 processing or real telephone connection is claimed.
 
-For a Windows 9x COM2 detection test with the DataPort Express 3740::
+The historical external 3740 connects to the computer's UART through
+CN3 (RS-232/422); it does not decode ISA I/O addresses itself.
+CN2 is the telephone line input and CN1 is the telephone line output.
+See the archived hardware reference:
+https://arvutimuuseum.ee/th99/t/A-B/51464.htm
+
+Prefer an explicitly attached modem for a Windows 9x COM2 detection
+test with the external DataPort Express 3740::
+
+    -serial none \
+    -chardev modem,id=dp,model=att-paradyne-3740 \
+    -device ns16550a,index=1,chardev=dp,acpi-legacy-irq=on
+
+The integrated convenience form remains available::
 
     -serial none -device att-paradyne-3740,index=1,acpi-legacy-irq=on
+
+To move the external modem to another COM port, change the UART's
+``index`` (and any explicit I/O base or IRQ overrides), not the modem
+model. The optional modem chardev ``host`` and ``port`` identify a remote
+TCP byte-stream endpoint for outgoing dialing, not a COM address or
+telephone number. They do not implement an electrical telephone jack.
+The port regression tests use the same configured endpoint across
+COM1 through COM4 without dialing.
 
 Do not assign another device to IRQ 3 for this test. The legacy IRQ
 option does not supply a modem serial Plug and Play identification packet.
