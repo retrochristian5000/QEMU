@@ -45,11 +45,15 @@ static void test_out2(gconstpointer opaque)
     qtest_quit(s);
 }
 
-static void test_dataport_msi(void)
+static void test_dataport_msi(gconstpointer opaque)
 {
     const uint16_t com2 = 0x2f8;
-    QTestState *s = qtest_init("-M pc -nodefaults -serial none "
-                              "-device att-paradyne-3740,index=1");
+    bool attached = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc -nodefaults -serial none %s",
+                               attached ?
+                               "-chardev modem,id=dp,model=att-paradyne-3740 "
+                               "-device ns16550a,index=1,chardev=dp" :
+                               "-device att-paradyne-3740,index=1");
 
     qtest_irq_intercept_in(s, "ioapic");
     g_assert_cmphex(qtest_inb(s, com2 + 4), ==, 0);
@@ -57,7 +61,6 @@ static void test_dataport_msi(void)
     g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x30, ==, 0x20);
     qtest_outb(s, com2 + 1, 8); /* MSI */
     qtest_outb(s, com2 + 4, 1); /* DTR, OUT2 disabled */
-    qtest_clock_step(s, 100000000);
 
     g_assert_cmphex(qtest_inb(s, com2 + 2) & 0xf, ==, 0);
     g_assert_false(qtest_get_irq(s, 3));
@@ -67,7 +70,14 @@ static void test_dataport_msi(void)
     g_assert_false(qtest_get_irq(s, 3));
 
     qtest_outb(s, com2 + 4, 8); /* Drop DTR, keep OUT2 */
-    qtest_clock_step(s, 100000000);
+    g_assert_true(qtest_get_irq(s, 3));
+    g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x11, ==, 1);
+    g_assert_false(qtest_get_irq(s, 3));
+
+    /* A DTR pulse must latch CTS changes even without advancing time. */
+    qtest_outb(s, com2 + 4, 9);
+    g_assert_true(qtest_get_irq(s, 3));
+    qtest_outb(s, com2 + 4, 8);
     g_assert_true(qtest_get_irq(s, 3));
     g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x11, ==, 1);
     g_assert_false(qtest_get_irq(s, 3));
@@ -86,6 +96,9 @@ int main(int argc, char **argv)
                         test_out2);
     qtest_add_data_func("/serial/irq/generic-compat", GINT_TO_POINTER(0),
                         test_out2);
-    qtest_add_func("/serial/irq/dataport-3740-msi", test_dataport_msi);
+    qtest_add_data_func("/serial/irq/dataport-3740-msi", GINT_TO_POINTER(0),
+                        test_dataport_msi);
+    qtest_add_data_func("/serial/irq/dataport-3740-attached-msi",
+                        GINT_TO_POINTER(1), test_dataport_msi);
     return g_test_run();
 }
