@@ -39,6 +39,8 @@ typedef struct {
 #define CHR_IOCTL_SERIAL_SET_TIOCM   13
 #define CHR_IOCTL_SERIAL_GET_TIOCM   14
 #define CHR_IOCTL_SERIAL_GET_CAPS    15
+/* Hardware reset of an owned modem backend; no argument. */
+#define CHR_IOCTL_SERIAL_MODEM_RESET 16
 
 /* Backend implements synchronous emulated modem line and BREAK semantics. */
 #define CHR_SERIAL_CAP_EMULATED_MODEM (1U << 0)
