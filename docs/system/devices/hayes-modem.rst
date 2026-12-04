@@ -917,7 +917,23 @@ handling and whether to enter command mode. Only the modem policy
 configuration is implemented; the backend does not yet act on a
 received BREAK, discard buffers or enter command mode because of it.
 No synthetic bytes are sent to the TCP peer. The separate &K command
-controls flow rather than BREAK; \B (transmit BREAK) remains unsupported.
+controls flow rather than BREAK.
+
+The 3740 recognizes ``AT\\B`` and ``AT\\B1`` through ``AT\\B25``.
+The archived BREAK SEND table specifies tenths of a second, with a
+default of 3 (300 ms). Invalid values return ERROR. Valid requests
+are traced as ``dataport_3740_break_request`` with duration in
+milliseconds. A disconnected or non-data session returns NO CARRIER;
+a connected raw TCP session returns ERROR without dropping the
+connection or injecting bytes. These are explicit emulator policies:
+the 3740 reference does not establish its original failure responses,
+and raw TCP has no separate BREAK signaling channel. The command
+does not change the saved BREAK policy or UART LCR. A future line
+transport must support an independent BREAK event before success can
+be reported. Other modem profiles retain their existing behavior.
+
+Reference: https://arvutimuuseum.ee/th99/t/A-B/51464.htm
+(BREAK SEND).
 
 At the UART boundary, LCR bit 6 forces spacing on the external output.
 While asserted, ordinary transmit bytes are suppressed for in-process
