@@ -89,6 +89,41 @@ static void test_dataport_msi(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_serial_backend_change(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -serial none "
+                              "-chardev null,id=link "
+                              "-device ns16550a,index=0,chardev=link");
+
+    qtest_outb(s, COM1 + 3, 3);
+    qtest_outb(s, MCR, 8);
+    qtest_outb(s, COM1, 'A');
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x60, ==, 0x60);
+    qtest_outb(s, COM1 + 3, 0x43);
+    qtest_outb(s, COM1, 'T');
+    qtest_outb(s, COM1 + 3, 3);
+
+    qtest_qmp_assert_success(s,
+        "{'execute':'chardev-change','arguments':{'id':'link',"
+        "'backend':{'type':'modem','data':{'model':'att-paradyne-3740'}}}}");
+    g_assert_cmphex(qtest_inb(s, COM1 + 6) & 0xf0, ==, 0x20);
+    qtest_outb(s, MCR, 9);
+    g_assert_cmphex(qtest_inb(s, COM1 + 6) & 0xf0, ==, 0x30);
+    qtest_outb(s, COM1, 'A');
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 1, ==, 1);
+    g_assert_cmphex(qtest_inb(s, COM1), ==, 'A');
+
+    qtest_qmp_assert_success(s,
+        "{'execute':'chardev-change','arguments':{'id':'link',"
+        "'backend':{'type':'null','data':{}}}}");
+    qtest_outb(s, COM1, 'T');
+    g_assert_cmphex(qtest_inb(s, COM1 + 5) & 0x61, ==, 0x60);
+    qtest_outb(s, COM1 + 3, 0x43);
+    qtest_outb(s, COM1, 'A');
+    qtest_outb(s, COM1 + 3, 3);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -100,5 +135,6 @@ int main(int argc, char **argv)
                         test_dataport_msi);
     qtest_add_data_func("/serial/irq/dataport-3740-attached-msi",
                         GINT_TO_POINTER(1), test_dataport_msi);
+    qtest_add_func("/serial/backend/change", test_serial_backend_change);
     return g_test_run();
 }
