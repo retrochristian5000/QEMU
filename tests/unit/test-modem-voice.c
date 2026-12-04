@@ -1734,6 +1734,33 @@ static void test_dataport_break_config(gconstpointer opaque)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_dataport_3740_break_send(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-break-send", "att-paradyne-3740");
+    const char *const valid[] = {
+        "AT\\B\r", "AT\\B1\r", "AT\\B3\r", "AT\\B25\r",
+    };
+    const char *const invalid[] = {
+        "AT\\B0\r", "AT\\B26\r", "AT\\B999999999999999999999\r",
+    };
+
+    modem_frontend_init(&fe, &out, chr);
+    modem_command(&fe, &out, "ATE0Q0V1\r");
+    for (unsigned i = 0; i < ARRAY_SIZE(valid); i++) {
+        g_assert_cmpstr(modem_command(&fe, &out, valid[i]), ==,
+                        "\r\nNO CARRIER\r\n");
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(invalid); i++) {
+        g_assert_cmpstr(modem_command(&fe, &out, invalid[i]), ==,
+                        "\r\nERROR\r\n");
+    }
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"), "\\K5");
+    g_assert_cmpstr(modem_command(&fe, &out, "AT\r"), ==, "\r\nOK\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_dataport_stored_profiles(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -2491,6 +2518,8 @@ static void test_generic_modem_rejects_paradyne_controls(void)
     assert_response_contains(response, "\r\nERROR\r\n");
     response = modem_command(&fe, &out, "AT\\K5\r");
     assert_response_contains(response, "\r\nERROR\r\n");
+    response = modem_command(&fe, &out, "AT\\B3\r");
+    assert_response_contains(response, "\r\nERROR\r\n");
     response = modem_command(&fe, &out, "AT\\C1\r");
     assert_response_contains(response, "\r\nERROR\r\n");
     response = modem_command(&fe, &out, "AT%A19\r");
@@ -2630,6 +2659,8 @@ int main(int argc, char **argv)
                          test_dataport_stored_profiles);
     g_test_add_data_func("/modem/paradyne/stored-profiles-3740",
                          "att-paradyne-3740", test_dataport_stored_profiles);
+    g_test_add_func("/modem/paradyne/3740-break-send",
+                    test_dataport_3740_break_send);
     g_test_add_func("/modem/paradyne/3740-unimodem-probe",
                     test_paradyne_3740_unimodem_probe);
     g_test_add_func("/modem/paradyne/3740-legacy-name",
