@@ -2037,6 +2037,7 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
     static const uint8_t brown[] = { 128, 64, 0 };
     static const uint8_t green[] = { 0, 255, 0 };
     uint8_t pixels[64 * 32];
+    uint8_t readback[sizeof(pixels)];
     QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
                                  "-device %s,addr=4,romfile=,"
                                  "pci-legacy-decode=on", model);
@@ -2081,6 +2082,27 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
     gd5446_expect_scanout(qts, blue, blue);
     qtest_outb(qts, VGA_PEL_MSK, 0xff);
     gd5446_expect_scanout(qts, blue, green);
+    qtest_memread(qts, lfb, readback, sizeof(readback));
+    g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+
+    /*
+     * Simulate successive foreground palette realizations and restoration.
+     * Do not write VRAM, change the mode, or reset the device between
+     * palette changes. Brown must return without a framebuffer repaint.
+     */
+    for (unsigned cycle = 0; cycle < 3; cycle++) {
+        gd5446_palette_entry(qts, 0xaa, 0x20, 0x10, 0);
+        gd5446_expect_scanout(qts, blue, brown);
+        qtest_memread(qts, lfb, readback, sizeof(readback));
+        g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+        if (cycle < 2) {
+            gd5446_palette_entry(qts, 0xaa, 0, 0x3f, 0);
+            gd5446_expect_scanout(qts, blue, green);
+            qtest_memread(qts, lfb, readback, sizeof(readback));
+            g_assert_cmpmem(readback, sizeof(readback), pixels,
+                            sizeof(pixels));
+        }
+    }
     qtest_quit(qts);
 }
 

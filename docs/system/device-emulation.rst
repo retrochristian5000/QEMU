@@ -236,10 +236,27 @@ These tests isolate palette semantics from BitBLT, Windows GDI palette
 realization and actual application behavior. They do not establish
 that any particular application color corruption has been resolved.
 
-A further guest observation was that launching AOL 4.0 changed brown
-areas of the Warner Bros. Active Channel image to green. Foreground
-palette realization can legitimately change the display palette, so
-this observation alone does not identify a device defect.
+A further guest observation was that the AOL 4.0 splash screen changed
+brown areas of Taz and also affected the Warner Bros. shield in the
+IE 4.0 Active Channel. The user subsequently confirmed that the colors
+returned to normal when the splash closed. This reversible behavior is
+consistent with foreground palette realization and subsequent palette
+restoration or repaint, rather than persistent framebuffer corruption.
+It does not prove that the Cirrus hardware path or the guest GDI path
+is free of defects.
+
+Windows owns foreground and background logical palette arbitration
+(SelectPalette, RealizePalette, WM_QUERYNEWPALETTE and WM_PALETTECHANGED).
+The device model must not reserve application-specific palette entries
+or automatically restore the palette when a guest window closes. The
+scanout regression now exercises repeated brown-to-green-to-brown
+palette changes with the same framebuffer, checking both RGB output
+and unchanged VRAM indices after each restoration and replacement.
+This synthetic test does not run Windows or validate its palette
+messages; screendump verifies the rendered result on demand.
+
+See also Microsoft's palette-message reference:
+https://learn.microsoft.com/en-us/windows/win32/gdi/palette-messages
 
 The GD5446 system-to-screen alignment field GR2F[6:5] is now honored
 for forward eight-bit transparent copies as well as ordinary copies.
