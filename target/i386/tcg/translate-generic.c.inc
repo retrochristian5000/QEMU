@@ -1331,6 +1331,9 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
         (!(tb_cflags(s->base.tb) & (CF_USE_ICOUNT | CF_SINGLE_STEP))
 	 && !(s->flags & (HF_TF_MASK | HF_INHIBIT_IRQ_MASK)));
     bool had_rf = s->flags & HF_RF_MASK;
+    bool poll_io_exit = can_loop && (fn == gen_ins || fn == gen_outs) &&
+                        !(tb_cflags(s->base.tb) & CF_NOIRQ);
+    TCGLabel *restart = poll_io_exit ? gen_new_label() : NULL;
 
     /*
      * Even if EFLAGS.RF was set on entry (such as if we're on the second or
@@ -1388,10 +1391,28 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
 	assert(!s->cc_op_dirty);
     }
 
+    if (poll_io_exit) {
+        TCGv_i32 exitreq = tcg_temp_new_i32();
+
+        /*
+         * The port access can itself raise an interrupt. Poll the same
+         * exit-request word as gen_tb_start(), after committing ECX and
+         * the index register but before the next I/O side effect.
+         * Never jump to the TB-entry exit label: an iteration has run.
+         */
+        tcg_gen_ld_i32(exitreq, tcg_env,
+                       offsetof(CPUState, neg.icount_decr.u32) -
+                       sizeof(CPUState));
+        tcg_gen_brcondi_i32(TCG_COND_LT, exitreq, 0, restart);
+    }
+
     if (can_loop) {
         tcg_gen_subi_tl(cx_next, cx_next, 1);
         tcg_gen_brcondi_tl(TCG_COND_TSTNE, cx_next, REP_MAX, loop);
         tcg_gen_brcondi_tl(TCG_COND_TSTEQ, cx_next, cx_mask, last);
+    }
+    if (poll_io_exit) {
+        gen_set_label(restart);
     }
 
     /*
