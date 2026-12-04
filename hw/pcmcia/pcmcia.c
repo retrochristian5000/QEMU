@@ -110,29 +110,36 @@ void pcmcia_bus_common_write(PCMCIABus *bus, uint32_t address, uint16_t value)
     }
 }
 
-uint16_t pcmcia_bus_io_read(PCMCIABus *bus, uint32_t address)
+uint16_t pcmcia_bus_io_read(PCMCIABus *bus, uint32_t address, unsigned size)
 {
     PCMCIACardClass *pcc;
+    uint16_t mask;
 
+    assert(size == 1 || size == 2);
+    mask = size == 1 ? 0xff : 0xffff;
     if (!bus->card) {
-        return 0xffff;
+        return mask;
     }
 
     pcc = PCMCIA_CARD_GET_CLASS(bus->card);
-    return pcc->io_read ? pcc->io_read(bus->card, address) : 0xffff;
+    return pcc->io_read ? pcc->io_read(bus->card, address, size) & mask :
+                         mask;
 }
 
-void pcmcia_bus_io_write(PCMCIABus *bus, uint32_t address, uint16_t value)
+void pcmcia_bus_io_write(PCMCIABus *bus, uint32_t address, uint16_t value,
+                         unsigned size)
 {
     PCMCIACardClass *pcc;
 
+    assert(size == 1 || size == 2);
     if (!bus->card) {
         return;
     }
 
     pcc = PCMCIA_CARD_GET_CLASS(bus->card);
     if (pcc->io_write) {
-        pcc->io_write(bus->card, address, value);
+        pcc->io_write(bus->card, address, value & (size == 1 ? 0xff : 0xffff),
+                      size);
     }
 }
 

@@ -131,6 +131,41 @@ Reference: `AMD Am79C971 PCnet-FAST datasheet, publication 20550 Rev E,
 May 2000 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/20550.pdf>`_,
 PCI configuration, CSR88/89, BCR32-35 and Appendix E.
 
+PC Card and CardBus controller reuse
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Controller silicon, package, operating mode, bus wrapper and board
+identity are independent. The Am79C961A PCnet-ISA II supports a
+16-bit PC Card interface in the 144-pin TQFP package via its
+PCMCIA_MODE pin; the 132-pin PQFP package does not. Its PC Card
+mode uses local packet memory and programmed I/O or shared memory,
+not the PCI bus-master interface of PCnet-PCI.
+
+The historical Linux pcnet_cs driver supports NE2000-compatible
+PC Cards; its name alone does not establish AMD PCnet silicon.
+ASIX AX88190 and DL10019 cards have chip-specific differences.
+CardBus is a separate 32-bit PCI-derived interface; the DEC
+Tulip-compatible Xircom CardBus adapter is an example.
+
+The Intel 82092AA bridge in this fork implements 16-bit PC Card,
+not CardBus. Its I/O callbacks pass the actual byte or word card
+transaction width to the device. In an 8-bit window a host word
+access is split into two byte transactions; in a 16-bit window
+it remains one word transaction. This enables a future Ethernet
+wrapper to distinguish byte-wide registers from packet data ports.
+It does not itself add an Ethernet PC Card or emulate a CardBus
+bridge, and the common-memory callbacks remain unchanged.
+
+References:
+
+* `AMD Am79C961A PCnet-ISA II, publication 19364 Rev D
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19364.pdf>`_,
+  pages 40-43 (PCMCIA mode).
+* `Linux historical pcnet_cs driver
+  <https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/net/pcmcia/pcnet_cs.c>`_.
+* `Linux historical Xircom CardBus driver
+  <https://kernel.googlesource.com/pub/scm/linux/kernel/git/ralf/linux/+/refs/tags/linux-2.3.99-pre7/drivers/net/pcmcia/xircom_tulip_cb.c>`_.
+
 PCI and PCI Express attachment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

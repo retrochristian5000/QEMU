@@ -117,7 +117,8 @@ static void worldport_common_write(PCMCIACardState *card, uint32_t address,
 {
 }
 
-static uint16_t worldport_io_read(PCMCIACardState *card, uint32_t address)
+static uint16_t worldport_io_read(PCMCIACardState *card, uint32_t address,
+                                  unsigned size)
 {
     USRWorldPortState *s = USR_WORLDPORT_V34(card);
     uint64_t value = 0xff;
@@ -126,13 +127,14 @@ static uint16_t worldport_io_read(PCMCIACardState *card, uint32_t address)
         return 0xff;
     }
 
+    /* The UART consumes only the low byte, even on a word cycle. */
     memory_region_dispatch_read(&s->uart.io, address, &value,
                                 MO_8, MEMTXATTRS_UNSPECIFIED);
     return value;
 }
 
 static void worldport_io_write(PCMCIACardState *card, uint32_t address,
-                               uint16_t value)
+                               uint16_t value, unsigned size)
 {
     USRWorldPortState *s = USR_WORLDPORT_V34(card);
 

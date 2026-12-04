@@ -370,6 +370,8 @@ static void test_i82092aa_worldport(void)
     exca_write(dev, bar, I82092AA_EXCA_IOCTL, 0x01);
     g_assert_cmphex(qtest_inw(qts, WORLDPORT_IO_BASE + 6) >> 8,
                     ==, 0);
+    qtest_outw(qts, WORLDPORT_IO_BASE + 6, 0x9900);
+    g_assert_cmphex(qtest_inb(qts, WORLDPORT_IO_BASE + 7), ==, 0x66);
     exca_write(dev, bar, I82092AA_EXCA_IOCTL, 0);
 
     /* Power loss hides card memory/I/O while card-detect remains asserted. */

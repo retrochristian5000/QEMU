@@ -146,13 +146,13 @@ static uint64_t i82092aa_card_io_read(void *opaque, hwaddr addr,
 
         /* A 16-bit card window performs exactly one word transaction. */
         if (ioctl & I365_IOCTL_16BIT(window->map)) {
-            return pcmcia_bus_io_read(bus, card_addr);
+            return pcmcia_bus_io_read(bus, card_addr, 2);
         }
         /* In 8-bit mode, a host word access is two byte transactions. */
-        return (pcmcia_bus_io_read(bus, card_addr) & 0xff) |
-               ((pcmcia_bus_io_read(bus, card_addr + 1) & 0xff) << 8);
+        return pcmcia_bus_io_read(bus, card_addr, 1) |
+               (pcmcia_bus_io_read(bus, card_addr + 1, 1) << 8);
     }
-    return pcmcia_bus_io_read(bus, card_addr) & 0xff;
+    return pcmcia_bus_io_read(bus, card_addr, 1);
 }
 
 static void i82092aa_card_io_write(void *opaque, hwaddr addr,
@@ -169,12 +169,12 @@ static void i82092aa_card_io_write(void *opaque, hwaddr addr,
                                 I365_IOCTL];
 
         if (!(ioctl & I365_IOCTL_16BIT(window->map))) {
-            pcmcia_bus_io_write(bus, card_addr, value & 0xff);
-            pcmcia_bus_io_write(bus, card_addr + 1, (value >> 8) & 0xff);
+            pcmcia_bus_io_write(bus, card_addr, value & 0xff, 1);
+            pcmcia_bus_io_write(bus, card_addr + 1, (value >> 8) & 0xff, 1);
             return;
         }
     }
-    pcmcia_bus_io_write(bus, card_addr, value);
+    pcmcia_bus_io_write(bus, card_addr, value, size);
 }
 
 static const MemoryRegionOps i82092aa_card_io_ops = {

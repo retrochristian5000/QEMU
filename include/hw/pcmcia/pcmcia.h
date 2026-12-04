@@ -49,8 +49,11 @@ struct PCMCIACardClass {
     uint16_t (*common_read)(PCMCIACardState *card, uint32_t address);
     void (*common_write)(PCMCIACardState *card,
                          uint32_t address, uint16_t value);
-    uint16_t (*io_read)(PCMCIACardState *card, uint32_t address);
-    void (*io_write)(PCMCIACardState *card, uint32_t address, uint16_t value);
+    /* Size is the actual card transaction width in bytes (1 or 2). */
+    uint16_t (*io_read)(PCMCIACardState *card, uint32_t address,
+                        unsigned size);
+    void (*io_write)(PCMCIACardState *card, uint32_t address, uint16_t value,
+                     unsigned size);
 };
 
 void pcmcia_bus_init(PCMCIABus *bus, DeviceState *parent, const char *name,
@@ -64,8 +67,9 @@ uint8_t pcmcia_bus_attr_read(PCMCIABus *bus, uint32_t address);
 void pcmcia_bus_attr_write(PCMCIABus *bus, uint32_t address, uint8_t value);
 uint16_t pcmcia_bus_common_read(PCMCIABus *bus, uint32_t address);
 void pcmcia_bus_common_write(PCMCIABus *bus, uint32_t address, uint16_t value);
-uint16_t pcmcia_bus_io_read(PCMCIABus *bus, uint32_t address);
-void pcmcia_bus_io_write(PCMCIABus *bus, uint32_t address, uint16_t value);
+uint16_t pcmcia_bus_io_read(PCMCIABus *bus, uint32_t address, unsigned size);
+void pcmcia_bus_io_write(PCMCIABus *bus, uint32_t address, uint16_t value,
+                         unsigned size);
 
 /*
  * Standard 16-bit PC Card CIS tuple identifiers.  These are format constants,
