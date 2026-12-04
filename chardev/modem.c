@@ -41,7 +41,6 @@
 #include "modem-models.h"
 #include "trace.h"
 
-#define TYPE_CHARDEV_MODEM "chardev-modem"
 OBJECT_DECLARE_SIMPLE_TYPE(ModemChardev, CHARDEV_MODEM)
 
 /* DataPort auto-reliable fallback uses a seven-bit ASCII character. */
