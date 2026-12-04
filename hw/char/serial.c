@@ -265,9 +265,10 @@ reschedule:
 
 static bool serial_has_emulated_modem(SerialState *s)
 {
-    Chardev *chr = qemu_chr_fe_get_driver(&s->chr);
+    unsigned int caps = 0;
 
-    return chr && object_dynamic_cast(OBJECT(chr), TYPE_CHARDEV_MODEM);
+    return qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_GET_CAPS, &caps) == 0 &&
+           (caps & CHR_SERIAL_CAP_EMULATED_MODEM);
 }
 
 /* Loopback forces the external serial output to mark. */
