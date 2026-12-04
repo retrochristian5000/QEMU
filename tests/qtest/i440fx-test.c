@@ -1449,6 +1449,28 @@ static void test_i440fx_dataport_3740_rs232(gconstpointer opaque)
     qtest_outb(qts, 0x2fb, 3);
     modem_command(qts, "ATE0Q0V1\r", "OK");
     modem_command(qts, "ATI0\r", "28800");
+
+    /* BREAK forces spacing while THRE/TEMT still indicate an empty TX. */
+    for (unsigned fifo = 0; fifo <= 1; fifo++) {
+        qtest_outb(qts, 0x2fa, fifo ? 7 : 0);
+        qtest_outb(qts, 0x2fb, 0x43);
+        qtest_outb(qts, 0x2f8, 'A');
+        qtest_outb(qts, 0x2f8, 'T');
+        qtest_outb(qts, 0x2f8, '\r');
+        g_assert_cmphex(qtest_inb(qts, 0x2fd) & 0x61, ==, 0x60);
+
+        /* Rewriting LCR must not release BREAK. */
+        qtest_outb(qts, 0x2fb, 0x43);
+        qtest_outb(qts, 0x2f8, 'A');
+        g_assert_cmphex(qtest_inb(qts, 0x2fd) & 0x61, ==, 0x60);
+        qtest_outb(qts, 0x2fb, 3);
+        modem_command(qts, "AT\r", "OK");
+    }
+    qtest_outb(qts, 0x2fb, 0x43);
+    qtest_system_reset(qts);
+    g_assert_cmphex(qtest_inb(qts, 0x2fb) & 0x40, ==, 0);
+    qtest_outb(qts, 0x2fb, 3);
+    modem_command(qts, "AT\r", "OK");
     qtest_quit(qts);
 }
 
