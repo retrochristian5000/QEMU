@@ -878,6 +878,67 @@ static void test_gd5446b_bank_reset(void)
     qtest_quit(qts);
 }
 
+static void test_gd5446b_port_wiring(void)
+{
+    const uint32_t config = 0x80002000U;
+    const uint32_t mmio = 0xe2000000U;
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device gd5446b-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on");
+
+    qtest_outl(qts, 0xcf8, config | 0x14);
+    qtest_outl(qts, 0xcfc, mmio);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    /* A word at the sequencer index is index-low/data-high. */
+    qtest_writew(qts, mmio + 4, 0x1206);
+    g_assert_cmphex(vga_seq_read(qts, 6), ==, 0x12);
+    qtest_writew(qts, mmio + 4, 0x0012);
+
+    /* One RGB transaction may cross the legacy and BAR1 paths. */
+    qtest_outb(qts, VGA_PEL_IW, 0xff);
+    qtest_writeb(qts, mmio + 9, 0x11);
+    qtest_outb(qts, VGA_PEL_D, 0x22);
+    qtest_writeb(qts, mmio + 9, 0x33);
+    g_assert_cmphex(qtest_readb(qts, mmio + 8), ==, 0);
+    qtest_writeb(qts, mmio + 7, 0xff);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0x11);
+    g_assert_cmphex(qtest_readb(qts, mmio + 9), ==, 0x22);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0x33);
+
+    /* Status read through BAR1 resets the same attribute toggle. */
+    qtest_inb(qts, 0x3da);
+    qtest_outb(qts, 0x3c0, 0x14);
+    qtest_readb(qts, mmio + 0x1a);
+    qtest_writeb(qts, mmio, 0x14);
+    qtest_outb(qts, 0x3c0, 0x0a);
+    g_assert_cmphex(qtest_readb(qts, mmio + 1), ==, 0x0a);
+
+    /* Reserved addresses are not mirrors of DAC or BLT registers. */
+    qtest_writeb(qts, mmio + 6, 0x7f);
+    qtest_writeb(qts, mmio + 0x26, 0x55);
+    qtest_writeb(qts, mmio + 0x206, 0x55);
+    g_assert_cmphex(qtest_readb(qts, mmio + 0x26), ==, 0xff);
+    g_assert_cmphex(qtest_readb(qts, mmio + 0x206), ==, 0xff);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0x7f);
+
+    /* BitBLT supports a full dword: separate from VGA port widths. */
+    qtest_writel(qts, mmio + 0x100, 0x44332211);
+    g_assert_cmphex(vga_gfx_read(qts, 0), ==, 0x11);
+    g_assert_cmphex(vga_gfx_read(qts, 0x10), ==, 0x22);
+    g_assert_cmphex(vga_gfx_read(qts, 0x12), ==, 0x33);
+    g_assert_cmphex(vga_gfx_read(qts, 0x14), ==, 0x44);
+
+    /* MMIO remains available with PCI I/O decoding disabled. */
+    cirrus_pci_command(qts, config, 2);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0xff);
+    qtest_writeb(qts, mmio + 7, 0xff);
+    g_assert_cmphex(qtest_readb(qts, mmio + 9), ==, 0x11);
+    g_assert_cmphex(qtest_readb(qts, mmio + 9), ==, 0x22);
+    g_assert_cmphex(qtest_readb(qts, mmio + 9), ==, 0x33);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_pc97(gconstpointer opaque)
 {
     const uint32_t config = 0x80002000U;
@@ -2256,6 +2317,8 @@ int main(int argc, char **argv)
                                 GINT_TO_POINTER(0), test_gd5446b_pc97);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-pc97-board-id",
                                 GINT_TO_POINTER(1), test_gd5446b_pc97);
+            qtest_add_func("/display/pci/cirrus-gd5446b-port-wiring",
+                           test_gd5446b_port_wiring);
             qtest_add_func("/display/pci/cirrus-gd5446b-swapped-apertures",
                            test_gd5446b_swapped_apertures);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-native",

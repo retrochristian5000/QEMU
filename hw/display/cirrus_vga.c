@@ -3327,11 +3327,33 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
  *
  ***************************************/
 
+/* GD5446 TRM 7.6, 9.2.1.3 and 9.2.3: BAR1 claims 4 KiB,
+ * but only the first 32 bytes and the second 256-byte block
+ * contain VGA and BitBLT registers, respectively. */
+static bool cirrus_gd5446b_mmio_accepts(void *opaque, hwaddr addr,
+                                       unsigned size, bool is_write,
+                                       MemTxAttrs attrs)
+{
+    if (addr < 0x20) {
+        return (size == 1 || size == 2) && size <= 0x20 - addr;
+    }
+    if (addr >= 0x100 && addr < 0x200) {
+        return (size == 1 || size == 2 || size == 4) &&
+               size <= 0x200 - addr;
+    }
+    /* Reserved space: no register side effects. */
+    return size <= 4 && (addr >= 0x200 || size <= 0x100 - addr);
+}
+
 static uint64_t cirrus_mmio_read(void *opaque, hwaddr addr,
                                  unsigned size)
 {
     CirrusVGAState *s = opaque;
 
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        ((addr >= 0x20 && addr < 0x100) || addr >= 0x200)) {
+        return 0xff;
+    }
     if (addr >= 0x100) {
         return cirrus_mmio_blt_read(s, addr - 0x100);
     } else {
@@ -3344,6 +3366,10 @@ static void cirrus_mmio_write(void *opaque, hwaddr addr,
 {
     CirrusVGAState *s = opaque;
 
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        ((addr >= 0x20 && addr < 0x100) || addr >= 0x200)) {
+        return;
+    }
     if (addr >= 0x100) {
         cirrus_mmio_blt_write(s, addr - 0x100, val);
     } else {
@@ -3355,6 +3381,22 @@ static const MemoryRegionOps cirrus_mmio_io_ops = {
     .read = cirrus_mmio_read,
     .write = cirrus_mmio_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = {
+        .min_access_size = 1,
+        .max_access_size = 1,
+    },
+};
+
+static const MemoryRegionOps cirrus_gd5446b_mmio_ops = {
+    .read = cirrus_mmio_read,
+    .write = cirrus_mmio_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+        .unaligned = true,
+        .accepts = cirrus_gd5446b_mmio_accepts,
+    },
     .impl = {
         .min_access_size = 1,
         .max_access_size = 1,
@@ -3773,7 +3815,9 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     memory_region_set_flush_coalesced(&s->cirrus_linear_bitblt_io);
 
     /* I/O handler for memory-mapped I/O */
-    memory_region_init_io(&s->cirrus_mmio_io, owner, &cirrus_mmio_io_ops, s,
+    memory_region_init_io(&s->cirrus_mmio_io, owner,
+                          s->gd5446_revision == CIRRUS_GD5446_REV_B ?
+                          &cirrus_gd5446b_mmio_ops : &cirrus_mmio_io_ops, s,
                           "cirrus-mmio", CIRRUS_PNPMMIO_SIZE);
     memory_region_set_flush_coalesced(&s->cirrus_mmio_io);
 

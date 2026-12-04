@@ -621,6 +621,27 @@ established cause of AOL's color corruption.
 in TRM 7.4, BAR1 provides relocated VGA and BitBLT registers, and the
 interrupt pin is zero because no interrupt is implemented.
 
+Revision B BAR1 decoding follows TRM sections 7.6, 9.2.1.3 and
+9.2.3 (Table 9-3). The VGA register block occupies offsets 00h-1Fh,
+with DAC at 06h-09h. The BitBLT block occupies 100h-1FFh.
+The other bytes of the 4 KiB BAR return FFh and ignore writes
+as a deterministic reserved-space policy, not a measured hardware
+value. VGA accepts byte/word transactions; BitBLT accepts byte,
+word and dword transactions. Index/data words are dispatched
+low byte first. Both legacy and relocated DAC ports use the same
+palette index, RGB component phase and HDR unlock state; the
+attribute controller shares its index/data toggle as well.
+Invalid-width or cross-block transactions presented to the BAR
+are rejected through MemoryRegionOps validation. The compatibility
+profile retains its previous MMIO policy. The new port-wiring
+QTest exercises mixed legacy/MMIO palette access, FFh index wrap,
+attribute status reset, reserved space, BitBLT dword writes and
+MMIO with PCI I/O decode disabled. It does not establish the
+cause of the AOL corruption.
+
+Reference: https://vgamuseum.info/images/doc/cirrus/cl-gd5446technical.pdf
+(printed pp. 9-4--9-7).
+
 For PCI-controlled legacy VGA resource decoding, select
 ``gd5446b-pci,pci-legacy-decode=on``. The historical decode default is
 unchanged pending firmware boot validation. These changes address parts
