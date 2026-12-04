@@ -1257,6 +1257,24 @@ static void test_i440fx_dataport_3740_line(gconstpointer opaque)
     g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0x80, ==, 0x80);
     modem_command(qts, "AT&C1\r", "OK");
     g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0x80, ==, 0);
+
+    /* DCE output changes must latch without a clock step or MSR read. */
+    qtest_irq_intercept_in(qts, "ioapic");
+    qtest_outb(qts, 0x2f9, 8);
+    modem_command(qts, "AT&C0\r", "OK");
+    g_assert_cmphex(qtest_inb(qts, 0x2fa) & 0xf, ==, 0);
+    g_assert_true(qtest_get_irq(qts, 3));
+    modem_command(qts, "AT&C1\r", "OK");
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0x88, ==, 0x08);
+    g_assert_false(qtest_get_irq(qts, 3));
+
+    modem_command(qts, "AT\\D0\r", "OK");
+    g_assert_true(qtest_get_irq(qts, 3));
+    modem_command(qts, "AT\\D1\r", "OK");
+    g_assert_cmphex(qtest_inb(qts, 0x2fe) & 0x11, ==, 0x01);
+    g_assert_false(qtest_get_irq(qts, 3));
+    qtest_outb(qts, 0x2f9, 0);
+
     modem_command(qts, "ATX4D0\r", "NO DIALTONE");
     modem_command(qts, "ATX0D0\r", "NO CARRIER");
     modem_command(qts, "ATX1D0\r", "NO CARRIER");
