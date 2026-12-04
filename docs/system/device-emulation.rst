@@ -148,6 +148,7 @@ Emulated Devices
    devices/emmc.rst
    devices/hayes-modem.rst
    devices/igb.rst
+   devices/infrared-controllers.rst
    devices/intel-82420-82430-bridges.rst
    devices/ivshmem-flat.rst
    devices/ivshmem.rst

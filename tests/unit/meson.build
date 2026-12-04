@@ -29,6 +29,7 @@ tests = {
   'test-tlb-usage': [],
   'test-isa-dma-transfer': [],
   'test-isa-slot': [],
+  'test-pc87108-bank': [],
   'test-mcs51': [meson.project_source_root() / 'hw/cpu/mcs51.c'],
   'test-ct1745-pcm': [meson.project_source_root() / 'hw/audio/ct1745-mixer.c'],
   'test-ct1741-dac': [meson.project_source_root() / 'hw/audio/ct1741-dsp.c'],
