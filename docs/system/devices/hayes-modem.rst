@@ -1133,6 +1133,26 @@ The exact 3740 RS-422 pin assignment and synchronous clock wiring
 remain unverified. Do not equate the computer serial interface
 with a telephone line, or the UART DTE speed with the DCE rate.
 
+The logical interface uses DTE-relative signal names: TXD, DTR and
+RTS travel from the computer to the modem; RXD, CTS, DSR, DCD and
+RI travel in the reverse direction. OUT1 and OUT2 are UART auxiliary
+outputs, not independent modem cable signals. UART loopback isolates
+the external data and modem-control inputs (PC16550D sections 8.8
+and 8.9). After each successful transmit to an in-process modem,
+the UART now samples the resulting status as well as on MCR writes.
+This preserves CTS and DCD delta bits when AT commands toggle those
+signals before the next polling interval. Asynchronous line changes
+still use the existing poll path. No electrical voltage, parity
+error or BREAK waveform behavior is inferred from this byte interface.
+
+References for the logical interface:
+
+* National Semiconductor PC16550D, sections 8.8 and 8.9:
+  https://www.alldatasheet.jp/html-pdf/9301/NSC/PC16550D/770/18/PC16550D.html
+* DataPort 3740 command table:
+  https://arvutimuuseum.ee/th99/t/P-R/53813.htm
+
+
 For the 3740, the default ``\\Q3`` mode now honors the DTE RTS
 signal for line-to-guest payload. Deasserting RTS holds received
 payload in a separate 64 KiB FIFO; asserting RTS resumes delivery
