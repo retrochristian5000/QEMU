@@ -695,6 +695,16 @@ rising edge. Reference: National Semiconductor PC16550D data sheet,
 sections 8.1, 8.8 and 8.9. Register-level tests cover word lengths
 with and without FIFO, loopback status and interrupt transitions,
 and an AT probe after 1200-baud 7N1 and 115200-baud 8N1 programming.
+For in-process modem chardevs, MCR writes now sample the resulting
+modem status synchronously, preserving CTS delta bits across short DTR
+pulses even when the guest does not advance virtual time between writes.
+Physical serial backends retain the existing character-time delay.
+The DataPort 3740 reference documents the default CTS-follows-DTR
+policy (see the 3740 command table below); this does not establish
+an original firmware DTR debounce interval. Microsoft modem INF Init
+guidance includes &D2 and &C1 for hangup and carrier tracking:
+https://learn.microsoft.com/en-us/previous-versions/windows/hardware/modem/ff541624(v=vs.85).
+
 Actual analogue RS-232/422 signaling, stick parity at the backend,
 per-character transmission pacing, parity/framing mismatch errors
 and modem autobaud remain outside this byte-level implementation.
