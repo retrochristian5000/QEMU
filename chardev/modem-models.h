@@ -35,6 +35,7 @@ typedef struct ModemModel {
     bool data_only;
     bool paradyne_commands;
     bool rockwell_rc288dpi;
+    bool rockwell_v32bis;
     bool intel_144ex;
     bool creative_blaster_144;
     bool packard_bell_f114;

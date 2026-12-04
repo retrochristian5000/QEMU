@@ -199,6 +199,11 @@ struct ModemChardev {
     int voice_tx_gain;
 };
 
+static bool modem_uses_rockwell_commands(const ModemChardev *modem)
+{
+    return modem->model->rockwell_rc288dpi || modem->model->rockwell_v32bis;
+}
+
 static void modem_connect(ModemChardev *modem);
 static void modem_hangup(ModemChardev *modem, bool report);
 static void modem_tcp_arm_read(ModemChardev *modem);
@@ -528,7 +533,7 @@ static bool modem_set_flow_control(ModemChardev *modem, int value)
     default:
         return false;
     }
-    if (modem->model->rockwell_rc288dpi) {
+    if (modem_uses_rockwell_commands(modem)) {
         modem->sreg[39] = value;
     }
     modem->dte_rx_paused = false;
@@ -579,6 +584,9 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->sreg[7] = 50;
     modem->sreg[30] = 0;
     modem->sreg[95] = 0;
+    if (modem->model->rockwell_v32bis) {
+        modem->sreg[31] = 2; /* N1: automode enabled. */
+    }
 
     modem->echo = true;
     modem->quiet = false;
@@ -603,10 +611,10 @@ static void modem_model_defaults(ModemChardev *modem)
     modem->auto_reliable_fallback = MODEM_FALLBACK_DEFAULT;
     modem->xon_xoff_passthrough = false;
     modem_set_flow_control(modem, modem->model->paradyne_commands ||
-                          modem->model->rockwell_rc288dpi ? 3 : 0);
+                          modem_uses_rockwell_commands(modem) ? 3 : 0);
     modem->lapm_frame_size = 256;
     modem->break_mode = 5;
-    if (modem->model->rockwell_rc288dpi) {
+    if (modem_uses_rockwell_commands(modem)) {
         modem->sreg[40] = ROCKWELL_S40_DEFAULT;
         modem->sreg[41] = 3;
         modem->sreg[46] = 138;
@@ -720,7 +728,7 @@ static void modem_reset(ModemChardev *modem, unsigned index)
 {
     modem_hangup(modem, false);
     modem_model_defaults(modem);
-    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
+    if (modem->model->paradyne_commands || modem_uses_rockwell_commands(modem) ||
         modem->model->intel_144ex || modem->model->creative_blaster_144 ||
         modem->model->packard_bell_f114) {
         modem_restore_profile(modem, index);
@@ -900,7 +908,7 @@ static void modem_report_profile(ModemChardev *modem)
                            modem->x_mode, modem->w_mode,
                            modem->carrier_follows_connection,
                            modem->dtr_mode,
-                           modem->model->rockwell_rc288dpi ?
+                           modem_uses_rockwell_commands(modem) ?
                            modem->sreg[41] & 3 : modem->compression);
     modem_queue_line(modem, line);
     g_clear_pointer(&line, g_free);
@@ -909,13 +917,13 @@ static void modem_report_profile(ModemChardev *modem)
                            modem->sreg[30], modem->sreg[95]);
     modem_queue_line(modem, line);
     if (modem->model->paradyne_commands ||
-        modem->model->rockwell_rc288dpi) {
+        modem_uses_rockwell_commands(modem)) {
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("L%d M%d (speaker configuration only)",
                                modem->speaker_volume, modem->speaker_mode);
         modem_queue_line(modem, line);
     }
-    if (modem->model->rockwell_rc288dpi) {
+    if (modem_uses_rockwell_commands(modem)) {
         g_clear_pointer(&line, g_free);
         line = g_strdup_printf("&K%d S39:%03d &Y%u", modem->sreg[39],
                                modem->sreg[39], modem->powerup_profile);
@@ -942,6 +950,14 @@ static void modem_report_profile(ModemChardev *modem)
         line = g_strdup_printf("\\V%d", modem->single_line_connect);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Negotiation preferences only");
+    }
+    if (modem->model->rockwell_v32bis) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("N%d S31:%03d S37:%03d",
+                               !!(modem->sreg[31] & 2),
+                               modem->sreg[31], modem->sreg[37]);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "Maximum line rate: 14400");
     }
     if (modem->model->packard_bell_f114) {
         g_clear_pointer(&line, g_free);
@@ -1274,7 +1290,8 @@ static void modem_dial(ModemChardev *modem)
          * cannot establish a carrier on a disconnected line. */
         bool blind = (modem->model->dataport_3740_line ||
                       modem->model->creative_blaster_144 ||
-                      modem->model->packard_bell_f114) &&
+                      modem->model->packard_bell_f114 ||
+                      modem->model->rockwell_v32bis) &&
                      (modem->x_mode == 0 || modem->x_mode == 1 ||
                       modem->x_mode == 3);
         modem_hangup(modem, false);
@@ -1627,6 +1644,27 @@ static bool modem_paradyne_speed_valid(const ModemChardev *modem,
     return false;
 }
 
+/*
+ * RC144 AT command reference, Fn table. F2 is unsupported.
+ * F0 retains S37, which is ignored in automode. These registers are
+ * configuration only; the offline profile never negotiates a carrier.
+ */
+static bool modem_rockwell_v32bis_modulation(ModemChardev *modem, int mode)
+{
+    static const int s37[] = { 0, 1, -1, 7, 5, 6, 8, 12, 9, 10, 11 };
+
+    if (mode < 0 || (unsigned)mode >= ARRAY_SIZE(s37) || s37[mode] < 0) {
+        return false;
+    }
+    if (mode == 0) {
+        modem->sreg[31] |= 2;
+    } else {
+        modem->sreg[31] &= ~2;
+        modem->sreg[37] = s37[mode];
+    }
+    return true;
+}
+
 static void modem_execute_command(ModemChardev *modem, const char *input)
 {
     g_autofree char *normalized = modem_normalize_command(input);
@@ -1668,7 +1706,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             return;
         case 'B':
             value = modem_parse_number(&p, 0);
-            if (modem->model->paradyne_commands) {
+            if (modem->model->paradyne_commands ||
+                modem->model->rockwell_v32bis) {
                 if (value > 1) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -1682,7 +1721,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
 
             value = modem_parse_number(&p, 0);
             if (modem->model->paradyne_commands ||
-                modem->model->rockwell_rc288dpi) {
+                modem_uses_rockwell_commands(modem)) {
                 if (value > 3) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -1697,7 +1736,22 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             break;
         }
         case 'N':
-            modem_parse_number(&p, 0);
+            value = modem_parse_number(&p, 0);
+            if (modem->model->rockwell_v32bis) {
+                if (value > 1) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                modem->sreg[31] = (modem->sreg[31] & ~2) | (value << 1);
+            }
+            break;
+        case 'F':
+            value = modem_parse_number(&p, 0);
+            if (!modem->model->rockwell_v32bis ||
+                !modem_rockwell_v32bis_modulation(modem, value)) {
+                modem_result(modem, MODEM_RESULT_ERROR);
+                return;
+            }
             break;
         case 'D':
             if (*p == 'T' || *p == 'P') {
@@ -1775,13 +1829,13 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     (reg >= 3 && reg <= 5 && value > 127) ||
                     (modem->model->paradyne_commands &&
                      (reg == 76 || reg == 78) && value > 1) ||
-                    (modem->model->rockwell_rc288dpi && reg == 46 &&
+                    (modem_uses_rockwell_commands(modem) && reg == 46 &&
                      value != 136 && value != 138)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
                 /* Rockwell bit-mapped status is set by AT commands. */
-                if (!modem->model->rockwell_rc288dpi ||
+                if (!modem_uses_rockwell_commands(modem) ||
                     (reg != 39 && reg != 40 && reg != 41)) {
                     modem->sreg[reg] = value;
                 }
@@ -1793,7 +1847,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             break;
         case 'W':
             value = modem_parse_number(&p, 0);
-            if (modem->model->rockwell_rc288dpi && value > 2) {
+            if (modem_uses_rockwell_commands(modem) && value > 2) {
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
@@ -1811,14 +1865,14 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 return;
             }
             if ((modem->model->paradyne_commands ||
-                 modem->model->rockwell_rc288dpi) &&
+                 modem_uses_rockwell_commands(modem)) &&
                 (value < 0 ||
                  (unsigned)value >= ARRAY_SIZE(modem->stored_profiles))) {
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
             modem_reset(modem, modem->model->paradyne_commands ||
-                        modem->model->rockwell_rc288dpi ? value : 0);
+                        modem_uses_rockwell_commands(modem) ? value : 0);
             break;
         case '&':
             switch (*p++) {
@@ -1830,7 +1884,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             case 'D':
                 value = modem_parse_number(&p, 0);
                 if (modem->model->paradyne_commands ||
-                    modem->model->rockwell_rc288dpi) {
+                    modem_uses_rockwell_commands(modem)) {
                     if (value > 3) {
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;
@@ -1849,7 +1903,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 char operation = p[-1];
 
                 value = modem_parse_number(&p, 0);
-                if (modem->model->rockwell_rc288dpi) {
+                if (modem_uses_rockwell_commands(modem)) {
                     if ((operation == 'M' && value != 0) ||
                         (value != 0 && value != 5 && value != 6)) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -1883,7 +1937,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     break;
                 }
                 if ((modem->model->paradyne_commands ||
-                     modem->model->rockwell_rc288dpi) &&
+                     modem_uses_rockwell_commands(modem)) &&
                     !modem_set_flow_control(modem, value)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -1912,7 +1966,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     break;
                 }
                 if ((!modem->model->paradyne_commands &&
-                     !modem->model->rockwell_rc288dpi) || value < 0 ||
+                     !modem_uses_rockwell_commands(modem)) || value < 0 ||
                     (unsigned)value >= ARRAY_SIZE(modem->stored_profiles)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -1967,11 +2021,11 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                       modem->model->intel_144ex ||
                       modem->model->creative_blaster_144 ||
                       modem->model->packard_bell_f114) && value > 1) ||
-                    (modem->model->rockwell_rc288dpi && value > 3)) {
+                    (modem_uses_rockwell_commands(modem) && value > 3)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
-                if (modem->model->rockwell_rc288dpi) {
+                if (modem_uses_rockwell_commands(modem)) {
                     modem->sreg[41] = (modem->sreg[41] & ~3) | value;
                     modem->sreg[46] = (value & 2) ? 138 : 136;
                 }
@@ -2035,12 +2089,12 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             case 'A':
                 value = modem_parse_number(&p, -1);
                 if ((!modem->model->paradyne_commands &&
-                     !modem->model->rockwell_rc288dpi) ||
+                     !modem_uses_rockwell_commands(modem)) ||
                     value < 0 || value > 3) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
-                if (modem->model->rockwell_rc288dpi) {
+                if (modem_uses_rockwell_commands(modem)) {
                     modem->sreg[40] =
                         (modem->sreg[40] & ~ROCKWELL_S40_MNP_MASK) |
                         (value << ROCKWELL_S40_MNP_SHIFT);
@@ -2087,13 +2141,13 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             case 'K':
                 value = modem_parse_number(&p, 0);
                 if ((!modem->model->paradyne_commands &&
-                     !modem->model->rockwell_rc288dpi) || value > 5) {
+                     !modem_uses_rockwell_commands(modem)) || value > 5) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
                 /* Configuration only: no line-side BREAK is simulated. */
                 modem->break_mode = value;
-                if (modem->model->rockwell_rc288dpi) {
+                if (modem_uses_rockwell_commands(modem)) {
                     modem->sreg[40] =
                         (modem->sreg[40] & ~ROCKWELL_S40_BREAK_MASK) |
                         (value << ROCKWELL_S40_BREAK_SHIFT);
@@ -2101,7 +2155,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 break;
             case 'N':
                 value = modem_parse_number(&p, 0);
-                if (modem->model->rockwell_rc288dpi) {
+                if (modem_uses_rockwell_commands(modem)) {
                     if (!modem_rockwell_reliable_mode(modem, value)) {
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;
@@ -2175,7 +2229,7 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 break;
             case 'V':
                 value = modem_parse_number(&p, 0);
-                if (!modem->model->rockwell_rc288dpi || value > 1) {
+                if (!modem_uses_rockwell_commands(modem) || value > 1) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
@@ -2410,10 +2464,12 @@ static bool modem_chr_open(Chardev *chr,
     if (modem->model->creative_blaster_144) {
         modem->offline_line = true;
     }
-    if (modem->model->rockwell_rc288dpi || modem->model->intel_144ex) {
+    if (modem_uses_rockwell_commands(modem) || modem->model->intel_144ex) {
         if (modem->tcp_host) {
             error_setg(errp, "%s reference profile has no line transport",
-                       modem->model->intel_144ex ? "Intel 14.4EX" : "RC288DPi");
+                       modem->model->intel_144ex ? "Intel 14.4EX" :
+                       modem->model->rockwell_v32bis ? "Rockwell V.32bis" :
+                       "RC288DPi");
             return false;
         }
         modem->offline_line = true;
@@ -2428,7 +2484,7 @@ static bool modem_chr_open(Chardev *chr,
     modem->command_mode = true;
     modem_hangup(modem, false);
     modem_model_defaults(modem);
-    if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
+    if (modem->model->paradyne_commands || modem_uses_rockwell_commands(modem) ||
         modem->model->intel_144ex || modem->model->creative_blaster_144 ||
         modem->model->packard_bell_f114) {
         for (unsigned i = 0; i < ARRAY_SIZE(modem->stored_profiles); i++) {

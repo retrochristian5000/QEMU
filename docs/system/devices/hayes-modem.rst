@@ -75,6 +75,30 @@ Supported models are:
   and `DataPort Express 3740 <https://arvutimuuseum.ee/th99/t/A-B/51464.htm>`_
   hardware command tables.
 
+``rockwell-v32bis``
+  Offline RC144-family data command reference profile prompted by the
+  AOL 4.0 selection "Rockwell (Standard) V32bis". This is not a
+  recovered AOL modem database entry or a particular OEM modem ROM.
+  The shared Rockwell command subset covers &K, \N, %C, &Q,
+  S36/S39/S40/S41/S46/S48 and stored profiles. Only the new profile
+  implements the RC144 F0/1/3-10 and N0/1 modulation controls:
+  F0/N1 enables automode (S31 bit 1), F1/F3-10 disable it and
+  set S37 according to the reference table; F2 is unsupported.
+  N0 preserves S37. F0 also preserves S37, ignored in automode.
+  S31 and S37 are saved with the existing emulated profile and
+  reported via &V. B0/B1 record the Bell/CCITT preference.
+  These are configuration settings only; no line handshake,
+  actual DSP or negotiated speed is provided. ATI0 reports the
+  14400 product code, ATI3 is synthetic. No firmware checksum,
+  fax/voice classes, TCP or telephone line are exposed.
+  X3 blind dialing returns NO CARRIER; X4 returns NO DIALTONE.
+  The existing RC288DPi profile retains its existing modulation
+  command behavior.
+
+  Reference: Rockwell AT Command Reference Manual, RC144 family,
+  Fn, Nn, S31 and S37 sections:
+  https://www.loescher-online.de/atcom.html
+
 ``intel-14.4ex``
   External Intel 14.4 Kbit/s V.32bis data modem command profile. Historical
   initialization lists and IBM's OS/2 debugging handbook establish

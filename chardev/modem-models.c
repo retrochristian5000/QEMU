@@ -94,6 +94,17 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Rockwell RC288DPi reference profile",
     },
     {
+        .name = "rockwell-v32bis",
+        .connect_speed = 14400,
+        .data_only = true,
+        .rockwell_v32bis = true,
+        .identification = {
+            [0] = "14400",
+            [3] = "Rockwell V.32bis (QEMU command profile)",
+        },
+        .percent_version = "QEMU Rockwell V.32bis profile",
+    },
+    {
         .name = "intel-14.4ex",
         .connect_speed = 14400,
         .data_only = true,

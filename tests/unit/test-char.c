@@ -2135,6 +2135,57 @@ static void char_modem_packard_bell_f114_test(void)
     g_string_free(output, true);
 }
 
+static void char_modem_rockwell_v32bis_test(void)
+{
+    static const int s37[] = { 0, 1, -1, 7, 5, 6, 8, 12, 9, 10, 11 };
+    Chardev *chr = char_modem_new("rockwell-v32bis", "rockwell-v32bis",
+                                  &error_abort);
+    CharFrontend fe = { 0 };
+    GString *output = g_string_new(NULL);
+
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read,
+                             char_modem_profile_read, NULL, NULL,
+                             output, NULL, true);
+    /* Reference sequence, not a recovered AOL modem database entry. */
+    char_modem_profile_command(&fe, output,
+                               "AT&FE0V1Q0&C1&D2&K3\\N3%C3N1\r", "OK");
+    char_modem_profile_command(&fe, output, "ATI0\r", "\r\n14400\r\n");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:000");
+
+    for (unsigned i = 1; i < G_N_ELEMENTS(s37); i++) {
+        g_autofree char *command = g_strdup_printf("ATF%u\r", i);
+        g_autofree char *expected = g_strdup_printf("S37:%03d", s37[i]);
+
+        if (s37[i] < 0) {
+            char_modem_profile_command(&fe, output, command, "ERROR");
+            char_modem_profile_command(&fe, output, "AT&V\r",
+                                       "N0 S31:000 S37:001");
+        } else {
+            char_modem_profile_command(&fe, output, command, "OK");
+            char_modem_profile_command(&fe, output, "AT&V\r", expected);
+            g_assert_nonnull(strstr(output->str, "N0 S31:000"));
+        }
+    }
+    char_modem_profile_command(&fe, output, "ATF0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:011");
+    char_modem_profile_command(&fe, output, "ATN0S37=12&W0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&FE0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N1 S31:002 S37:000");
+    char_modem_profile_command(&fe, output, "ATZ0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "N0 S31:000 S37:012");
+    char_modem_profile_command(&fe, output, "ATF11\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATN2\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATS37?\r", "\r\n012\r\n");
+    char_modem_profile_command(&fe, output, "ATX3D5551212\r", "NO CARRIER");
+    char_modem_profile_command(&fe, output, "ATX4D5551212\r", "NO DIALTONE");
+    char_modem_profile_command(&fe, output, "AT+FCLASS=?\r", "\r\n0\r\n");
+
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+    g_string_free(output, true);
+}
+
 static void char_modem_invalid_model_test(void)
 {
     Error *err = NULL;
@@ -2268,6 +2319,8 @@ int main(int argc, char **argv)
                     char_modem_creative_blaster_test);
     g_test_add_func("/char/modem/model/packard-bell-f114",
                     char_modem_packard_bell_f114_test);
+    g_test_add_func("/char/modem/model/rockwell-v32bis",
+                    char_modem_rockwell_v32bis_test);
     g_test_add_func("/char/modem/model/invalid",
                     char_modem_invalid_model_test);
     g_test_add_func("/char/modem/tcp/config",
