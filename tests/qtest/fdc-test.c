@@ -567,6 +567,55 @@ static void test_read_no_dma_19(void)
     g_assert(ret == 0);
 }
 
+/* A backend read failure must not modify guest DMA memory. */
+static void test_read_dma_error(void)
+{
+    QTestState *s = qtest_init("-machine pc -nodefaults "
+        "-blockdev driver=null-co,node-name=fd-base,size=1474560,read-zeroes=on "
+        "-blockdev driver=blkdebug,node-name=fd-error,image=fd-base,"
+        "inject-error.0.event=read_aio,inject-error.0.errno=5 "
+        "-device floppy,drive=fd-error");
+    uint8_t original[512], actual[512];
+    const uint8_t cmd[] = { CMD_READ, 0, 0, 0, 1, 2, 1, 0x1b, 0xff };
+
+    qtest_irq_intercept_in(s, "ioapic");
+    memset(original, 0xa5, sizeof(original));
+    qtest_memwrite(s, 0x8000, original, sizeof(original));
+
+    /* Program ISA DMA channel 2 for one diskette sector. */
+    qtest_outb(s, 0x0a, 0x06);
+    qtest_outb(s, 0x0c, 0);
+    qtest_outb(s, 0x04, 0x00);
+    qtest_outb(s, 0x04, 0x80);
+    qtest_outb(s, 0x0c, 0);
+    qtest_outb(s, 0x05, 0xff);
+    qtest_outb(s, 0x05, 0x01);
+    qtest_outb(s, 0x81, 0);
+    qtest_outb(s, 0x0b, 0x46);
+    qtest_outb(s, 0x0a, 0x02);
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x1c);
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM);
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+    }
+    for (int i = 0; i < 10 && !qtest_get_irq(s, FLOPPY_IRQ); i++) {
+        qtest_clock_step(s, 1000000);
+    }
+    g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM | DIO);
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_fifo), 0x40);
+    assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_fifo), 0x01);
+    for (int i = 0; i < 5; i++) {
+        qtest_inb(s, FLOPPY_BASE + reg_fifo);
+    }
+    g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+    qtest_memread(s, 0x8000, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), original, sizeof(original));
+    qtest_quit(s);
+}
+
 static void test_verify(void)
 {
     uint8_t ret;
@@ -754,6 +803,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/relative_seek", test_relative_seek);
     qtest_add_func("/fdc/read_id", test_read_id);
     qtest_add_func("/fdc/verify", test_verify);
+    qtest_add_func("/fdc/read-dma-error", test_read_dma_error);
     qtest_add_func("/fdc/media_insert", test_media_insert);
     qtest_add_func("/fdc/read_no_dma_1", test_read_no_dma_1);
     qtest_add_func("/fdc/read_no_dma_18", test_read_no_dma_18);

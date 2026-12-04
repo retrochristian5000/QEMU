@@ -1738,8 +1738,12 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
                                       fdctrl->fifo, false) < 0) {
                 FLOPPY_DPRINTF("Floppy: error getting sector %d\n",
                                fd_sector(cur_drv));
-                /* Sure, image size is too small... */
-                memset(fdctrl->fifo, 0, FD_SECTOR_LEN);
+                /* Do not deliver fabricated data or report a successful
+                 * DMA transfer after a backing-store read failure. */
+                len = fdctrl->data_pos - start_pos;
+                fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM,
+                                     FD_SR1_MA, 0x00);
+                goto transfer_error;
             }
         }
         switch (fdctrl->data_dir) {
