@@ -29,7 +29,6 @@
 #include "hw/core/irq.h"
 #include "migration/vmstate.h"
 #include "chardev/char-serial.h"
-#include "chardev/modem.h"
 #include "qapi/error.h"
 #include "qemu/timer.h"
 #include "system/reset.h"
@@ -971,7 +970,7 @@ static void serial_reset(void *opaque)
     SerialState *s = opaque;
     g_clear_handle_id(&s->watch_tag, g_source_remove);
     if (s->integrated_modem) {
-        qemu_modem_hardware_reset(qemu_chr_fe_get_driver(&s->chr));
+        qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_MODEM_RESET, NULL);
     }
 
     s->rbr = 0;
@@ -1023,10 +1022,11 @@ static int serial_be_change(void *opaque)
                       &s->last_break_enable);
 
     s->poll_msl = (s->ier & UART_IER_MSI) ? 1 : 0;
+    serial_update_tiocm(s);
     serial_update_msl(s);
-
-    if (s->poll_msl >= 0) {
-        serial_update_tiocm(s);
+    if (s->poll_msl < 0 && !(s->mcr & UART_MCR_LOOP)) {
+        /* Do not retain modem levels from the detached backend. */
+        serial_latch_msr(s, UART_MSR_DCD | UART_MSR_DSR | UART_MSR_CTS);
     }
 
     if (s->watch_tag > 0) {
