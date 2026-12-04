@@ -744,6 +744,31 @@ original firmware identification or actual error-control processing.
 The previously observed AOL setup AT&F&D0X4 remains a separate
 observation, not an assumed match for either archived string.
 
+The user also found "AT&T (Generic) V.34" in AOL 4.0. The Express
+3740's documented 28800 bit/s V.34 support makes that a plausible
+application-side compatibility selection, distinct from the later
+AT&T/Lucent V.34+ profile. The generic AT&T V.34 reference listed
+by Dew Associates is::
+
+  AT&F0&D0S0=0
+
+It shares factory reset and DTR-ignore configuration with the
+previously observed AOL setup, but the actual AOL AT&T record
+has not been recovered. USRobotics FAQ 3008 independently lists
+AT&F\N1, AT&F\N and AT&F%C for the AT&T V.34 chipset. Regression
+coverage checks these command sequences, factory reset of modified
+settings, normal/direct mode selection, compression configuration,
+and rejection of 31200/33600 bit/s requests. These are command
+acceptance tests, not proof of negotiated error control or exact
+chipset identity. The separate quote-prefixed H command in the
+FAQ is not established for the 3740 and is not added. No new
+device identity, firmware reply or production behavior is introduced.
+
+References for generic AT&T initialization:
+
+* https://www.dewassoc.com/modem-initialization-information/
+* https://support.usr.com/support/doc-popup-template-itly.asp?loc=itly&url=faqs%2Fanalog%2F3008.htm
+
 References:
 
 * https://www.modemhelp.net/h/hayes.shtml

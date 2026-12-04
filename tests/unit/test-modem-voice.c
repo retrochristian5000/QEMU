@@ -867,6 +867,61 @@ static void test_dataport_hayes_profiles(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+/*
+ * Generic AT&T V.34 reference setup (Dew Associates), not a recovered
+ * AOL record. Keep the DataPort identity and its original rate ceiling.
+ */
+static void test_dataport_generic_att_v34(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-att-v34-reference", "att-paradyne-3740");
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    /* Deliberately start with nondefault settings. */
+    assert_response_contains(modem_command(&fe, &out,
+                             "ATE0&D2&K0\\N1%C0S0=2%M2%B14400\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&F0&D0S0=0\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "E1 Q0 V1 X4");
+    assert_response_contains(reply, "&C1 &D0 %C1");
+    assert_response_contains(reply, "S00:000");
+    assert_response_contains(reply, "\\N6 \\Q3 DCE:28800");
+    assert_response_contains(reply, "%M0 %B28800");
+    assert_response_contains(reply, "LINE ERROR CONTROL: NOT NEGOTIATED");
+
+    /* AT&T V.34 data initialization variants from USRobotics FAQ 3008. */
+    assert_response_contains(modem_command(&fe, &out, "AT&F\\N1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "REQUESTED LINK: DIRECT");
+    assert_response_contains(modem_command(&fe, &out, "AT&F\\N\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "REQUESTED LINK: NORMAL BUFFERED");
+    assert_response_contains(modem_command(&fe, &out, "AT&F%C\r"),
+                             "\r\nOK\r\n");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "%C0");
+    assert_response_contains(reply, "\\N6 \\Q3 DCE:28800");
+
+    /* V.34+ rates are not implied by the generic AT&T label. */
+    assert_response_contains(modem_command(&fe, &out, "AT%B31200\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT%B33600\r"),
+                             "\r\nERROR\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT%M1%B28800\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"),
+                             "%M1 %B28800");
+    assert_response_contains(modem_command(&fe, &out, "ATI3\r"),
+                             "DataPort Express 3740 V.34 V.FC");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_lucent_v34plus(void)
 {
     ModemOutput out = { 0 };
@@ -2471,6 +2526,8 @@ int main(int argc, char **argv)
     g_test_add_func("/modem/paradyne/3711", test_paradyne_3711_profile);
     g_test_add_func("/modem/paradyne/3740", test_paradyne_3740_profile);
     g_test_add_func("/modem/paradyne/hayes-profiles", test_dataport_hayes_profiles);
+    g_test_add_func("/modem/paradyne/generic-att-v34",
+                    test_dataport_generic_att_v34);
     g_test_add_func("/modem/lucent/v34plus", test_lucent_v34plus);
     g_test_add_func("/modem/paradyne/3740-command-log",
                     test_dataport_command_log);
