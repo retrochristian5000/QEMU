@@ -1165,6 +1165,32 @@ The exact 3740 RS-422 pin assignment and synchronous clock wiring
 remain unverified. Do not equate the computer serial interface
 with a telephone line, or the UART DTE speed with the DCE rate.
 
+The external 3740 chardev accepts ``cable=full`` (default) or
+``cable=three-wire``. The full cable passes the asynchronous data and
+modem-control signals without crossover. The three-wire diagnostic
+profile passes TXD and RXD but removes DTR, RTS, CTS, DSR, DCD and RI.
+Unconnected control inputs are modeled as deasserted, not floating
+voltages. With the default RTS-gated receive flow control, a three-wire
+cable cannot deliver online payload until that flow control is disabled.
+AT replies remain available. The owned UART convenience device retains
+the full cable. Other modem models do not accept the cable option.
+
+Example of a deliberately incomplete cable for detection testing::
+
+    -serial none \
+    -chardev modem,id=dp,model=att-paradyne-3740,cable=three-wire \
+    -device ns16550a,index=1,chardev=dp,acpi-legacy-irq=on
+
+Use ``cable=full`` for the normal PC modem connection. A null-modem
+crossover is for DTE-to-DTE connections and is not modeled here.
+The cable selection is a logical wiring abstraction, not a recovered
+3740-specific pinout or an RS-422 electrical simulation.
+
+References: DataPort Express quick installation guide 3715-A2-GB13-00
+(link below) and Columbia University Kermit serial cable reference,
+https://www1.columbia.edu/kermit/cable.html.
+
+
 The logical interface uses DTE-relative signal names: TXD, DTR and
 RTS travel from the computer to the modem; RXD, CTS, DSR, DCD and
 RI travel in the reverse direction. OUT1 and OUT2 are UART auxiliary
