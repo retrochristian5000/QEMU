@@ -36,6 +36,30 @@ when ISA FDC support is available. The named userspace I/O APIC is
 existing implementation. Generic and versioned machines retain their
 previous defaults unless explicitly overridden.
 
+Chipset versus retail board policy
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The canonical ``pc-i440fx`` profile is a configurable 440FX-family
+desktop platform, not a reproduction of Intel's Venus (VS440FX).
+Retail board specifications are evidence for component behavior and
+possible configurations; they do not establish mandatory population,
+wiring or resource assignments for every 440FX motherboard.
+
+Keep chipset register semantics in shared chipset models, and keep
+codec, mixer, speaker and amplifier behavior in reusable device
+models. The desktop machine may select representative default
+peripherals and expose optional audio wiring without requiring
+the exact Venus audio subsystem, front-panel jumpers, slot topology
+or board-specific ACPI restrictions. Do not assign an amplifier's
+power or load ratings to the chipset or another audio device without
+evidence. A line-level output and a speaker-power output are distinct.
+
+Use ``pc-vs440fx`` for the experimental retail-board reconstruction.
+Its physical connector choices and firmware restrictions remain
+board-local. The ``pc-generic`` compatibility profile is also distinct:
+it preserves older virtual controller choices rather than defining
+the full set of possible 440FX-family hardware.
+
 Machine alias policy
 ^^^^^^^^^^^^^^^^^^^^
 
