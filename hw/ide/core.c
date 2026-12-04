@@ -976,9 +976,12 @@ static bool cmd_nop(IDEState *s, uint8_t cmd)
 
 static bool cmd_data_set_management(IDEState *s, uint8_t cmd)
 {
+    IDEDevice *dev = s->unit ? s->bus->slave : s->bus->master;
+
     switch (s->feature) {
     case DSM_TRIM:
-        if (s->blk) {
+        if (s->blk && (s->drive_kind != IDE_HD ||
+                       (dev && dev->conf.discard_granularity))) {
             ide_sector_start_dma(s, IDE_DMA_TRIM);
             return false;
         }

@@ -1002,6 +1002,82 @@ static void test_ata_hd_identity(gconstpointer opaque)
     ide_test_quit(qts);
 }
 
+/* Verify the guest-visible SSD identity and optional TRIM capability. */
+static void test_ata_ssd(gconstpointer opaque)
+{
+    bool trim = GPOINTER_TO_INT(opaque);
+    g_autofree char *path = g_shell_quote(tmp_path[0]);
+    QTestState *qts = ide_test_start(
+        "-nodefaults -snapshot -drive if=none,id=ssd,format=raw,file=%s "
+        "-device ide-ssd,drive=ssd,bus=ide.0,unit=0,discard_granularity=%u",
+        path, trim ? 512u : 0u);
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    uint16_t id[256];
+    char expected[40];
+
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qpci_io_writeb(dev, ide_bar, reg_device, 0xe0);
+    read_ata_identify(dev, ide_bar, id);
+    memset(expected, ' ', sizeof(expected));
+    memcpy(expected, "QEMU SOLID STATE DRIVE",
+           strlen("QEMU SOLID STATE DRIVE"));
+    string_cpu_to_be16(&id[27], sizeof(expected));
+    g_assert_cmpmem(&id[27], sizeof(expected), expected, sizeof(expected));
+    g_assert_cmpuint(id[217], ==, 1);
+    assert_bit_set(id[83], 1 << 10);
+    g_assert_cmpuint(id[169] & 1, ==, trim);
+
+    if (!trim) {
+        qpci_io_writeb(dev, ide_bar, reg_feature, 1);
+        qpci_io_writeb(dev, ide_bar, reg_nsectors, 1);
+        qpci_io_writeb(dev, ide_bar, reg_command, 0x06);
+        assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), ERR);
+        assert_bit_set(qpci_io_readb(dev, ide_bar, reg_error), ABRT);
+    }
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
+/* The PC model selector must not impose the historical LBA28 limit. */
+static void test_pc_legacy_ssd(gconstpointer opaque)
+{
+    bool large = GPOINTER_TO_INT(opaque);
+    g_autofree char *path = g_shell_quote(tmp_path[0]);
+    QTestState *qts;
+    uint16_t id[256];
+
+    if (large) {
+        qts = qtest_init("-M pc,ide-hd-model=ide-ssd -nodefaults "
+                         "-drive if=ide,index=0,format=raw,file.driver=null-co,"
+                         "file.size=137438954496,file.read-zeroes=on");
+    } else {
+        qts = qtest_initf("-M pc,ide-hd-model=ide-ssd -nodefaults "
+                          "-snapshot -hda %s", path);
+    }
+    qtest_outb(qts, 0x1f6, 0xe0);
+    qtest_outb(qts, 0x1f7, CMD_IDENTIFY);
+    assert_bit_set(qtest_inb(qts, 0x1f7), DRDY | DRQ);
+    for (unsigned i = 0; i < ARRAY_SIZE(id); i++) {
+        id[i] = qtest_inw(qts, 0x1f0);
+    }
+    assert_bit_clear(qtest_inb(qts, 0x1f7), BSY | DRQ | ERR);
+    g_assert_cmpuint(id[217], ==, 1);
+    assert_bit_set(id[83], 1 << 10);
+    if (large) {
+        uint64_t sectors = (uint64_t)id[100] |
+                           ((uint64_t)id[101] << 16) |
+                           ((uint64_t)id[102] << 32) |
+                           ((uint64_t)id[103] << 48);
+
+        g_assert_cmpuint(sectors, ==, (1ULL << 28) + 1);
+        g_assert_cmpuint((uint32_t)id[60] | ((uint32_t)id[61] << 16),
+                         ==, (1U << 28) - 1);
+    }
+    qtest_quit(qts);
+}
+
 static void test_ata_atapi_command_boundary(void)
 {
     QTestState *qts;
@@ -2593,6 +2669,14 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/read_native", test_specify);
 
     qtest_add_func("/ide/identify", test_identify);
+    if (qtest_has_machine("pc") && qtest_has_device("ide-ssd")) {
+        qtest_add_data_func("/ide/ssd/trim", GINT_TO_POINTER(1), test_ata_ssd);
+        qtest_add_data_func("/ide/ssd/no-trim", GINT_TO_POINTER(0), test_ata_ssd);
+        qtest_add_data_func("/ide/ssd/legacy-hda", GINT_TO_POINTER(0),
+                            test_pc_legacy_ssd);
+        qtest_add_data_func("/ide/ssd/lba48", GINT_TO_POINTER(1),
+                            test_pc_legacy_ssd);
+    }
     for (unsigned i = 0; i < ARRAY_SIZE(ata_hd_identities); i++) {
         const AtaHdIdentity *profile = &ata_hd_identities[i];
         g_autofree char *name = g_strdup_printf("/ide/hdd-identity/%s/%u",

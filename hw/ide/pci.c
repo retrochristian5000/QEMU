@@ -28,10 +28,8 @@
 #include "hw/pci/pci.h"
 #include "migration/vmstate.h"
 #include "system/dma.h"
-#include "system/block-backend.h"
 #include "system/blockdev.h"
 #include "system/legacy-drive.h"
-#include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "hw/ide/pci.h"
 #include "ide-internal.h"
@@ -614,13 +612,7 @@ void pci_ide_create_devs_with_models(PCIDevice *dev, const char *hd_model,
         if (!drive->media_cd) {
             model = legacy_drive_resolve_hd_model(drive, model);
         }
-        if (!drive->media_cd && model && strcmp(model, "ide-hd") &&
-            blk_getlength(blk_by_legacy_dinfo(drive)) >
-            (INT64_C(1) << 37)) {
-            error_report("IDE model '%s' cannot address this image with LBA28",
-                         model);
-            exit(EXIT_FAILURE);
-        }
+        /* ide_init_drive validates capacity against the ATA revision. */
         ide_bus_create_drive_model(d->bus + bus[i], unit[i], drive, model);
     }
 }

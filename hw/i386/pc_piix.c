@@ -671,6 +671,7 @@ static void pc_set_ide_hd_model(Object *obj, const char *value, Error **errp)
     PCMachineState *pcms = PC_MACHINE(obj);
 
     if (strcmp(value, "auto") && strcmp(value, "ide-hd") &&
+        strcmp(value, "ide-ssd") &&
         strcmp(value, "seagate-st31640a") &&
         strcmp(value, "seagate-st32140a") &&
         strcmp(value, "ibm-dtta-351010") &&
@@ -746,7 +747,7 @@ static void pc_i440fx_desktop_options(MachineClass *m)
     object_class_property_add_str(oc, "ide-hd-model", pc_get_ide_hd_model,
                                   pc_set_ide_hd_model);
     object_class_property_set_description(oc, "ide-hd-model",
-        "Legacy IDE hard disk profile (auto, ide-hd, seagate-st31640a, "
+        "Legacy IDE disk profile (auto, ide-hd, ide-ssd, seagate-st31640a, "
         "seagate-st32140a, ibm-dtta-351010, quantum-fireball-tm1700at, "
         "quantum-fireball-tm3200at, seagate-st33221a, seagate-st34321a, "
         "seagate-st36531a, seagate-st38641a)");

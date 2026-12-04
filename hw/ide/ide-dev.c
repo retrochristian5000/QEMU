@@ -216,6 +216,31 @@ static const TypeInfo ide_hd_info = {
     .class_init    = ide_hd_class_init,
 };
 
+/*
+ * ATA8-ACS (T13/1699-D, revision 4a), IDENTIFY word 217:
+ * 0001h denotes non-rotating media. Use the existing ATA engine.
+ */
+static void ide_ssd_init(Object *obj)
+{
+    IDEDevice *dev = IDE_DEVICE(obj);
+
+    g_free(dev->model);
+    dev->model = g_strdup("QEMU SOLID STATE DRIVE");
+    dev->rotation_rate = 1;
+}
+
+static void ide_ssd_class_init(ObjectClass *klass, const void *data)
+{
+    DEVICE_CLASS(klass)->desc = "virtual ATA solid-state drive";
+}
+
+static const TypeInfo ide_ssd_info = {
+    .name          = "ide-ssd",
+    .parent        = "ide-hd",
+    .instance_init = ide_ssd_init,
+    .class_init    = ide_ssd_class_init,
+};
+
 static const Property ide_cd_properties[] = {
     DEFINE_IDE_DEV_PROPERTIES(),
 };
@@ -305,6 +330,7 @@ static const TypeInfo ide_device_type_info = {
 static void ide_register_types(void)
 {
     type_register_static(&ide_hd_info);
+    type_register_static(&ide_ssd_info);
     type_register_static(&ide_cd_info);
     type_register_static(&oti910_info);
     type_register_static(&oti011_info);
