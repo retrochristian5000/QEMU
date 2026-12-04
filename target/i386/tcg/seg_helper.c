@@ -832,7 +832,11 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
         raise_exception_err(env, EXCP0B_NOSEG, intno * 8 + 2);
     }
     selector = e1 >> 16;
-    offset = (e2 & 0xffff0000) | (e1 & 0x0000ffff);
+    /* 286 gates contain only a 16-bit instruction offset. */
+    offset = e1 & 0xffff;
+    if (type & 8) {
+        offset |= e2 & 0xffff0000;
+    }
     if ((selector & 0xfffc) == 0) {
         raise_exception_err(env, EXCP0D_GPF, 0);
     }
@@ -876,7 +880,9 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
             raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
         }
         if (!(ss_e2 & DESC_P_MASK)) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            /* A valid but absent destination stack raises #SS, not #TS. */
+            raise_exception_err(env, EXCP0C_STACK,
+                                (ss & 0xfffc) | !is_int);
         }
         new_stack = 1;
         sa.sp = esp;
@@ -891,6 +897,14 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
         sa.sp = env->regs[R_ESP];
         sa.sp_mask = get_sp_mask(env->segs[R_SS].flags);
         sa.ss_base = env->segs[R_SS].base;
+    }
+
+    /*
+     * Intel SDM, INT n/INTO/INT3/INT1: reject an out-of-limit target
+     * before committing the interrupt frame or changing CS:EIP.
+     */
+    if (offset > get_seg_limit(e1, e2)) {
+        raise_exception_err(env, EXCP0D_GPF, !is_int);
     }
 
     shift = type >> 3;
