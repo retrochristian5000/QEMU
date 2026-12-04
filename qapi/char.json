@@ -469,12 +469,16 @@
 #     be specified together with @host.  This is a line-side byte-stream
 #     endpoint, not the guest UART I/O address or COM index.
 #
+# @cable: logical DTE-to-DCE cable for the DataPort 3740, either
+#     full (default) or three-wire (data and ground only).
+#
 # Since: 11.1
 ##
 { 'struct': 'ChardevModem',
   'data': { '*model': 'str',
             '*host': 'str',
-            '*port': 'str' },
+            '*port': 'str',
+            '*cable': 'str' },
   'base': 'ChardevCommon' }
 
 ##
