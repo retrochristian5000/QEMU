@@ -45,6 +45,40 @@ static void test_out2(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_dataport_msi(void)
+{
+    const uint16_t com2 = 0x2f8;
+    QTestState *s = qtest_init("-M pc -nodefaults -serial none "
+                              "-device att-paradyne-3740,index=1");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    g_assert_cmphex(qtest_inb(s, com2 + 4), ==, 0);
+    /* The DataPort factory profile makes CTS follow DTR. */
+    g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x30, ==, 0x20);
+    qtest_outb(s, com2 + 1, 8); /* MSI */
+    qtest_outb(s, com2 + 4, 1); /* DTR, OUT2 disabled */
+    qtest_clock_step(s, 100000000);
+
+    g_assert_cmphex(qtest_inb(s, com2 + 2) & 0xf, ==, 0);
+    g_assert_false(qtest_get_irq(s, 3));
+    qtest_outb(s, com2 + 4, 9); /* DTR and OUT2 */
+    g_assert_true(qtest_get_irq(s, 3));
+    g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x11, ==, 0x11);
+    g_assert_false(qtest_get_irq(s, 3));
+
+    qtest_outb(s, com2 + 4, 8); /* Drop DTR, keep OUT2 */
+    qtest_clock_step(s, 100000000);
+    g_assert_true(qtest_get_irq(s, 3));
+    g_assert_cmphex(qtest_inb(s, com2 + 6) & 0x11, ==, 1);
+    g_assert_false(qtest_get_irq(s, 3));
+
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, com2 + 4), ==, 0);
+    g_assert_cmphex(qtest_inb(s, com2 + 1), ==, 0);
+    g_assert_false(qtest_get_irq(s, 3));
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -52,5 +86,6 @@ int main(int argc, char **argv)
                         test_out2);
     qtest_add_data_func("/serial/irq/generic-compat", GINT_TO_POINTER(0),
                         test_out2);
+    qtest_add_func("/serial/irq/dataport-3740-msi", test_dataport_msi);
     return g_test_run();
 }
