@@ -997,6 +997,9 @@ QemuOptsList qemu_chardev_opts = {
             .name = "model",
             .type = QEMU_OPT_STRING,
         },{
+            .name = "cable",
+            .type = QEMU_OPT_STRING,
+        },{
             .name = "debug",
             .type = QEMU_OPT_NUMBER,
         },{
