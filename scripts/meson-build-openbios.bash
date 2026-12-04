@@ -99,7 +99,7 @@ printf 'OpenBIOS XSLT processor: %s\n' "$OPENBIOS_XSLTPROC"
 # Keep local builds on the repaired project fork. Use a distinct cache path so
 # an older vanilla checkout cannot retain its origin or obsolete Makefile.
 FCODE_UTILS_REPOSITORY="${FCODE_UTILS_REPOSITORY:-https://github.com/retrochristian5000/fcode-utils.git}"
-FCODE_UTILS_REV="${FCODE_UTILS_REV:-8b78c2df9315eed7ab151b5f1c234ec5bd0bef04}"
+FCODE_UTILS_REV="${FCODE_UTILS_REV:-433bfd973ec3dd920d9b2811eb153fd22fb3d916}"
 FCODE_UTILS_DIR="${FCODE_UTILS_DIR:-$OPENBIOS_TOOLS_DIR/fcode-utils-retrochristian5000}"
 
 # QEMU's host build may legitimately use Homebrew and pkg-config. OpenBIOS is
@@ -247,6 +247,16 @@ fi
 # that can change the firmware still matches the last successful build.
 openbios_cache_file="$OPENBIOS_BUILD_DIR/.whp-openbios-output-cache"
 openbios_source_signature="$(whp_openbios_source_signature "$OPENBIOS_DIR")"
+# Check the selected host tokenizer before reusing a previously built ROM.
+# The inner build also tracks this executable, but a cache hit skips it.
+tokenizer_path="${OPENBIOS_TOKE:-$FCODE_UTILS_DIR/toke/toke}"
+if [[ "$tokenizer_path" != */* ]]; then
+    tokenizer_path="$(command -v "$tokenizer_path" 2>/dev/null || true)"
+fi
+tokenizer_signature=missing
+if [[ -n "$tokenizer_path" && -x "$tokenizer_path" ]]; then
+    tokenizer_signature="$(whp_openbios_file_signature "$tokenizer_path")"
+fi
 openbios_cache_signature="$({
     printf 'OPENBIOS_SOURCE=%s\n' "$openbios_source_signature"
     printf 'OPENBIOS_ENVIRONMENT_POLICY=%s\n' "$OPENBIOS_ENVIRONMENT_POLICY"
@@ -254,6 +264,8 @@ openbios_cache_signature="$({
     printf 'OPENBIOS_HOSTCXX=%s\n' "$OPENBIOS_HOSTCXX"
     printf 'OPENBIOS_HOSTSTRIP=%s\n' "$OPENBIOS_HOSTSTRIP"
     printf 'OPENBIOS_TOKE=%s\n' "${OPENBIOS_TOKE:-}"
+    printf 'OPENBIOS_TOKE_RESOLVED=%s\n' "$tokenizer_path"
+    printf 'OPENBIOS_TOKE_SIGNATURE=%s\n' "$tokenizer_signature"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "${OPENBIOS_CROSS_COMPILE:-}"
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%s\n' "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
     printf 'POWERPC_GCC_MATH_MODE=%s\n' "${POWERPC_GCC_MATH_MODE:-auto}"
