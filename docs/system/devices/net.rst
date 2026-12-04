@@ -81,6 +81,39 @@ References:
 * `AMD Am79C970A data sheet, publication 19436
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+Ethernet power reporting
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The Intel ``i82559b``, ``i82559c`` and ``i82559er`` models report
+the silicon-specific maximum power values via the PCI Power Management
+Data Select, Data Scale and Intel-specific Data byte at PCI offset E2h.
+The scale is 10 mW per
+unit for selectors 0 through 8; reserved selectors return zero
+with scale zero.
+
+=================  =================  =================
+Model              Consumption        Dissipation
+=================  =================  =================
+i82559b            D0 580 mW          D0 580 mW
+                   D1-D3 400 mW       D1-D3 400 mW
+i82559c            D0 600 mW          D0 600 mW
+                   D1-D3 420 mW       D1-D3 420 mW
+i82559er           D0 600 mW          D0 580 mW
+                   D1-D3 420 mW       D1-D3 400 mW
+=================  =================  =================
+
+These values describe the controller, not host power usage, board
+power draw or power delivered through a network connector. Reporting
+does not implement PCI power-state transitions, wake-up or electrical
+simulation. Earlier 82557/82558 variants do not implement this data
+register; other models retain their existing behavior pending
+model-specific verification.
+
+References: Intel 82559 datasheet section 8.1.22, tables 10 and 11
+(`datasheet <https://www.bitsavers.org/components/intel/ethernet/82599_Fast_Ethernet_Controller_Datasheet_Rev_2.5_200508.pdf>`_);
+Intel 82559ER datasheet section 6.1.20
+(`datasheet <https://www.intel.cn/content/dam/doc/datasheet/82559er-fast-ethernet-pci-datasheet.pdf>`_).
+
 Using TAP network interfaces
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

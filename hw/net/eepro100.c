@@ -483,6 +483,68 @@ static void eepro100_fcp_interrupt(EEPRO100State * s)
 }
 #endif
 
+/*
+ * Intel 82559 datasheet, section 8.1.22, and 82559ER section 6.1.20.
+ * Values are in 10 mW units; selectors 8-15 return zero.
+ */
+static const uint8_t *eepro100_power_data(uint32_t device)
+{
+    static const uint8_t step_b[] = { 58, 40, 40, 40, 58, 40, 40, 40 };
+    static const uint8_t step_c[] = { 60, 42, 42, 42, 60, 42, 42, 42 };
+    static const uint8_t er[] = { 60, 42, 42, 42, 58, 40, 40, 40 };
+
+    switch (device) {
+    case i82559B:
+        return step_b;
+    case i82559C:
+        return step_c;
+    case i82559ER:
+        return er;
+    default:
+        return NULL;
+    }
+}
+
+static uint32_t eepro100_read_config(PCIDevice *pdev, uint32_t addr, int len)
+{
+    EEPRO100State *s = DO_UPCAST(EEPRO100State, dev, pdev);
+    const uint8_t *power = eepro100_power_data(s->device);
+    uint32_t value = pci_default_read_config(pdev, addr, len);
+    unsigned ctrl = pdev->pm_cap + PCI_PM_CTRL;
+    /* Intel places the LAN Data byte at E2h, not generic E3h. */
+    unsigned data = pdev->pm_cap + 6;
+    unsigned select;
+    int i;
+
+    if (!power || !pdev->pm_cap) {
+        return value;
+    }
+
+    select = (pci_get_word(pdev->config + ctrl) &
+              PCI_PM_CTRL_DATA_SEL_MASK) >> 9;
+
+    /* Derive read-only fields from the migrated PCI selector. */
+    for (i = 0; i < len; i++) {
+        unsigned reg = addr + i;
+        uint8_t byte = value >> (8 * i);
+
+        if (reg == ctrl + 1) {
+            byte &= ~(PCI_PM_CTRL_DATA_SCALE_MASK >> 8);
+            if (select <= 8) {
+                byte |= 2 << 5;
+            }
+        } else if (reg == data) {
+            byte = select < 8 ? power[select] : 0;
+        } else {
+            continue;
+        }
+        value = (value & ~(0xffU << (8 * i))) |
+                ((uint32_t)byte << (8 * i));
+    }
+
+    return value;
+}
+
 static void e100_pci_reset(EEPRO100State *s, Error **errp)
 {
     E100PCIDeviceInfo *info = eepro100_get_class(s);
@@ -564,12 +626,11 @@ static void e100_pci_reset(EEPRO100State *s, Error **errp)
         }
 
         pci_set_word(pci_conf + cfg_offset + PCI_PM_PMC, 0x7e21);
-#if 0 /* TODO: replace dummy code for power management emulation. */
-        /* TODO: Power Management Control / Status. */
-        pci_set_word(pci_conf + cfg_offset + PCI_PM_CTRL, 0x0000);
-        /* TODO: Ethernet Power Consumption Registers (i82559 and later). */
-        pci_set_byte(pci_conf + cfg_offset + PCI_PM_PPB_EXTENSIONS, 0x0000);
-#endif
+        /* Other power-management functions remain unimplemented. */
+        if (eepro100_power_data(device)) {
+            pci_set_word(s->dev.wmask + cfg_offset + PCI_PM_CTRL,
+                         PCI_PM_CTRL_DATA_SEL_MASK);
+        }
     }
 
 #if EEPROM_SIZE > 0
@@ -2082,6 +2143,9 @@ static void eepro100_class_init(ObjectClass *klass, const void *data)
     k->class_id = PCI_CLASS_NETWORK_ETHERNET;
     k->romfile = "pxe-eepro100.rom";
     k->realize = e100_nic_realize;
+    if (eepro100_power_data(info->device)) {
+        k->config_read = eepro100_read_config;
+    }
     k->exit = pci_nic_uninit;
     k->device_id = info->device_id;
     k->revision = info->revision;
