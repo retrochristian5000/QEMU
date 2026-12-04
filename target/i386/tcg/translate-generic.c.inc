@@ -2747,7 +2747,9 @@ static void gen_multi0F(DisasContext *s, X86DecodedInsn *decode)
                 }
                 gen_helper_rdpid(s->T0, tcg_env);
                 rm = (modrm & 7) | REX_B(s);
-                gen_op_mov_reg_v(s, dflag, rm, s->T0);
+                /* RDPID ignores CS.D and operand-size overrides. */
+                gen_op_mov_reg_v(s, CODE64(s) ? MO_64 : MO_32,
+                                 rm, s->T0);
                 break;
             } else {
                 if (!(s->cpuid_7_0_ebx_features & CPUID_7_0_EBX_RDSEED)) {
@@ -3174,7 +3176,8 @@ static void gen_multi0F(DisasContext *s, X86DecodedInsn *decode)
             translator_io_start(&s->base);
             gen_helper_rdtsc(tcg_env);
             gen_helper_rdpid(s->T0, tcg_env);
-            gen_op_mov_reg_v(s, dflag, R_ECX, s->T0);
+            /* RDTSCP always writes ECX, zero-extending in long mode. */
+            gen_op_mov_reg_v(s, MO_32, R_ECX, s->T0);
             break;
 
         default:
