@@ -96,6 +96,8 @@ config I440FX
     select PC_ACPI
     select PCI_I440FX
     imply PCI_I440BX
+    imply LSI_SCSI_PCI if PCI_DEVICES
+    imply AHCI_ICH9 if PCI_DEVICES
     select PIIX
     select DIMM
     select SP_MEM

@@ -43,6 +43,7 @@ typedef struct PCMachineState {
     char *rom_chip;
     char *ide_hd_model;
     char *ide_cd_model;
+    char *scsi_model;
     ISADevice *pcspk;
     ISADevice *a20_i8042;
     ISADevice *a20_port92;
@@ -63,6 +64,8 @@ typedef struct PCMachineState {
     bool wdat_enabled;
     bool smbus_enabled;
     bool sata_enabled;
+    bool ide_enabled;
+    bool scsi_enabled;
     bool hpet_enabled;
     bool i8042_enabled;
     bool fdc_enabled;
@@ -113,6 +116,7 @@ struct PCMachineClass {
     const char *default_serial_type;
     const char *default_fdc_type;
     bool default_chipset_controllers;
+    bool default_sata_enabled;
     bool combined_a20;
     bool default_bios_debug;
     bool honor_piix_smbus;

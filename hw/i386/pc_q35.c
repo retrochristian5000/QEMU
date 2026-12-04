@@ -349,6 +349,7 @@ static void pc_q35_machine_options(MachineClass *m)
     ObjectClass *oc = OBJECT_CLASS(m);
     pcmc->pci_root_uid = 0;
     pcmc->default_cpu_version = 1;
+    pcmc->default_sata_enabled = true;
 
     m->family = "pc_q35";
     m->alias = "q35";

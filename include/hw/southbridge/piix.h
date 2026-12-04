@@ -84,6 +84,7 @@ struct PIIXState {
     bool has_pit;
     bool chipset_dma;
     bool has_usb;
+    bool has_ide;
     bool smm_enabled;
 
     /* Board-backed BIOS windows controlled by PIIX3 XBCS. */

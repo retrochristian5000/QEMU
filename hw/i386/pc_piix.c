@@ -44,6 +44,7 @@
 #include "hw/usb/usb.h"
 #include "net/net.h"
 #include "hw/ide/pci.h"
+#include "hw/scsi/scsi.h"
 #include "hw/core/irq.h"
 #include "system/kvm.h"
 #include "kvm/kvm_i386.h"
@@ -126,6 +127,46 @@ static void pc_piix_cpu_init(void *opaque, int irq, int level)
 
     if (level) {
         cpu_interrupt(cpu, CPU_INTERRUPT_INIT);
+    }
+}
+
+/*
+ * Optional PCI storage adapters, not integrated 440FX/PIIX functions.
+ * Stable IDs make explicit device attachment independent of PCI slot order.
+ */
+static PCIDevice *pc_storage_adapter(PCMachineState *pcms, const char *type,
+                                     const char *id)
+{
+    PCIDevice *dev;
+
+    if (!module_object_class_by_name(type)) {
+        error_report("PC storage adapter '%s' is unavailable in this build",
+                     type);
+        exit(EXIT_FAILURE);
+    }
+    dev = pci_new(-1, type);
+    DEVICE(dev)->id = g_strdup(id);
+    pci_realize_and_unref(dev, pcms->pcibus, &error_fatal);
+    return dev;
+}
+
+static void pc_optional_storage_init(PCMachineState *pcms)
+{
+    if (pcms->scsi_enabled) {
+#ifdef CONFIG_LSI_SCSI_PCI
+        const char *model = pcms->scsi_model ?: "lsi53c810";
+        PCIDevice *dev = pc_storage_adapter(pcms, model, "pc-scsi");
+        BusState *bus = qdev_get_child_bus(DEVICE(dev), "pc-scsi.0");
+
+        scsi_bus_legacy_handle_cmdline(SCSI_BUS(bus));
+#else
+        error_report("scsi=on requires LSI/NCR PCI SCSI support");
+        exit(EXIT_FAILURE);
+#endif
+    }
+
+    if (pcms->sata_enabled) {
+        pc_storage_adapter(pcms, "ich9-ahci", "pc-sata");
     }
 }
 
@@ -288,6 +329,8 @@ static void pc_init1(MachineState *machine, const char *host_type,
     pci_dev = pci_new_multifunction(pcmc->vs440fx_slots ?
                                      PCI_DEVFN(7, 0) : -1,
                                      pcms->south_bridge);
+    object_property_set_bool(OBJECT(pci_dev), "has-ide",
+                             pcms->ide_enabled, &error_abort);
     object_property_set_bool(OBJECT(pci_dev), "has-usb",
                              machine_usb(machine), &error_abort);
     object_property_set_bool(OBJECT(pci_dev), "has-acpi",
@@ -363,19 +406,20 @@ static void pc_init1(MachineState *machine, const char *host_type,
     x86ms->rtc = ISA_DEVICE(object_resolve_path_component(OBJECT(pci_dev),
                                                           "rtc"));
     piix4_pm = object_resolve_path_component(OBJECT(pci_dev), "pm");
-    dev = DEVICE(object_resolve_path_component(OBJECT(pci_dev), "ide"));
-    pci_ide_create_devs_with_models(PCI_DEVICE(dev),
-                                    pcms->ide_hd_model ?:
-                                    (object_property_find(OBJECT(pcms),
-                                                          "ide-hd-model")
-                                     ? "auto" : NULL),
-                                    pcms->ide_cd_model ?:
-                                    (object_property_find(OBJECT(pcms),
-                                                          "ide-cd-model")
-                                     ? "toshiba-xm-6202b" : NULL));
-    pcms->idebus[0] = qdev_get_child_bus(dev, "ide.0");
-    pcms->idebus[1] = qdev_get_child_bus(dev, "ide.1");
-
+    if (pcms->ide_enabled) {
+        dev = DEVICE(object_resolve_path_component(OBJECT(pci_dev), "ide"));
+        pci_ide_create_devs_with_models(PCI_DEVICE(dev),
+                                        pcms->ide_hd_model ?:
+                                        (object_property_find(OBJECT(pcms),
+                                                              "ide-hd-model")
+                                         ? "auto" : NULL),
+                                        pcms->ide_cd_model ?:
+                                        (object_property_find(OBJECT(pcms),
+                                                              "ide-cd-model")
+                                         ? "toshiba-xm-6202b" : NULL));
+        pcms->idebus[0] = qdev_get_child_bus(dev, "ide.0");
+        pcms->idebus[1] = qdev_get_child_bus(dev, "ide.1");
+    }
 
     if (x86ms->pic == ON_OFF_AUTO_ON || x86ms->pic == ON_OFF_AUTO_AUTO) {
         pc_i8259_create_model(isa_bus, gsi_state->i8259_irq,
@@ -411,6 +455,7 @@ static void pc_init1(MachineState *machine, const char *host_type,
     }
 
     pc_nic_init(pcmc, isa_bus, pcms->pcibus);
+    pc_optional_storage_init(pcms);
 
     if (pcms->pcmcia_enabled) {
         if (!module_object_class_by_name("i82092aa")) {
@@ -581,6 +626,43 @@ static void pc_i440fx_init(MachineState *machine)
     pc_init1(machine, TYPE_I440FX_PCI_HOST_BRIDGE, TYPE_I440FX_PCI_DEVICE);
 }
 
+static bool pc_get_ide(Object *obj, Error **errp)
+{
+    return PC_MACHINE(obj)->ide_enabled;
+}
+
+static void pc_set_ide(Object *obj, bool value, Error **errp)
+{
+    PC_MACHINE(obj)->ide_enabled = value;
+}
+
+static bool pc_get_scsi(Object *obj, Error **errp)
+{
+    return PC_MACHINE(obj)->scsi_enabled;
+}
+
+static void pc_set_scsi(Object *obj, bool value, Error **errp)
+{
+    PC_MACHINE(obj)->scsi_enabled = value;
+}
+
+static char *pc_get_scsi_model(Object *obj, Error **errp)
+{
+    return g_strdup(PC_MACHINE(obj)->scsi_model ?: "lsi53c810");
+}
+
+static void pc_set_scsi_model(Object *obj, const char *value, Error **errp)
+{
+    PCMachineState *pcms = PC_MACHINE(obj);
+
+    if (strcmp(value, "lsi53c810") && strcmp(value, "lsi53c895a")) {
+        error_setg(errp, "Unknown PC SCSI controller '%s'", value);
+        return;
+    }
+    g_free(pcms->scsi_model);
+    pcms->scsi_model = g_strdup(value);
+}
+
 static void pc_i440fx_machine_options(MachineClass *m)
 {
     PCMachineClass *pcmc = PC_MACHINE_CLASS(m);
@@ -616,6 +698,16 @@ static void pc_i440fx_machine_options(MachineClass *m)
         pc_set_chipset_controllers_mode);
     object_class_property_set_description(oc, "chipset-controllers-mode",
         "Named controller policy (on/off/auto; auto follows profile and accel)");
+    object_class_property_add_bool(oc, "ide", pc_get_ide, pc_set_ide);
+    object_class_property_set_description(oc, "ide",
+        "Enable the integrated PIIX parallel ATA controller (default on)");
+    object_class_property_add_bool(oc, "scsi", pc_get_scsi, pc_set_scsi);
+    object_class_property_set_description(oc, "scsi",
+        "Enable an optional PCI SCSI controller (default off)");
+    object_class_property_add_str(oc, "scsi-model", pc_get_scsi_model,
+                                  pc_set_scsi_model);
+    object_class_property_set_description(oc, "scsi-model",
+        "PCI SCSI controller model (lsi53c810 or lsi53c895a)");
     object_class_property_add_bool(oc, "pcmcia",
                                    pc_get_pcmcia, pc_set_pcmcia);
     object_class_property_set_description(oc, "pcmcia",

@@ -1274,15 +1274,13 @@ static void pc_superio_init(PCMachineState *pcms, ISABus *isa_bus,
 #endif
     }
 
-    if (!create_i8042) {
-        if (!no_vmport) {
-            error_setg(errp,
-                       "vmport requires the i8042 controller to be enabled");
-        }
+    if (!create_i8042 && !no_vmport) {
+        error_setg(errp,
+                   "vmport requires the i8042 controller to be enabled");
         return;
     }
 
-    i8042 = isa_create_simple(isa_bus, TYPE_I8042);
+    i8042 = create_i8042 ? isa_create_simple(isa_bus, TYPE_I8042) : NULL;
     if (!no_vmport) {
         isa_create_simple(isa_bus, TYPE_VMPORT);
         vmmouse = isa_try_new("vmmouse");
@@ -1296,15 +1294,19 @@ static void pc_superio_init(PCMachineState *pcms, ISABus *isa_bus,
     }
     port92 = isa_create_simple(isa_bus, TYPE_PORT92);
 
-    if (PC_MACHINE_GET_CLASS(pcms)->combined_a20) {
+    if (i8042 && PC_MACHINE_GET_CLASS(pcms)->combined_a20) {
         pcms->a20_i8042 = i8042;
         pcms->a20_port92 = port92;
         a20_line = qemu_allocate_irqs(handle_combined_a20, pcms, 2);
     } else {
         a20_line = qemu_allocate_irqs(handle_a20_line_change, first_cpu, 2);
     }
-    qdev_connect_gpio_out_named(DEVICE(i8042),
-                                I8042_A20_LINE, 0, a20_line[0]);
+    if (i8042) {
+        qdev_connect_gpio_out_named(DEVICE(i8042),
+                                    I8042_A20_LINE, 0, a20_line[0]);
+    } else {
+        qemu_free_irq(a20_line[0]);
+    }
     qdev_connect_gpio_out_named(DEVICE(port92),
                                 PORT92_A20_LINE, 0, a20_line[1]);
     g_free(a20_line);
@@ -2017,7 +2019,8 @@ static void pc_machine_initfn(Object *obj)
     /* acpi build is enabled by default if machine supports it */
     pcms->acpi_build_enabled = pcmc->has_acpi_build;
     pcms->smbus_enabled = true;
-    pcms->sata_enabled = true;
+    pcms->sata_enabled = pcmc->default_sata_enabled;
+    pcms->ide_enabled = true;
     pcms->i8042_enabled = true;
     pcms->fdc_mode = ON_OFF_AUTO_AUTO;
     pcms->hpet_mode = ON_OFF_AUTO_AUTO;
@@ -2055,6 +2058,7 @@ static void pc_machine_finalize(Object *obj)
     g_free(pcms->rom_chip);
     g_free(pcms->ide_hd_model);
     g_free(pcms->ide_cd_model);
+    g_free(pcms->scsi_model);
     if (pcms->pcspk && !qdev_is_realized(DEVICE(pcms->pcspk))) {
         object_unref(OBJECT(pcms->pcspk));
     }

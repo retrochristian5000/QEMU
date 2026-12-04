@@ -2673,6 +2673,64 @@ static void test_i440fx_machine_names(void)
     }
 }
 
+static void test_pc_storage_switches(gconstpointer opaque)
+{
+    const char *model = opaque;
+    g_autofree char *cmd = g_strdup_printf(
+        "-M pc,ide=off,scsi=on,scsi-model=%s -nodefaults "
+        "-drive if=scsi,bus=0,unit=0,file=null-co://,format=raw", model);
+    QTestState *qts = qtest_init(cmd);
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+    g_autofree char *controller = g_strdup_printf("dev: %s,", model);
+
+    g_assert_null(strstr(tree, "dev: piix3-ide,"));
+    g_assert_nonnull(strstr(tree, controller));
+    g_assert_nonnull(strstr(tree, "bus: pc-scsi.0"));
+    g_assert_nonnull(strstr(tree, "dev: scsi-hd,"));
+    qtest_quit(qts);
+}
+
+static void test_pc_storage_defaults(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults");
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+    g_assert_nonnull(strstr(tree, "dev: piix3-ide,"));
+    g_assert_null(strstr(tree, "dev: lsi53c810,"));
+    g_assert_null(strstr(tree, "dev: lsi53c895a,"));
+    g_assert_null(strstr(tree, "dev: ich9-ahci,"));
+    qtest_quit(qts);
+}
+
+static void test_pc_sata_switch(void)
+{
+    QTestState *qts = qtest_init(
+        "-M pc,ide=off,sata=on -nodefaults "
+        "-drive if=none,id=disk,file=null-co://,format=raw "
+        "-device ide-ssd,drive=disk,bus=pc-sata.0");
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+    g_assert_null(strstr(tree, "dev: piix3-ide,"));
+    g_assert_nonnull(strstr(tree, "dev: ich9-ahci,"));
+    g_assert_nonnull(strstr(tree, "bus: pc-sata.0"));
+    g_assert_nonnull(strstr(tree, "dev: ide-ssd,"));
+    qtest_quit(qts);
+}
+
+static void test_pc_no_i8042_a20(void)
+{
+    QTestState *qts = qtest_init("-M pc,i8042=off -nodefaults");
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+    g_assert_null(strstr(tree, "dev: i8042,"));
+    g_assert_nonnull(strstr(tree, "dev: port92,"));
+    qtest_outb(qts, 0x92, 0);
+    assert_cpu_a20(qts, false);
+    qtest_outb(qts, 0x92, 2);
+    assert_cpu_a20(qts, true);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     TestData data;
@@ -2808,6 +2866,19 @@ int main(int argc, char **argv)
         qtest_add_data_func(path, &profiles[i], test_pc_controller_profile);
     }
 
+    qtest_add_func("i440fx/storage/defaults", test_pc_storage_defaults);
+    if (qtest_has_device("lsi53c810")) {
+        qtest_add_data_func("i440fx/storage/scsi-810", "lsi53c810",
+                            test_pc_storage_switches);
+    }
+    if (qtest_has_device("lsi53c895a")) {
+        qtest_add_data_func("i440fx/storage/scsi-895a", "lsi53c895a",
+                            test_pc_storage_switches);
+    }
+    if (qtest_has_device("ich9-ahci") && qtest_has_device("ide-ssd")) {
+        qtest_add_func("i440fx/storage/sata", test_pc_sata_switch);
+    }
+    qtest_add_func("i440fx/a20/no-i8042", test_pc_no_i8042_a20);
     qtest_add_func("i440fx/machine-names", test_i440fx_machine_names);
     qtest_add_data_func("i440fx/defaults", &data, test_i440fx_defaults);
     qtest_add_data_func("i440fx/pam", &data, test_i440fx_pam);

@@ -462,9 +462,11 @@ static void pci_piix_realize(PCIDevice *dev, const char *uhci_type,
     isa_connect_gpio_out(ISA_DEVICE(&d->rtc), 0, irq);
 
     /* IDE */
-    qdev_prop_set_int32(DEVICE(&d->ide), "addr", dev->devfn + 1);
-    if (!qdev_realize(DEVICE(&d->ide), BUS(pci_bus), errp)) {
-        return;
+    if (d->has_ide) {
+        qdev_prop_set_int32(DEVICE(&d->ide), "addr", dev->devfn + 1);
+        if (!qdev_realize(DEVICE(&d->ide), BUS(pci_bus), errp)) {
+            return;
+        }
     }
 
     /* USB */
@@ -666,6 +668,7 @@ static const Property pci_piix_props[] = {
     DEFINE_PROP_BOOL("has-pit", PIIXState, has_pit, true),
     DEFINE_PROP_BOOL("chipset-dma", PIIXState, chipset_dma, false),
     DEFINE_PROP_BOOL("has-usb", PIIXState, has_usb, true),
+    DEFINE_PROP_BOOL("has-ide", PIIXState, has_ide, true),
     DEFINE_PROP_BOOL("smm-enabled", PIIXState, smm_enabled, false),
     DEFINE_PROP_BOOL("strict-bios-decode", PIIXState, strict_bios_decode, false),
     DEFINE_PROP_BOOL("strict-reset-control", PIIXState, strict_reset_control, false),
