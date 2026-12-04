@@ -82,6 +82,12 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
     bool automatic = isa->index == UINT32_MAX &&
                      isa->iobase == UINT32_MAX;
 
+    if (isadev->slot_width &&
+        !isa_slot_supports_width(isadev->slot_width, ISA_SLOT_WIDTH_8)) {
+        error_setg(errp, "isa-serial: ISA slot width must be 8 or 16");
+        return;
+    }
+
     qbus_walk_children(BUS(bus), serial_isa_collect_indices,
                        NULL, NULL, NULL, &used);
     if (isa->index == UINT32_MAX) {
@@ -124,6 +130,13 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
     }
     if (isa->isairq == -1) {
         isa->isairq = isa_serial_irq[isa->index];
+    }
+    /* Only explicit PC/AT expansion-card attachments restrict the pins. */
+    if (isadev->slot_width &&
+        !isa_at_slot_has_irq(isadev->slot_width, isa->isairq)) {
+        error_setg(errp, "isa-serial: IRQ %u unavailable on %u-bit AT ISA slot",
+                   isa->isairq, isadev->slot_width);
+        return;
     }
     if (!isa_bus_get_irq(bus, isa->isairq)) {
         error_setg(errp, "isa-serial: COM%u IRQ %u is not connected on this bus",
@@ -216,6 +229,7 @@ static const Property serial_isa_properties[] = {
     DEFINE_PROP_UINT32("index",  ISASerialState, index,   -1),
     DEFINE_PROP_UINT32("iobase",  ISASerialState, iobase,  -1),
     DEFINE_PROP_UINT32("irq",    ISASerialState, isairq,  -1),
+    DEFINE_PROP_UINT8("isa-slot-width", ISASerialState, parent_obj.slot_width, 0),
     DEFINE_PROP_BOOL("acpi-legacy-irq", ISASerialState, acpi_legacy_irq, false),
     DEFINE_PROP_BOOL("acpi-legacy-cid", ISASerialState, acpi_legacy_cid, true),
 };

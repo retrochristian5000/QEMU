@@ -1321,6 +1321,20 @@ static void test_ct1740_dma_conflict(gconstpointer data)
     g_test_trap_assert_stderr("*sb16: CT1740 ISA DMA channels*unavailable*");
 }
 
+static void test_generic_invalid_slot(void)
+{
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
+                                  "-device sb16-generic,audiodev=snd,"
+                                  "isa-slot-width=8");
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*sb16: generic requires a 16-bit ISA slot*");
+}
+
 static void test_generic_invalid_irq(void)
 {
     if (g_test_subprocess()) {
@@ -1500,6 +1514,7 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-generic")) {
         qtest_add_func("/sb16-generic/invalid-irq", test_generic_invalid_irq);
+        qtest_add_func("/sb16-generic/invalid-slot", test_generic_invalid_slot);
         qtest_add_data_func("/sb16-generic/machine-reset", "sb16-generic",
                             test_sb16_machine_reset);
         qtest_add_data_func("/sb16-generic/no-emu8000", "sb16-generic",

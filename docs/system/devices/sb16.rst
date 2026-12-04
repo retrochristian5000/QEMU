@@ -29,8 +29,9 @@ ISA attachment
 ~~~~~~~~~~~~~~
 
 Creative's Sound Blaster 16 User's Guide, installation step 4 (p. 1-2),
-specifies a 16-bit expansion slot. The named CT17xx profiles represent
-the full AT-style ISA attachment; ``isa-slot-width=16`` is the default.
+specifies a 16-bit expansion slot. The named CT17xx and generic SB16
+profiles represent the full AT-style ISA attachment;
+``isa-slot-width=16`` is the default for both.
 An explicit 8-bit slot declaration is rejected rather than advertising
 high DMA resources on a reduced connector. The property declares the
 supported attachment, not a physical slot index or electrical simulator.
@@ -42,7 +43,24 @@ for the correct channel group and an unclaimed callback, and check the
 ISA IRQ route. In particular, two SB16s with different I/O bases cannot
 reuse the same DMA channel. Other legacy ISA devices still use unchecked
 registration, so a later unrelated device can still overwrite a channel;
-this is not a bus-wide resource allocator. The generic profile is unchanged.
+this is not a bus-wide resource allocator. The generic profile retains
+its existing DMA channel and migration behavior.
+
+The shared ISA slot capability helpers distinguish the AT extension
+from the original connector: the AT routes the original IRQ2 pin to
+IRQ9, and DMA0 plus word DMA channels 5-7 require the extension.
+The selected connector is independent of the motherboard IRQ count.
+Both NE2000 profiles require a 16-bit slot in their currently modeled
+configuration. Serial cards may opt into ``isa-slot-width=8`` or
+``isa-slot-width=16`` to validate their AT IRQ pin; the default zero
+leaves the attachment unspecified for existing integrated UARTs.
+No physical slot inventory, timing, XT IRQ routing or electrical
+transfer-width negotiation is implemented by these declarations.
+
+Reference: Novell NE2000-NW driver messages 223-224:
+https://www.novell.com/documentation/nw65/os_sys_msg_nw/data/hc9ww6u6.html
+ISA connector pin assignments:
+https://allpinouts.org/pinouts/connectors/buses/isa/
 
 Reference: Creative Sound Blaster 16 User's Guide, pp. 1-2 to 1-3:
 https://datassette.s3.us-west-004.backblazeb2.com/manuais/sound_blaster_16_users_guide.pdf

@@ -69,7 +69,6 @@ struct SB16State {
     uint32_t hdma;
     uint32_t port;
     uint32_t ver;
-    uint8_t isa_slot_width;
     bool gameport_enabled;
     bool legacy_board; /* Immutable board policy, set during realization. */
     bool software_resources; /* CT2230, not ISA PnP. */
@@ -2613,14 +2612,13 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         error_setg(errp, "sb16: CT2230 requires the compatibility DSP");
         return;
     }
+    /* Both models expose a full AT attachment, not an 8-bit adaptation. */
+    if (!isa_slot_supports_width(isadev->slot_width, ISA_SLOT_WIDTH_16)) {
+        error_setg(errp, "sb16: %s requires a 16-bit ISA slot",
+                   s->legacy_board ? sb16_legacy_model(OBJECT(dev)) : "generic");
+        return;
+    }
     if (s->legacy_board) {
-        /* This profile models the full AT-slot connection, not a reduced
-         * 8-bit-slot adaptation. Slot width is not PCM sample width. */
-        if (s->isa_slot_width != 16) {
-            error_setg(errp, "sb16: %s requires a 16-bit ISA slot",
-                       sb16_legacy_model(OBJECT(dev)));
-            return;
-        }
         if (!sb16_legacy_validate(OBJECT(dev), s->port, s->irq, s->dma,
                                   s->hdma, s->ver, s->mpu_iobase, errp)) {
             return;
@@ -2647,7 +2645,8 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         return;
     }
 
-    if (s->dma > 3 || s->hdma > 7 || s->hdma == 4) {
+    if (s->dma > 3 || !isa_at_slot_has_dma(isadev->slot_width, s->dma) ||
+        !isa_at_slot_has_dma(isadev->slot_width, s->hdma)) {
         error_setg(errp, "sb16: invalid DMA channels (dma=%u, dma16=%u)",
                    (unsigned int)s->dma, (unsigned int)s->hdma);
         return;
@@ -2775,11 +2774,12 @@ static const Property sb16_properties[] = {
     DEFINE_PROP_UINT32 ("irq",     SB16State, irq,  5),
     DEFINE_PROP_UINT32 ("dma",     SB16State, dma,  1),
     DEFINE_PROP_UINT32 ("dma16",   SB16State, hdma, 5),
+    DEFINE_PROP_UINT8("isa-slot-width", SB16State, parent_obj.slot_width,
+                      ISA_SLOT_WIDTH_16),
     DEFINE_PROP_BOOL("gameport", SB16State, gameport_enabled, true),
 };
 
 static const Property sb16_legacy_midi_properties[] = {
-    DEFINE_PROP_UINT8("isa-slot-width", SB16State, isa_slot_width, 16),
     DEFINE_PROP_UINT32("mpu-iobase", SB16State, mpu_iobase, 0x330),
     DEFINE_PROP_STRING("midi-chardev", SB16State, midi_chardev),
     DEFINE_PROP_STRING("waveblaster-chardev", SB16State, waveblaster_chardev),

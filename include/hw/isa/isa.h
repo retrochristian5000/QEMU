@@ -6,6 +6,7 @@
 #include "system/memory.h"
 #include "system/ioport.h"
 #include "hw/core/qdev.h"
+#include "hw/isa/isa-slot.h"
 #include "qom/object.h"
 
 #define ISA_XT_NUM_IRQS 8
@@ -73,6 +74,7 @@ struct ISADevice {
     /*< public >*/
 
     int ioport_id;
+    uint8_t slot_width; /* Opt-in connector declaration, 0 unspecified. */
 };
 
 ISABus *isa_bus_new(DeviceState *dev, MemoryRegion *address_space,

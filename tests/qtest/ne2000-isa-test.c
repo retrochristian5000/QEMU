@@ -90,6 +90,28 @@ typedef struct ResourceConflict {
 
 static const ResourceConflict conflicts[] = {
     {
+        "-device ne2k_isa,isa-slot-width=8",
+        "*ne2k_isa requires a 16-bit ISA slot*",
+    }, {
+        "-device novell-ne2000,isa-slot-width=8",
+        "*novell-ne2000 requires a 16-bit ISA slot*",
+    }, {
+        "-device ne2k_isa,isa-slot-width=32",
+        "*ne2k_isa requires a 16-bit ISA slot*",
+    }, {
+        "-chardev null,id=uart "
+        "-device isa-serial,chardev=uart,isa-slot-width=8,irq=10",
+        "*isa-serial: IRQ 10 unavailable on 8-bit AT ISA slot*",
+    }, {
+        "-chardev null,id=uart "
+        "-device isa-serial,chardev=uart,isa-slot-width=8,irq=2",
+        "*isa-serial: IRQ 2 unavailable on 8-bit AT ISA slot*",
+    }, {
+        "-chardev null,id=uart "
+        "-device isa-serial,chardev=uart,isa-slot-width=32",
+        "*isa-serial: ISA slot width must be 8 or 16*",
+    },
+    {
         "-device novell-ne2000,iobase=0x280,irq=3",
         "*novell-ne2000: I/O base must be*",
     }, {
@@ -175,6 +197,27 @@ static void test_serial_automatic_io(void)
     qtest_outb(s, 0x2ff, 0xa5);
     g_assert_cmphex(qtest_inb(s, 0x2ff), ==, 0xa5);
     g_assert_cmphex(qtest_inb(s, 0x3e0), ==, CR_STOP_NODMA);
+    qtest_quit(s);
+}
+
+static void test_mixed_slot_widths(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-chardev null,id=uart8 "
+                              "-chardev null,id=uart16 "
+                              "-device isa-serial,chardev=uart8,index=0,"
+                              "isa-slot-width=8,irq=4 "
+                              "-device isa-serial,chardev=uart16,index=1,"
+                              "isa-slot-width=16,irq=11 "
+                              "-device ne2k_isa,isa-slot-width=16,irq=10");
+
+    qtest_outb(s, 0x3ff, 0x5a);
+    qtest_outb(s, 0x2ff, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0x3ff), ==, 0x5a);
+    g_assert_cmphex(qtest_inb(s, 0x2ff), ==, 0xa5);
+    g_assert_cmphex(qtest_inb(s, NE2K_CR), ==, CR_STOP_NODMA);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, NE2K_CR), ==, CR_STOP_NODMA);
     qtest_quit(s);
 }
 
@@ -282,6 +325,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ne2000/isa/bus-reset", test_bus_reset);
     qtest_add_func("/ne2000/isa/unassigned-io-root",
                    test_unassigned_io_root);
+    qtest_add_func("/ne2000/isa/mixed-slot-widths", test_mixed_slot_widths);
     qtest_add_func("/ne2000/isa/separate-io-windows",
                    test_separate_io_windows);
     qtest_add_func("/ne2000/isa/serial-automatic-io",

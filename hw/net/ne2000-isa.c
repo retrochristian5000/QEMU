@@ -82,6 +82,12 @@ static void isa_ne2000_realizefn(DeviceState *dev, Error **errp)
     NE2000State *s = &isa->ne2000;
     ISABus *bus = isa_bus_from_device(isadev);
 
+    if (!isa_slot_supports_width(isadev->slot_width, ISA_SLOT_WIDTH_16)) {
+        error_setg(errp, "%s requires a 16-bit ISA slot",
+                   object_get_typename(OBJECT(dev)));
+        return;
+    }
+
     DeviceState *bridge = BUS(bus)->parent;
     bool piix = bridge && object_dynamic_cast(OBJECT(bridge), "pci-piix");
 
@@ -170,6 +176,8 @@ static void isa_ne2000_realizefn(DeviceState *dev, Error **errp)
 static const Property ne2000_isa_properties[] = {
     DEFINE_PROP_UINT32("iobase", ISANE2000State, iobase, 0x300),
     DEFINE_PROP_UINT32("irq",   ISANE2000State, isairq, UINT32_MAX),
+    DEFINE_PROP_UINT8("isa-slot-width", ISANE2000State, parent_obj.slot_width,
+                      ISA_SLOT_WIDTH_16),
     DEFINE_NIC_PROPERTIES(ISANE2000State, ne2000.c),
 };
 
