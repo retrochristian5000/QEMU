@@ -1588,6 +1588,75 @@ static void test_piix_channel_irq_reset(void)
     ide_test_quit(qts);
 }
 
+/*
+ * Device interrupt masking must preserve an unacknowledged completion.
+ * Test the primary and secondary legacy PIIX lines independently.
+ */
+static void test_piix_irq_mask(void)
+{
+    static const unsigned base[] = { 0x1f0, 0x170 };
+    static const unsigned control[] = { 0x3f6, 0x376 };
+    const unsigned nien = 0x02;
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    fclose(fh);
+    qts = ide_test_start(
+        "-drive if=none,file=%s,format=raw,id=hd0 "
+        "-device ide-hd,drive=hd0,bus=ide.0 "
+        "-device ide-cd,bus=ide.1", tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    for (unsigned i = 0; i < ARRAY_SIZE(base); i++) {
+        int irq = IDE_PRIMARY_IRQ + i;
+        unsigned cmd = i ? CMD_PACKET_IDENTIFY : CMD_IDENTIFY;
+
+        qtest_outb(qts, control[i], nien);
+        qtest_outb(qts, base[i] + reg_device, 0);
+        qtest_outb(qts, base[i] + reg_command, cmd);
+        assert_bit_set(qtest_inb(qts, control[i]), DRQ);
+        g_assert_false(qtest_get_irq(qts, irq));
+
+        /* Re-enable before acknowledging: alternate status did not clear. */
+        qtest_outb(qts, control[i], 0);
+        g_assert_true(qtest_get_irq(qts, irq));
+
+        /* Mask an already asserted interrupt, then restore it. */
+        qtest_outb(qts, control[i], nien);
+        g_assert_false(qtest_get_irq(qts, irq));
+        qtest_outb(qts, control[i], 0);
+        g_assert_true(qtest_get_irq(qts, irq));
+
+        /* A normal status read acknowledges even when INTRQ is masked. */
+        qtest_outb(qts, control[i], nien);
+        assert_bit_set(qtest_inb(qts, base[i] + reg_status), DRQ);
+        qtest_outb(qts, control[i], 0);
+        g_assert_false(qtest_get_irq(qts, irq));
+        for (unsigned j = 0; j < 256; j++) {
+            qtest_inw(qts, base[i]);
+        }
+
+        /* SRST discards pending completion instead of replaying it. */
+        qtest_outb(qts, control[i], nien);
+        qtest_outb(qts, base[i] + reg_command, cmd);
+        assert_bit_set(qtest_inb(qts, control[i]), DRQ);
+        qtest_outb(qts, control[i], nien | IDE_CTRL_RESET);
+        qtest_clock_step(qts, 5000);
+        qtest_outb(qts, control[i], 0);
+        qtest_clock_step(qts, 2000000);
+        g_assert_false(qtest_get_irq(qts, irq));
+        g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ + (1 - i)));
+    }
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void cdrom_pio_impl(int nblocks, uint16_t byte_count_limit)
 {
     QTestState *qts;
@@ -2716,6 +2785,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/piix/bmdma-access-width",
                    test_piix_bmdma_access_width);
     qtest_add_func("/ide/piix/channel-irq-reset", test_piix_channel_irq_reset);
+    qtest_add_func("/ide/piix/irq-mask", test_piix_irq_mask);
     if (qtest_has_machine("pc") && qtest_has_device("piix4-ide") &&
         qtest_has_device("piix4-isa")) {
         qtest_add_func("/ide/piix4/timing-registers",

@@ -1725,7 +1725,7 @@ static void ide_bus_perform_srst(void *opaque)
         s = &bus->ifs[i];
         ide_perform_srst(s);
     }
-    qemu_irq_lower(bus->irq);
+    ide_bus_clear_irq(bus);
 
     bus->cmd &= ~IDE_CTRL_RESET;
 }
@@ -1735,13 +1735,14 @@ void ide_ctrl_write(void *opaque, uint32_t addr, uint32_t val)
     IDEBus *bus = opaque;
     IDEState *s;
     int i;
+    uint8_t old_cmd = bus->cmd;
 
     trace_ide_ctrl_write(addr, val, bus);
 
     /* Device0 and Device1 each have their own control register,
      * but QEMU models it as just one register in the controller. */
     if (!(bus->cmd & IDE_CTRL_RESET) && (val & IDE_CTRL_RESET)) {
-        qemu_irq_lower(bus->irq);
+        ide_bus_clear_irq(bus);
         for (i = 0; i < 2; i++) {
             s = &bus->ifs[i];
             s->status |= BUSY_STAT;
@@ -1751,6 +1752,18 @@ void ide_ctrl_write(void *opaque, uint32_t addr, uint32_t val)
     }
 
     bus->cmd = val;
+    /*
+     * ATA-2 (X3T10/0948D rev 4c), 5.2.10: nIEN masks INTRQ,
+     * not the pending condition. Do not generate an interrupt on
+     * unrelated control writes or while software reset is active.
+     */
+    if (bus->latch_irq && ((old_cmd ^ val) & IDE_CTRL_DISABLE_IRQ)) {
+        if (val & (IDE_CTRL_DISABLE_IRQ | IDE_CTRL_RESET)) {
+            qemu_irq_lower(bus->irq);
+        } else if (bus->irq_pending) {
+            qemu_irq_raise(bus->irq);
+        }
+    }
 }
 
 static void ide_dummy_transfer_stop(IDEState *s)
@@ -1778,7 +1791,7 @@ void ide_bus_reset(IDEBus *bus)
     ide_reset(&bus->ifs[1]);
     /* Reset also clears the high-order-byte selector and interrupt output. */
     bus->cmd &= ~IDE_CTRL_HOB;
-    qemu_irq_lower(bus->irq);
+    ide_bus_clear_irq(bus);
 
     /* reset dma provider too */
     if (bus->dma->ops->reset) {
@@ -2009,9 +2022,21 @@ void ide_bus_init_output_irq(IDEBus *bus, qemu_irq irq_out)
 
 void ide_bus_set_irq(IDEBus *bus)
 {
-    if (!(bus->cmd & (IDE_CTRL_DISABLE_IRQ | IDE_CTRL_RESET))) {
+    if (bus->cmd & IDE_CTRL_RESET) {
+        return;
+    }
+    if (bus->latch_irq) {
+        bus->irq_pending = true;
+    }
+    if (!(bus->cmd & IDE_CTRL_DISABLE_IRQ)) {
         qemu_irq_raise(bus->irq);
     }
+}
+
+void ide_bus_clear_irq(IDEBus *bus)
+{
+    bus->irq_pending = false;
+    qemu_irq_lower(bus->irq);
 }
 
 void ide_exit(IDEState *s)
@@ -2178,10 +2203,38 @@ static const VMStateDescription vmstate_ide_error_status = {
     }
 };
 
+static bool ide_irq_pending_needed(void *opaque)
+{
+    IDEBus *bus = opaque;
+
+    return bus->latch_irq && bus->irq_pending;
+}
+
+static const VMStateDescription vmstate_ide_irq_pending = {
+    .name = "ide_bus/irq_pending",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = ide_irq_pending_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(irq_pending, IDEBus),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static int ide_bus_pre_load(void *opaque)
+{
+    IDEBus *bus = opaque;
+
+    /* Older streams have no pending latch; PIC state is migrated separately. */
+    bus->irq_pending = false;
+    return 0;
+}
+
 const VMStateDescription vmstate_ide_bus = {
     .name = "ide_bus",
     .version_id = 1,
     .minimum_version_id = 1,
+    .pre_load = ide_bus_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(cmd, IDEBus),
         VMSTATE_UINT8(unit, IDEBus),
@@ -2189,6 +2242,7 @@ const VMStateDescription vmstate_ide_bus = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_ide_error_status,
+        &vmstate_ide_irq_pending,
         NULL
     }
 };

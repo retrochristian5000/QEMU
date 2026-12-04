@@ -164,6 +164,7 @@ static bool pci_piix_init_bus(PCIIDEState *d, unsigned i, Error **errp)
         return false;
     }
     ide_bus_init_output_irq(&d->bus[i], isa_get_irq(NULL, port_info[i].isairq));
+    d->bus[i].latch_irq = true;
 
     bmdma_init(&d->bus[i], &d->bmdma[i], d);
     ide_bus_register_restart_cb(&d->bus[i]);
