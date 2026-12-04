@@ -1240,6 +1240,8 @@ txagain:
 #ifdef PCNET_DEBUG
         printf("pcnet_transmit size=%d\n", s->xmit_pos);
 #endif
+        /* AMD 19436 Rev E, CSR4: TXSTRT is bit 3; bit 2 masks it. */
+        s->csr[4] |= 0x0008;
         if (CSR_LOOP(s)) {
             if (BCR_SWSTYLE(s) == 1)
                 add_crc = !GET_FIELD(tmd.status, TMDS, NOFCS);
@@ -1254,7 +1256,6 @@ txagain:
         }
 
         s->csr[0] &= ~0x0008;   /* clear TDMD */
-        s->csr[4] |= 0x0004;    /* set TXSTRT */
         s->xmit_pos = -1;
 
 txdone:
@@ -1316,8 +1317,6 @@ static void pcnet_poll_timer(void *opaque)
         pcnet_transmit(s);
     }
 
-    pcnet_update_irq(s);
-
     if (!CSR_STOP(s) && !CSR_SPND(s) && !CSR_DPOLL(s)) {
         if (s->am79c970a) {
             /*
@@ -1340,6 +1339,8 @@ static void pcnet_poll_timer(void *opaque)
                           pcnet_get_next_poll_time(s,
                               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)));
             }
+            /* Publish TINT and other poll-generated events immediately. */
+            pcnet_update_irq(s);
             return;
         }
         uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) * 33;
@@ -1359,6 +1360,9 @@ static void pcnet_poll_timer(void *opaque)
     } else if (s->am79c970a) {
         s->timer = 0;
     }
+
+    /* Polling can complete DMA and change CSR0/CSR4. */
+    pcnet_update_irq(s);
 }
 
 

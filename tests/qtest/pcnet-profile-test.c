@@ -79,6 +79,69 @@ static void test_am79c970a(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * A periodic descriptor poll must signal completion without another
+ * CSR access, and TXSTRT must not change the driver's interrupt mask.
+ */
+static void test_am79c970a_tx_poll(gconstpointer opaque)
+{
+    bool start_irq = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device am79c970a-pci,addr=4,romfile=");
+    const uint32_t init = 0x100000;
+    const uint32_t ring = 0x101000;
+    const uint32_t packet = 0x102000;
+    uint8_t initblk[24] = { 0 };
+    uint8_t frame[60] = { 0 };
+    uint8_t irq = 11;
+    uint16_t csr4 = start_irq ? 0x0111 : 0x0115;
+
+    /* Route all four PIIX PIRQs to IRQ11. */
+    qtest_outl(qts, 0xcf8, 0x80000860);
+    qtest_outl(qts, 0xcfc, 0x0b0b0b0b);
+    qtest_irq_intercept_in(qts, "ioapic");
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5); /* I/O and PCI bus master */
+
+    /* Style 0 initialization block: receive disabled, one TX descriptor. */
+    initblk[0] = 1;
+    qtest_memwrite(qts, init, initblk, sizeof(initblk));
+    qtest_writel(qts, init + 20, ring);
+    memset(frame, 0xff, 6);
+    frame[6] = 2;
+    frame[12] = 0x08;
+    qtest_memwrite(qts, packet, frame, sizeof(frame));
+    qtest_writel(qts, ring, packet); /* initially host owned */
+    qtest_writew(qts, ring + 4, (uint16_t)-sizeof(frame));
+    qtest_writew(qts, ring + 6, 0);
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 46, 0);
+    csr_write(qts, 47, 0);
+    /* Mask IDON and optionally TINT, so TXSTRT is tested independently. */
+    csr_write(qts, 3, start_irq ? 0x0300 : 0x0100);
+    csr_write(qts, 4, csr4);
+    csr_write(qts, 0, 0x0043); /* INIT, STRT, IENA */
+    csr_write(qts, 0, 0x0140); /* acknowledge IDON, preserve IENA */
+    g_assert_false(qtest_get_irq(qts, irq));
+
+    /* OWN, STP and ENP; do not issue transmit demand. */
+    qtest_writel(qts, ring, packet | 0x83000000);
+    qtest_clock_step(qts, 65536 * 30);
+    /* Inspect DMA writeback and interrupt before touching NIC registers. */
+    g_assert_cmphex(qtest_readl(qts, ring) & 0xc0000000, ==, 0);
+    g_assert_true(qtest_get_irq(qts, irq));
+    g_assert_cmphex(csr_read(qts, 0) & 0x0280, ==, 0x0280);
+    g_assert_cmphex(csr_read(qts, 4) & 0x000c, ==, (csr4 & 4) | 8);
+
+    csr_write(qts, 0, 0x0240); /* acknowledge TINT */
+    g_assert_cmpint(qtest_get_irq(qts, irq), ==, start_irq);
+    csr_write(qts, 4, csr4 | 8); /* W1C TXSTRT */
+    g_assert_false(qtest_get_irq(qts, irq));
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -86,5 +149,9 @@ int main(int argc, char **argv)
                         test_am79c970a);
     qtest_add_data_func("/pcnet/profile/am79c970a", GINT_TO_POINTER(1),
                         test_am79c970a);
+    qtest_add_data_func("/pcnet/profile/tx-poll-tint", GINT_TO_POINTER(0),
+                        test_am79c970a_tx_poll);
+    qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),
+                        test_am79c970a_tx_poll);
     return g_test_run();
 }
