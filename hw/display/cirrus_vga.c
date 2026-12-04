@@ -963,11 +963,18 @@ static int cirrus_bitblt_cputovideo(CirrusVGAState * s)
 
     s->cirrus_blt_mode &= ~CIRRUS_BLTMODE_MEMSYSSRC;
     s->cirrus_blt_host_skip = 0;
+    /*
+     * GR2F[6:5] applies to system-to-screen byte alignment (TRM 5.8).
+     * In indexed color the transparent ROP consumes individual bytes,
+     * so use the same aligned prefix as an ordinary copy. Keep the
+     * existing 16-bit transparent path until word alignment is modeled.
+     */
     if (s->device_id == CIRRUS_ID_CLGD5446 &&
         !(s->cirrus_blt_mode & (CIRRUS_BLTMODE_BACKWARDS |
-                               CIRRUS_BLTMODE_TRANSPARENTCOMP |
                                CIRRUS_BLTMODE_PATTERNCOPY |
-                               CIRRUS_BLTMODE_COLOREXPAND))) {
+                               CIRRUS_BLTMODE_COLOREXPAND)) &&
+        (!(s->cirrus_blt_mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) ||
+         s->cirrus_blt_pixelwidth == 1)) {
         s->cirrus_blt_host_skip = (s->vga.gr[0x2f] >> 5) & 3;
     }
     s->cirrus_srcptr = &s->cirrus_bltbuf[0];

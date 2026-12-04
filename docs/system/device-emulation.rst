@@ -236,6 +236,28 @@ These tests isolate palette semantics from BitBLT, Windows GDI palette
 realization and actual application behavior. They do not establish
 that any particular application color corruption has been resolved.
 
+A further guest observation was that launching AOL 4.0 changed brown
+areas of the Warner Bros. Active Channel image to green. Foreground
+palette realization can legitimately change the display palette, so
+this observation alone does not identify a device defect.
+
+The GD5446 system-to-screen alignment field GR2F[6:5] is now honored
+for forward eight-bit transparent copies as well as ordinary copies.
+Previously the transparent path bypassed the aligned prefix. The
+regression exercises four prefix lengths, two padded rows and an
+eight-bit transparency key. The DAC mask is deliberately non-identity
+to distinguish indices 2Ah and AAh: transparency compares the full
+pixel value, not the masked DAC address. Sixteen-bit transparent
+alignment, color-expanded host alignment and other chips are not
+changed by this correction. See TRM sections 5.8 and 5.9.
+
+For guest diagnosis, compare the original image after AOL closes
+and after refreshing the Active Channel. Repeat in High Color and
+with Windows display hardware acceleration reduced. Compare palette
+writes and BitBLT traces before attributing a change to the device.
+Microsoft's system palette reference:
+https://learn.microsoft.com/en-us/windows/desktop/gdi/system-palette
+
 Reference: CL-GD5446 Technical Reference Manual, November 1996,
 sections 2.2.12 and 4.9--4.13:
 https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf

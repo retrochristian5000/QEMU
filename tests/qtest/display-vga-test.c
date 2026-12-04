@@ -1536,6 +1536,86 @@ static void test_gd5446_host_alignment(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_gd5446_indexed_transparent_alignment(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t dst = lfb + 0x100;
+    static const uint8_t data[2][8] = {
+        { 0xe3, 0x2a, 0xaa, 0x37, 0x2a, 0x80, 0x19, 0xde },
+        { 0xaa, 0x80, 0x2a, 0xe3, 0x19, 0x2a, 0x37, 0xad },
+    };
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x12, 0);
+    vga_gfx_write(qts, 0x0b, 0);
+
+    /* The key is an eight-bit index, not a six-bit RGB component. */
+    qtest_outb(qts, VGA_PEL_IW, 0x2a);
+    qtest_outb(qts, VGA_PEL_D, 0x20);
+    qtest_outb(qts, VGA_PEL_D, 0x10);
+    qtest_outb(qts, VGA_PEL_D, 0);
+    qtest_outb(qts, VGA_PEL_MSK, 0x7f);
+
+    for (unsigned skip = 0; skip < 4; skip++) {
+        for (unsigned i = 0; i < 16; i++) {
+            qtest_writeb(qts, dst + i, 0x5a);
+        }
+
+        vga_gfx_write(qts, 0x20, 6); /* Seven bytes, two DWORDs per row. */
+        vga_gfx_write(qts, 0x22, 1);
+        vga_gfx_write(qts, 0x24, 8);
+        vga_gfx_write(qts, 0x29, 1);
+        vga_gfx_write(qts, 0x2f, skip << 5);
+        vga_gfx_write(qts, 0x30, 0x0c); /* Host source, transparency, 8 bpp. */
+        vga_gfx_write(qts, 0x32, 0x0d); /* Source copy. */
+        vga_gfx_write(qts, 0x33, 0);
+        vga_gfx_write(qts, 0x34, 0x2a);
+        vga_gfx_write(qts, 0x31, 2);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 1);
+
+        for (unsigned row = 0; row < 2; row++) {
+            for (unsigned i = 0; i < 8; i += 4) {
+                uint32_t word = (uint32_t)data[row][i] |
+                    ((uint32_t)data[row][i + 1] << 8) |
+                    ((uint32_t)data[row][i + 2] << 16) |
+                    ((uint32_t)data[row][i + 3] << 24);
+                qtest_writel(qts, lfb + 0x200, word);
+            }
+            /* Prefix is latched for the entire transfer. */
+            vga_gfx_write(qts, 0x2f, 0);
+        }
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+
+        for (unsigned row = 0; row < 2; row++) {
+            for (unsigned i = 0; i < 8; i++) {
+                uint8_t pixel = data[row][i];
+                uint8_t expected = i < skip || i == 7 || pixel == 0x2a ?
+                                   0x5a : pixel;
+
+                g_assert_cmphex(qtest_readb(qts, dst + row * 8 + i), ==,
+                                expected);
+            }
+        }
+    }
+
+    /* DAC mask and palette must not affect or be changed by a blit. */
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0x7f);
+    qtest_outb(qts, VGA_PEL_IR, 0x2a);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0x20);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0x10);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, 0);
+    qtest_quit(qts);
+}
+
 static void test_gd5446_indexed_expand(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -2631,6 +2711,15 @@ int main(int argc, char **argv)
                                 "gd5446a-pci", test_gd5446_host_alignment);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-host-alignment",
                                 "gd5446b-pci", test_gd5446_host_alignment);
+            qtest_add_data_func("/display/pci/gd5446-indexed-transparency",
+                                "gd5446-pci",
+                                test_gd5446_indexed_transparent_alignment);
+            qtest_add_data_func("/display/pci/gd5446a-indexed-transparency",
+                                "gd5446a-pci",
+                                test_gd5446_indexed_transparent_alignment);
+            qtest_add_data_func("/display/pci/gd5446b-indexed-transparency",
+                                "gd5446b-pci",
+                                test_gd5446_indexed_transparent_alignment);
             qtest_add_data_func("/display/pci/cirrus-gd5446-indexed-expand",
                                 "gd5446-pci", test_gd5446_indexed_expand);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-indexed-expand",
