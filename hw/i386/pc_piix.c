@@ -673,7 +673,13 @@ static void pc_set_ide_hd_model(Object *obj, const char *value, Error **errp)
     if (strcmp(value, "auto") && strcmp(value, "ide-hd") &&
         strcmp(value, "seagate-st31640a") &&
         strcmp(value, "seagate-st32140a") &&
-        strcmp(value, "ibm-dtta-351010")) {
+        strcmp(value, "ibm-dtta-351010") &&
+        strcmp(value, "quantum-fireball-tm1700at") &&
+        strcmp(value, "quantum-fireball-tm3200at") &&
+        strcmp(value, "seagate-st33221a") &&
+        strcmp(value, "seagate-st34321a") &&
+        strcmp(value, "seagate-st36531a") &&
+        strcmp(value, "seagate-st38641a")) {
         error_setg(errp, "Unknown PC IDE hard disk model '%s'", value);
         return;
     }
@@ -741,7 +747,9 @@ static void pc_i440fx_desktop_options(MachineClass *m)
                                   pc_set_ide_hd_model);
     object_class_property_set_description(oc, "ide-hd-model",
         "Legacy IDE hard disk profile (auto, ide-hd, seagate-st31640a, "
-        "seagate-st32140a, ibm-dtta-351010)");
+        "seagate-st32140a, ibm-dtta-351010, quantum-fireball-tm1700at, "
+        "quantum-fireball-tm3200at, seagate-st33221a, seagate-st34321a, "
+        "seagate-st36531a, seagate-st38641a)");
     object_class_property_add_str(oc, "ide-cd-model", pc_get_ide_cd_model,
                                   pc_set_ide_cd_model);
     object_class_property_set_description(oc, "ide-cd-model",

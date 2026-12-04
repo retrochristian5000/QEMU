@@ -842,15 +842,30 @@ typedef struct AtaHdIdentity {
     uint16_t major;
     uint16_t udma;
     const char *options;
+    uint64_t sectors;
 } AtaHdIdentity;
 
 static const AtaHdIdentity ata_hd_identities[] = {
-    { "ide-hd", "QEMU HARDDISK", 0xf0, 0x3f, "" },
-    { "seagate-st31640a", "ST31640A", 0, 0, "" },
-    { "seagate-st32140a", "ST32140A", 0, 0, "" },
-    { "ibm-dtta-351010", "IBM-DTTA-351010", 0x1e, 7, "" },
+    { "ide-hd", "QEMU HARDDISK", 0xf0, 0x3f, "", TEST_IMAGE_SIZE / 512 },
+    { "seagate-st31640a", "ST31640A", 0, 0, "", 3175200 },
+    { "seagate-st32140a", "ST32140A", 0, 0, "", 4127760 },
+    { "ibm-dtta-351010", "IBM-DTTA-351010", 0x1e, 7, "", 19807200 },
     { "ibm-dtta-351010", "Override HDD", 0x1e, 7,
-      ",model=Override HDD,rotation_rate=0" },
+      ",model=Override HDD,rotation_rate=0", 19807200 },
+    { "quantum-fireball-tm1700at", "QUANTUM FIREBALL_TM1700A",
+      0, 0, "", 3335472 },
+    { "quantum-fireball-tm3200at", "QUANTUM FIREBALL_TM3200A",
+      0, 0, "", 6281856 },
+    { "seagate-st33221a", "ST33221A",
+      0x1e, 7, "", 6303024 },
+    { "seagate-st34321a", "ST34321A",
+      0x1e, 7, "", 8404830 },
+    { "seagate-st36531a", "ST36531A",
+      0x1e, 7, "", 12706470 },
+    { "seagate-st38641a", "ST38641A",
+      0x1e, 7, "", 16809660 },
+    /* Ambiguous Quantum TM2110AT / Seagate ST32110A capacity. */
+    { "ide-hd", "QEMU HARDDISK", 0xf0, 0x3f, "", 4124736 },
 };
 
 static void read_ata_identify(QPCIDevice *dev, QPCIBar bar, uint16_t *id)
@@ -869,20 +884,13 @@ static void test_pc_legacy_hd_model(gconstpointer opaque)
     const AtaHdIdentity *profile = opaque;
     g_autofree char *path = NULL;
     int fd = g_file_open_tmp("qemu-ide-model-XXXXXX", &path, NULL);
-    int64_t bytes = TEST_IMAGE_SIZE;
-    unsigned slot = profile - ata_hd_identities;
+    int64_t bytes = profile->sectors * 512;
+    unsigned slot = (profile - ata_hd_identities) % 4;
     uint16_t port = slot < 2 ? 0x1f0 : 0x170;
     uint16_t id[256];
     char expected[40];
 
     g_assert_cmpint(fd, >=, 0);
-    if (g_str_equal(profile->type, "seagate-st31640a")) {
-        bytes = INT64_C(3175200) * 512;
-    } else if (g_str_equal(profile->type, "seagate-st32140a")) {
-        bytes = INT64_C(4127760) * 512;
-    } else if (g_str_equal(profile->type, "ibm-dtta-351010")) {
-        bytes = INT64_C(19807200) * 512;
-    }
     g_assert_cmpint(ftruncate(fd, bytes), ==, 0);
     close(fd);
     g_autofree char *quoted = g_shell_quote(path);
@@ -982,7 +990,7 @@ static void test_ata_hd_identity(gconstpointer opaque)
         qpci_io_writeb(dev, ide_bar, reg_command, 0xef);
         assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), ERR);
         assert_bit_set(qpci_io_readb(dev, ide_bar, reg_error), ABRT);
-        /* UDMA mode 2 works only on the IBM profile. */
+        /* UDMA mode 2 works on ATA-4 profiles, not ATA-2. */
         qpci_io_writeb(dev, ide_bar, reg_feature, 3);
         qtest_outb(qts, 0x1f2, 0x42);
         qpci_io_writeb(dev, ide_bar, reg_command, 0xef);
@@ -2593,7 +2601,7 @@ int main(int argc, char **argv)
         qtest_add_data_func(name, profile, test_ata_hd_identity);
         if (!profile->options[0] && qtest_has_machine("pc")) {
             g_autofree char *legacy = g_strdup_printf(
-                "/ide/legacy-model/%s", profile->type);
+                "/ide/legacy-model/%s/%u", profile->type, i);
             qtest_add_data_func(legacy, profile, test_pc_legacy_hd_model);
         }
     }

@@ -103,7 +103,9 @@ static IDEBus *controller_bus(DeviceState *controller, int index)
 /*
  * Match documented native capacities, not rounded marketing sizes.
  * Seagate 36314-21 (January 1996), section 1.1.1; IBM S00K-0286-02
- * (1998), figure 1. A different image size is not proof of a drive model.
+ * (1998), figure 1; Quantum 81-111394-02, table 3-3; Seagate
+ * 20400075-001 Rev. B, section 1.1. Capacity is only a selection heuristic.
+ * The TM2110AT and ST32110A share 4124736 sectors: leave them generic.
  */
 const char *legacy_drive_resolve_hd_model(DriveInfo *drive, const char *model)
 {
@@ -118,6 +120,18 @@ const char *legacy_drive_resolve_hd_model(DriveInfo *drive, const char *model)
         return "seagate-st32140a";
     case INT64_C(19807200) * 512:
         return "ibm-dtta-351010";
+    case INT64_C(3335472) * 512:
+        return "quantum-fireball-tm1700at";
+    case INT64_C(6281856) * 512:
+        return "quantum-fireball-tm3200at";
+    case INT64_C(6303024) * 512:
+        return "seagate-st33221a";
+    case INT64_C(8404830) * 512:
+        return "seagate-st34321a";
+    case INT64_C(12706470) * 512:
+        return "seagate-st36531a";
+    case INT64_C(16809660) * 512:
+        return "seagate-st38641a";
     default:
         return "ide-hd";
     }
