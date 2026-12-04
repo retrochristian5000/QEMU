@@ -52,6 +52,7 @@
 
 #define TYPE_PCI_PCNET "pcnet"
 #define TYPE_AM79C970A_PCI "am79c970a-pci"
+#define TYPE_AM79C971_PCI "am79c971-pci"
 
 OBJECT_DECLARE_SIMPLE_TYPE(PCIPCNetState, PCI_PCNET)
 
@@ -207,6 +208,7 @@ static void pci_pcnet_realize(PCIDevice *pci_dev, Error **errp)
 #endif
 
     s->am79c970a = object_dynamic_cast(OBJECT(d), TYPE_AM79C970A_PCI) != NULL;
+    s->am79c971 = object_dynamic_cast(OBJECT(d), TYPE_AM79C971_PCI) != NULL;
     pci_conf = pci_dev->config;
     if (s->am79c970a) {
         /* AMD 19436 Rev E, PCI register summary: reserved fields. */
@@ -305,10 +307,31 @@ static const TypeInfo am79c970a_info = {
     .class_init = am79c970a_class_init,
 };
 
+static const Property am79c971_properties[] = {
+    DEFINE_PROP_BOOL("external-phy", PCIPCNetState, state.external_phy, true),
+};
+
+static void am79c971_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+    PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+
+    dc->desc = "AMD Am79C971 PCnet-FAST Ethernet controller";
+    k->revision = 0x21;
+    device_class_set_props(dc, am79c971_properties);
+}
+
+static const TypeInfo am79c971_info = {
+    .name = TYPE_AM79C971_PCI,
+    .parent = TYPE_PCI_PCNET,
+    .class_init = am79c971_class_init,
+};
+
 static void pci_pcnet_register_types(void)
 {
     type_register_static(&pcnet_info);
     type_register_static(&am79c970a_info);
+    type_register_static(&am79c971_info);
 }
 
 type_init(pci_pcnet_register_types)

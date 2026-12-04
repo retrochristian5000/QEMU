@@ -2,6 +2,7 @@
 #include "qemu/osdep.h"
 #include "libqtest.h"
 #include "qobject/qdict.h"
+#include "hw/net/mii.h"
 
 #define PCNET_CONFIG 0x80002000U
 #define PCNET_IO 0xc000
@@ -145,9 +146,70 @@ static void test_am79c970a_tx_poll(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void bcr_write(QTestState *qts, unsigned reg, uint16_t value)
+{
+    qtest_outw(qts, PCNET_IO + 0x12, reg);
+    qtest_outw(qts, PCNET_IO + 0x16, value);
+}
+
+static uint16_t bcr_read(QTestState *qts, unsigned reg)
+{
+    qtest_outw(qts, PCNET_IO + 0x12, reg);
+    return qtest_inw(qts, PCNET_IO + 0x16);
+}
+
+static uint16_t phy_read(QTestState *qts, unsigned phy, unsigned reg)
+{
+    bcr_write(qts, 33, (phy << 5) | reg);
+    return bcr_read(qts, 34);
+}
+
+static void test_am79c971(gconstpointer opaque)
+{
+    bool external = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device am79c971-pci,addr=4,romfile=,"
+                                 "external-phy=%s", external ? "on" : "off");
+
+    g_assert_cmphex(config_read(qts, 0), ==, 0x20001022);
+    g_assert_cmphex(config_read(qts, 8) & 0xff, ==, 0x21);
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(csr_read(qts, 88), ==, 0x3003);
+    g_assert_cmphex(csr_read(qts, 89), ==, 0x1262);
+    g_assert_cmphex(bcr_read(qts, 35), ==, 0x1022);
+    g_assert_cmphex(bcr_read(qts, 32) & 0x4000, ==,
+                    external ? 0x4000 : 0);
+    bcr_write(qts, 33, 0xffff);
+    g_assert_cmphex(bcr_read(qts, 33), ==, 0x03ff);
+    g_assert_cmphex(phy_read(qts, 31, MII_BMSR) &
+                    (MII_BMSR_10T_MODES | MII_BMSR_100TX_MODES), ==,
+                    MII_BMSR_10T_MODES);
+    g_assert_cmphex(phy_read(qts, 1, MII_BMSR), ==, 0xffff);
+    if (external) {
+        g_assert_cmphex(phy_read(qts, 0, MII_PHYID1), ==, DP83840_PHYID1);
+        g_assert_cmphex(phy_read(qts, 0, MII_PHYID2), ==, DP83840_PHYID2);
+        g_assert_cmphex(phy_read(qts, 0, MII_BMSR) &
+                        MII_BMSR_100TX_MODES, ==, MII_BMSR_100TX_MODES);
+        bcr_write(qts, 33, MII_BMCR);
+        bcr_write(qts, 34, MII_BMCR_SPEED100 | MII_BMCR_FD);
+        g_assert_cmphex(phy_read(qts, 0, MII_BMCR), ==,
+                        MII_BMCR_SPEED100 | MII_BMCR_FD);
+        bcr_write(qts, 34, MII_BMCR_RESET);
+        g_assert_cmphex(phy_read(qts, 0, MII_BMCR), ==, MII_BMCR_AUTOEN);
+    } else {
+        g_assert_cmphex(phy_read(qts, 0, MII_BMSR), ==, 0xffff);
+    }
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    qtest_add_data_func("/pcnet/profile/am79c971-mii", GINT_TO_POINTER(1),
+                        test_am79c971);
+    qtest_add_data_func("/pcnet/profile/am79c971-internal", GINT_TO_POINTER(0),
+                        test_am79c971);
     qtest_add_data_func("/pcnet/profile/legacy", GINT_TO_POINTER(0),
                         test_am79c970a);
     qtest_add_data_func("/pcnet/profile/am79c970a", GINT_TO_POINTER(1),

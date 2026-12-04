@@ -23,6 +23,10 @@
 #define BCR_EECAS    19
 #define BCR_SWS      20
 #define BCR_PLAT     22
+#define BCR_MIICAS   32
+#define BCR_MIIADDR  33
+#define BCR_MIIMDR   34
+#define BCR_PCIVID   35
 
 #define BCR_TMAULOOP(S)  !!((S)->bcr[BCR_MC  ] & 0x4000)
 #define BCR_APROMWE(S)   !!((S)->bcr[BCR_MC  ] & 0x0100)
@@ -34,6 +38,12 @@ typedef struct PCNetState_st PCNetState;
 
 struct PCNetState_st {
     bool am79c970a; /* Explicit silicon profile; fixed at realization. */
+    bool am79c971;
+    bool external_phy;
+    uint16_t mii_control;
+    uint16_t mii_addr;
+    uint16_t phy_control[2];
+    uint16_t phy_advert[2];
     NICState *nic;
     NICConf conf;
     QEMUTimer *poll_timer;

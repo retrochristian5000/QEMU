@@ -38,6 +38,7 @@
 #include "qemu/osdep.h"
 #include "qemu/log.h"
 #include "hw/core/irq.h"
+#include "hw/net/mii.h"
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "net/net.h"
@@ -699,8 +700,8 @@ static void pcnet_s_reset(PCNetState *s)
     s->csr[76]  = 1;
     s->csr[78]  = 1;
     s->csr[80]  = 0x1410;
-    s->csr[88]  = 0x1003;
-    s->csr[89]  = 0x0262;
+    s->csr[88]  = s->am79c971 ? 0x3003 : 0x1003;
+    s->csr[89]  = s->am79c971 ? 0x1262 : 0x0262;
     s->csr[94]  = 0x0000;
     s->csr[100] = s->am79c970a ? 0x0600 : 0x0200;
     if (s->am79c970a) {
@@ -1518,12 +1519,127 @@ static uint32_t pcnet_csr_readw(PCNetState *s, uint32_t rap)
     return val;
 }
 
+/* Am79C971: internal 10BASE-T PHY at 31, optional external PHY at 0. */
+static int pcnet_fast_phy_index(PCNetState *s)
+{
+    unsigned addr = s->mii_addr >> 5;
+
+    if (addr == 31) {
+        return 0;
+    }
+    if (addr == 0 && s->external_phy) {
+        return 1;
+    }
+    return -1;
+}
+
+static uint16_t pcnet_fast_phy_modes(int phy)
+{
+    return MII_ANAR_CSMACD | MII_ANAR_10T_MODES |
+           (phy ? MII_ANAR_100TX_MODES : 0);
+}
+
+static void pcnet_fast_phy_reset(PCNetState *s, int phy)
+{
+    s->phy_control[phy] = MII_BMCR_AUTOEN;
+    s->phy_advert[phy] = pcnet_fast_phy_modes(phy);
+}
+
+static uint16_t pcnet_fast_mii_read(PCNetState *s)
+{
+    int phy = pcnet_fast_phy_index(s);
+    uint16_t control, status;
+    bool link;
+
+    if (phy < 0) {
+        return 0xffff;
+    }
+
+    control = s->phy_control[phy];
+    link = s->lnkst && !(control & (MII_BMCR_PDOWN | MII_BMCR_ISOLATE));
+    switch (s->mii_addr & 31) {
+    case MII_BMCR:
+        return control;
+    case MII_BMSR:
+        status = MII_BMSR_10T_MODES | MII_BMSR_AUTONEG | MII_BMSR_EXTCAP;
+        if (phy) {
+            status |= MII_BMSR_100TX_MODES;
+        }
+        if (link) {
+            status |= MII_BMSR_LINK_ST;
+            if (control & MII_BMCR_AUTOEN) {
+                status |= MII_BMSR_AN_COMP;
+            }
+        }
+        return status;
+    case MII_PHYID1:
+        return phy ? DP83840_PHYID1 : 0;
+    case MII_PHYID2:
+        /* Appendix E does not give an unambiguous internal PHY ID. */
+        return phy ? DP83840_PHYID2 : 0;
+    case MII_ANAR:
+        return s->phy_advert[phy];
+    case MII_ANLPAR:
+        return link && (control & MII_BMCR_AUTOEN) ?
+               pcnet_fast_phy_modes(phy) | MII_ANLPAR_ACK : 0;
+    case MII_ANER:
+        return link && (control & MII_BMCR_AUTOEN) ? MII_ANER_NWAY : 0;
+    default:
+        return 0;
+    }
+}
+
+static void pcnet_fast_mii_write(PCNetState *s, uint16_t val)
+{
+    int phy = pcnet_fast_phy_index(s);
+    uint16_t mask = MII_BMCR_AUTOEN | MII_BMCR_FD;
+
+    if (phy < 0) {
+        return;
+    }
+    switch (s->mii_addr & 31) {
+    case MII_BMCR:
+        if (phy && (val & MII_BMCR_RESET)) {
+            pcnet_fast_phy_reset(s, phy);
+            return;
+        }
+        if (phy) {
+            mask |= MII_BMCR_SPEED100 | MII_BMCR_PDOWN | MII_BMCR_ISOLATE;
+        }
+        s->phy_control[phy] = val & mask;
+        break;
+    case MII_ANAR:
+        if (phy) {
+            s->phy_advert[phy] = MII_ANAR_CSMACD |
+                                 (val & (MII_ANAR_10T_MODES |
+                                         MII_ANAR_100TX_MODES));
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 static void pcnet_bcr_writew(PCNetState *s, uint32_t rap, uint32_t val)
 {
     rap &= 127;
 #ifdef PCNET_DEBUG_BCR
     printf("pcnet_bcr_writew rap=%d val=0x%04x\n", rap, val);
 #endif
+    if (s->am79c971) {
+        switch (rap) {
+        case BCR_MIICAS:
+            /* Store configuration, not the read-only PHY detect bit. */
+            s->mii_control = val & 0x3fff;
+            return;
+        case BCR_MIIADDR:
+            s->mii_addr = val & 0x03ff;
+            return;
+        case BCR_MIIMDR:
+            pcnet_fast_mii_write(s, val);
+            return;
+        }
+    }
     switch (rap) {
     case BCR_SWS:
         if (!(CSR_STOP(s) || CSR_SPND(s)))
@@ -1574,6 +1690,18 @@ uint32_t pcnet_bcr_readw(PCNetState *s, uint32_t rap)
 {
     uint32_t val;
     rap &= 127;
+    if (s->am79c971) {
+        switch (rap) {
+        case BCR_MIICAS:
+            return s->mii_control | (s->external_phy ? 0x4000 : 0);
+        case BCR_MIIADDR:
+            return s->mii_addr;
+        case BCR_MIIMDR:
+            return pcnet_fast_mii_read(s);
+        case BCR_PCIVID:
+            return 0x1022;
+        }
+    }
     switch (rap) {
     case BCR_LNKST:
     case BCR_LED1:
@@ -1608,6 +1736,13 @@ void pcnet_h_reset(void *opaque)
     s->bcr[BCR_EECAS] = 0x0002;
     s->bcr[BCR_SWS  ] = 0x0200;
     s->bcr[BCR_PLAT ] = 0xff06;
+
+    if (s->am79c971) {
+        s->mii_control = 0;
+        s->mii_addr = 0;
+        pcnet_fast_phy_reset(s, 0);
+        pcnet_fast_phy_reset(s, 1);
+    }
 
     pcnet_s_reset(s);
     pcnet_update_irq(s);
@@ -1729,6 +1864,27 @@ static bool is_version_2(void *opaque, int version_id)
     return version_id == 2;
 }
 
+static bool pcnet_fast_needed(void *opaque)
+{
+    PCNetState *s = opaque;
+
+    return s->am79c971;
+}
+
+static const VMStateDescription vmstate_pcnet_fast = {
+    .name = "pcnet/fast",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pcnet_fast_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT16(mii_control, PCNetState),
+        VMSTATE_UINT16(mii_addr, PCNetState),
+        VMSTATE_UINT16_ARRAY(phy_control, PCNetState, 2),
+        VMSTATE_UINT16_ARRAY(phy_advert, PCNetState, 2),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_pcnet = {
     .name = "pcnet",
     .version_id = 3,
@@ -1749,6 +1905,10 @@ const VMStateDescription vmstate_pcnet = {
         VMSTATE_INT32(tx_busy, PCNetState),
         VMSTATE_TIMER_PTR(poll_timer, PCNetState),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_pcnet_fast,
+        NULL
     }
 };
 

@@ -1,4 +1,4 @@
-# 10 Mb/s legacy Ethernet
+# Legacy Ethernet and shared PCnet 10/100 Mb/s engine
 ethernet_10_ss = ss.source_set()
 ethernet_10_ss.add(when: 'CONFIG_NE2000_COMMON', if_true: files('ne2000.c'))
 ethernet_10_ss.add(when: 'CONFIG_NE2000_PCI', if_true: files('ne2000-pci.c'))

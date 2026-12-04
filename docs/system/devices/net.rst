@@ -21,8 +21,8 @@ by host backend or attachment bus:
   AMD PCnet-PCI II (including the Am79C970A profile) and LANCE.
   The 10BASE-T physical layer was introduced by IEEE 802.3i;
   legacy controllers may also represent coaxial or AUI hardware.
-* Fast Ethernet (10/100 Mb/s): RTL8139, Intel PRO/100 (i8255x) and
-  DEC Tulip. IEEE 802.3u introduced 100BASE-TX and other 100 Mb/s
+* Fast Ethernet (10/100 Mb/s): RTL8139, Intel PRO/100 (i8255x),
+  AMD PCnet-FAST (Am79C971) and DEC Tulip. IEEE 802.3u introduced 100BASE-TX and other 100 Mb/s
   media.
 * Gigabit Ethernet (10/100/1000 Mb/s): Intel e1000, e1000e and igb.
   IEEE 802.3ab defines 1000BASE-T.
@@ -105,6 +105,31 @@ or additional PCnet chip variants.
 Reference: `SPARCclassic Engine OEM Technical Manual, Part Three:
 I/O Chipset, April 1993, page 4-16
 <https://www.bitsavers.org/pdf/sun/sparc/801-3137-10_SPARCclassic_Engine_OEM_Technical_Manual_Part_Three_IO_Chipset_Apr1993.pdf>`_.
+
+AMD PCnet-FAST
+~~~~~~~~~~~~~~
+
+The ``am79c971-pci`` device is a distinct controller profile using the
+shared PCnet descriptor and packet engine. It has PCI ID 1022:2000,
+PCI revision 21h and internal part ID 2623h. The modeled chip
+version is 1. BCR32-35 expose the MII management interface.
+
+The integrated PHY at address 31 reports only 10BASE-T capabilities.
+The default external PHY at address 0 uses a simplified DP83840
+10/100BASE-TX management-register model. It can be omitted with
+``external-phy=off``. The PHY address and register fields are
+independent; other PHY addresses return FFFFh on reads.
+
+This is a silicon profile and synthetic board configuration, not a
+replica of a named commercial adapter. The PHY register model does
+not implement exact negotiation timing, port-manager interrupts,
+all vendor-specific PHY registers, electrical power states, or
+100 Mb/s SRAM/FIFO timing. Internal PHY identity registers are
+currently incomplete. Use matching board configuration for migration.
+
+Reference: `AMD Am79C971 PCnet-FAST datasheet, publication 20550 Rev E,
+May 2000 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/20550.pdf>`_,
+PCI configuration, CSR88/89, BCR32-35 and Appendix E.
 
 PCI and PCI Express attachment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
