@@ -1677,6 +1677,7 @@ static const Property e1000_properties[] = {
 
 typedef struct E1000Info {
     const char *name;
+    const char *desc;
     uint16_t   device_id;
     uint8_t    revision;
     uint16_t   phy_id2;
@@ -1700,7 +1701,7 @@ static void e1000_class_init(ObjectClass *klass, const void *data)
     k->class_id = PCI_CLASS_NETWORK_ETHERNET;
     rc->phases.hold = e1000_reset_hold;
     set_bit(DEVICE_CATEGORY_NETWORK, dc->categories);
-    dc->desc = "Intel Gigabit Ethernet";
+    dc->desc = info->desc;
     dc->vmsd = &vmstate_e1000;
     device_class_set_props(dc, e1000_properties);
 }
@@ -1729,18 +1730,21 @@ static const TypeInfo e1000_base_info = {
 static const E1000Info e1000_devices[] = {
     {
         .name      = "e1000",
+        .desc      = "Intel 82540EM Gigabit Ethernet (PCI)",
         .device_id = E1000_DEV_ID_82540EM,
         .revision  = 0x03,
         .phy_id2   = E1000_PHY_ID2_8254xx_DEFAULT,
     },
     {
         .name      = "e1000-82544gc",
+        .desc      = "Intel 82544GC Gigabit Ethernet (PCI mode)",
         .device_id = E1000_DEV_ID_82544GC_COPPER,
         .revision  = 0x03,
         .phy_id2   = E1000_PHY_ID2_82544x,
     },
     {
         .name      = "e1000-82545em",
+        .desc      = "Intel 82545EM Gigabit Ethernet (PCI mode)",
         .device_id = E1000_DEV_ID_82545EM_COPPER,
         .revision  = 0x03,
         .phy_id2   = E1000_PHY_ID2_8254xx_DEFAULT,

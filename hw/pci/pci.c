@@ -85,6 +85,7 @@ static const PropertyInfo prop_pci_busnr = {
 
 static const Property pci_props[] = {
     DEFINE_PROP_PCI_DEVFN("addr", PCIDevice, devfn, -1),
+    DEFINE_PROP_BOOL("x-strict-nic-bus", PCIDevice, strict_nic_bus, false),
     DEFINE_PROP_STRING("romfile", PCIDevice, romfile),
     DEFINE_PROP_UINT32("romsize", PCIDevice, romsize, UINT32_MAX),
     DEFINE_PROP_INT32("rombar",  PCIDevice, rom_bar, -1),
@@ -1947,6 +1948,42 @@ PCIDevice *pci_vga_init(PCIBus *bus)
 
 #define ONBOARD_INDEX_MAX (16 * 1024 - 1)
 
+/*
+ * Keep legacy integrated endpoints on a PCIe root complex valid, but
+ * distinguish conventional PCI slots from PCIe downstream slots.
+ */
+static bool pci_validate_nic_bus(PCIDevice *dev, Error **errp)
+{
+    PCIDeviceClass *pc = PCI_DEVICE_GET_CLASS(dev);
+    ObjectClass *klass = OBJECT_CLASS(pc);
+    PCIBus *bus = pci_get_bus(dev);
+    bool conventional, express;
+
+    if (!dev->strict_nic_bus || pc->class_id != PCI_CLASS_NETWORK_ETHERNET) {
+        return true;
+    }
+
+    conventional = object_class_dynamic_cast(klass,
+                                            INTERFACE_CONVENTIONAL_PCI_DEVICE);
+    express = object_class_dynamic_cast(klass, INTERFACE_PCIE_DEVICE);
+
+    if (express && !conventional && !pci_bus_is_express(bus)) {
+        error_setg(errp, "%s requires a PCI Express bus",
+                   object_get_typename(OBJECT(dev)));
+        return false;
+    }
+
+    if (conventional && !express && pci_bus_is_express(bus) &&
+        !pci_bus_is_root(bus)) {
+        error_setg(errp, "%s requires a conventional PCI bus or an "
+                   "integrated endpoint on a PCIe root bus",
+                   object_get_typename(OBJECT(dev)));
+        return false;
+    }
+
+    return true;
+}
+
 static void pci_qdev_realize(DeviceState *qdev, Error **errp)
 {
     PCIDevice *pci_dev = (PCIDevice *)qdev;
@@ -1955,6 +1992,10 @@ static void pci_qdev_realize(DeviceState *qdev, Error **errp)
     Error *local_err = NULL;
     bool is_default_rom;
     uint16_t class_id;
+
+    if (!pci_validate_nic_bus(pci_dev, errp)) {
+        return;
+    }
 
     /*
      * capped by systemd (see: udev-builtin-net_id.c)

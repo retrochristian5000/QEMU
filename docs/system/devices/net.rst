@@ -81,6 +81,38 @@ References:
 * `AMD Am79C970A data sheet, publication 19436
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+PCI and PCI Express attachment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Conventional PCI models include NE2000 PCI, PCnet, RTL8139, PRO/100,
+Tulip and e1000. The e1000 (82540EM) is a PCI 2.2 controller;
+the 82544GC and 82545EM also support PCI-X 1.0a in hardware
+(Intel 8254x developer manual, section 1.3.1). QEMU currently
+models these three devices in conventional PCI mode, not PCI-X.
+The e1000e and igb models are PCI Express devices.
+
+Use ``x-strict-nic-bus=on`` to validate Ethernet controller
+attachment. PCIe-only NICs require a PCIe bus. Conventional-only
+NICs require a conventional bus or a root-complex integrated
+endpoint on a PCIe root bus. Dual-interface models remain eligible
+for either bus. The property defaults to off for compatibility.
+
+For example, on a q35 machine::
+
+    -device pcie-root-port,id=rp,chassis=1,slot=1
+    -device e1000e,bus=rp,x-strict-nic-bus=on
+
+A conventional PCI NIC can instead use a PCIe-to-PCI bridge::
+
+    -device pcie-pci-bridge,id=br,bus=pcie.0
+    -device e1000,bus=br,x-strict-nic-bus=on
+
+This validates the logical attachment only; physical keying,
+signaling voltage, PCI bus width and clock rate are not simulated.
+See the PCI Express placement guidelines in ``docs/pcie.txt`` and
+the `Intel 8254x developer manual
+<https://www.intel.com/content/dam/doc/manual/pci-pci-x-family-gbe-controllers-software-dev-manual.pdf>`_.
+
 Ethernet power reporting
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -61,6 +61,7 @@ struct PCIDevice {
     DeviceState qdev;
     bool partially_hotplugged;
     bool enabled;
+    bool strict_nic_bus;
 
     /* only for s390x */
     char *loadparm;
