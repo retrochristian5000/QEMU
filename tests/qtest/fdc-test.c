@@ -357,6 +357,21 @@ static void test_media_change(void)
     assert_bit_set(dir, DSKCHG);
     dir = inb(FLOPPY_BASE + reg_dir);
     assert_bit_set(dir, DSKCHG);
+
+    /* Empty media must not return an ID at the previous disk's rate. */
+    outb(FLOPPY_BASE + reg_dir, 0); /* 500 kbit/s for the 1.44 MB disk */
+    floppy_send(CMD_READ_ID);
+    floppy_send(0);
+    clock_step(1000000000LL / 50);
+    g_assert_true(get_irq(FLOPPY_IRQ));
+    assert_bit_set(floppy_recv(), 0x40); /* ST0 abnormal termination */
+    assert_bit_set(floppy_recv(), 0x01); /* ST1 missing address mark */
+    for (int i = 0; i < 5; i++) {
+        floppy_recv();
+    }
+    g_assert_false(get_irq(FLOPPY_IRQ));
+    assert_bit_set(inb(FLOPPY_BASE + reg_dir), DSKCHG);
+
 }
 
 static void test_sense_interrupt(void)

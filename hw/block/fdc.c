@@ -477,6 +477,14 @@ static void fd_revalidate(FDrive *drv)
                 FLOPPY_DPRINTF("Could not validate floppy drive media");
             } else {
                 drv->media_validated = true;
+                /* A previous disk's sector/head may not exist on this one.
+                 * Keep the cylinder position so the next step clears DIR. */
+                if (!drv->sect || drv->sect > drv->last_sect) {
+                    drv->sect = 1;
+                }
+                if (drv->head >= NUM_SIDES(drv)) {
+                    drv->head = 0;
+                }
                 FLOPPY_DPRINTF("Floppy disk (%d h %d t %d s) %s\n",
                                (drv->flags & FDISK_DBL_SIDES) ? 2 : 1,
                                drv->max_track, drv->last_sect,
@@ -2035,8 +2043,10 @@ static void fdctrl_handle_save(FDCtrl *fdctrl, int direction)
 
 static void fdctrl_handle_readid(FDCtrl *fdctrl, int direction)
 {
-    FDrive *cur_drv = get_cur_drv(fdctrl);
+    FDrive *cur_drv;
 
+    SET_CUR_DRV(fdctrl, fdctrl->fifo[1] & FD_DOR_SELMASK);
+    cur_drv = get_cur_drv(fdctrl);
     cur_drv->head = (fdctrl->fifo[1] >> 2) & 1;
     timer_mod(fdctrl->result_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
              (NANOSECONDS_PER_SECOND / 50));
@@ -2401,6 +2411,15 @@ static void fdctrl_result_timer(void *opaque)
 {
     FDCtrl *fdctrl = opaque;
     FDrive *cur_drv = get_cur_drv(fdctrl);
+
+    /* A removed disk cannot supply an ID, even at the old data rate.
+     * Return a bounded missing-address-mark error rather than hang. */
+    if (!cur_drv->blk || !blk_is_inserted(cur_drv->blk) ||
+        !cur_drv->media_validated || cur_drv->head >= NUM_SIDES(cur_drv) ||
+        cur_drv->track >= cur_drv->max_track) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0x00);
+        return;
+    }
 
     /* Pretend we are spinning.
      * This is needed for Coherent, which uses READ ID to check for
