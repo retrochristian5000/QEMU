@@ -8,6 +8,8 @@
 
 #include "chardev/char.h"
 
+#define TYPE_CHARDEV_MODEM "chardev-modem"
+
 /* Create a registered modem backend with no simulated telephone line. */
 Chardev *qemu_modem_new_offline(const char *model, Error **errp);
 
