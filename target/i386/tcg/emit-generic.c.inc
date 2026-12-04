@@ -3104,7 +3104,7 @@ static void gen_POPF(DisasContext *s, X86DecodedInsn *decode)
         }
         gen_update_cc_op(s);
         gen_update_eip_cur(s);
-        gen_helper_vme_check(tcg_env);
+        gen_helper_vme_check(tcg_env, tcg_constant_i32(0));
         ot = gen_pop_T0(s);
         gen_helper_vme_write_flags(tcg_env, s->T0);
         gen_pop_update(s, ot);
@@ -3295,7 +3295,7 @@ static void gen_PUSHF(DisasContext *s, X86DecodedInsn *decode)
         }
         gen_update_cc_op(s);
         gen_update_eip_cur(s);
-        gen_helper_vme_check(tcg_env);
+        gen_helper_vme_check(tcg_env, tcg_constant_i32(1));
         gen_helper_vme_read_flags(s->T0, tcg_env);
     } else {
         gen_update_cc_op(s);

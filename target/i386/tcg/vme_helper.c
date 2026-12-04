@@ -24,10 +24,17 @@ void helper_vme_set_if(CPUX86State *env, int set)
 }
 
 /* Check before any operand stack access, preserving fault priority. */
-void helper_vme_check(CPUX86State *env)
+void helper_vme_check(CPUX86State *env, int push)
 {
+    uint32_t offset;
+
     if (!(env->cr[4] & CR4_VME_MASK)) {
         raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    }
+    /* VM86 has a 16-bit stack; a word must not cross its segment limit. */
+    offset = (uint16_t)(env->regs[R_ESP] - (push ? 2 : 0));
+    if (offset + 1 > env->segs[R_SS].limit) {
+        raise_exception_err_ra(env, EXCP0C_STACK, 0, GETPC());
     }
 }
 
