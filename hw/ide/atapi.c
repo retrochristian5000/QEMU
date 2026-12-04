@@ -540,6 +540,7 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
 {
     IDEState *s = opaque;
     int n, dma_result;
+    bool deferred_irq = false;
 
     if (ret < 0) {
         if (ide_handle_rw_error(s, -ret, ide_dma_cmd_to_retry(s->dma_cmd))) {
@@ -583,7 +584,12 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
     if (s->packet_transfer_size <= 0) {
         s->status = READY_STAT | SEEK_STAT;
         s->nsector = (s->nsector & ~7) | ATAPI_INT_REASON_IO | ATAPI_INT_REASON_CD;
-        ide_bus_set_irq(s->bus);
+        trace_ide_dma_complete(s->bus, s->unit, false);
+        /* Match the legacy ATA completion ordering on PIIX. */
+        deferred_irq = s->bus->latch_irq;
+        if (!deferred_irq) {
+            ide_bus_set_irq(s->bus);
+        }
         goto eot;
     }
 
@@ -611,6 +617,9 @@ eot:
         block_acct_done(blk_get_stats(s->blk), &s->acct);
     }
     ide_set_inactive(s, false);
+    if (deferred_irq) {
+        ide_bus_set_irq(s->bus);
+    }
 }
 
 /* start a CD-ROM read command with DMA */

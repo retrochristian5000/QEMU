@@ -429,6 +429,75 @@ static void test_bmdma_simple_rw(void)
     test_bmdma_teardown(qts);
 }
 
+/*
+ * A completed DMA must be ready to acknowledge as soon as IRQ14 rises.
+ * Masked completion must not keep the DMA engine active or lose the data.
+ */
+static void test_bmdma_irq_completion(void)
+{
+    QTestState *qts = test_bmdma_setup();
+    QPCIBar bmdma_bar, ide_bar;
+    QPCIDevice *dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    uint8_t expected[512], actual[512];
+    uintptr_t guest_buf = guest_alloc(&guest_malloc, sizeof(expected));
+    PrdtEntry prdt = {
+        .addr = cpu_to_le32(guest_buf),
+        .size = cpu_to_le32(sizeof(expected) | PRDT_EOT),
+    };
+
+    memset(expected, 0x5a, sizeof(expected));
+    qtest_memwrite(qts, guest_buf, expected, sizeof(expected));
+    g_assert_cmphex(send_dma_request_dev(qts, dev, bmdma_bar, ide_bar,
+                        CMD_WRITE_DMA, 0, 1, &prdt, 1, NULL), ==, BM_STS_INTR);
+
+    for (unsigned masked = 0; masked < 2; masked++) {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+        uint8_t status;
+
+        qtest_outb(qts, IDE_BASE2, masked ? 0x02 : 0);
+        memset(actual, 0, sizeof(actual));
+        qtest_memwrite(qts, guest_buf, actual, sizeof(actual));
+        send_dma_request_dev(qts, dev, bmdma_bar, ide_bar,
+                             CMD_READ_DMA | CMDF_NO_WAIT, 0, 1, &prdt, 1, NULL);
+
+        /* No normal Status read or fixed delay before observing completion. */
+        do {
+            status = qpci_io_readb(dev, bmdma_bar, bmreg_status);
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+        } while (masked ? (status & BM_STS_ACTIVE) :
+                           !qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+
+        status = qpci_io_readb(dev, bmdma_bar, bmreg_status);
+        assert_bit_clear(status, BM_STS_ACTIVE | BM_STS_ERROR);
+        status = qtest_inb(qts, IDE_BASE2);
+        assert_bit_set(status, DRDY);
+        assert_bit_clear(status, BSY | DRQ | ERR);
+        qtest_memread(qts, guest_buf, actual, sizeof(actual));
+        g_assert_cmpmem(actual, sizeof(actual), expected, sizeof(expected));
+
+        if (masked) {
+            g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+            qtest_outb(qts, IDE_BASE2, 0);
+        }
+        g_assert_true(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+        assert_bit_set(qpci_io_readb(dev, bmdma_bar, bmreg_status), BM_STS_INTR);
+
+        /* W1C clears the edge latch, not the still-pending ATA INTRQ. */
+        qpci_io_writeb(dev, bmdma_bar, bmreg_status, BM_STS_INTR);
+        g_assert_true(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+        qtest_outb(qts, IDE_BASE2, 0);
+        assert_bit_clear(qpci_io_readb(dev, bmdma_bar, bmreg_status),
+                         BM_STS_INTR);
+        qtest_inb(qts, IDE_BASE + reg_status);
+        g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+        qpci_io_writeb(dev, bmdma_bar, bmreg_cmd, 0);
+    }
+
+    guest_free(&guest_malloc, guest_buf);
+    free_pci_device(dev);
+    test_bmdma_teardown(qts);
+}
+
 static void test_bmdma_trim(void)
 {
     QTestState *qts;
@@ -2801,6 +2870,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/diagnostic", test_diagnostic);
 
     qtest_add_func("/ide/bmdma/simple_rw", test_bmdma_simple_rw);
+    qtest_add_func("/ide/bmdma/irq-completion", test_bmdma_irq_completion);
     qtest_add_func("/ide/bmdma/trim", test_bmdma_trim);
     qtest_add_func("/ide/bmdma/trim_split_descriptor",
                    test_bmdma_trim_split_descriptor);

@@ -586,6 +586,7 @@ static void ide_dma_cb(void *opaque, int ret)
     int64_t sector_num;
     uint64_t offset;
     bool stay_active = false;
+    bool deferred_irq = false;
     int32_t prep_size = 0;
 
     if (ret == -EINVAL) {
@@ -624,7 +625,12 @@ static void ide_dma_cb(void *opaque, int ret)
     /* end of transfer ? */
     if (s->nsector == 0) {
         s->status = READY_STAT | SEEK_STAT;
-        ide_bus_set_irq(s->bus);
+        trace_ide_dma_complete(s->bus, s->unit, stay_active);
+        /* PIIX must publish final DMA state before asserting INTRQ. */
+        deferred_irq = s->bus->latch_irq;
+        if (!deferred_irq) {
+            ide_bus_set_irq(s->bus);
+        }
         goto eot;
     }
 
@@ -689,6 +695,9 @@ eot:
         block_acct_done(blk_get_stats(s->blk), &s->acct);
     }
     ide_set_inactive(s, stay_active);
+    if (deferred_irq) {
+        ide_bus_set_irq(s->bus);
+    }
 }
 
 static void ide_sector_start_dma(IDEState *s, enum ide_dma_cmd dma_cmd)
@@ -2026,6 +2035,10 @@ void ide_bus_set_irq(IDEBus *bus)
         return;
     }
     if (bus->latch_irq) {
+        /* An already pending INTRQ is not a new assertion edge. */
+        if (bus->irq_pending) {
+            return;
+        }
         bus->irq_pending = true;
     }
     if (!(bus->cmd & IDE_CTRL_DISABLE_IRQ)) {

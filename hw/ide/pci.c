@@ -384,15 +384,11 @@ static void bmdma_irq(void *opaque, int n, int level)
 {
     BMDMAState *bm = opaque;
 
-    if (!level) {
-        /* pass through lower */
-        qemu_set_irq(bm->irq, level);
-        return;
+    if (level) {
+        bm->status |= BM_STATUS_INT;
     }
 
-    bm->status |= BM_STATUS_INT;
-
-    /* trigger the real irq */
+    trace_bmdma_irq_output(bm->bus, level, bm->status);
     qemu_set_irq(bm->irq, level);
 }
 
