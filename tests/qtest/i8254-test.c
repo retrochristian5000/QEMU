@@ -417,6 +417,26 @@ static void test_pcspk_port61(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_venus_speaker_jumper(gconstpointer opaque)
+{
+    bool connected = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc-vs440fx,pcspk-jumper=%s -nodefaults",
+                               connected ? "on" : "off");
+
+    /* The jumper disconnects audio, not the system control register. */
+    qtest_outb(s, 0x61, 0);
+    qtest_outb(s, PIT_CONTROL, 0xb6);
+    qtest_outb(s, 0x42, 6);
+    qtest_outb(s, 0x42, 0);
+    qtest_outb(s, 0x61, 3);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x23, ==, 0x23);
+    qtest_clock_step(s, 3000);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 0x23, ==, 3);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0x61) & 3, ==, 0);
+    qtest_quit(s);
+}
+
 static void test_refresh_counter1(void)
 {
     QTestState *s = qtest_init("-M pc,hpet=off -nodefaults");
@@ -772,6 +792,12 @@ int main(int argc, char **argv)
                         test_pcspk_port61);
     qtest_add_data_func("/i8254/speaker/chipset", GINT_TO_POINTER(1),
                         test_pcspk_port61);
+    if (qtest_has_machine("pc-vs440fx")) {
+        qtest_add_data_func("/i8254/venus/speaker-connected",
+                            GINT_TO_POINTER(1), test_venus_speaker_jumper);
+        qtest_add_data_func("/i8254/venus/speaker-disconnected",
+                            GINT_TO_POINTER(0), test_venus_speaker_jumper);
+    }
     qtest_add_func("/i8254/mode3/counts", test_mode3_counts);
     qtest_add_func("/i8254/mode3/bios-tick-latch", test_bios_tick_latch);
     qtest_add_func("/i8254/mode-aliases", test_mode_aliases);

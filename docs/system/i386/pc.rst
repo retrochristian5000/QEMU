@@ -1893,6 +1893,44 @@ independently.
 
 Reference: https://www.infania.net/misc/moboarchive/Intel/VS440FX_28181203.pdf
 
+Venus audio connectors and speaker jumper
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Intel TPS 281812-003 sections 1.9 and 1.11 describe two separate
+audio paths. The optional motherboard CS4236 codec drives the rear
+line output; the POST speaker (onboard or external) does not receive
+codec audio. Section 1.11.9.8 describes front-panel connector J10H1
+pins 26-27: removing the jumper disconnects the onboard speaker and
+allows an external speaker connection.
+
+The ``pc-vs440fx`` machine exposes ``pcspk-jumper=on|off``, default
+on. Off disconnects the standalone motherboard audio voice from
+the PIT-generated signal without changing port 61h gate/data or
+timer readback, refresh or NMI behavior. A separately attached
+SB16 ``pcspk-in=on`` cable still receives the external speaker
+signal. The generic PC defaults remain unchanged. For example::
+
+    -M pc-vs440fx,pcspk-jumper=off -audiodev none,id=snd -device sb16-ct2230,audiodev=snd,pcspk-in=on
+
+Do not configure ``pcspk-audiodev`` together with that cable;
+the source permits only one backend owner. The jumper is immutable
+machine configuration, not a migrated guest register. Reset does
+not change it.
+
+The optional CS4236 subsystem remains unimplemented. The published
+preferred resources (section 1.9) are SB-compatible base 220h,
+IRQ5/DMA0, WSS base 534h, IRQ9/DMA1, and MPU base 330h sharing
+IRQ5. Its control range is FF0h-FFFh. These are not the CT2230
+resource defaults. The codec has CD audio J1E2, wavetable J1E1
+and telephony J1F1 inputs/connectors, and rear line-in, line-out
+and microphone jacks. No speaker-level power rating is inferred
+from the line output; the CT1740 amplifier specifications do not
+apply to Venus. A CS4231A or SB16 is not a substitute identity for
+the missing CS4236.
+
+Reference: https://www.elhvb.com/mobokive/Archive/Intel/VS440FX_28181203.pdf
+(sections 1.9, 1.11.1-1.11.3, 1.11.9.8, 1.11.10).
+
 Legacy XFree86 Cirrus acceleration
 ---------------------------------
 

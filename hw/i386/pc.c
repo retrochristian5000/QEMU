@@ -2038,6 +2038,11 @@ static void pc_machine_initfn(Object *obj)
     pcms->pcspk = isa_new(TYPE_PC_SPEAKER);
     object_property_add_alias(OBJECT(pcms), "pcspk-audiodev",
                               OBJECT(pcms->pcspk), "audiodev");
+    if (pcmc->vs440fx_slots) {
+        /* VS440FX TPS 1.11.9.8, front-panel pins 26-27. */
+        object_property_add_alias(OBJECT(pcms), "pcspk-jumper",
+                                  OBJECT(pcms->pcspk), "speaker-connected");
+    }
     if (pcmc->pci_enabled) {
         cxl_machine_init(obj, &pcms->cxl_devices_state);
     }

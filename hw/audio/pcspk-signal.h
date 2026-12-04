@@ -3,6 +3,14 @@
 #define HW_AUDIO_PCSPK_SIGNAL_H
 
 #include <stdint.h>
+#include <stdbool.h>
+
+/* Opening the onboard speaker jumper leaves the external signal intact. */
+static inline bool pcspk_output_active(bool gate, bool data, bool connected,
+                                       bool routed)
+{
+    return gate && data && (connected || routed);
+}
 
 /* Approximate normal ISA refresh cadence, without scheduling extra timers. */
 static inline uint8_t pcspk_refresh_bit(uint64_t ns)

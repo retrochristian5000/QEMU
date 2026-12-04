@@ -56,6 +56,7 @@ struct PCSpkState {
     SWVoiceOut *voice;
     AudioBackend *route_be;
     PCSpkRender route_render;
+    bool speaker_connected; /* Physical transducer, not the PIT gate. */
     void *route_opaque;
     PITCommonState *pit;
     unsigned int pit_count;
@@ -191,7 +192,9 @@ static bool pcspk_route_attach(DeviceState *dev, AudioBackend *be,
         return false;
     }
     pit_get_channel_info(s->pit, 2, &ch);
-    audio_be_set_active_out(be, s->voice, ch.gate && s->data_on);
+    audio_be_set_active_out(be, s->voice,
+                            pcspk_output_active(ch.gate, s->data_on,
+                                                s->speaker_connected, true));
     return true;
 }
 
@@ -278,7 +281,8 @@ static void pcspk_io_write(void *opaque, hwaddr addr, uint64_t val,
     }
     if (s->voice) {
         audio_be_set_active_out(s->route_render ? s->route_be : s->audio_be,
-                                s->voice, gate & s->data_on);
+                                s->voice, pcspk_output_active(gate, s->data_on,
+                                    s->speaker_connected, !!s->route_render));
     }
 }
 
@@ -395,7 +399,9 @@ static int pcspk_post_load(void *opaque, int version_id)
     if (s->voice) {
         pit_get_channel_info(s->pit, 2, &ch);
         audio_be_set_active_out(s->route_render ? s->route_be : s->audio_be,
-                                s->voice, ch.gate && s->data_on);
+                                s->voice, pcspk_output_active(ch.gate,
+                                    s->data_on, s->speaker_connected,
+                                    !!s->route_render));
     }
     return 0;
 }
@@ -421,6 +427,7 @@ static const Property pcspk_properties[] = {
     DEFINE_AUDIO_PROPERTIES(PCSpkState, audio_be),
     DEFINE_PROP_UINT32("iobase", PCSpkState, iobase,  0x61),
     DEFINE_PROP_BOOL("nmi-control", PCSpkState, nmi_control, false),
+    DEFINE_PROP_BOOL("speaker-connected", PCSpkState, speaker_connected, true),
     DEFINE_PROP_LINK("pit", PCSpkState, pit, TYPE_PIT_COMMON, PITCommonState *),
 };
 

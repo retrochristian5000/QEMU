@@ -30,10 +30,25 @@ static void test_waveform(void)
     }
 }
 
+static void test_output_wiring(void)
+{
+    for (unsigned int mask = 0; mask < 16; mask++) {
+        bool gate = mask & 1;
+        bool data = mask & 2;
+        bool connected = mask & 4;
+        bool routed = mask & 8;
+        bool expected = (mask & 3) == 3 && (mask & 12) != 0;
+
+        g_assert_cmpint(pcspk_output_active(gate, data, connected, routed),
+                        ==, expected);
+    }
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/pcspk/refresh", test_refresh);
     g_test_add_func("/pcspk/waveform", test_waveform);
+    g_test_add_func("/pcspk/output-wiring", test_output_wiring);
     return g_test_run();
 }
