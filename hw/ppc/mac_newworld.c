@@ -120,12 +120,43 @@ struct Core99MachineState {
     Core99ViaConfig via_config;
     uint64_t firmware_entry;
     bool modem_present;
+    FWCfgState *fw_cfg;
+    bool boot_once_pending;
+    char fw_boot_order[sizeof("hd\ncd\n")];
 };
+
+static void core99_update_fw_boot_order(Core99MachineState *cms,
+                                       const char *order, bool explicit_order)
+{
+    char *paths = cms->fw_boot_order;
+
+    memset(paths, 0, sizeof(cms->fw_boot_order));
+    if (!explicit_order) {
+        return;
+    }
+
+    /* fw_cfg exports a newline-separated list of Open Firmware aliases. */
+    for (; *order; order++) {
+        if (*order == 'c') {
+            g_strlcat(paths, "hd\n", sizeof(cms->fw_boot_order));
+        } else if (*order == 'd') {
+            g_strlcat(paths, "cd\n", sizeof(cms->fw_boot_order));
+        }
+    }
+}
 
 static void fw_cfg_boot_set(void *opaque, const char *boot_device,
                             Error **errp)
 {
-    fw_cfg_modify_i16(opaque, FW_CFG_BOOT_DEVICE, boot_device[0]);
+    Core99MachineState *cms = opaque;
+    MachineState *machine = MACHINE(cms);
+
+    fw_cfg_modify_i16(cms->fw_cfg, FW_CFG_BOOT_DEVICE, boot_device[0]);
+    /* The common code calls us first with once=, then restores order=. */
+    core99_update_fw_boot_order(cms, boot_device,
+                                cms->boot_once_pending ||
+                                machine->boot_order_explicit);
+    cms->boot_once_pending = false;
 }
 
 static uint64_t translate_kernel_address(void *opaque, uint64_t addr)
@@ -704,7 +735,13 @@ static void ppc_core99_init(MachineState *machine)
         g_free(filename);
     }
 
-    qemu_register_boot_set(fw_cfg_boot_set, fw_cfg);
+    core99_machine->fw_cfg = fw_cfg;
+    core99_machine->boot_once_pending = machine->boot_config.once != NULL;
+    core99_update_fw_boot_order(core99_machine, machine->boot_config.order,
+                                machine->boot_order_explicit);
+    fw_cfg_add_file(fw_cfg, "etc/ppc/boot-order", core99_machine->fw_boot_order,
+                    sizeof(core99_machine->fw_boot_order));
+    qemu_register_boot_set(fw_cfg_boot_set, core99_machine);
 }
 
 /*

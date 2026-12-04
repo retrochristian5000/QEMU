@@ -991,6 +991,7 @@ static void machine_copy_boot_config(MachineState *ms, BootConfiguration *config
 
     machine_free_boot_config(ms);
     ms->boot_config = *config;
+    ms->boot_order_explicit = config->order != NULL;
     if (!config->order) {
         ms->boot_config.order = g_strdup(machine_class->default_boot_order);
     }

@@ -436,6 +436,7 @@ struct MachineState {
     ram_addr_t maxram_size;
     uint64_t   ram_slots;
     BootConfiguration boot_config;
+    bool boot_order_explicit;
     char *kernel_filename;
     char *kernel_cmdline;
     char *shim_filename;
