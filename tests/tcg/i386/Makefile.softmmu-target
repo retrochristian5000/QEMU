@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -52,6 +52,9 @@ max-tsc-aux: $(I386_SYSTEM_SRC)/max-tsc-aux.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINIL
 vme-flags: $(I386_SYSTEM_SRC)/vme-flags.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+pvi-flags: $(I386_SYSTEM_SRC)/pvi-flags.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
@@ -62,3 +65,4 @@ run-interrupt-gates: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-software-interrupts: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-max-tsc-aux: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-vme-flags: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
+run-pvi-flags: QEMU_OPTS := -cpu max $(QEMU_OPTS)

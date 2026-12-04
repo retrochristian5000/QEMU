@@ -21,15 +21,16 @@ static inline bool vme_if_allowed(uint32_t cr4, uint32_t flags,
 }
 
 /*
- * Intel SDM Vol. 3B, 20.3.2 and 20.4: a restored pending and enabled
- * virtual interrupt faults at the next instruction in a CPL 3 task.
+ * Intel SDM Vol. 3A, System Flags and Fields (VIF/VIP), and Vol. 3B,
+ * Protected-Mode Virtual Interrupts: virtual interrupt recognition
+ * requires IOPL < 3. The caller checks CPL and protected mode.
  * This is not a physical interrupt and is independent of IF.
  */
 static inline bool vme_pending_fault(uint32_t cr4, uint32_t flags)
 {
     uint32_t required = (flags & VM_MASK) ? CR4_VME_MASK : CR4_PVI_MASK;
 
-    return (cr4 & required) &&
+    return (cr4 & required) && (flags & IOPL_MASK) != IOPL_MASK &&
            (flags & (VIP_MASK | VIF_MASK)) == (VIP_MASK | VIF_MASK);
 }
 

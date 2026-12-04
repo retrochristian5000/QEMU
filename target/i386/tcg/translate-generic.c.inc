@@ -3541,7 +3541,7 @@ static void i386_tr_insn_start(DisasContextBase *dcbase, CPUState *cpu)
      * rather than translation-time CR4 or EFLAGS values.
      */
     if (dc->base.num_insns == 1 && PE(dc) && CPL(dc) == 3 &&
-        !LMA(dc)) {
+        IOPL(dc) < 3 && !LMA(dc)) {
         TCGv flags = tcg_temp_new();
         TCGLabel *done = gen_new_label();
 
