@@ -148,7 +148,7 @@ static void serial_isa_realizefn(DeviceState *dev, Error **errp)
     }
 
     if (s->integrated_modem) {
-        if (qemu_chr_fe_get_driver(&s->chr)) {
+        if (qemu_chr_fe_backend_connected(&s->chr)) {
             error_setg(errp, "%s owns its modem backend; omit chardev",
                        object_get_typename(OBJECT(dev)));
             return;
