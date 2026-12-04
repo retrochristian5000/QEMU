@@ -38,6 +38,10 @@ typedef struct {
 
 #define CHR_IOCTL_SERIAL_SET_TIOCM   13
 #define CHR_IOCTL_SERIAL_GET_TIOCM   14
+#define CHR_IOCTL_SERIAL_GET_CAPS    15
+
+/* Backend implements synchronous emulated modem line and BREAK semantics. */
+#define CHR_SERIAL_CAP_EMULATED_MODEM (1U << 0)
 
 #define CHR_TIOCM_CTS   0x020
 #define CHR_TIOCM_CAR   0x040
