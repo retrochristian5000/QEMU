@@ -45,6 +45,7 @@ struct PCII440FXState {
     bool host_bus_66mhz;
     bool strict_error_reporting;
     qemu_irq serr_out;
+    DeviceState *dbx;
 };
 
 void i440fx_update_memory_mappings(PCII440FXState *d, uint8_t smram);

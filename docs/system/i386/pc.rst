@@ -1845,7 +1845,26 @@ registers:
 * 70h MTT: multi-transaction timer.
 * 71h CLT: CPU latency timer.
 
-These fields currently provide configuration state, not a timed
+The strict native PMC now realizes a non-PCI child named ``dbx``
+(type ``i82442fx-dbx``). DBC remains at PMC offset 53h with reset
+80h and all eight bits writable. The child receives the value on
+realization, config writes (including overlapping word/dword
+writes), reset and migration post-load. Read-only QOM properties
+expose DBC and its eight bit selections (DTE, CPIE, UWPIO, DTD,
+CPWE, PDPE, BWCE, RAWE). DTD reflects the raw timer-disable bit;
+the preliminary datasheet has a contradictory bit-4 polarity line.
+No separate PCI function or extra firmware device is added.
+The child is enabled by the existing native strict-timing policy;
+legacy, versioned and derivative configurations keep their old
+topology. Its derived state does not change the migration schema.
+
+A host-side detected-error input on the DBX forwards the existing
+row/severity event to the PMC error input when strict error
+reporting is enabled. The PMC retains the status latches, SERR#
+gating and legacy injection interface. No synthetic memory faults
+are generated, and real ECC generation/checking is not yet wired.
+
+These fields still provide configuration state, not a timed
 PCI arbiter or DBX transaction queue. The datasheet's section 4.4
 describes arbitration and allocation of bus bandwidth; register
 readback alone does not demonstrate those behaviors.

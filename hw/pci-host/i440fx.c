@@ -30,6 +30,7 @@
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_host.h"
 #include "hw/pci-host/i440fx.h"
+#include "hw/pci-host/i82442fx.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/core/sysbus.h"
 #include "hw/core/irq.h"
@@ -118,6 +119,7 @@ static void i440fx_reset_timing_config(PCIDevice *dev)
     dev->config[PCI_LATENCY_TIMER] = 0x00;
     dev->config[I440FX_DETURBO] = 0;
     dev->config[I440FX_DBC] = 0x80;
+    i82442fx_set_dbc(I440FX_PCI_DEVICE(dev)->dbx, 0x80);
     dev->config[I440FX_AXC] = 0;
     dev->config[I440FX_DRAMT] = 0x10;
     dev->config[I440FX_MTT] = 0x00;
@@ -471,6 +473,25 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
         i440fx_reset_pci_header(dev);
     }
 
+    /* Keep the legacy/versioned and derivative topology unchanged. */
+    if (s->strict_timing_config && i440fx_is_native(dev)) {
+        DeviceState *dbx = qdev_new(TYPE_I82442FX);
+
+        object_property_add_child(OBJECT(s), "dbx", OBJECT(dbx));
+        if (!qdev_realize_and_unref(dbx, NULL, errp)) {
+            object_unparent(OBJECT(dbx));
+            return;
+        }
+        s->dbx = dbx;
+        i82442fx_set_dbc(dbx, dev->config[I440FX_DBC]);
+        if (i440fx_error_reporting(s)) {
+            for (unsigned int i = 0; i < 16; i++) {
+                qdev_connect_gpio_out_named(dbx, "error", i,
+                    qdev_get_gpio_in_named(DEVICE(s), "dbx-error", i));
+            }
+        }
+    }
+
     if (object_property_get_bool(qdev_get_machine(), "iommu", NULL)) {
         warn_report("i440fx doesn't support emulated iommu");
     }
@@ -517,6 +538,9 @@ static void i440fx_write_config(PCIDevice *dev,
     bool smram_written = range_covers_byte(address, len, I440FX_SMRAM);
 
     pci_default_write_config(dev, address, val, len);
+    if (d->dbx && range_covers_byte(address, len, I440FX_DBC)) {
+        i82442fx_set_dbc(d->dbx, dev->config[I440FX_DBC]);
+    }
     if (i440fx_strict_dram_config(d) &&
         range_covers_byte(address, len, I440FX_DRAMC)) {
         i440fx_dramc_changed(dev, old_dramc);
@@ -568,6 +592,7 @@ static int i440fx_post_load(void *opaque, int version_id)
 
         dev->config[I440FX_SMRAM] = i440fx_smram_normalize(smram, smram);
     }
+    i82442fx_set_dbc(d->dbx, dev->config[I440FX_DBC]);
     i440fx_update_memory_mappings(d, dev->config[I440FX_SMRAM]);
     return 0;
 }

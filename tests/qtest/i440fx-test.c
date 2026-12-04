@@ -1940,6 +1940,7 @@ static void test_pc_serr(void)
     QList *children = qdict_get_qlist(reply, "return");
     const QListEntry *entry;
     g_autofree char *pmc = NULL;
+    g_autofree char *dbx = NULL;
     g_autofree char *nmi = find_nmi_port61(qts);
 
     g_assert_nonnull(children);
@@ -1955,6 +1956,11 @@ static void test_pc_serr(void)
     qobject_unref(reply);
     g_assert_nonnull(pmc);
     g_assert_nonnull(dev);
+    dbx = g_strdup_printf("%s/dbx", pmc);
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                     "{'path':%s,'property':'type'}}", dbx);
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, "i82442fx-dbx");
+    qobject_unref(reply);
     qtest_irq_intercept_out_named(qts, nmi, "nmi");
     qtest_outb(qts, 0x70, 0x80);
 
@@ -1964,7 +1970,7 @@ static void test_pc_serr(void)
     g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0);
 
     /* Global SERRE is clear: latch row 2, but do not signal SERR#. */
-    inject_fx_error(qts, pmc, "dbx-error", 2);
+    inject_fx_error(qts, dbx, "detected-error", 2);
     g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0x05);
     g_assert_cmphex(qtest_inb(qts, 0x61) & 0x80, ==, 0);
     inject_fx_error(qts, pmc, "dbx-error", 3);
@@ -1973,7 +1979,7 @@ static void test_pc_serr(void)
 
     /* Enable reporting and latch an uncorrectable error in row 3. */
     qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_SERR);
-    inject_fx_error(qts, pmc, "dbx-error", 11);
+    inject_fx_error(qts, dbx, "detected-error", 11);
     g_assert_cmphex(qpci_config_readb(dev, 0x91) & 0xf0, ==, 0x70);
     g_assert_cmphex(qpci_config_readw(dev, PCI_STATUS) &
                     PCI_STATUS_SIG_SYSTEM_ERROR, ==, PCI_STATUS_SIG_SYSTEM_ERROR);
@@ -2009,6 +2015,75 @@ static void test_pc_serr(void)
     g_assert_cmphex(qpci_config_readb(dev, 0x90), ==, 0);
     g_assert_cmphex(qpci_config_readb(dev, 0x91), ==, 0);
     g_assert_false(qtest_get_irq(qts, 0));
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
+static void test_i440fx_dbx(gconstpointer opaque)
+{
+    bool enabled = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc-i440fx -nodefaults "
+        "-global i440FX.strict-timing-config=%s", enabled ? "on" : "off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    QDict *reply = qtest_qmp(qts,
+        "{'execute':'qom-list','arguments':{'path':'/machine/unattached'}}");
+    QList *children = qdict_get_qlist(reply, "return");
+    const QListEntry *entry;
+    g_autofree char *dbx = NULL;
+    static const char *const properties[] = {
+        "read-around-write-enable", "burst-write-combine-enable",
+        "pci-dram-pipeline-enable", "cpu-pci-posting-enable",
+        "delayed-timer-disable", "uswc-posting-enable",
+        "ide-posting-enable", "delayed-transaction-enable",
+    };
+
+    g_assert_nonnull(children);
+    QLIST_FOREACH_ENTRY(children, entry) {
+        QDict *child = qobject_to(QDict, qlist_entry_obj(entry));
+
+        if (!strcmp(qdict_get_str(child, "type"), "child<i440FX>")) {
+            g_assert_null(dbx);
+            dbx = g_strdup_printf("/machine/unattached/%s/dbx",
+                                  qdict_get_str(child, "name"));
+        }
+    }
+    qobject_unref(reply);
+    g_assert_nonnull(dbx);
+    g_assert_nonnull(dev);
+    reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                     "{'path':%s,'property':'buffer-control'}}", dbx);
+    if (!enabled) {
+        g_assert_true(qdict_haskey(reply, "error"));
+    } else {
+        g_assert_cmphex(qdict_get_int(reply, "return"), ==, 0x80);
+    }
+    qobject_unref(reply);
+    if (enabled) {
+        for (unsigned int value = 0; value < 256; value++) {
+            /* Word writes also exercise the adjacent DETURBO byte. */
+            qpci_config_writew(dev, 0x52, (value << 8) | 0xa6);
+            g_assert_cmphex(qpci_config_readw(dev, 0x52), ==,
+                            (value << 8) | 0xa6);
+            reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                             "{'path':%s,'property':'buffer-control'}}", dbx);
+            g_assert_cmphex(qdict_get_int(reply, "return"), ==, value);
+            qobject_unref(reply);
+            for (unsigned int bit = 0; bit < 8; bit++) {
+                reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                    "{'path':%s,'property':%s}}", dbx, properties[bit]);
+                g_assert_cmpint(qdict_get_bool(reply, "return"), ==,
+                                !!(value & (1U << bit)));
+                qobject_unref(reply);
+            }
+        }
+        qtest_system_reset(qts);
+        reply = qtest_qmp(qts, "{'execute':'qom-get','arguments':"
+                         "{'path':%s,'property':'buffer-control'}}", dbx);
+        g_assert_cmphex(qdict_get_int(reply, "return"), ==, 0x80);
+        qobject_unref(reply);
+    }
     g_free(dev);
     qpci_free_pc(bus);
     qtest_quit(qts);
@@ -2741,6 +2816,10 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/fdhc-compat", GINT_TO_POINTER(0),
                         test_i440fx_fixed_dram_hole);
     qtest_add_func("i440fx/timing-config", test_i440fx_timing_config);
+    qtest_add_data_func("i440fx/dbx/native", GINT_TO_POINTER(1),
+                        test_i440fx_dbx);
+    qtest_add_data_func("i440fx/dbx/compat", GINT_TO_POINTER(0),
+                        test_i440fx_dbx);
     qtest_add_func("i440fx/pc-nmi-wiring", test_pc_nmi_wiring);
     qtest_add_func("i440fx/pc-serr", test_pc_serr);
     qtest_add_data_func("i440fx/pc-reset-control", GINT_TO_POINTER(1),
