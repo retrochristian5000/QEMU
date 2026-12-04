@@ -81,6 +81,31 @@ References:
 * `AMD Am79C970A data sheet, publication 19436
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+Shared Ethernet controller silicon
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The AMD Am7990 LANCE and Am79C970A PCnet-PCI II are related but
+not interchangeable chips. The SPARC ``lance`` device uses the
+LANCE-compatible NCR92C990 core represented in the NCR89C100
+SBus I/O chip; ``pcnet`` and ``am79c970a-pci`` use the later
+PCnet register model. They share packet and descriptor code.
+
+The LANCE register address port has only two selector bits;
+bits 15-2 read as zero. Its wrapper limits the guest-visible
+register bank to CSR0-CSR3, including after loading a migration
+stream produced by a version with a wider selector. PCI PCnet
+retains its seven-bit selector and extended chip-ID registers.
+The PCI vendor/device ID alone does not identify every PCnet
+silicon revision.
+
+The LANCE correction does not implement the NCR-specific
+programmable interpacket gap, all reset and DMA differences,
+or additional PCnet chip variants.
+
+Reference: `SPARCclassic Engine OEM Technical Manual, Part Three:
+I/O Chipset, April 1993, page 4-16
+<https://www.bitsavers.org/pdf/sun/sparc/801-3137-10_SPARCclassic_Engine_OEM_Technical_Manual_Part_Three_IO_Chipset_Apr1993.pdf>`_.
+
 PCI and PCI Express attachment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

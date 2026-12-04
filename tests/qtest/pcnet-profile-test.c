@@ -53,6 +53,9 @@ static void test_am79c970a(gconstpointer opaque)
     config_write(qts, 0x14, 0xe0000000);
     config_write(qts, 4, 1);
 
+    /* PCI PCnet retains the extended register selector. */
+    qtest_outw(qts, PCNET_IO + 0x12, 0xffff);
+    g_assert_cmphex(qtest_inw(qts, PCNET_IO + 0x12), ==, 0x7f);
     g_assert_cmphex(csr_read(qts, 88), ==, 0x1003);
     g_assert_cmphex(csr_read(qts, 89), ==, 0x0262);
     g_assert_cmphex(csr_read(qts, 100), ==, explicit ? 0x0600 : 0x0200);

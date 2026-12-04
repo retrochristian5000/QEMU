@@ -1,5 +1,5 @@
 /*
- * QEMU AMD PC-Net II (Am79C970A) emulation
+ * QEMU SPARC LANCE-compatible Ethernet interface
  *
  * Copyright (c) 2004 Antony T Curtis
  *
@@ -53,12 +53,21 @@ static void parent_lance_reset(void *opaque, int irq, int level)
         pcnet_h_reset(&d->state);
 }
 
+/* NCR92C990 and Am7990 implement only CSR0-CSR3. */
+#define LANCE_RAP_MASK 0x0003
+
 static void lance_mem_write(void *opaque, hwaddr addr,
                             uint64_t val, unsigned size)
 {
     SysBusPCNetState *d = opaque;
 
     trace_lance_mem_writew(addr, val & 0xffff);
+
+    /* Also constrain a selector restored from an older migration stream. */
+    d->state.rap &= LANCE_RAP_MASK;
+    if (addr == 2) {
+        val &= LANCE_RAP_MASK;
+    }
     pcnet_ioport_writew(&d->state, addr, val & 0xffff);
 }
 
@@ -68,6 +77,7 @@ static uint64_t lance_mem_read(void *opaque, hwaddr addr,
     SysBusPCNetState *d = opaque;
     uint32_t val;
 
+    d->state.rap &= LANCE_RAP_MASK;
     val = pcnet_ioport_readw(&d->state, addr);
     trace_lance_mem_readw(addr, val & 0xffff);
     return val & 0xffff;
