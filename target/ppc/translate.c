@@ -465,6 +465,23 @@ void spr_write_generic32(DisasContext *ctx, int sprn, int gprn)
 #endif
 }
 
+void spr_write_7400_l2cr(DisasContext *ctx, int sprn, int gprn)
+{
+    const uint32_t writable = 0xffffff00;
+    const uint32_t hw_flush = 0x00000800;
+    TCGv value = tcg_temp_new();
+
+    /*
+     * MPC7400 User's Manual, table 2-17: bits 0-23 are controls;
+     * bits 24-30 are reserved and L2IP is read-only. TCG does not model
+     * cache contents or timing, so invalidate/flush complete immediately.
+     * L2HWF self-clears; L2I remains set until software clears it.
+     */
+    tcg_gen_andi_tl(value, cpu_gpr[gprn], writable & ~hw_flush);
+    gen_store_spr(sprn, value);
+    spr_store_dump_spr(sprn);
+}
+
 void spr_core_write_generic(DisasContext *ctx, int sprn, int gprn)
 {
     if (!(ctx->flags & POWERPC_FLAG_SMT)) {

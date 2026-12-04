@@ -509,7 +509,7 @@ static void register_745x_factory_sprs(CPUPPCState *env)
                  0x00000000);
 }
 
-static void register_74xx_sprs(CPUPPCState *env)
+static void register_74xx_sprs(CPUPPCState *env, bool mpc7400)
 {
     /* Breakpoints */
     spr_register_kvm(env, SPR_DABR, "DABR",
@@ -645,7 +645,8 @@ static void register_74xx_sprs(CPUPPCState *env)
 
     spr_register(env, SPR_L2CR, "L2CR",
                  SPR_NOACCESS, SPR_NOACCESS,
-                 &spr_read_generic, spr_access_nop,
+                 &spr_read_generic,
+                 mpc7400 ? &spr_write_7400_l2cr : spr_access_nop,
                  0x00000000);
 }
 
@@ -4153,7 +4154,7 @@ static void init_proc_7400(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, true);
     vscr_init(env, 0x00010000);
 
     spr_register(env, SPR_UBAMR, "UBAMR",
@@ -4234,7 +4235,7 @@ static void init_proc_7410(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     vscr_init(env, 0x00010000);
 
     spr_register(env, SPR_UBAMR, "UBAMR",
@@ -4320,7 +4321,7 @@ static void init_proc_7440(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     register_745x_factory_sprs(env);
     vscr_init(env, 0x00010000);
 
@@ -4422,7 +4423,7 @@ static void init_proc_7450(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     register_745x_factory_sprs(env);
     vscr_init(env, 0x00010000);
     /* Level 3 cache control */
@@ -4546,7 +4547,7 @@ static void init_proc_7445(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     register_745x_factory_sprs(env);
     vscr_init(env, 0x00010000);
     /* LDSTCR */
@@ -4677,7 +4678,7 @@ static void init_proc_7455(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     register_745x_factory_sprs(env);
     vscr_init(env, 0x00010000);
     /* Level 3 cache control */
@@ -4810,7 +4811,7 @@ static void init_proc_7457(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     register_745x_factory_sprs(env);
     vscr_init(env, 0x00010000);
     /* Level 3 cache control */
@@ -4963,7 +4964,7 @@ static void init_proc_e600(CPUPPCState *env)
 {
     register_non_embedded_sprs(env);
     register_sdr1_sprs(env);
-    register_74xx_sprs(env);
+    register_74xx_sprs(env, false);
     vscr_init(env, 0x00010000);
 
     spr_register(env, SPR_UBAMR, "UBAMR",
