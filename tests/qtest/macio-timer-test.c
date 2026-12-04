@@ -345,6 +345,35 @@ static void test_sawtooth_uninorth_registers(void)
 }
 
 
+/* Inspect the actual rendered pixel, not just the stored CRTC bits. */
+static void rage128_expect_first_pixel(QTestState *qts, uint8_t blue)
+{
+    g_autofree char *filename = NULL;
+    g_autofree char *contents = NULL;
+    gsize length;
+    unsigned width, height, maxval;
+    int header = 0;
+    int fd = g_file_open_tmp("rage128-depth-XXXXXX", &filename, NULL);
+    const uint8_t expected[] = { 0, 0, blue };
+
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    qtest_qmp_assert_success(qts,
+                            "{'execute':'screendump',"
+                            "'arguments':{'filename':%s}}", filename);
+    g_assert_true(g_file_get_contents(filename, &contents, &length, NULL));
+    g_assert_cmpint(unlink(filename), ==, 0);
+    g_assert_cmpint(sscanf(contents, "P6 %u %u %u%n",
+                          &width, &height, &maxval, &header), ==, 3);
+    g_assert_cmpuint(width, ==, 640);
+    g_assert_cmpuint(height, ==, 480);
+    g_assert_cmpuint(maxval, ==, 255);
+    g_assert_cmpint(header, >, 0);
+    g_assert_cmpuint(length, ==, header + 1 + width * height * 3);
+    g_assert_cmpint(contents[header], ==, '\n');
+    g_assert_cmpmem(contents + header + 1, 3, expected, sizeof(expected));
+}
+
 /*
  * A real ATI Rage 128 uses native BAR2 CRTC registers. The generic
  * OpenBIOS FCode's Bochs-VBE writes cannot bring up that display.
@@ -476,6 +505,16 @@ static void test_sawtooth_rage128_firmware_mmio(void)
     g_assert_cmphex(read_le32(qts, 0x98000f00U), ==, ati_id);
     g_assert_cmphex(read_le32(qts, 0x9800010cU), ==, 0x98002000U);
     g_assert_cmphex(read_le32(qts, 0x98002200U), ==, 0x004f0067U);
+
+    /*
+     * Keeping native scanout enabled, reinterpret the same memory first
+     * as xRGB8888 (blue 31) and then as RGB565 (blue 248).
+     */
+    write_le32(qts, 0x94000000U, 0x0000001fU);
+    write_le32(qts, 0x98000050U, 0x03000600U);
+    rage128_expect_first_pixel(qts, 31);
+    write_le32(qts, 0x98000050U, 0x03000400U);
+    rage128_expect_first_pixel(qts, 248);
 
     qtest_quit(qts);
 }
