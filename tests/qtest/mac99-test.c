@@ -14,6 +14,8 @@ typedef struct {
     const char *machine_options;
     uint64_t reset_entry;
     bool oldworld;
+    const char *machine;
+    bool reject_entry;
 } FirmwareTest;
 
 static void check_reset_state(QTestState *qts, const FirmwareTest *test)
@@ -43,6 +45,17 @@ static void check_reset_state(QTestState *qts, const FirmwareTest *test)
 static void test_firmware_reset(const void *opaque)
 {
     const FirmwareTest *test = opaque;
+    const char *machine = test->machine ? test->machine :
+                          test->oldworld ? "g3beige" : "mac99";
+
+#ifndef _WIN32
+    if (test->reject_entry && g_test_subprocess()) {
+        qtest_initf("-nodefaults -M %s%s -bios '%s'", machine,
+                    test->machine_options, g_getenv("WHP_TEST_ELF_ENTRY_ROM"));
+        g_assert_not_reached();
+    }
+#endif
+
     struct {
         Elf32_Ehdr ehdr;
         Elf32_Phdr phdr;
@@ -99,6 +112,18 @@ static void test_firmware_reset(const void *opaque)
     size = test->elf ? sizeof(firmware) : sizeof(firmware.data);
     g_assert_true(g_file_set_contents(path, contents, size, NULL));
 
+#ifndef _WIN32
+    if (test->reject_entry) {
+        g_setenv("WHP_TEST_ELF_ENTRY_ROM", path, TRUE);
+        g_test_trap_subprocess(NULL, 15 * G_TIME_SPAN_SECOND, 0);
+        g_unsetenv("WHP_TEST_ELF_ENTRY_ROM");
+        unlink(path);
+        g_test_trap_assert_failed();
+        g_test_trap_assert_stderr("*is not backed by ELF PROM data*");
+        return;
+    }
+#endif
+
     fd = g_file_open_tmp("qtest-mac99-rom-log-XXXXXX", &log_path, NULL);
     g_assert_cmpint(fd, >=, 0);
     close(fd);
@@ -106,8 +131,7 @@ static void test_firmware_reset(const void *opaque)
     /* qtest leaves the CPU stopped, so no firmware instructions execute. */
     qts = qtest_initf("-nodefaults -M %s%s -bios '%s' "
                       "-d invalid_mem -D '%s'",
-                      test->oldworld ? "g3beige" : "mac99",
-                      test->machine_options, path, log_path);
+                      machine, test->machine_options, path, log_path);
     unlink(path);
     g_assert_cmphex(qtest_readl(qts, base), ==, 0x12345678);
     if (test->elf) {
@@ -282,6 +306,17 @@ int main(int argc, char **argv)
         .reset_entry = 0xfff00200,
     };
 
+#ifndef _WIN32
+    static const FirmwareTest elf_zero_fill = {
+        .elf = true, .machine_options = ",firmware-entry=0xfff01000",
+        .reject_entry = true,
+    };
+    static const FirmwareTest sawtooth_elf_gap = {
+        .elf = true, .machine_options = ",firmware-entry=0xfff03000",
+        .machine = "powermac3_1", .reject_entry = true,
+    };
+#endif
+
     static const FirmwareTest oldworld_elf = {
         .elf = true, .machine_options = "", .oldworld = true,
         .reset_entry = 0xfff00100,
@@ -322,9 +357,15 @@ int main(int argc, char **argv)
                             test_mac99_invalid_raw_entry);
         qtest_add_data_func("mac99/firmware/unbacked-entry", "0xfff00200",
                             test_mac99_invalid_raw_entry);
+        qtest_add_data_func("mac99/firmware/elf-zero-fill-entry", &elf_zero_fill,
+                            test_firmware_reset);
 #endif
     }
 #ifndef _WIN32
+    if (qtest_has_machine("powermac3_1")) {
+        qtest_add_data_func("powermac3_1/firmware/elf-gap-entry",
+                            &sawtooth_elf_gap, test_firmware_reset);
+    }
     if (qtest_has_machine("40p")) {
         qtest_add_data_func("40p/firmware/wrong-endian", "40p",
                             test_wrong_endian);

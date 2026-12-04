@@ -164,11 +164,26 @@ static void test_pmac_powermac3_1_memory_map(void)
     qts = qtest_init("-nodefaults -M powermac3_1 -m 2G -boot d");
     g_assert_cmphex(read_boot_order_pmac(qts), ==, 'd');
 
-    /* The NVRAM device must win over the enclosing read-only PROM. */
+    /* Check the firmware handshakes through the guest-visible MMIO path. */
     {
         g_autoptr(QFWCFG) fw_cfg = mm_fw_cfg_init(qts, 0xf0000510);
+        char signature[4];
+        char board_id[sizeof("PowerMac3,1")];
         uint8_t saved = qtest_readb(qts, 0xfff07ffe);
         uint8_t value = saved ^ 0xff;
+
+        /* OpenBIOS reads signature and RAM before it has a stack or console. */
+        qfw_cfg_get(fw_cfg, FW_CFG_SIGNATURE, signature, sizeof(signature));
+        g_assert_cmpmem(signature, sizeof(signature), "QEMU", 4);
+        g_assert_cmpuint(qfw_cfg_get_u64(fw_cfg, FW_CFG_RAM_SIZE), ==,
+                         UINT64_C(2) << 30);
+
+        /* The size on the wire includes the model identifier's final NUL. */
+        g_assert_cmpuint(qfw_cfg_get_file(fw_cfg, "etc/ppc/board-id",
+                                        board_id, sizeof(board_id)),
+                         ==, sizeof(board_id));
+        g_assert_cmpmem(board_id, sizeof(board_id),
+                        "PowerMac3,1", sizeof("PowerMac3,1"));
 
         g_assert_cmphex(qfw_cfg_get_u32(fw_cfg, 0x8008), ==, 0xfff04000);
         g_assert_cmphex(qfw_cfg_get_u32(fw_cfg, 0x800a), ==, 0);

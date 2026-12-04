@@ -1596,6 +1596,14 @@ int rom_copy(uint8_t *dest, hwaddr addr, size_t size)
     return (d + l) - dest;
 }
 
+bool rom_has_initialized_data(hwaddr addr, size_t size)
+{
+    Rom *rom = find_rom(addr, size);
+
+    return rom && rom->data && size <= rom->datasize &&
+           addr - rom->addr <= rom->datasize - size;
+}
+
 void *rom_ptr(hwaddr addr, size_t size)
 {
     Rom *rom;

@@ -281,6 +281,12 @@ static void ppc_core99_init(MachineState *machine)
                      " is not instruction-aligned", firmware_entry);
         exit(EXIT_FAILURE);
     }
+    if (elf_size > 0 && !rom_has_initialized_data(firmware_entry, 4)) {
+        error_report("Mac99 firmware entry 0x%" PRIx64
+                     " is not backed by ELF PROM data in '%s'",
+                     firmware_entry, bios_name);
+        exit(EXIT_FAILURE);
+    }
     if (elf_size == ELF_LOAD_NOT_ELF &&
         firmware_entry - PROM_BASE + 4 > bios_size) {
         error_report("Mac99 firmware entry 0x%" PRIx64

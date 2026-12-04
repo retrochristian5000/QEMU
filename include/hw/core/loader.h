@@ -294,6 +294,8 @@ void rom_transaction_end(bool commit);
 
 int rom_copy(uint8_t *dest, hwaddr addr, size_t size);
 void *rom_ptr(hwaddr addr, size_t size);
+/* Check for actual image bytes, excluding an ELF segment's zero-fill tail. */
+bool rom_has_initialized_data(hwaddr addr, size_t size);
 /**
  * rom_ptr_for_as: Return a pointer to ROM blob data for the address
  * @as: AddressSpace to look for the ROM blob in
