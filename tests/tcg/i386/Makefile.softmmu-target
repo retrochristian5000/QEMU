@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io a20-tlb cr3-tlb
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io a20-tlb cr3-tlb iret-legacy
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -85,6 +85,9 @@ a20-tlb: $(I386_SYSTEM_SRC)/a20-tlb.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 cr3-tlb: $(I386_SYSTEM_SRC)/cr3-tlb.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+iret-legacy: $(I386_SYSTEM_SRC)/iret-legacy.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
@@ -108,3 +111,5 @@ run-rep-io: QEMU_OPTS := -cpu pentium_mmx,apic=off -drive if=ide,index=0,format=
 run-a20-tlb: QEMU_OPTS := -cpu pentium_mmx -M pc -m 32M $(QEMU_OPTS)
 
 run-cr3-tlb: QEMU_OPTS := -cpu pentium_mmx -M pc -m 32M $(QEMU_OPTS)
+
+run-iret-legacy: QEMU_OPTS := -cpu pentium_mmx -M pc $(QEMU_OPTS)

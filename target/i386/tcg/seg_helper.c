@@ -2289,7 +2289,8 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
             new_cs = popl(&sa) & 0xffff;
             if (is_iret) {
                 new_eflags = popl(&sa);
-                if (new_eflags & VM_MASK) {
+                if ((new_eflags & VM_MASK) && cpl == 0 &&
+                    !(env->hflags & HF_LMA_MASK)) {
                     goto return_to_vm86;
                 }
             }
@@ -2337,6 +2338,10 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
     if (rpl == cpl && (!(env->hflags & HF_CS64_MASK) ||
                        ((env->hflags & HF_CS64_MASK) && !is_iret))) {
         /* return to same privilege level */
+        if (is_iret && !(env->hflags & HF_LMA_MASK) &&
+            new_eip > get_seg_limit(e1, e2)) {
+            raise_exception_err_ra(env, EXCP0D_GPF, 0, retaddr);
+        }
         cpu_x86_load_seg_cache(env, R_CS, new_cs,
                        get_seg_base(e1, e2),
                        get_seg_limit(e1, e2),
@@ -2395,7 +2400,12 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
                 raise_exception_err_ra(env, EXCP0D_GPF, new_ss & 0xfffc, retaddr);
             }
             if (!(ss_e2 & DESC_P_MASK)) {
-                raise_exception_err_ra(env, EXCP0B_NOSEG, new_ss & 0xfffc, retaddr);
+                raise_exception_err_ra(env, EXCP0C_STACK, new_ss & 0xfffc,
+                                       retaddr);
+            }
+            if (is_iret && !(env->hflags & HF_LMA_MASK) &&
+                new_eip > get_seg_limit(e1, e2)) {
+                raise_exception_err_ra(env, EXCP0D_GPF, 0, retaddr);
             }
             cpu_x86_load_seg_cache(env, R_SS, new_ss,
                                    get_seg_base(ss_e1, ss_e2),
@@ -2453,6 +2463,10 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
     new_fs = popl(&sa);
     new_gs = popl(&sa);
 
+    if (new_eip > 0xffff) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, retaddr);
+    }
+
     /* modify processor state */
     cpu_load_eflags(env, new_eflags, TF_MASK | AC_MASK | ID_MASK |
                     IF_MASK | IOPL_MASK | VM_MASK | NT_MASK | VIF_MASK |
@@ -2464,7 +2478,7 @@ static inline void helper_ret_protected(CPUX86State *env, int shift,
     load_seg_vm(env, R_FS, new_fs & 0xffff);
     load_seg_vm(env, R_GS, new_gs & 0xffff);
 
-    env->eip = new_eip & 0xffff;
+    env->eip = new_eip;
     env->regs[R_ESP] = new_esp;
 }
 
