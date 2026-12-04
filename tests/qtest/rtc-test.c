@@ -788,6 +788,50 @@ static void test_periodic_discard_latch(void)
     qtest_quit(s);
 }
 
+/* Divider reset inhibits new PF/IRQ8 events, even with PIE enabled. */
+static void test_divider_warm_reset(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -rtc clock=vm "
+                              "-global mc146818rtc.strict-periodic-flag=on");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    for (unsigned dv = 0x60; dv <= 0x70; dv += 0x10) {
+        rtc_write_reg(s, RTC_REG_A, 0x26);
+        rtc_write_reg(s, RTC_REG_B, REG_B_24H | REG_B_PIE);
+        rtc_read_reg(s, RTC_REG_C);
+        qtest_clock_step(s, 2 * SCALE_MS);
+        g_assert_true(qtest_get_irq(s, RTC_ISA_IRQ));
+        rtc_read_reg(s, RTC_REG_C);
+
+        /* Change only the divider, not the periodic rate. */
+        rtc_write_reg(s, RTC_REG_A, dv | 6);
+        qtest_clock_step(s, 10 * SCALE_MS);
+        g_assert_false(qtest_get_irq(s, RTC_ISA_IRQ));
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_PF, ==, 0);
+
+        rtc_write_reg(s, 0x3e, 0x5a);
+        qtest_outb(s, 0x64, 0xfe);
+        qtest_qmp_eventwait(s, "RESET");
+        g_assert_cmphex(rtc_read_reg(s, 0x3e), ==, 0x5a);
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_A) & 0x7f, ==, dv | 6);
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_B) & REG_B_PIE, ==, 0);
+        qtest_clock_step(s, 10 * SCALE_MS);
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_MASK, ==, 0);
+        g_assert_false(qtest_get_irq(s, RTC_ISA_IRQ));
+
+        /* BIOS restores the time base; PF resumes independently of PIE. */
+        rtc_write_reg(s, RTC_REG_A, 0x26);
+        qtest_clock_step(s, 2 * SCALE_MS);
+        g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_PF, ==, REG_C_PF);
+        g_assert_false(qtest_get_irq(s, RTC_ISA_IRQ));
+        rtc_write_reg(s, RTC_REG_B, REG_B_24H | REG_B_PIE);
+        qtest_clock_step(s, 2 * SCALE_MS);
+        g_assert_true(qtest_get_irq(s, RTC_ISA_IRQ));
+        rtc_read_reg(s, RTC_REG_C);
+    }
+    qtest_quit(s);
+}
+
 static void test_shutdown_code(gconstpointer opaque)
 {
     bool strict = GPOINTER_TO_INT(opaque);
@@ -897,6 +941,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("/rtc/shutdown-code/compat", GINT_TO_POINTER(0),
                         test_shutdown_code);
     qtest_add_func("/rtc/shutdown-code/wakeup", test_shutdown_code_wakeup);
+    qtest_add_func("/rtc/divider-warm-reset", test_divider_warm_reset);
     qtest_add_data_func("/rtc/periodic/pf-without-pie", GINT_TO_POINTER(1),
                         test_periodic_flag);
     qtest_add_data_func("/rtc/periodic/pf-compat", GINT_TO_POINTER(0),

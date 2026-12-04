@@ -128,13 +128,21 @@ static void rtc_coalesced_timer(void *opaque)
     rtc_coalesced_timer_update(s);
 }
 
+/* Register A DV2:DV1 = 11 holds the divider chain in reset. */
+static bool rtc_periodic_divider_held(MC146818RtcState *s)
+{
+    return s->strict_periodic_flag &&
+           (s->cmos_data[RTC_REG_A] & 0x60) == 0x60;
+}
+
 static uint32_t rtc_periodic_clock_ticks(MC146818RtcState *s)
 {
     int period_code;
 
-    if (!(s->cmos_data[RTC_REG_B] & REG_B_PIE)) {
+    if (!(s->cmos_data[RTC_REG_B] & REG_B_PIE) ||
+        rtc_periodic_divider_held(s)) {
         return 0;
-     }
+    }
 
     period_code = s->cmos_data[RTC_REG_A] & 0x0f;
 
@@ -157,7 +165,7 @@ static void rtc_poll_periodic_flag(MC146818RtcState *s, bool restart)
     }
 
     period = periodic_period_to_clock(s->cmos_data[RTC_REG_A] & 0xf);
-    if (!period) {
+    if (!period || rtc_periodic_divider_held(s)) {
         s->next_periodic_time = -1;
         return;
     }
@@ -190,6 +198,9 @@ static void periodic_timer_update(MC146818RtcState *s, int64_t current_time,
 
     if (!period) {
         s->irq_coalesced = 0;
+        if (s->lost_tick_policy == LOST_TICK_POLICY_SLEW) {
+            timer_del(s->coalesced_timer);
+        }
         timer_del(s->periodic_timer);
         rtc_poll_periodic_flag(s, true);
         return;
@@ -524,6 +535,10 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
         case RTC_REG_A:
             rtc_poll_periodic_flag(s, false);
             update_periodic_timer = (s->cmos_data[RTC_REG_A] ^ data) & 0x0f;
+            if (s->strict_periodic_flag &&
+                (((data & 0x60) == 0x60) != rtc_periodic_divider_held(s))) {
+                update_periodic_timer = true;
+            }
             old_period = rtc_periodic_clock_ticks(s);
 
             if ((data & 0x60) == 0x60) {
@@ -1104,6 +1119,7 @@ static void rtc_reset_enter(Object *obj, ResetType type)
     if (s->lost_tick_policy == LOST_TICK_POLICY_SLEW) {
         s->irq_coalesced = 0;
         s->irq_reinject_on_ack_count = 0;
+        timer_del(s->coalesced_timer);
     }
 }
 
