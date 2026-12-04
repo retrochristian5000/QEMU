@@ -129,8 +129,8 @@ Supported models are:
   telephone-line maximum remains 14400 bit/s. &V reports the requested
   mode and rate (zero for disabled, not the current UART baud).
   The request does not reprogram the emulated UART or establish an
-  RPI session. +H11 (RPI+) is deliberately rejected, as are other
-  unsupported values. The mode is volatile and reset by &F and Z,
+  RPI session. +H11 (RPI+) is rejected by this original RPI profile
+  but accepted by the separate enhanced-capability profile below. The mode is volatile and reset by &F and Z,
   a conservative emulation policy pending original firmware evidence.
   The conventional Rockwell V.32bis profile rejects +H commands.
   The shared RC144 command subset records other configuration
@@ -144,6 +144,31 @@ Supported models are:
   and section 3.2.5 (+Hn):
   https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
   and historical Rockwell initialization strings:
+  https://www.modemhelp.net/r/rockwell.shtml
+
+``rockwell-winrpi-plus-v32bis``
+  Enhanced RPI command profile corresponding to the user-observed AOL
+  4.0 selection "Rockwell (WinRPI+) V.32bis". A period configuration
+  archive gives the following reference (not the AOL record)::
+
+    AT&F&C1&D3&K3+H11W2
+
+  +H11 selects RPI+, a host/modem protocol mode supporting cooperation
+  with the WinRPI or WinRPI95 driver for LAP-M, V.42bis and MNP2-5.
+  Unlike +H1/2/3, +H11 does not select a fixed DTE rate. The command
+  profile reports an unspecified requested DTE rate, not 211200 bit/s,
+  and does not change UART settings. +H0/1/2/3 remain available.
+  The requested mode is volatile and resets with &F or Z, as in the
+  original RPI profile. No actual host-driver framing, error correction,
+  compression, negotiated carrier or TCP transport is implemented.
+  The conventional and original RPI profiles retain their existing
+  capabilities. The Generic and Standard AOL selections remain
+  separately recorded software labels with unknown initialization
+  differences, rather than distinct emulated silicon.
+
+  References: Rockwell RC288ACx/RC144ACx reference (+Hn):
+  https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+  and archived WinRPI+ initialization:
   https://www.modemhelp.net/r/rockwell.shtml
 
 ``intel-14.4ex``

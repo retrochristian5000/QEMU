@@ -971,8 +971,13 @@ static void modem_report_profile(ModemChardev *modem)
     }
     if (modem->model->rockwell_winrpi) {
         g_clear_pointer(&line, g_free);
-        line = g_strdup_printf("+H%d RPI DTE:%d",
-                               modem->rpi_mode, modem->rpi_mode * 19200);
+        if (modem->rpi_mode == 11) {
+            /* +H11 selects a protocol, not a fixed DTE rate. */
+            line = g_strdup("+H11 RPI+ DTE:unspecified");
+        } else {
+            line = g_strdup_printf("+H%d RPI DTE:%d",
+                                   modem->rpi_mode, modem->rpi_mode * 19200);
+        }
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Host ECC required; RPI link not implemented");
     }
@@ -1602,8 +1607,14 @@ static bool modem_handle_extended(ModemChardev *modem, const char **command)
         }
         p += 2;
         mode = modem_parse_number(&p, -1);
-        /* RPI+ (+H11) is a different protocol and is not supplied. */
-        if (mode < 0 || mode > 3) {
+        /* The enhanced protocol requires explicit profile capability. */
+        if ((mode < 0 || mode > 3) &&
+            !(mode == 11 && modem->model->rockwell_winrpi_plus)) {
+            return false;
+        }
+        if (*p && *p != ';' && !g_ascii_isalpha(*p) &&
+            *p != '&' && *p != '%' && *p != '\\' &&
+            *p != '+' && *p != '#' && *p != '-') {
             return false;
         }
         modem->rpi_mode = mode;
@@ -2512,6 +2523,7 @@ static bool modem_chr_open(Chardev *chr,
         if (modem->tcp_host) {
             error_setg(errp, "%s reference profile has no line transport",
                        modem->model->intel_144ex ? "Intel 14.4EX" :
+                       modem->model->rockwell_winrpi_plus ? "Rockwell WinRPI+" :
                        modem->model->rockwell_winrpi ? "Rockwell WinRPI" :
                        modem->model->rockwell_v32bis ? "Rockwell V.32bis" :
                        "RC288DPi");

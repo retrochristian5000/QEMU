@@ -117,6 +117,19 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Rockwell WinRPI V.32bis profile",
     },
     {
+        .name = "rockwell-winrpi-plus-v32bis",
+        .connect_speed = 14400,
+        .data_only = true,
+        .rockwell_v32bis = true,
+        .rockwell_winrpi = true,
+        .rockwell_winrpi_plus = true,
+        .identification = {
+            [0] = "14400",
+            [3] = "Rockwell RPI+ V.32bis (QEMU command profile)",
+        },
+        .percent_version = "QEMU Rockwell WinRPI+ V.32bis profile",
+    },
+    {
         .name = "intel-14.4ex",
         .connect_speed = 14400,
         .data_only = true,
