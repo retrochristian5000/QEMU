@@ -1013,6 +1013,8 @@ static int serial_be_change(void *opaque)
 {
     SerialState *s = opaque;
 
+    /* The previous backend's watch must not survive replacement. */
+    g_clear_handle_id(&s->watch_tag, g_source_remove);
     qemu_chr_fe_set_handlers(&s->chr, serial_can_receive1, serial_receive1,
                              serial_event, serial_be_change, s, NULL, true);
 
@@ -1029,10 +1031,13 @@ static int serial_be_change(void *opaque)
         serial_latch_msr(s, UART_MSR_DCD | UART_MSR_DSR | UART_MSR_CTS);
     }
 
-    if (s->watch_tag > 0) {
-        g_source_remove(s->watch_tag);
+    if (s->tsr_retry > 0) {
         s->watch_tag = qemu_chr_fe_add_watch(&s->chr, G_IO_OUT | G_IO_HUP,
                                              serial_watch_cb, s);
+        if (!s->watch_tag) {
+            /* Complete the pending byte even without a writable watch. */
+            serial_xmit(s);
+        }
     }
 
     return 0;
@@ -1045,30 +1050,33 @@ static void serial_realize(DeviceState *dev, Error **errp)
     s->modem_status_poll = timer_new_ns(QEMU_CLOCK_VIRTUAL, (QEMUTimerCB *) serial_update_msl, s);
 
     s->fifo_timeout_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, (QEMUTimerCB *) fifo_timeout_int, s);
+    fifo8_create(&s->recv_fifo, UART_FIFO_LENGTH);
+    fifo8_create(&s->xmit_fifo, UART_FIFO_LENGTH);
     qemu_register_reset(serial_reset, s);
 
+    /* Handler installation can call into the receive path immediately. */
     qemu_chr_fe_set_handlers(&s->chr, serial_can_receive1, serial_receive1,
                              serial_event,
                              s->integrated_modem ? NULL : serial_be_change,
                              s, NULL, true);
-    fifo8_create(&s->recv_fifo, UART_FIFO_LENGTH);
-    fifo8_create(&s->xmit_fifo, UART_FIFO_LENGTH);
 }
 
 static void serial_unrealize(DeviceState *dev)
 {
     SerialState *s = SERIAL(dev);
 
+    /* Stop all callbacks before releasing their SerialState resources. */
+    qemu_unregister_reset(serial_reset, s);
+    g_clear_handle_id(&s->watch_tag, g_source_remove);
     qemu_chr_fe_deinit(&s->chr, false);
 
     timer_free(s->modem_status_poll);
-
+    s->modem_status_poll = NULL;
     timer_free(s->fifo_timeout_timer);
+    s->fifo_timeout_timer = NULL;
 
     fifo8_destroy(&s->recv_fifo);
     fifo8_destroy(&s->xmit_fifo);
-
-    qemu_unregister_reset(serial_reset, s);
 }
 
 const MemoryRegionOps serial_io_ops = {
