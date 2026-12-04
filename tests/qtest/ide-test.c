@@ -2601,7 +2601,8 @@ int main(int argc, char **argv)
         qtest_add_data_func(name, profile, test_ata_hd_identity);
         if (!profile->options[0] && qtest_has_machine("pc")) {
             g_autofree char *legacy = g_strdup_printf(
-                "/ide/legacy-model/%s/%u", profile->type, i);
+                "/ide/legacy-model/%s%s", profile->type,
+                profile->sectors == 4124736 ? "/ambiguous-capacity" : "");
             qtest_add_data_func(legacy, profile, test_pc_legacy_hd_model);
         }
     }

@@ -104,37 +104,37 @@ static const TypeInfo ata_hd_profiles[] = {
         .parent = "ide-hd",
         .instance_init = tm1700at_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "3335472 (ATA-2 compatibility profile)",
+        .class_data = "Quantum Fireball TM 1700AT (ATA-2 compatibility profile)",
     }, {
         .name = "quantum-fireball-tm3200at",
         .parent = "ide-hd",
         .instance_init = tm3200at_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "6281856 (ATA-2 compatibility profile)",
+        .class_data = "Quantum Fireball TM 3200AT (ATA-2 compatibility profile)",
     }, {
         .name = "seagate-st33221a",
         .parent = "ide-hd",
         .instance_init = st33221a_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "6303024 (ATA-4 compatibility profile)",
+        .class_data = "Seagate Medalist 3221 (ATA-4 compatibility profile)",
     }, {
         .name = "seagate-st34321a",
         .parent = "ide-hd",
         .instance_init = st34321a_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "8404830 (ATA-4 compatibility profile)",
+        .class_data = "Seagate Medalist 4321 (ATA-4 compatibility profile)",
     }, {
         .name = "seagate-st36531a",
         .parent = "ide-hd",
         .instance_init = st36531a_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "12706470 (ATA-4 compatibility profile)",
+        .class_data = "Seagate Medalist 6531 (ATA-4 compatibility profile)",
     }, {
         .name = "seagate-st38641a",
         .parent = "ide-hd",
         .instance_init = st38641a_init,
         .class_init = ata_hd_identity_class_init,
-        .class_data = "16809660 (ATA-4 compatibility profile)",
+        .class_data = "Seagate Medalist 8641 (ATA-4 compatibility profile)",
     },
 };
 
