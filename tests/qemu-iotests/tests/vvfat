@@ -177,6 +177,32 @@ class TestVVFatDriver(QMPTestCase):
         self.assertEqual(fat16.boot_sector.bytes_per_sector, 512)
         self.assertEqual(fat16.boot_sector.volume_label, "QEMU VVFAT")
 
+    def test_fat12_volume_ids(self):
+        """Generated removable volumes have explicit stable identities."""
+        path = iotests.file_path("fat12-volume.raw")
+        try:
+            for serial in (0x10000001, 0x10000002, 0, 0xffffffff):
+                options = (f"driver=vvfat,dir={filesystem},floppy=on,"
+                           f"fat-type=12,volume-id={serial}")
+                iotests.qemu_img("convert", "--image-opts", "-O", "raw",
+                                 options, path)
+                with open(path, "rb") as image:
+                    boot = image.read(512)
+                    self.assertEqual(boot[38], 0x29)
+                    self.assertEqual(int.from_bytes(boot[39:43], "little"),
+                                     serial)
+                    self.assertEqual(boot[54:62], b"FAT12   ")
+                    self.assertEqual(boot[510:512], b"\x55\xaa")
+                os.unlink(path)
+            invalid = (f"driver=vvfat,dir={filesystem},floppy=on,"
+                       "fat-type=12,volume-id=4294967296")
+            result = iotests.qemu_img("info", "--image-opts", invalid,
+                                      check=False)
+            self.assertNotEqual(result.returncode, 0)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+
     def test_read_root_directory(self):
         """
         Test the content of the root directory

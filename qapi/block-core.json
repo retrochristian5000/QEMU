@@ -3471,13 +3471,17 @@
 #     ignored by most operating systems.  Defaults to "QEMU VVFAT".
 #     (since 2.4)
 #
+# @volume-id: explicit 32-bit volume serial number.  Defaults to
+#     0xfabe1afd for compatibility.  Choose distinct values for separate
+#     generated removable volumes.
+#
 # @rw: whether to allow write operations (default: false)
 #
 # Since: 2.9
 ##
 { 'struct': 'BlockdevOptionsVVFAT',
   'data': { 'dir': 'str', '*fat-type': 'int', '*floppy': 'bool',
-            '*label': 'str', '*rw': 'bool' } }
+            '*label': 'str', '*volume-id': 'uint32', '*rw': 'bool' } }
 
 ##
 # @BlockdevOptionsGenericFormat:

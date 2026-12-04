@@ -494,6 +494,109 @@ static void test_installer_media_swap(void)
     g_free(second);
 }
 
+/* Standard 1.44 MB FAT12 layout: boot, two FATs, root, data. */
+static void make_swap_fat12(uint8_t image[35][512], unsigned disk)
+{
+    static const uint8_t bpb[] = {
+        0xeb, 0x3c, 0x90, 'M', 'S', 'D', 'O', 'S', '5', '.', '0',
+        0x00, 0x02, 1, 1, 0, 2, 0xe0, 0, 0x40, 0x0b,
+        0xf0, 9, 0, 18, 0, 2, 0
+    };
+    unsigned cluster = disk + 1;
+
+    memset(image, 0, 35 * 512);
+    memcpy(image[0], bpb, sizeof(bpb));
+    image[0][38] = 0x29;
+    image[0][39] = disk;
+    image[0][42] = 0x12;
+    memcpy(image[0] + 43, "INSTALL    ", 11);
+    memcpy(image[0] + 54, "FAT12   ", 8);
+    image[0][510] = 0x55;
+    image[0][511] = 0xaa;
+    image[1][0] = 0xf0;
+    image[1][1] = image[1][2] = 0xff;
+    if (cluster == 2) {
+        image[1][3] = 0xff;
+        image[1][4] = 0x0f;
+    } else {
+        image[1][4] = 0xf0;
+        image[1][5] = 0xff;
+    }
+    memcpy(image[10], image[1], 512);
+    memcpy(image[19], "INSTALL    ", 11);
+    image[19][11] = 0x08;
+    memcpy(image[19] + 32, "SETUP   INF", 11);
+    image[19][43] = 0x20;
+    image[19][58] = cluster;
+    image[19][61] = 2; /* 512-byte file */
+    memset(image[33 + cluster - 2], '0' + disk, 512);
+}
+
+static void swap_test_read_sector(QTestState *s, unsigned lba,
+                                  const uint8_t expected[512])
+{
+    unsigned c = lba / 36, h = (lba / 18) % 2, r = lba % 18 + 1;
+    const uint8_t cmd[] = { 0x46, h << 2, c, h, r, 2, r, 0x1b, 0xff };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+        uint8_t msr = qtest_inb(s, FLOPPY_BASE + reg_msr);
+        assert_bit_set(msr, RQM);
+        assert_bit_clear(msr, DIO);
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+    }
+    for (int i = 0; i < 512; i++) {
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), NONDMA | DIO);
+        g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_fifo), ==, expected[i]);
+    }
+    swap_test_result(s, false);
+}
+
+/* Keep the volume label and filename identical; change serial and allocation. */
+static void test_fat12_media_swap(void)
+{
+    char *paths[2] = { NULL, NULL };
+    uint8_t images[2][35][512];
+    const unsigned metadata[] = { 0, 1, 10, 19, 33, 34 };
+    QTestState *s;
+
+    for (unsigned i = 0; i < 2; i++) {
+        int fd = g_file_open_tmp("qtest-fat12.XXXXXX", &paths[i], NULL);
+
+        g_assert_cmpint(fd, >=, 0);
+        make_swap_fat12(images[i], i + 1);
+        g_assert_cmpint(write(fd, images[i], sizeof(images[i])), ==,
+                        sizeof(images[i]));
+        g_assert_cmpint(ftruncate(fd, TEST_IMAGE_SIZE), ==, 0);
+        close(fd);
+    }
+
+    s = qtest_init("-machine pc -nodefaults -device floppy,id=floppy0");
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x14);
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+
+    /* Read disk 1, disk 2, then disk 1 again without resetting the VM. */
+    for (unsigned pass = 0; pass < 3; pass++) {
+        unsigned disk = pass % 2;
+
+        swap_test_insert(s, paths[disk]);
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+        swap_test_seek(s, 1);
+        swap_test_seek(s, 0);
+        assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+        for (unsigned i = 0; i < ARRAY_SIZE(metadata); i++) {
+            unsigned lba = metadata[i];
+
+            swap_test_read_sector(s, lba, images[disk][lba]);
+        }
+    }
+    qtest_quit(s);
+    for (unsigned i = 0; i < 2; i++) {
+        unlink(paths[i]);
+        g_free(paths[i]);
+    }
+}
+
 static void test_sense_interrupt(void)
 {
     int drive = 0;
@@ -920,6 +1023,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/read_without_media", test_read_without_media);
     qtest_add_func("/fdc/media_change", test_media_change);
     qtest_add_func("/fdc/installer-media-swap", test_installer_media_swap);
+    qtest_add_func("/fdc/fat12-media-swap", test_fat12_media_swap);
     qtest_add_func("/fdc/sense_interrupt", test_sense_interrupt);
     qtest_add_func("/fdc/relative_seek", test_relative_seek);
     qtest_add_func("/fdc/read_id", test_read_id);

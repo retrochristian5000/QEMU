@@ -305,6 +305,7 @@ typedef struct BDRVVVFATState {
     int fat_type; /* 16 or 32 */
     array_t fat,directory,mapping;
     char volume_label[11];
+    uint32_t volume_id;
 
     uint32_t offset_to_bootsector; /* 0 for floppy, 0x3f for disk */
 
@@ -853,6 +854,13 @@ static int read_directory(BDRVVVFATState* s, int mapping_index)
     }
     closedir(dir);
 
+    /* FAT12/16 root slots are fixed by the BPB. Growing the root would
+     * shift cluster 2 and make file contents appear at the wrong sectors. */
+    if (s->fat_type != 32 && mapping_index == 0 &&
+        s->directory.next > s->root_entries) {
+        return -1;
+    }
+
     /* fill with zeroes up to the end of the cluster */
     while(s->directory.next%(0x10*s->sectors_per_cluster)) {
         direntry = array_get_next(&(s->directory));
@@ -1035,7 +1043,7 @@ static int init_directories(BDRVVVFATState* s,
     /* drive_number: fda=0, hda=0x80 */
     bootsector->u.fat16.drive_number = s->offset_to_bootsector == 0 ? 0 : 0x80;
     bootsector->u.fat16.signature=0x29;
-    bootsector->u.fat16.id=cpu_to_le32(0xfabe1afd);
+    bootsector->u.fat16.id = cpu_to_le32(s->volume_id);
 
     memcpy(bootsector->u.fat16.volume_label, s->volume_label,
            sizeof(bootsector->u.fat16.volume_label));
@@ -1076,6 +1084,11 @@ static QemuOptsList runtime_opts = {
             .name = "label",
             .type = QEMU_OPT_STRING,
             .help = "Use a volume label other than QEMU VVFAT",
+        },
+        {
+            .name = "volume-id",
+            .type = QEMU_OPT_NUMBER,
+            .help = "32-bit FAT volume serial number",
         },
         {
             .name = "rw",
@@ -1164,6 +1177,14 @@ static int vvfat_open(BlockDriverState *bs, QDict *options, int flags,
 
     s->fat_type = qemu_opt_get_number(opts, "fat-type", 0);
     floppy = qemu_opt_get_bool(opts, "floppy", false);
+
+    uint64_t volume_id = qemu_opt_get_number(opts, "volume-id", 0xfabe1afd);
+    if (volume_id > UINT32_MAX) {
+        error_setg(errp, "vvfat volume-id must fit in 32 bits");
+        ret = -EINVAL;
+        goto fail;
+    }
+    s->volume_id = volume_id;
 
     memset(s->volume_label, ' ', sizeof(s->volume_label));
     label = qemu_opt_get(opts, "label");
@@ -3245,6 +3266,7 @@ static const char *const vvfat_strong_runtime_opts[] = {
     "fat-type",
     "floppy",
     "label",
+    "volume-id",
     "rw",
 
     NULL
