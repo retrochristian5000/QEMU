@@ -533,9 +533,11 @@ static void make_swap_fat12(uint8_t image[35][512], unsigned disk)
 }
 
 static void swap_test_read_sector(QTestState *s, unsigned lba,
+                                  unsigned spt,
                                   const uint8_t expected[512])
 {
-    unsigned c = lba / 36, h = (lba / 18) % 2, r = lba % 18 + 1;
+    unsigned c = lba / (2 * spt), h = (lba / spt) % 2;
+    unsigned r = lba % spt + 1;
     const uint8_t cmd[] = { 0x46, h << 2, c, h, r, 2, r, 0x1b, 0xff };
 
     for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
@@ -587,13 +589,104 @@ static void test_fat12_media_swap(void)
         for (unsigned i = 0; i < ARRAY_SIZE(metadata); i++) {
             unsigned lba = metadata[i];
 
-            swap_test_read_sector(s, lba, images[disk][lba]);
+            swap_test_read_sector(s, lba, 18, images[disk][lba]);
         }
     }
     qtest_quit(s);
     for (unsigned i = 0; i < 2; i++) {
         unlink(paths[i]);
         g_free(paths[i]);
+    }
+}
+
+/* Issue an invalid READ DATA and consume the seven result bytes. */
+static void dmf_reject_chs(QTestState *s, uint8_t c, uint8_t h,
+                           uint8_t r, uint8_t eot)
+{
+    const uint8_t cmd[] = { 0x46, h << 2, c, h, r, 2, eot, 0x1b, 0xff };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM);
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+    }
+    swap_test_result(s, true);
+}
+
+/* A standard disk followed by DMF and another standard disk. */
+static void test_dmf_media_swap(void)
+{
+    char *paths[2] = { NULL, NULL };
+    const unsigned spt[2] = { 18, 21 };
+    uint8_t marker[512];
+    QTestState *s;
+
+    for (unsigned disk = 0; disk < 2; disk++) {
+        int fd = g_file_open_tmp("qtest-dmf.XXXXXX", &paths[disk], NULL);
+        unsigned sectors = 160 * spt[disk];
+
+        g_assert_cmpint(fd, >=, 0);
+        g_assert_cmpint(ftruncate(fd, (off_t)sectors * 512), ==, 0);
+        /* Distinct data at the end of track 0 and start of head 1. */
+        for (unsigned lba = 17; lba <= spt[disk]; lba++) {
+            memset(marker, 0x40 + disk * 0x20 + lba, sizeof(marker));
+            g_assert_cmpint(lseek(fd, (off_t)lba * 512, SEEK_SET), ==,
+                            (off_t)lba * 512);
+            g_assert_cmpint(write(fd, marker, sizeof(marker)), ==,
+                            sizeof(marker));
+        }
+        memset(marker, 0x90 + disk, sizeof(marker));
+        g_assert_cmpint(lseek(fd, (off_t)(sectors - 1) * 512, SEEK_SET), ==,
+                        (off_t)(sectors - 1) * 512);
+        g_assert_cmpint(write(fd, marker, sizeof(marker)), ==, sizeof(marker));
+        close(fd);
+    }
+
+    s = qtest_init("-machine pc -nodefaults -device floppy,id=floppy0");
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, FLOPPY_BASE + reg_dor, 0x14);
+    qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+
+    for (unsigned pass = 0; pass < 3; pass++) {
+        unsigned disk = pass % 2;
+
+        swap_test_insert(s, paths[disk]);
+        assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+        swap_test_seek(s, 1);
+        swap_test_seek(s, 0);
+        assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_dir), DSKCHG);
+
+        for (unsigned lba = 17; lba <= spt[disk]; lba++) {
+            memset(marker, 0x40 + disk * 0x20 + lba, sizeof(marker));
+            swap_test_read_sector(s, lba, spt[disk], marker);
+        }
+        if (disk) {
+            /* Read sectors 18 through 21 in a single command. */
+            const uint8_t cmd[] = { 0x46, 0, 0, 0, 18, 2, 21, 0x1b, 0xff };
+            for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+                qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+            }
+            for (unsigned i = 0; i < 4 * 512; i++) {
+                assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr),
+                               NONDMA | DIO);
+                g_assert_cmphex(qtest_inb(s, FLOPPY_BASE + reg_fifo), ==,
+                                0x60 + 17 + i / 512);
+            }
+            swap_test_result(s, false);
+        } else {
+            dmf_reject_chs(s, 0, 0, 21, 21);
+        }
+        memset(marker, 0x90 + disk, sizeof(marker));
+        swap_test_read_sector(s, 160 * spt[disk] - 1, spt[disk], marker);
+        dmf_reject_chs(s, 80, 0, 1, 1);
+        dmf_reject_chs(s, 0, 2, 1, 1);
+        dmf_reject_chs(s, 0, 0, 0, 1);
+        dmf_reject_chs(s, 0, 0, 2, 1);
+    }
+
+    qtest_quit(s);
+    for (unsigned disk = 0; disk < 2; disk++) {
+        unlink(paths[disk]);
+        g_free(paths[disk]);
     }
 }
 
@@ -1024,6 +1117,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/media_change", test_media_change);
     qtest_add_func("/fdc/installer-media-swap", test_installer_media_swap);
     qtest_add_func("/fdc/fat12-media-swap", test_fat12_media_swap);
+    qtest_add_func("/fdc/dmf-media-swap", test_dmf_media_swap);
     qtest_add_func("/fdc/sense_interrupt", test_sense_interrupt);
     qtest_add_func("/fdc/relative_seek", test_relative_seek);
     qtest_add_func("/fdc/read_id", test_read_id);

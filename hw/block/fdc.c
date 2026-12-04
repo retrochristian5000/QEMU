@@ -130,7 +130,7 @@ const FDFormat fd_formats[] = {
     /* 1.44 MB 3"1/2 floppy disks */
     { FLOPPY_DRIVE_TYPE_144, 18, 80, 1, FDRIVE_RATE_500K, }, /* 3.5" 2880 */
     { FLOPPY_DRIVE_TYPE_144, 20, 80, 1, FDRIVE_RATE_500K, }, /* 3.5" 3200 */
-    { FLOPPY_DRIVE_TYPE_144, 21, 80, 1, FDRIVE_RATE_500K, },
+    { FLOPPY_DRIVE_TYPE_144, 21, 80, 1, FDRIVE_RATE_500K, }, /* DMF 3360 */
     { FLOPPY_DRIVE_TYPE_144, 21, 82, 1, FDRIVE_RATE_500K, },
     { FLOPPY_DRIVE_TYPE_144, 21, 83, 1, FDRIVE_RATE_500K, },
     { FLOPPY_DRIVE_TYPE_144, 22, 80, 1, FDRIVE_RATE_500K, },
@@ -1600,6 +1600,17 @@ static void fdctrl_start_transfer(FDCtrl *fdctrl, int direction)
                    GET_CUR_DRV(fdctrl), kh, kt, ks,
                    fd_sector_calc(kh, kt, ks, cur_drv->last_sect,
                                   NUM_SIDES(cur_drv)));
+    /* Data addresses must not alias another track or head. */
+    if (kt >= cur_drv->max_track || kh >= NUM_SIDES(cur_drv) ||
+        !ks || ks > cur_drv->last_sect ||
+        (fdctrl->fifo[5] && fdctrl->fifo[6] < ks)) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0x00);
+        fdctrl->fifo[3] = kt;
+        fdctrl->fifo[4] = kh;
+        fdctrl->fifo[5] = ks;
+        return;
+    }
+
     switch (fd_seek(cur_drv, kh, kt, ks, fdctrl->config & FD_CONFIG_EIS)) {
     case 2:
         /* sect too big */
@@ -1867,6 +1878,8 @@ static uint32_t fdctrl_read_data(FDCtrl *fdctrl)
                 if (!fdctrl_seek_to_next_sect(fdctrl, cur_drv)) {
                     FLOPPY_DPRINTF("error seeking to next sector %d\n",
                                    fd_sector(cur_drv));
+                    fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM,
+                                         FD_SR1_EC, 0x00);
                     return 0;
                 }
             if (fdctrl_accounted_sector_io(cur_drv->blk, fd_offset(cur_drv),
@@ -1874,11 +1887,14 @@ static uint32_t fdctrl_read_data(FDCtrl *fdctrl)
                 < 0) {
                 FLOPPY_DPRINTF("error getting sector %d\n",
                                fd_sector(cur_drv));
-                /* Sure, image size is too small... */
-                memset(fdctrl->fifo, 0, FD_SECTOR_LEN);
+                fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM,
+                                     FD_SR1_MA, 0x00);
+                return 0;
             }
         }
 
+        /* Result completion reuses FIFO storage. Preserve the data byte. */
+        retval = fdctrl->fifo[pos];
         if (++fdctrl->data_pos == fdctrl->data_len) {
             fdctrl->msr &= ~FD_MSR_RQM;
             fdctrl_stop_transfer(fdctrl, 0x00, 0x00, 0x00);
@@ -1887,6 +1903,7 @@ static uint32_t fdctrl_read_data(FDCtrl *fdctrl)
 
     case FD_PHASE_RESULT:
         assert(!(fdctrl->msr & FD_MSR_NONDMA));
+        retval = fdctrl->fifo[pos];
         if (++fdctrl->data_pos == fdctrl->data_len) {
             fdctrl->msr &= ~FD_MSR_RQM;
             fdctrl_to_command_phase(fdctrl);
@@ -1899,7 +1916,6 @@ static uint32_t fdctrl_read_data(FDCtrl *fdctrl)
         abort();
     }
 
-    retval = fdctrl->fifo[pos];
     FLOPPY_DPRINTF("data register: 0x%02x\n", retval);
 
     return retval;
