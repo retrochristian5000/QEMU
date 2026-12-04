@@ -94,8 +94,13 @@ static inline int64_t rtc_discard_next_periodic(int64_t deadline, int64_t now,
                              NANOSECONDS_PER_SECOND);
     int64_t current = muldiv64(now, RTC_CLOCK_RATE,
                                NANOSECONDS_PER_SECOND);
-    int64_t elapsed = current - first;
+    int64_t elapsed;
 
+    /* A timer edge is due only at its scheduled ns value (floor + 1). */
+    if (periodic_clock_to_ns(current) + 1 > now) {
+        current--;
+    }
+    elapsed = current - first;
     return periodic_clock_to_ns(first + (elapsed / period + 1) * period) + 1;
 }
 

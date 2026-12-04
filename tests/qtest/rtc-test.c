@@ -741,20 +741,26 @@ static void test_periodic_flag(gconstpointer opaque)
 static void test_periodic_discard_deadline(void)
 {
     const uint32_t period = 4; /* 8192 Hz */
-    const int64_t first = 7;
-    const int64_t due = periodic_clock_to_ns(first) + 1;
+    /* Exercise fractional and integral nanosecond edges. */
+    static const int64_t phases[] = { 7, 64 };
 
-    g_assert_cmpint(rtc_discard_next_periodic(due, due, period), ==,
-                    periodic_clock_to_ns(first + period) + 1);
-    /* A long host stall must not change the original oscillator phase. */
-    for (int64_t missed = 1; missed <= 8192; missed *= 2) {
-        int64_t edge = first + missed * period;
-        int64_t now = periodic_clock_to_ns(edge) + 1;
-        int64_t next = periodic_clock_to_ns(edge + period) + 1;
+    for (unsigned i = 0; i < ARRAY_SIZE(phases); i++) {
+        int64_t first = phases[i];
+        int64_t due = periodic_clock_to_ns(first) + 1;
 
-        g_assert_cmpint(rtc_discard_next_periodic(due, now, period), ==, next);
-        g_assert_cmpint(rtc_discard_next_periodic(due, next - 2, period), ==,
-                        next);
+        g_assert_cmpint(rtc_discard_next_periodic(due, due, period), ==,
+                        periodic_clock_to_ns(first + period) + 1);
+        /* A long host stall must not change the oscillator phase. */
+        for (int64_t missed = 1; missed <= 8192; missed *= 2) {
+            int64_t edge = first + missed * period;
+            int64_t now = periodic_clock_to_ns(edge) + 1;
+            int64_t next = periodic_clock_to_ns(edge + period) + 1;
+
+            g_assert_cmpint(rtc_discard_next_periodic(due, now, period), ==,
+                            next);
+            g_assert_cmpint(rtc_discard_next_periodic(due, next - 1, period),
+                            ==, next);
+        }
     }
 }
 
