@@ -41,6 +41,46 @@ For the historical IEEE amendments, see
 `IEEE Ethernet Through the Years
 <https://standards.ieee.org/beyond-standards/ethernet-50th-anniversary/>`_.
 
+Physical Ethernet connectors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Connector form and gender are independent of the Ethernet MAC, nominal
+rate and host backend. For example, an 8P8C jack (commonly called RJ45)
+can carry several different twisted-pair Ethernet standards. A BNC jack
+on a 10BASE2 adapter connects to the male stem of a T-piece on a
+50-ohm coaxial segment. An AUI DTE uses a female DA-15 connector
+(often called DB-15), mating with a male transceiver or cable plug.
+AUI is an interface to a medium attachment unit, not itself a particular
+coaxial Ethernet medium.
+
+The ``novell-ne2000`` ISA profile represents the Eagle 810-149-00X
+assembly with its JP1-JP8 media selection jumpers:
+
+* ``connector=bnc-f`` (default): BNC female, 10BASE2, jumpers 2-3.
+* ``connector=aui-da15-f``: AUI DA-15 female, external transceiver,
+  jumpers 1-2.
+
+These are immutable board configuration choices, not additional guest
+I/O registers or separate network backends. The default is an emulator
+configuration choice, not a claim about the factory jumper setting.
+Electrical signaling, coaxial termination, collisions and external
+transceiver presence are not simulated by this property. Use the same
+board configuration at both ends of migration. Generic NE2000 clones
+do not acquire the Novell-specific jumper property.
+
+The AMD Am79C970A supports an integrated 10BASE-T interface and AUI,
+but the connectors fitted to a particular board depend on its design.
+Do not infer a particular board connector from the controller alone.
+
+References:
+
+* `Eagle NE2000 assembly 810-149-00X jumper settings
+  <https://stason.org/TULARC/pc/network-cards/E/EAGLE-TECHNOLOGY-Ethernet-NE2000-ASSY-810-149-00X.html>`_.
+* `Centre for Computing History: Novell Ethernet Controller
+  <https://www.computinghistory.org.uk/det/46118/Novell-Ethernet-Controller/>`_.
+* `AMD Am79C970A data sheet, publication 19436
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+
 Using TAP network interfaces
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

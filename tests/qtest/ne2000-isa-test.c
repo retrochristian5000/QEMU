@@ -6,6 +6,7 @@
 
 #include "qemu/osdep.h"
 #include "libqtest.h"
+#include "qobject/qdict.h"
 
 #define NE2K_BASE       0x300
 #define NE2K_IRQ        9
@@ -112,6 +113,12 @@ static const ResourceConflict conflicts[] = {
         "*isa-serial: ISA slot width must be 8 or 16*",
     },
     {
+        "-device novell-ne2000,connector=8p8c-f",
+        "*novell-ne2000: connector must be bnc-f or aui-da15-f*",
+    }, {
+        "-device novell-ne2000,connector=bnc-m",
+        "*novell-ne2000: connector must be bnc-f or aui-da15-f*",
+    }, {
         "-device novell-ne2000,iobase=0x280,irq=3",
         "*novell-ne2000: I/O base must be*",
     }, {
@@ -313,10 +320,40 @@ static void test_ne2000_board_profile(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_novell_connector(gconstpointer opaque)
+{
+    const char *connector = opaque;
+    QTestState *s = qtest_initf("-M pc -nodefaults "
+                              "-device novell-ne2000,id=nic0%s%s",
+                              connector ? ",connector=" : "",
+                              connector ? connector : "");
+    QDict *reply = qtest_qmp(s, "{'execute':'qom-get',"
+                                "'arguments':{'path':'/machine/peripheral/nic0',"
+                                "'property':'connector'}}");
+
+    g_assert_true(qdict_haskey(reply, "return"));
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==,
+                    connector ? connector : "bnc-f");
+    qobject_unref(reply);
+
+    /* The external jumper does not create Realtek page 3 registers. */
+    qtest_outb(s, NE2K_CR, 0xe1);
+    g_assert_cmphex(qtest_inb(s, NE2K_BASE + 5), ==, 0);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, NE2K_CR), ==, CR_STOP_NODMA);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/ne2000/isa/reset-irq", test_reset_irq);
+    qtest_add_data_func("/ne2000/isa/connector-default", NULL,
+                        test_novell_connector);
+    qtest_add_data_func("/ne2000/isa/connector-bnc", "bnc-f",
+                        test_novell_connector);
+    qtest_add_data_func("/ne2000/isa/connector-aui", "aui-da15-f",
+                        test_novell_connector);
     qtest_add_func("/ne2000/isa/dma-endian", test_ne2000_dma_endian);
     qtest_add_data_func("/ne2000/isa/generic-profile", GINT_TO_POINTER(0),
                         test_ne2000_board_profile);

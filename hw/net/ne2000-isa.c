@@ -24,6 +24,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/isa/isa.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/net/ne2000-isa.h"
 #include "migration/vmstate.h"
 #include "ne2000.h"
@@ -45,6 +46,7 @@ struct ISANE2000State {
 
     uint32_t iobase;
     uint32_t isairq;
+    char *connector; /* Novell/Eagle JP1-JP8 configuration. */
     NE2000State ne2000;
 };
 
@@ -99,6 +101,15 @@ static void isa_ne2000_realizefn(DeviceState *dev, Error **errp)
 
     /* Eagle Technology assembly 810-149-00X, JP9 through JP15. */
     if (s->eagle_board) {
+        if (!isa->connector) {
+            isa->connector = g_strdup("bnc-f");
+        }
+        if (strcmp(isa->connector, "bnc-f") &&
+            strcmp(isa->connector, "aui-da15-f")) {
+            error_setg(errp, "novell-ne2000: connector must be bnc-f "
+                       "or aui-da15-f");
+            return;
+        }
         if (isa->iobase != 0x300 && isa->iobase != 0x320 &&
             isa->iobase != 0x340 && isa->iobase != 0x360) {
             error_setg(errp, "novell-ne2000: I/O base must be 0x300, 0x320, "
@@ -248,10 +259,16 @@ static void novell_ne2000_init(Object *obj)
     ISA_NE2000(obj)->ne2000.eagle_board = true;
 }
 
+static const Property novell_ne2000_properties[] = {
+    DEFINE_PROP_STRING("connector", ISANE2000State, connector),
+};
+
 static void novell_ne2000_class_init(ObjectClass *klass, const void *data)
 {
-    DEVICE_CLASS(klass)->desc =
-        "Novell/Eagle NE2000 (810-149-00X compatibility profile)";
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    dc->desc = "Novell/Eagle NE2000 (810-149-00X compatibility profile)";
+    device_class_set_props(dc, novell_ne2000_properties);
 }
 
 static const TypeInfo novell_ne2000_info = {

@@ -24,7 +24,7 @@ ethernet_gigabit_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('net_tx_p
 ethernet_gigabit_ss.add(when: 'CONFIG_IGB_PCI_EXPRESS', if_true: files('igb.c', 'igbvf.c', 'igb_core.c'))
 system_ss.add_all(ethernet_gigabit_ss)
 
-# Paravirtual PCI Ethernet
+# Paravirtual Ethernet
 ethernet_virtual_ss = ss.source_set()
 ethernet_virtual_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('net_tx_pkt.c', 'net_rx_pkt.c'))
 ethernet_virtual_ss.add(when: 'CONFIG_VMXNET3_PCI', if_true: files('vmxnet3.c'))
