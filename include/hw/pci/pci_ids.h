@@ -169,6 +169,11 @@
 #define PCI_DEVICE_ID_LSI_SAS0079        0x0079
 
 #define PCI_VENDOR_ID_ATI                0x1002
+#define PCI_DEVICE_ID_ATI_RAGE_PRO_GB    0x4742 /* BGA, AGP */
+#define PCI_DEVICE_ID_ATI_RAGE_PRO_GD    0x4744 /* BGA, AGP 1x */
+#define PCI_DEVICE_ID_ATI_RAGE_PRO_GI    0x4749 /* BGA, PCI */
+#define PCI_DEVICE_ID_ATI_RAGE_PRO_GP    0x4750 /* PQFP, PCI */
+#define PCI_DEVICE_ID_ATI_RAGE_PRO_GQ    0x4751 /* PQFP, limited 3D */
 #define PCI_DEVICE_ID_ATI_RAGE128_PF     0x5046 /* Rage 128 Pro GL */
 #define PCI_DEVICE_ID_ATI_RADEON_QY      0x5159 /* Radeon RV100 (VE) */
 

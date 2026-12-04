@@ -218,6 +218,7 @@ Emulated Devices
    devices/virtio/index.rst
 
    devices/ahci-raid.rst
+   devices/ati-mach64.rst
    devices/bt8xx-tv-capture.rst
    devices/can.rst
    devices/canokey.rst

@@ -174,6 +174,7 @@ if have_system
     'test-cirrus-overlay': [],
     'test-cirrus-copy': [],
     'test-cirrus-laguna': [],
+    'test-ati-mach64': [],
     'test-edid-input': [meson.project_source_root() / 'hw/display/edid-generate.c'],
     'test-dvdrom': [meson.project_source_root() / 'hw/block/dvdrom.c'],
     'test-cdrom-sector': [],
