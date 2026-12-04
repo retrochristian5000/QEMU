@@ -39,6 +39,7 @@ typedef struct ModemModel {
     bool rockwell_winrpi;
     bool rockwell_winrpi_plus;
     bool intel_144ex;
+    bool lucent_v34plus;
     bool creative_blaster_144;
     bool packard_bell_f114;
     bool dataport_3740_line;

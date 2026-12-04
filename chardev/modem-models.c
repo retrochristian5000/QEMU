@@ -130,6 +130,16 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Rockwell WinRPI+ V.32bis profile",
     },
     {
+        .name = "att-lucent-v34plus",
+        .connect_speed = 33600,
+        .data_only = true,
+        .lucent_v34plus = true,
+        .identification = {
+            [3] = "AT&T/Lucent V.34+ (QEMU command profile)",
+        },
+        .percent_version = "QEMU Lucent V.34+ reference profile",
+    },
+    {
         .name = "intel-14.4ex",
         .connect_speed = 14400,
         .data_only = true,

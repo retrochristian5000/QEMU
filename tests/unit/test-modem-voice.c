@@ -867,6 +867,60 @@ static void test_dataport_hayes_profiles(void)
     modem_frontend_cleanup(&fe, chr);
 }
 
+static void test_lucent_v34plus(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-lucent-v34plus", "att-lucent-v34plus");
+    const char *reply;
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "ATE0\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "ATI3\r"),
+                             "AT&T/Lucent V.34+");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "N1 S28:001 S37:000 S38:000");
+    assert_response_contains(reply, "\\N3 \\Q3 MAX DCE:33600");
+
+    for (unsigned i = 0; i <= 20; i++) {
+        g_autofree char *cmd = g_strdup_printf("ATS37=%u\r", i);
+        g_autofree char *expected = g_strdup_printf("\r\n%03u\r\n", i);
+        bool valid = i != 1 && i != 4 && i <= 19;
+
+        assert_response_contains(modem_command(&fe, &out, cmd),
+                                 valid ? "OK" : "ERROR");
+        if (valid) {
+            assert_response_contains(modem_command(&fe, &out, "ATS37?\r"),
+                                     expected);
+        }
+    }
+    assert_response_contains(modem_command(&fe, &out, "ATS37?\r"),
+                             "\r\n019\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATS38=1\r"), "ERROR");
+    assert_response_contains(modem_command(&fe, &out, "ATN0&Q0&K4\r"), "OK");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "N0 S28:001 S37:019 S38:000");
+    assert_response_contains(reply, "\\N0 \\Q1 MAX DCE:33600");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N1\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"), "\\N1 \\Q1");
+    assert_response_contains(modem_command(&fe, &out, "AT&Q5\\Q3\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N7\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "AT\\N6\r"), "ERROR");
+    assert_response_contains(modem_command(&fe, &out, "AT\\Q2\r"), "ERROR");
+    assert_response_contains(modem_command(&fe, &out, "ATN2\r"), "ERROR");
+    assert_response_contains(modem_command(&fe, &out, "AT&W0\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "AT&FE0\r"), "OK");
+    assert_response_contains(modem_command(&fe, &out, "ATS37?\r"), "\r\n000\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ0\r"), "OK");
+    reply = modem_command(&fe, &out, "AT&V\r");
+    assert_response_contains(reply, "N0 S28:001 S37:019 S38:000");
+    assert_response_contains(reply, "\\N3 \\Q3 MAX DCE:33600");
+    assert_response_contains(reply, "LINE ERROR CONTROL: NOT NEGOTIATED");
+    assert_response_contains(modem_command(&fe, &out, "ATX3D0\r"), "NO CARRIER");
+    assert_response_contains(modem_command(&fe, &out, "ATX4D0\r"), "NO DIALTONE");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 /* Reference-based probe replies, not a verified historical CRC. */
 static void test_paradyne_3740_unimodem_probe(void)
 {
@@ -2417,6 +2471,7 @@ int main(int argc, char **argv)
     g_test_add_func("/modem/paradyne/3711", test_paradyne_3711_profile);
     g_test_add_func("/modem/paradyne/3740", test_paradyne_3740_profile);
     g_test_add_func("/modem/paradyne/hayes-profiles", test_dataport_hayes_profiles);
+    g_test_add_func("/modem/lucent/v34plus", test_lucent_v34plus);
     g_test_add_func("/modem/paradyne/3740-command-log",
                     test_dataport_command_log);
     g_test_add_func("/modem/paradyne/3740-indicators",

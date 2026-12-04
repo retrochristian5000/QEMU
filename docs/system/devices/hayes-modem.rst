@@ -171,6 +171,39 @@ Supported models are:
   and archived WinRPI+ initialization:
   https://www.modemhelp.net/r/rockwell.shtml
 
+``att-lucent-v34plus``
+  Offline data-only command reference prompted by the user-observed
+  AOL 4.0 entry "AT&T/Lucent (Generic) V.34+". AT&T's technology
+  operations became Lucent in 1996; Paradyne was divested separately
+  in July 1996. The October 1996 V.34 revision supports 33600 bit/s;
+  the DataPort Express 3740 remains a separate 28800 bit/s model.
+
+  This partial profile uses Lucent's June 15, 1998 host-based
+  controller AT command reference, not an identified AOL database
+  record or verified hardware chip. S37 selects the requested rate
+  ceiling (0 automatic, 2/3/5 through 19 valid; 1/4 reserved);
+  17/18/19 correspond to 28800/31200/33600. S28 controls requested
+  V.34 capability. S38 is restricted to zero because the profile
+  supplies no K56flex or V.90 capability. N0/1 select fixed/fallback
+  handshake preference independently from \N error control.
+  Unlike the DataPort reference, &Q0 and &Q6 select buffered
+  operation, not direct mode; &Q5 selects \N3. \N1 selects direct
+  mode, \N2 MNP-only and \N4 V.42-only; \N5 and \N7 alias \N3.
+  \N6 is rejected. &Q8/9 fallback modes remain unimplemented.
+  &K0/3/4 and \Q0/1/3 configure local flow preferences; \Q2 is
+  rejected. &W0 and Z0 reuse the in-memory profile store (not
+  exact original firmware NVRAM semantics). &V and ATI3 are
+  synthetic. No physical line, DSP, fax, PCM or TCP transport is
+  supplied. Other generic AT parser behavior remains incomplete.
+
+  References:
+
+  * https://www.sec.gov/Archives/edgar/data/1006240/000095011702003045/a33915.htm
+  * https://www.sec.gov/Archives/edgar/data/1081197/000090445400000117/0001.txt
+  * https://www.itu.int/rec/T-REC-V.34-199610-S/en
+  * https://manuzoid.com/manuals/PmlGw-Lucent%20Technologies%20Host-Based%20Controller%20Modem%20AT%20User%20manual
+  * https://fitness.manualsonline.com/manuals/mfg/lucent_technologies/hostbased_controller_modem_at.html?p=33
+
 ``intel-14.4ex``
   External Intel 14.4 Kbit/s V.32bis data modem command profile. Historical
   initialization lists and IBM's OS/2 debugging handbook establish

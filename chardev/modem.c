@@ -115,6 +115,7 @@ typedef struct ModemStoredProfile {
     int reliable_mode;
     ModemOperatingMode operating_mode;
     bool bell_modulation;
+    bool lucent_handshake_fallback;
     int auto_reliable_buffer;
     int auto_reliable_fallback;
     int flow_control_mode;
@@ -177,6 +178,7 @@ struct ModemChardev {
     int reliable_mode;
     ModemOperatingMode operating_mode;
     bool bell_modulation;
+    bool lucent_handshake_fallback;
     int auto_reliable_buffer;
     int auto_reliable_fallback;
     int flow_control_mode;
@@ -573,6 +575,25 @@ static bool modem_rockwell_reliable_mode(ModemChardev *modem, int value)
     return true;
 }
 
+/* Lucent June 1998 host-based controller reference, data commands. */
+static bool modem_lucent_reliable_mode(ModemChardev *modem, int mode)
+{
+    if (mode < 0 || mode > 7 || mode == 6) {
+        return false;
+    }
+    modem->reliable_mode = mode == 5 || mode == 7 ? 3 : mode;
+    modem->operating_mode = mode == 0 ? MODEM_MODE_ASYNC_BUFFERED :
+                            mode == 1 ? MODEM_MODE_DIRECT :
+                            MODEM_MODE_ASYNC_RELIABLE;
+    return true;
+}
+
+/* S37 is a requested ceiling, never a negotiated line speed. */
+static bool modem_lucent_rate_valid(int value)
+{
+    return value >= 0 && value <= 19 && value != 1 && value != 4;
+}
+
 static void modem_model_defaults(ModemChardev *modem)
 {
     memset(modem->sreg, 0, sizeof(modem->sreg));
@@ -628,6 +649,17 @@ static void modem_model_defaults(ModemChardev *modem)
             modem->sreg[46] = 136;
             modem_rockwell_reliable_mode(modem, 0);
         }
+    }
+    modem->lucent_handshake_fallback = true;
+    if (modem->model->lucent_v34plus) {
+        modem->sreg[28] = 1;
+        modem->sreg[37] = 0;
+        modem->sreg[38] = 0; /* This profile has no PCM modulation. */
+        modem->sreg[36] = 7;
+        modem->sreg[48] = 7;
+        modem->w_mode = 2;
+        modem_set_flow_control(modem, 3);
+        modem_lucent_reliable_mode(modem, 3);
     }
     modem->v34_modulation = DATAPORT_V34_AND_VFC;
     modem->dataport_legacy_rate = false;
@@ -685,6 +717,7 @@ static void modem_store_profile(ModemChardev *modem, unsigned index)
     profile->reliable_mode = modem->reliable_mode;
     profile->operating_mode = modem->operating_mode;
     profile->bell_modulation = modem->bell_modulation;
+    profile->lucent_handshake_fallback = modem->lucent_handshake_fallback;
     profile->auto_reliable_buffer = modem->auto_reliable_buffer;
     profile->auto_reliable_fallback = modem->auto_reliable_fallback;
     profile->flow_control_mode = modem->flow_control_mode;
@@ -720,6 +753,7 @@ static void modem_restore_profile(ModemChardev *modem, unsigned index)
     modem->reliable_mode = profile->reliable_mode;
     modem->operating_mode = profile->operating_mode;
     modem->bell_modulation = profile->bell_modulation;
+    modem->lucent_handshake_fallback = profile->lucent_handshake_fallback;
     modem->auto_reliable_buffer = profile->auto_reliable_buffer;
     modem->auto_reliable_fallback = profile->auto_reliable_fallback;
     modem->flow_control_mode = profile->flow_control_mode;
@@ -740,7 +774,7 @@ static void modem_reset(ModemChardev *modem, unsigned index)
     modem_model_defaults(modem);
     if (modem->model->paradyne_commands || modem_uses_rockwell_commands(modem) ||
         modem->model->intel_144ex || modem->model->creative_blaster_144 ||
-        modem->model->packard_bell_f114) {
+        modem->model->packard_bell_f114 || modem->model->lucent_v34plus) {
         modem_restore_profile(modem, index);
     }
     modem->command_len = 0;
@@ -960,6 +994,19 @@ static void modem_report_profile(ModemChardev *modem)
         line = g_strdup_printf("\\V%d", modem->single_line_connect);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Negotiation preferences only");
+    }
+    if (modem->model->lucent_v34plus) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("N%d S28:%03d S37:%03d S38:%03d",
+                               modem->lucent_handshake_fallback,
+                               modem->sreg[28], modem->sreg[37],
+                               modem->sreg[38]);
+        modem_queue_line(modem, line);
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\N%d \\Q%d MAX DCE:33600",
+                               modem->reliable_mode, modem->flow_control_mode);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "LINE ERROR CONTROL: NOT NEGOTIATED");
     }
     if (modem->model->rockwell_v32bis) {
         g_clear_pointer(&line, g_free);
@@ -1336,7 +1383,8 @@ static void modem_dial(ModemChardev *modem)
         bool blind = (modem->model->dataport_3740_line ||
                       modem->model->creative_blaster_144 ||
                       modem->model->packard_bell_f114 ||
-                      modem->model->rockwell_v32bis) &&
+                      modem->model->rockwell_v32bis ||
+                      modem->model->lucent_v34plus) &&
                      (modem->x_mode == 0 || modem->x_mode == 1 ||
                       modem->x_mode == 3);
         modem_hangup(modem, false);
@@ -1811,6 +1859,12 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     return;
                 }
                 modem->sreg[31] = (modem->sreg[31] & ~2) | (value << 1);
+            } else if (modem->model->lucent_v34plus) {
+                if (value > 1) {
+                    modem_result(modem, MODEM_RESULT_ERROR);
+                    return;
+                }
+                modem->lucent_handshake_fallback = value;
             }
             break;
         case 'F':
@@ -1895,6 +1949,10 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 255 ||
                     (reg >= 3 && reg <= 5 && value > 127) ||
+                    (modem->model->lucent_v34plus &&
+                     ((reg == 37 && !modem_lucent_rate_valid(value)) ||
+                      (reg == 28 && value > 1) ||
+                      (reg == 38 && value != 0))) ||
                     (modem->model->paradyne_commands &&
                      (reg == 76 || reg == 78) && value > 1) ||
                     (modem_uses_rockwell_commands(modem) && reg == 46 &&
@@ -1935,7 +1993,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             value = modem_parse_number(&p, 0);
             if ((modem->model->intel_144ex ||
                  modem->model->creative_blaster_144 ||
-                 modem->model->packard_bell_f114) && value != 0) {
+                 modem->model->packard_bell_f114 ||
+                 modem->model->lucent_v34plus) && value != 0) {
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
@@ -1978,7 +2037,17 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 char operation = p[-1];
 
                 value = modem_parse_number(&p, 0);
-                if (modem_uses_rockwell_commands(modem)) {
+                if (modem->model->lucent_v34plus) {
+                    if ((operation == 'M' && value != 0) ||
+                        (value != 0 && value != 5 && value != 6)) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    /* &M0 selects asynchronous communication, not a policy. */
+                    if (operation == 'Q') {
+                        modem_lucent_reliable_mode(modem, value == 5 ? 3 : 0);
+                    }
+                } else if (modem_uses_rockwell_commands(modem)) {
                     if ((operation == 'M' && value != 0) ||
                         (value != 0 && value != 5 && value != 6)) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -2012,7 +2081,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                     break;
                 }
                 if ((modem->model->paradyne_commands ||
-                     modem_uses_rockwell_commands(modem)) &&
+                     modem_uses_rockwell_commands(modem) ||
+                     modem->model->lucent_v34plus) &&
                     !modem_set_flow_control(modem, value)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -2031,7 +2101,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 value = modem_parse_number(&p, 0);
                 if (modem->model->intel_144ex ||
                     modem->model->creative_blaster_144 ||
-                    modem->model->packard_bell_f114) {
+                    modem->model->packard_bell_f114 ||
+                    modem->model->lucent_v34plus) {
                     /* Only the documented unnumbered &W is established. */
                     if (operation != 'W' || value != 0) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -2235,6 +2306,11 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;
                     }
+                } else if (modem->model->lucent_v34plus) {
+                    if (!modem_lucent_reliable_mode(modem, value)) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
                 } else if (modem->model->packard_bell_f114) {
                     /* N6 is requested by MDMGVC.INF, not a negotiated link. */
                     if (value != 0 && value != 6) {
@@ -2277,12 +2353,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             case 'Q':
                 if (!modem->model->paradyne_commands &&
                     !modem->model->intel_144ex &&
-                    !modem->model->packard_bell_f114) {
+                    !modem->model->packard_bell_f114 &&
+                    !modem->model->lucent_v34plus) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
                 }
                 value = modem_parse_number(&p, -1);
                 if (value < 0 || value > 4 ||
+                    (modem->model->lucent_v34plus && value != 0 &&
+                     value != 1 && value != 3) ||
                     (modem->model->intel_144ex && value != 0 &&
                      value != 1 && value != 3) ||
                     (modem->model->packard_bell_f114 &&
@@ -2528,6 +2607,13 @@ static bool modem_chr_open(Chardev *chr,
         return false;
     }
 
+    if (modem->model->lucent_v34plus) {
+        if (modem->tcp_host) {
+            error_setg(errp, "Lucent V.34+ reference profile has no line transport");
+            return false;
+        }
+        modem->offline_line = true;
+    }
     if (modem->model->packard_bell_f114) {
         if (modem->tcp_host) {
             error_setg(errp, "F-114 command profile has no line transport");
@@ -2566,7 +2652,7 @@ static bool modem_chr_open(Chardev *chr,
     modem_model_defaults(modem);
     if (modem->model->paradyne_commands || modem_uses_rockwell_commands(modem) ||
         modem->model->intel_144ex || modem->model->creative_blaster_144 ||
-        modem->model->packard_bell_f114) {
+        modem->model->packard_bell_f114 || modem->model->lucent_v34plus) {
         for (unsigned i = 0; i < ARRAY_SIZE(modem->stored_profiles); i++) {
             modem_store_profile(modem, i);
         }
