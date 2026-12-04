@@ -266,40 +266,26 @@ static void *vga_draw_line4d2(VGACommonState *vga, uint8_t *d,
 static void *vga_draw_line8d2(VGACommonState *vga, uint8_t *d,
                               uint32_t addr, int width, int hpel)
 {
-    uint32_t *palette;
+    uint32_t *palette = vga->last_palette;
     int x;
 
-    palette = vga->last_palette;
-    hpel = (hpel >> 1) & 3;
-
-    /* For 256 color modes, we can adjust the source address and write directly
-     * to the destination, even if horizontal pel panning is active.  However,
-     * the loop below assumes that the address does not wrap in the middle of a
-     * plane.  If that happens...
-     */
-    if (addr + (width >> 3) * 4 < VGA_VRAM_SIZE) {
-        addr += hpel * 4;
-        hpel = 0;
-    }
-
-    /* ... use the panning buffer as in planar modes.  */
-    if (hpel) {
-        width += 8;
-        d = vga->panning_buf;
-    }
+    /* Each indexed pixel occupies one byte and produces two output dots. */
+    addr = vga_256_panned_address(addr, hpel, VGA_VRAM_SIZE);
     width >>= 3;
-    for(x = 0; x < width; x++) {
-        addr &= VGA_VRAM_SIZE - 1;
-        PUT_PIXEL2(d, 0, palette[vga_read_byte(vga, addr + 0)]);
-        PUT_PIXEL2(d, 1, palette[vga_read_byte(vga, addr + 1)]);
-        PUT_PIXEL2(d, 2, palette[vga_read_byte(vga, addr + 2)]);
-        PUT_PIXEL2(d, 3, palette[vga_read_byte(vga, addr + 3)]);
+    for (x = 0; x < width; x++) {
+        PUT_PIXEL2(d, 0, palette[vga_read_byte(vga,
+                   addr & (VGA_VRAM_SIZE - 1))]);
+        PUT_PIXEL2(d, 1, palette[vga_read_byte(vga,
+                   (addr + 1) & (VGA_VRAM_SIZE - 1))]);
+        PUT_PIXEL2(d, 2, palette[vga_read_byte(vga,
+                   (addr + 2) & (VGA_VRAM_SIZE - 1))]);
+        PUT_PIXEL2(d, 3, palette[vga_read_byte(vga,
+                   (addr + 3) & (VGA_VRAM_SIZE - 1))]);
         d += 32;
         addr += 4;
     }
-    return hpel ? vga->panning_buf + 8 * hpel : NULL;
+    return NULL;
 }
-
 /*
  * standard 256 color mode
  *

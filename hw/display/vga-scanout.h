@@ -52,4 +52,13 @@ static inline uint32_t vga_scanline_first_span(uint32_t start,
     return bytes < tail ? bytes : tail;
 }
 
+/* AR13: 256-color pixel shifts 0, 2, 4 and 6 select bytes 0-3.
+ * See FreeVGA, Special Effects Hardware, Pixel Shift Count.
+ */
+static inline uint32_t vga_256_panned_address(uint32_t addr, unsigned hpel,
+                                               uint32_t vram_size)
+{
+    return (addr + ((hpel >> 1) & 3)) & (vram_size - 1);
+}
+
 #endif

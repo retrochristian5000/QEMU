@@ -66,5 +66,19 @@ int main(void)
             }
         }
     }
+    /* Four 256-color panning positions, including legacy VRAM wrap. */
+    for (uint32_t base = 0; base < 256 * 1024; base++) {
+        for (unsigned hpel = 0; hpel < 16; hpel++) {
+            uint32_t expected = (base + (hpel % 8) / 2) %
+                                (256 * 1024);
+
+            assert(vga_256_panned_address(base, hpel, 256 * 1024) ==
+                   expected);
+        }
+    }
+    assert(vga_256_panned_address(0x3fffc, 6, 0x40000) == 0x3ffff);
+    assert(vga_256_panned_address(0x3ffff, 2, 0x40000) == 0);
+    assert(vga_256_panned_address(0x40000, 4, 0x40000) == 2);
+
     return 0;
 }
