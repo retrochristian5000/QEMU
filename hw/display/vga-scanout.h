@@ -41,4 +41,15 @@ static inline bool vga_scanline_advance(uint8_t mode, unsigned row)
     return (row & mask) == mask;
 }
 
+/* A scanline's last byte is inclusive; dirty bitmap queries take lengths.
+ * Return the first contiguous range, splitting at the VRAM wrap boundary. */
+static inline uint32_t vga_scanline_first_span(uint32_t start,
+                                               uint32_t bytes,
+                                               uint32_t vram_size)
+{
+    uint32_t tail = vram_size - start;
+
+    return bytes < tail ? bytes : tail;
+}
+
 #endif

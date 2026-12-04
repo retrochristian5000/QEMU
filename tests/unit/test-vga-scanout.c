@@ -42,5 +42,29 @@ int main(void)
             assert(vga_scanline_repeat(mode, max_scan) == expected);
         }
     }
+    /* Last byte on a new dirty page; the former end-start query
+     * omitted this pixel. Also cover a one-byte span and VRAM wrap. */
+    assert(vga_scanline_first_span(4095, 2, 8192) == 2);
+    assert(vga_scanline_first_span(4096, 1, 8192) == 1);
+    assert(vga_scanline_first_span(8191, 1, 8192) == 1);
+    assert(vga_scanline_first_span(8191, 2, 8192) == 1);
+
+    for (uint32_t size = 1; size <= 256; size *= 2) {
+        for (uint32_t start = 0; start < size; start++) {
+            for (uint32_t bytes = 1; bytes <= size; bytes++) {
+                uint32_t first = vga_scanline_first_span(start, bytes, size);
+                uint32_t second = bytes - first;
+
+                assert(first > 0 && start + first <= size);
+                assert(second <= start);
+                assert(!second || start + first == size);
+                for (uint32_t i = 0; i < bytes; i++) {
+                    uint32_t covered = i < first ? start + i : i - first;
+
+                    assert(covered == (start + i) % size);
+                }
+            }
+        }
+    }
     return 0;
 }

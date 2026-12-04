@@ -1542,7 +1542,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     DisplaySurface *surface = qemu_console_surface(s->con);
     int y1, y, update, linesize, y_start, double_scan, depth;
     int width, height, shift_control, bwidth, bits;
-    ram_addr_t page0, page1, region_start, region_end;
+    ram_addr_t page0, region_start, region_end;
     DirtyBitmapSnapshot *snap = NULL;
     int disp_width, multi_scan, multi_run;
     int hpel;
@@ -1732,19 +1732,23 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     for(y = 0; y < height; y++) {
         addr = vga_scanline_address(addr1, s->cr[VGA_CRTC_MODE], y1);
         page0 = addr & s->vbe_size_mask;
-        page1 = (addr + bwidth - 1) & s->vbe_size_mask;
         if (full_update) {
             update = 1;
-        } else if (page1 < page0) {
-            /* scanline wraps from end of video memory to the start */
-            assert(force_shadow);
-            update = memory_region_snapshot_get_dirty(&s->vram, snap,
-                                                      page0, s->vbe_size - page0);
-            update |= memory_region_snapshot_get_dirty(&s->vram, snap,
-                                                       0, page1);
         } else {
+            uint32_t bytes = MIN((uint64_t)bwidth, s->vbe_size);
+            uint32_t first = vga_scanline_first_span(page0, bytes,
+                                                   s->vbe_size);
+
+            /* Dirty ranges take byte lengths, not inclusive end offsets.
+             * Include the last pixel even when it lies on a new page. */
             update = memory_region_snapshot_get_dirty(&s->vram, snap,
-                                                      page0, page1 - page0);
+                                                      page0, first);
+            if (first < bytes) {
+                /* The scanline crosses the end of VRAM. */
+                assert(force_shadow);
+                update |= memory_region_snapshot_get_dirty(&s->vram, snap,
+                                                           0, bytes - first);
+            }
         }
         /* explicit invalidation for the hardware cursor (cirrus only) */
         update |= vga_scanline_invalidated(s, y);

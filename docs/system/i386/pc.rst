@@ -1565,6 +1565,37 @@ Relevant implementation and tests:
   ``tests/unit/test-cirrus-overlay.c``: existing device and overlay
   regression coverage. Passing these does not certify Windows drivers.
 
+Indexed-color redraw investigation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+AOL 4.0's reported blue-to-pink splash at 256 colors on GD5446B
+remains a guest regression target, not a diagnosed driver defect.
+The 8-bit framebuffer stores palette indices, not RGB values.
+The November 1996 CL-GD5446 Technical Reference Manual sections
+4.9-4.13 specify pixel-mask lookup and RGB palette transactions.
+Existing tests cover register readback and indexed color expansion,
+but do not prove that the final host image matches the guest pixels.
+
+The shared VGA scanout dirty query previously used the difference
+between inclusive first and last byte offsets as its length. This
+omitted the last byte, including when the final byte alone occupied
+a new dirty page or wrapped to offset zero. The redraw path now
+queries the complete byte span and splits it at the VRAM boundary.
+It does not change the palette, BitBLT engine, VGA ROM or driver.
+The standalone scanout unit test covers single-byte ranges,
+page boundaries and exhaustive bounded wrap cases.
+
+This correction can prevent stale scanout pixels, but it does not
+establish the cause of the AOL palette corruption. For a fresh
+reproduction, compare the host screenshot, actual VRAM indices,
+palette entries, mask, HDR, SR07 and GR05 before and after the
+color change. If the indices differ, investigate BitBLT and
+CPU memory writes; if only RGB lookup changes, investigate DAC
+and driver palette realization. A full redraw that corrects the
+image implicates scanout invalidation rather than stored colors.
+
+Reference: https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf
+
 Shared virtual display driver (VxD)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
