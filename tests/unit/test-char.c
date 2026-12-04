@@ -1991,17 +1991,17 @@ static void char_modem_explicit_model_test(void)
     object_unparent(OBJECT(chr));
 }
 
-static int intel_modem_can_read(void *opaque)
+static int char_modem_profile_can_read(void *opaque)
 {
     return 4096;
 }
 
-static void intel_modem_read(void *opaque, const uint8_t *buf, int size)
+static void char_modem_profile_read(void *opaque, const uint8_t *buf, int size)
 {
     g_string_append_len(opaque, (const char *)buf, size);
 }
 
-static void intel_modem_command(CharFrontend *fe, GString *output,
+static void char_modem_profile_command(CharFrontend *fe, GString *output,
                                 const char *command, const char *expected)
 {
     g_string_truncate(output, 0);
@@ -2021,29 +2021,68 @@ static void char_modem_intel_144ex_test(void)
     GString *output = g_string_new(NULL);
 
     qemu_chr_fe_init(&fe, chr, &error_abort);
-    qemu_chr_fe_set_handlers(&fe, intel_modem_can_read, intel_modem_read,
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read, char_modem_profile_read,
                              NULL, NULL, output, NULL, true);
-    intel_modem_command(&fe, output, "ATE0\r", "OK");
-    intel_modem_command(&fe, output, "AT\\N3%C1&C1&D0\\Q3\r", "OK");
-    intel_modem_command(&fe, output, "AT&V\r", "\\N3 \\Q3 -J1 DCE:14400");
-    intel_modem_command(&fe, output, "AT&FX3\\N3-J1%C0E0Q0\r", "OK");
-    intel_modem_command(&fe, output, "AT\\Q0-J0&W\r", "OK");
-    intel_modem_command(&fe, output, "AT&F E0\r", "OK");
-    intel_modem_command(&fe, output, "ATZ\r", "OK");
-    intel_modem_command(&fe, output, "AT&V\r", "\\N3 \\Q0 -J0 DCE:14400");
-    intel_modem_command(&fe, output, "AT\\Q9\r", "ERROR");
-    intel_modem_command(&fe, output, "AT-J2\r", "ERROR");
-    intel_modem_command(&fe, output, "AT\\N9\r", "ERROR");
-    intel_modem_command(&fe, output, "AT% C9\r", "ERROR");
-    intel_modem_command(&fe, output, "AT+FCLASS=?\r", "0\r");
-    intel_modem_command(&fe, output, "ATI3\r", "Intel 14.4EX (QEMU");
-    intel_modem_command(&fe, output, "ATI2\r", "ERROR");
-    intel_modem_command(&fe, output, "ATD5551212\r", "NO DIALTONE");
+    char_modem_profile_command(&fe, output, "ATE0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT\\N3%C1&C1&D0\\Q3\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N3 \\Q3 -J1 DCE:14400");
+    char_modem_profile_command(&fe, output, "AT&FX3\\N3-J1%C0E0Q0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT\\Q0-J0&W\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&F E0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATZ\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N3 \\Q0 -J0 DCE:14400");
+    char_modem_profile_command(&fe, output, "AT\\Q9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT-J2\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT\\N9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT% C9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT+FCLASS=?\r", "0\r");
+    char_modem_profile_command(&fe, output, "ATI3\r", "Intel 14.4EX (QEMU");
+    char_modem_profile_command(&fe, output, "ATI2\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATD5551212\r", "NO DIALTONE");
     /* IBM's quiet initialization must still execute the subsequent &W. */
-    intel_modem_command(&fe, output, "AT&F E0 Q1 &D0 \\Q1 S0=1 &W\r", NULL);
-    intel_modem_command(&fe, output, "ATQ0\r", "OK");
-    intel_modem_command(&fe, output, "AT&V\r", "\\N0 \\Q1");
+    char_modem_profile_command(&fe, output, "AT&F E0 Q1 &D0 \\Q1 S0=1 &W\r", NULL);
+    char_modem_profile_command(&fe, output, "ATQ0\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N0 \\Q1");
     g_assert_nonnull(strstr(output->str, "S00:001"));
+
+    qemu_chr_fe_deinit(&fe, false);
+    object_unparent(OBJECT(chr));
+    g_string_free(output, true);
+}
+
+static void char_modem_creative_blaster_test(void)
+{
+    Chardev *chr = char_modem_new("creative-blaster",
+                                  "creative-modem-blaster-14.4",
+                                  &error_abort);
+    CharFrontend fe = { 0 };
+    GString *output = g_string_new(NULL);
+
+    qemu_chr_fe_init(&fe, chr, &error_abort);
+    qemu_chr_fe_set_handlers(&fe, char_modem_profile_can_read,
+                             char_modem_profile_read, NULL, NULL,
+                             output, NULL, true);
+    /* Archived PC and PLC initialization strings, respectively. */
+    char_modem_profile_command(&fe, output, "AT&FX3\\N5%C0E0Q0\r",
+                               "\r\nOK\r\n");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N5 &K0 DCE:14400");
+    g_assert_nonnull(strstr(output->str, "%C0"));
+    char_modem_profile_command(&fe, output,
+                               "AT&FX3&K0\\N5%C0S0=1E0V0&W\r",
+                               "\r\n0\r\n");
+    char_modem_profile_command(&fe, output, "AT&F E0\r", "OK");
+    char_modem_profile_command(&fe, output, "ATZ\r", "\r\n0\r\n");
+    char_modem_profile_command(&fe, output, "ATV1\r", "OK");
+    char_modem_profile_command(&fe, output, "AT&V\r", "\\N5 &K0 DCE:14400");
+    g_assert_nonnull(strstr(output->str, "S00:001"));
+    g_assert_nonnull(strstr(output->str, "%C0"));
+    char_modem_profile_command(&fe, output, "AT\\N9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT&K9\r", "ERROR");
+    char_modem_profile_command(&fe, output, "AT&W1\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATI3\r", "Modem Blaster 14.4");
+    char_modem_profile_command(&fe, output, "ATI2\r", "ERROR");
+    char_modem_profile_command(&fe, output, "ATD5551212\r", "NO CARRIER");
+    char_modem_profile_command(&fe, output, "ATX4D5551212\r", "NO DIALTONE");
 
     qemu_chr_fe_deinit(&fe, false);
     object_unparent(OBJECT(chr));
@@ -2179,6 +2218,8 @@ int main(int argc, char **argv)
                     char_modem_explicit_model_test);
     g_test_add_func("/char/modem/model/intel-14.4ex",
                     char_modem_intel_144ex_test);
+    g_test_add_func("/char/modem/model/creative-modem-blaster-14.4",
+                    char_modem_creative_blaster_test);
     g_test_add_func("/char/modem/model/invalid",
                     char_modem_invalid_model_test);
     g_test_add_func("/char/modem/tcp/config",

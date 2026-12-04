@@ -104,6 +104,16 @@ static const ModemModel modem_models[] = {
         .percent_version = "QEMU Intel 14.4EX profile",
     },
     {
+        .name = "creative-modem-blaster-14.4",
+        .connect_speed = 14400,
+        .data_only = true,
+        .creative_blaster_144 = true,
+        .identification = {
+            [3] = "Creative Labs Modem Blaster 14.4 (QEMU command profile)",
+        },
+        .percent_version = "QEMU Creative Modem Blaster 14.4 profile",
+    },
+    {
         .name = MODEM_PARADYNE_3711,
         .connect_speed = 14400,
         .paradyne_commands = true,

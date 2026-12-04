@@ -721,7 +721,7 @@ static void modem_reset(ModemChardev *modem, unsigned index)
     modem_hangup(modem, false);
     modem_model_defaults(modem);
     if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
-        modem->model->intel_144ex) {
+        modem->model->intel_144ex || modem->model->creative_blaster_144) {
         modem_restore_profile(modem, index);
     }
     modem->command_len = 0;
@@ -941,6 +941,14 @@ static void modem_report_profile(ModemChardev *modem)
         line = g_strdup_printf("\\V%d", modem->single_line_connect);
         modem_queue_line(modem, line);
         modem_queue_line(modem, "Negotiation preferences only");
+    }
+    if (modem->model->creative_blaster_144) {
+        g_clear_pointer(&line, g_free);
+        line = g_strdup_printf("\\N%d &K%d DCE:%d",
+                               modem->reliable_mode, modem->flow_control_mode,
+                               modem->connect_speed);
+        modem_queue_line(modem, line);
+        modem_queue_line(modem, "Requested settings only");
     }
     if (modem->model->intel_144ex) {
         g_clear_pointer(&line, g_free);
@@ -1255,7 +1263,8 @@ static void modem_dial(ModemChardev *modem)
         (modem->model->dataport_3740_line && !modem->tcp_host)) {
         /* Blind dialing cannot detect a missing dial tone. It still
          * cannot establish a carrier on a disconnected line. */
-        bool blind = modem->model->dataport_3740_line &&
+        bool blind = (modem->model->dataport_3740_line ||
+                      modem->model->creative_blaster_144) &&
                      (modem->x_mode == 0 || modem->x_mode == 1 ||
                       modem->x_mode == 3);
         modem_hangup(modem, false);
@@ -1785,7 +1794,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             break;
         case 'Z':
             value = modem_parse_number(&p, 0);
-            if (modem->model->intel_144ex && value != 0) {
+            if ((modem->model->intel_144ex ||
+                 modem->model->creative_blaster_144) && value != 0) {
                 modem_result(modem, MODEM_RESULT_ERROR);
                 return;
             }
@@ -1851,6 +1861,15 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             }
             case 'K':
                 value = modem_parse_number(&p, 0);
+                if (modem->model->creative_blaster_144) {
+                    /* Only &K0 is established by the driver reference. */
+                    if (value != 0) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    modem_set_flow_control(modem, 0);
+                    break;
+                }
                 if ((modem->model->paradyne_commands ||
                      modem->model->rockwell_rc288dpi) &&
                     !modem_set_flow_control(modem, value)) {
@@ -1869,7 +1888,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                 char operation = p[-1];
 
                 value = modem_parse_number(&p, 0);
-                if (modem->model->intel_144ex) {
+                if (modem->model->intel_144ex ||
+                    modem->model->creative_blaster_144) {
                     /* Only the documented unnumbered &W is established. */
                     if (operation != 'W' || value != 0) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -1931,7 +1951,8 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
             case 'C':
                 value = modem_parse_number(&p, 0);
                 if (((modem->model->paradyne_commands ||
-                      modem->model->intel_144ex) && value > 1) ||
+                      modem->model->intel_144ex ||
+                      modem->model->creative_blaster_144) && value > 1) ||
                     (modem->model->rockwell_rc288dpi && value > 3)) {
                     modem_result(modem, MODEM_RESULT_ERROR);
                     return;
@@ -2071,6 +2092,17 @@ static void modem_execute_command(ModemChardev *modem, const char *input)
                         modem_result(modem, MODEM_RESULT_ERROR);
                         return;
                     }
+                } else if (modem->model->creative_blaster_144) {
+                    /* N5 is requested by the archived configuration list.
+                     * Do not infer a particular negotiated protocol.
+                     */
+                    if (value != 0 && value != 5) {
+                        modem_result(modem, MODEM_RESULT_ERROR);
+                        return;
+                    }
+                    modem->reliable_mode = value;
+                    modem->operating_mode = value == 5 ?
+                        MODEM_MODE_ASYNC_RELIABLE : MODEM_MODE_ASYNC_BUFFERED;
                 } else if (modem->model->intel_144ex) {
                     if (value != 0 && value != 3) {
                         modem_result(modem, MODEM_RESULT_ERROR);
@@ -2338,6 +2370,13 @@ static bool modem_chr_open(Chardev *chr,
         return false;
     }
 
+    if (modem->model->creative_blaster_144 && modem->tcp_host) {
+        error_setg(errp, "Modem Blaster command profile has no line transport");
+        return false;
+    }
+    if (modem->model->creative_blaster_144) {
+        modem->offline_line = true;
+    }
     if (modem->model->rockwell_rc288dpi || modem->model->intel_144ex) {
         if (modem->tcp_host) {
             error_setg(errp, "%s reference profile has no line transport",
@@ -2357,7 +2396,7 @@ static bool modem_chr_open(Chardev *chr,
     modem_hangup(modem, false);
     modem_model_defaults(modem);
     if (modem->model->paradyne_commands || modem->model->rockwell_rc288dpi ||
-        modem->model->intel_144ex) {
+        modem->model->intel_144ex || modem->model->creative_blaster_144) {
         for (unsigned i = 0; i < ARRAY_SIZE(modem->stored_profiles); i++) {
             modem_store_profile(modem, i);
         }

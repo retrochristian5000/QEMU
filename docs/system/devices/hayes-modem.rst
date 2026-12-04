@@ -99,6 +99,40 @@ Supported models are:
   https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
   https://manuzoid.com/manuals/R5ppE-Intel%20MD566X%20Modem%20User%20Manual
 
+``creative-modem-blaster-14.4``
+  Offline 14.4 Kbit/s command profile. The archived modem configuration
+  database (page 6) associates the exact non-PCMCIA driver name with
+  MDMDSI.INF and lists the following PC and PLC initialization
+  strings::
+
+    AT&FX3\N5%C0E0Q0
+    AT&FX3&K0\N5%C0S0=1E0V0&W
+
+  \N5 records a requested reliable mode, without assuming its precise
+  negotiation protocol; \N0 returns to buffered operation as a
+  compatibility choice. &K0 disables local flow control. %C0/1
+  controls the requested compression state. &W stores profile 0
+  in memory, Z restores it and &F restores synthetic defaults.
+  X3 selects blind dialing; with no line attached it returns
+  NO CARRIER, while X4 returns NO DIALTONE. &V reports requested
+  settings; ATI3 is synthetic. No other &K values, original
+  checksums, fax/voice services or line transport are claimed.
+  S0 is stored but no incoming calls are generated.
+
+  Microsoft KB172573 lists separate Modem Blaster 14.4 and 14.4
+  PCMCIA driver names. Industry Canada's June 1995 Terminal Equipment
+  List records the Blaster 14.4 PCMCIA and Digicom Scout 14.4 PCMCIA
+  under certification 2315 6535 A. That is not an identification
+  of the non-PCMCIA model's controller. Do not reuse a Scout CIS
+  or assume Rockwell firmware based on the shared initialization
+  commands. The original INF, exact board, firmware and chipset
+  remain to be recovered.
+
+  References:
+  https://jeffpar.github.io/kbarchive/kb/172/Q172573/
+  https://www.autopack.com/Service/PLCxxxx/PLC_soft/Software/FPWIN%20Pro5/Manuals_and_Catalogues/ModemDataBase/InitStr.pdf
+  https://publications.gc.ca/collections/collection_2026/isde-ised/co23/Co23-8-61-1995.pdf
+
 ``att-paradyne-dataport-3711``
   AT&T/Paradyne DataPort Express 3711 command profile. The historical 3711
   was an ISA 14.4 Kbit/s data/fax modem; QEMU models only its serial command
