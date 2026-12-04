@@ -105,6 +105,7 @@ enum {
     CMDF_ABORT      = 0x100,
     CMDF_NO_BM      = 0x200,
     CMDF_NO_WAIT    = 0x400,
+    CMDF_SLAVE      = 0x800,
 };
 
 enum {
@@ -272,8 +273,9 @@ static int send_dma_request_dev(QTestState *qts, QPCIDevice *dev,
                            PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
     }
 
-    /* Select device 0 */
-    qpci_io_writeb(dev, ide_bar, reg_device, 0 | LBA);
+    /* Select the requested device on the primary channel. */
+    qpci_io_writeb(dev, ide_bar, reg_device,
+                   LBA | ((flags & CMDF_SLAVE) ? DEV : 0));
 
     /* Stop any running transfer, clear any pending interrupt */
     qpci_io_writeb(dev, bmdma_bar, bmreg_cmd, 0);
@@ -496,6 +498,58 @@ static void test_bmdma_irq_completion(void)
     guest_free(&guest_malloc, guest_buf);
     free_pci_device(dev);
     test_bmdma_teardown(qts);
+}
+
+/*
+ * Stopping bus mastering must preserve a full-sector write on either
+ * drive. Exercise both possible recorded DMA owners on one channel.
+ */
+static void test_bmdma_stop_owner(void)
+{
+    QTestState *qts = ide_test_start(
+        "-drive if=ide,index=0,file=%s,format=raw,cache=writeback "
+        "-drive if=ide,index=1,file=%s,format=raw,cache=writeback",
+        tmp_path[0], tmp_path[1]);
+    QPCIBar bmdma_bar, ide_bar;
+    QPCIDevice *dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    uint8_t expected[512], actual[512];
+    uintptr_t guest_buf = guest_alloc(&guest_malloc, sizeof(expected));
+    PrdtEntry prdt = {
+        .addr = cpu_to_le32(guest_buf),
+        .size = cpu_to_le32(sizeof(expected) | PRDT_EOT),
+    };
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    /* Write distinct patterns before reading either drive back. */
+    for (unsigned unit = 0; unit < 2; unit++) {
+        int flags = unit ? CMDF_SLAVE : 0;
+
+        memset(expected, unit ? 0xa5 : 0x5a, sizeof(expected));
+        qtest_memwrite(qts, guest_buf, expected, sizeof(expected));
+        g_assert_cmphex(send_dma_request_dev(qts, dev, bmdma_bar, ide_bar,
+                            CMD_WRITE_DMA | CMDF_ABORT | flags, 0, 1,
+                            &prdt, 1, NULL), ==, BM_STS_INTR);
+        assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), DF | ERR);
+        assert_bit_clear(qpci_io_readb(dev, bmdma_bar, bmreg_status),
+                         BM_STS_ACTIVE | BM_STS_ERROR);
+    }
+    for (unsigned unit = 0; unit < 2; unit++) {
+        int flags = unit ? CMDF_SLAVE : 0;
+
+        memset(expected, unit ? 0xa5 : 0x5a, sizeof(expected));
+        memset(actual, 0, sizeof(actual));
+        qtest_memwrite(qts, guest_buf, actual, sizeof(actual));
+        g_assert_cmphex(send_dma_request_dev(qts, dev, bmdma_bar, ide_bar,
+                            CMD_READ_DMA | CMDF_ABORT | flags, 0, 1,
+                            &prdt, 1, NULL), ==, BM_STS_INTR);
+        assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), DF | ERR);
+        qtest_memread(qts, guest_buf, actual, sizeof(actual));
+        g_assert_cmpmem(actual, sizeof(actual), expected, sizeof(expected));
+    }
+
+    guest_free(&guest_malloc, guest_buf);
+    free_pci_device(dev);
+    ide_test_quit(qts);
 }
 
 static void test_bmdma_trim(void)
@@ -2871,6 +2925,7 @@ int main(int argc, char **argv)
 
     qtest_add_func("/ide/bmdma/simple_rw", test_bmdma_simple_rw);
     qtest_add_func("/ide/bmdma/irq-completion", test_bmdma_irq_completion);
+    qtest_add_func("/ide/bmdma/stop-owner", test_bmdma_stop_owner);
     qtest_add_func("/ide/bmdma/trim", test_bmdma_trim);
     qtest_add_func("/ide/bmdma/trim_split_descriptor",
                    test_bmdma_trim_split_descriptor);

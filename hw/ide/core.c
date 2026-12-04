@@ -447,17 +447,25 @@ void ide_cancel_dma_sync(IDEState *s)
      * whole DMA operation will be submitted to disk with a single
      * aio operation with preadv/pwritev.
      *
-     * Note: s->bus->dma->aiocb might belong to the adjacent IDEState,
-     * so we have to drain both drives to get it cleared.
+     * The outstanding DMA may belong to the adjacent IDEState.
+     * Prefer the owner recorded by ide_set_retry(), not the selected
+     * device. Drain the other backend only if the request remains.
+     * Retain a fallback for providers without a valid retry unit.
      */
     if (s->bus->dma->aiocb) {
+        IDEBus *bus = s->bus;
+        unsigned first = bus->retry_unit < 2 ? bus->retry_unit : 0;
+
         trace_ide_cancel_dma_sync_remaining();
-        for (int i = 0; i < 2; i++) {
-            if (s->bus->ifs[i].blk) {
-                blk_drain(s->bus->ifs[i].blk);
+        for (unsigned i = 0; i < 2 && bus->dma->aiocb; i++) {
+            unsigned unit = first ^ i;
+
+            if (bus->ifs[unit].blk) {
+                trace_ide_cancel_dma_drain(bus, unit);
+                blk_drain(bus->ifs[unit].blk);
             }
         }
-        assert(s->bus->dma->aiocb == NULL);
+        assert(bus->dma->aiocb == NULL);
     }
 }
 

@@ -14,7 +14,8 @@ ide_data_writel(uint32_t addr, uint32_t val, void *bus, void *s)                
 # misc
 ide_bus_exec_cmd(void *bus, void *state, uint32_t cmd) "IDE exec cmd: bus %p; state %p; cmd 0x%02x"
 ide_cancel_dma_sync_buffered(void *fn, void *req) "invoking cb %p of buffered request %p with -ECANCELED"
-ide_cancel_dma_sync_remaining(void) "draining all remaining requests"
+ide_cancel_dma_sync_remaining(void) "waiting for outstanding DMA"
+ide_cancel_dma_drain(void *bus, unsigned int unit) "bus %p unit %u"
 ide_sector_read(int64_t sector_num, int nsectors) "sector=%"PRId64" nsectors=%d"
 ide_sector_write(int64_t sector_num, int nsectors) "sector=%"PRId64" nsectors=%d"
 ide_reset(void *s) "IDEstate %p"
