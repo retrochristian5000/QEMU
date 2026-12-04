@@ -771,6 +771,8 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
     int vm86 = env->eflags & VM_MASK;
     StackAccess sa;
     bool set_rf;
+    /* Intel SDM, INT n/INTO/INT3/INT1: ICEBP is not a software INT. */
+    unsigned ext = !is_int;
 
     has_error_code = 0;
     if (!is_int && !is_hw) {
@@ -786,7 +788,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
 
     dt = &env->idt;
     if (intno * 8 + 7 > dt->limit) {
-        raise_exception_err(env, EXCP0D_GPF, intno * 8 + 2);
+        raise_exception_err(env, EXCP0D_GPF, (intno * 8 + 2) | ext);
     }
     ptr = dt->base + intno * 8;
     e1 = cpu_ldl_kernel(env, ptr);
@@ -801,7 +803,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
     case 15: /* 386 trap gate */
         break;
     default:
-        raise_exception_err(env, EXCP0D_GPF, intno * 8 + 2);
+        raise_exception_err(env, EXCP0D_GPF, (intno * 8 + 2) | ext);
         break;
     }
     dpl = (e2 >> DESC_DPL_SHIFT) & 3;
@@ -818,7 +820,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
         /* task gate */
         /* must do that check here to return the correct error code */
         if (!(e2 & DESC_P_MASK)) {
-            raise_exception_err(env, EXCP0B_NOSEG, intno * 8 + 2);
+            raise_exception_err(env, EXCP0B_NOSEG, (intno * 8 + 2) | ext);
         }
         switch_tss(env, intno * 8, e1, e2, SWITCH_TSS_CALL, old_eip,
                    has_error_code, error_code);
@@ -829,7 +831,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
 
     /* check valid bit */
     if (!(e2 & DESC_P_MASK)) {
-        raise_exception_err(env, EXCP0B_NOSEG, intno * 8 + 2);
+        raise_exception_err(env, EXCP0B_NOSEG, (intno * 8 + 2) | ext);
     }
     selector = e1 >> 16;
     /* 286 gates contain only a 16-bit instruction offset. */
@@ -838,20 +840,20 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
         offset |= e2 & 0xffff0000;
     }
     if ((selector & 0xfffc) == 0) {
-        raise_exception_err(env, EXCP0D_GPF, 0);
+        raise_exception_err(env, EXCP0D_GPF, ext);
     }
     if (load_segment(env, &e1, &e2, selector) != 0) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     if (!(e2 & DESC_S_MASK) || !(e2 & (DESC_CS_MASK))) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     dpl = (e2 >> DESC_DPL_SHIFT) & 3;
     if (dpl > cpl) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     if (!(e2 & DESC_P_MASK)) {
-        raise_exception_err(env, EXCP0B_NOSEG, selector & 0xfffc);
+        raise_exception_err(env, EXCP0B_NOSEG, (selector & 0xfffc) | ext);
     }
     if (e2 & DESC_C_MASK) {
         dpl = cpl;
@@ -862,27 +864,27 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
         uint32_t esp;
         get_ss_esp_from_tss(env, &ss, &esp, dpl, 0);
         if ((ss & 0xfffc) == 0) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            raise_exception_err(env, EXCP0A_TSS, (ss & 0xfffc) | ext);
         }
         if ((ss & 3) != dpl) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            raise_exception_err(env, EXCP0A_TSS, (ss & 0xfffc) | ext);
         }
         if (load_segment(env, &ss_e1, &ss_e2, ss) != 0) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            raise_exception_err(env, EXCP0A_TSS, (ss & 0xfffc) | ext);
         }
         ss_dpl = (ss_e2 >> DESC_DPL_SHIFT) & 3;
         if (ss_dpl != dpl) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            raise_exception_err(env, EXCP0A_TSS, (ss & 0xfffc) | ext);
         }
         if (!(ss_e2 & DESC_S_MASK) ||
             (ss_e2 & DESC_CS_MASK) ||
             !(ss_e2 & DESC_W_MASK)) {
-            raise_exception_err(env, EXCP0A_TSS, ss & 0xfffc);
+            raise_exception_err(env, EXCP0A_TSS, (ss & 0xfffc) | ext);
         }
         if (!(ss_e2 & DESC_P_MASK)) {
             /* A valid but absent destination stack raises #SS, not #TS. */
             raise_exception_err(env, EXCP0C_STACK,
-                                (ss & 0xfffc) | !is_int);
+                                (ss & 0xfffc) | ext);
         }
         new_stack = 1;
         sa.sp = esp;
@@ -891,7 +893,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
     } else  {
         /* to same privilege */
         if (vm86) {
-            raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+            raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
         }
         new_stack = 0;
         sa.sp = env->regs[R_ESP];
@@ -904,7 +906,7 @@ static void do_interrupt_protected(CPUX86State *env, int intno, int is_int,
      * before committing the interrupt frame or changing CS:EIP.
      */
     if (offset > get_seg_limit(e1, e2)) {
-        raise_exception_err(env, EXCP0D_GPF, !is_int);
+        raise_exception_err(env, EXCP0D_GPF, ext);
     }
 
     shift = type >> 3;
@@ -1047,6 +1049,8 @@ static void do_interrupt64(CPUX86State *env, int intno, int is_int,
     uint32_t e1, e2, e3, eflags;
     target_ulong old_eip, offset;
     bool set_rf;
+    /* Intel SDM, INT n/INTO/INT3/INT1: ICEBP is not a software INT. */
+    unsigned ext = !is_int;
     StackAccess sa;
 
     has_error_code = 0;
@@ -1063,7 +1067,7 @@ static void do_interrupt64(CPUX86State *env, int intno, int is_int,
 
     dt = &env->idt;
     if (intno * 16 + 15 > dt->limit) {
-        raise_exception_err(env, EXCP0D_GPF, intno * 8 + 2);
+        raise_exception_err(env, EXCP0D_GPF, (intno * 8 + 2) | ext);
     }
     ptr = dt->base + intno * 16;
     e1 = cpu_ldl_kernel(env, ptr);
@@ -1076,7 +1080,7 @@ static void do_interrupt64(CPUX86State *env, int intno, int is_int,
     case 15: /* 386 trap gate */
         break;
     default:
-        raise_exception_err(env, EXCP0D_GPF, intno * 8 + 2);
+        raise_exception_err(env, EXCP0D_GPF, (intno * 8 + 2) | ext);
         break;
     }
     dpl = (e2 >> DESC_DPL_SHIFT) & 3;
@@ -1087,30 +1091,30 @@ static void do_interrupt64(CPUX86State *env, int intno, int is_int,
     }
     /* check valid bit */
     if (!(e2 & DESC_P_MASK)) {
-        raise_exception_err(env, EXCP0B_NOSEG, intno * 8 + 2);
+        raise_exception_err(env, EXCP0B_NOSEG, (intno * 8 + 2) | ext);
     }
     selector = e1 >> 16;
     offset = ((target_ulong)e3 << 32) | (e2 & 0xffff0000) | (e1 & 0x0000ffff);
     ist = e2 & 7;
     if ((selector & 0xfffc) == 0) {
-        raise_exception_err(env, EXCP0D_GPF, 0);
+        raise_exception_err(env, EXCP0D_GPF, ext);
     }
 
     if (load_segment(env, &e1, &e2, selector) != 0) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     if (!(e2 & DESC_S_MASK) || !(e2 & (DESC_CS_MASK))) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     dpl = (e2 >> DESC_DPL_SHIFT) & 3;
     if (dpl > cpl) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     if (!(e2 & DESC_P_MASK)) {
-        raise_exception_err(env, EXCP0B_NOSEG, selector & 0xfffc);
+        raise_exception_err(env, EXCP0B_NOSEG, (selector & 0xfffc) | ext);
     }
     if (!(e2 & DESC_L_MASK) || (e2 & DESC_B_MASK)) {
-        raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+        raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
     }
     if (e2 & DESC_C_MASK) {
         dpl = cpl;
@@ -1128,7 +1132,7 @@ static void do_interrupt64(CPUX86State *env, int intno, int is_int,
     } else {
         /* to same privilege */
         if (env->eflags & VM_MASK) {
-            raise_exception_err(env, EXCP0D_GPF, selector & 0xfffc);
+            raise_exception_err(env, EXCP0D_GPF, (selector & 0xfffc) | ext);
         }
         new_stack = 0;
         sa.sp = env->regs[R_ESP];
