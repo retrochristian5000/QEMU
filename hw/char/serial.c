@@ -263,6 +263,13 @@ reschedule:
     }
 }
 
+static bool serial_has_emulated_modem(SerialState *s)
+{
+    Chardev *chr = qemu_chr_fe_get_driver(&s->chr);
+
+    return chr && object_dynamic_cast(OBJECT(chr), TYPE_CHARDEV_MODEM);
+}
+
 static gboolean serial_watch_cb(void *do_not_use, GIOCondition cond,
                                 void *opaque)
 {
@@ -313,6 +320,10 @@ static void serial_xmit(SerialState *s)
                     s->tsr_retry++;
                     return;
                 }
+            }
+            if (rc > 0 && serial_has_emulated_modem(s)) {
+                /* AT commands can change CTS or DCD during the write. */
+                serial_update_msl(s);
             }
         }
         s->tsr_retry = 0;
@@ -516,11 +527,8 @@ static void serial_ioport_write(void *opaque, hwaddr addr, uint64_t val,
             }
 
             if (s->poll_msl >= 0) {
-                Chardev *chr = qemu_chr_fe_get_driver(&s->chr);
-
                 serial_update_tiocm(s);
-                if (chr && object_dynamic_cast(OBJECT(chr),
-                                               TYPE_CHARDEV_MODEM)) {
+                if (serial_has_emulated_modem(s)) {
                     /* The emulated modem changes its lines synchronously. */
                     serial_update_msl(s);
                 } else {
