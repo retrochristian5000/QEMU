@@ -17,7 +17,7 @@ int main(void)
     int64_t operand;
 
     for (uint32_t raw = 0; raw <= UINT16_MAX; raw++) {
-        int32_t x = raw < 32768 ? raw : (int32_t)raw - 65536;
+        int32_t x = raw < 32768 ? (int32_t)raw : (int32_t)raw - 65536;
 
         for (unsigned i = 0; i < sizeof(factors) / sizeof(factors[0]); i++) {
             uint32_t y = (uint32_t)(uint16_t)factors[i] << 16;
