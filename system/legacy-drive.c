@@ -6,6 +6,7 @@
 #include "qapi/error.h"
 #include "qemu/error-report.h"
 #include "qemu/option.h"
+#include "hw/core/boards.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/ide/ide-bus.h"
 #include "system/legacy-drive.h"
@@ -99,12 +100,37 @@ static IDEBus *controller_bus(DeviceState *controller, int index)
     return NULL;
 }
 
+/*
+ * Match documented native capacities, not rounded marketing sizes.
+ * Seagate 36314-21 (January 1996), section 1.1.1; IBM S00K-0286-02
+ * (1998), figure 1. A different image size is not proof of a drive model.
+ */
+const char *legacy_drive_resolve_hd_model(DriveInfo *drive, const char *model)
+{
+    if (!model || strcmp(model, "auto")) {
+        return model;
+    }
+
+    switch (blk_getlength(blk_by_legacy_dinfo(drive))) {
+    case INT64_C(3175200) * 512:
+        return "seagate-st31640a";
+    case INT64_C(4127760) * 512:
+        return "seagate-st32140a";
+    case INT64_C(19807200) * 512:
+        return "ibm-dtta-351010";
+    default:
+        return "ide-hd";
+    }
+}
+
 static bool attach_slot(DeviceState *controller, LegacyDrive *entry,
                         int units, int slot, bool optional)
 {
     IDEBus *bus = controller_bus(controller, slot / units);
     int unit = slot % units;
     DeviceState *dev;
+    g_autofree char *configured_model = NULL;
+    const char *model = NULL;
 
     if (!bus || bus->max_units != units ||
         (unit == 0 ? bus->master != NULL : bus->slave != NULL)) {
@@ -121,7 +147,22 @@ static bool attach_slot(DeviceState *controller, LegacyDrive *entry,
         exit(1);
     }
 
-    dev = qdev_new(entry->cdrom ? "ide-cd" : "ide-hd");
+    /* Honor PC parallel IDE policy without imposing it on SATA. */
+    if (units == 2) {
+        Object *machine = OBJECT(current_machine);
+        const char *prop = entry->cdrom ? "ide-cd-model" : "ide-hd-model";
+
+        if (object_property_find(machine, prop)) {
+            configured_model = object_property_get_str(machine, prop,
+                                                       &error_fatal);
+            model = configured_model;
+        }
+    }
+    if (!entry->cdrom) {
+        model = legacy_drive_resolve_hd_model(entry->drive, model);
+    }
+
+    dev = qdev_new(model ?: (entry->cdrom ? "ide-cd" : "ide-hd"));
     qdev_prop_set_uint32(dev, "unit", unit);
     qdev_prop_set_drive_err(dev, "drive", blk_by_legacy_dinfo(entry->drive),
                             &error_fatal);

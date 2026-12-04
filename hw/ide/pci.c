@@ -30,6 +30,7 @@
 #include "system/dma.h"
 #include "system/block-backend.h"
 #include "system/blockdev.h"
+#include "system/legacy-drive.h"
 #include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "hw/ide/pci.h"
@@ -591,27 +592,6 @@ const VMStateDescription vmstate_ide_pci = {
     }
 };
 
-/*
- * Match documented native capacities, not rounded marketing sizes.
- * Seagate 36314-21 (January 1996), section 1.1.1; IBM S00K-0286-02
- * (1998), figure 1. A different image size is not proof of a drive model.
- */
-static const char *pci_ide_auto_hd_model(DriveInfo *drive)
-{
-    int64_t bytes = blk_getlength(blk_by_legacy_dinfo(drive));
-
-    switch (bytes) {
-    case INT64_C(3175200) * 512:
-        return "seagate-st31640a";
-    case INT64_C(4127760) * 512:
-        return "seagate-st32140a";
-    case INT64_C(19807200) * 512:
-        return "ibm-dtta-351010";
-    default:
-        return "ide-hd";
-    }
-}
-
 /* hd_table must contain 4 block drivers */
 void pci_ide_create_devs_with_models(PCIDevice *dev, const char *hd_model,
                                      const char *cd_model)
@@ -631,8 +611,8 @@ void pci_ide_create_devs_with_models(PCIDevice *dev, const char *hd_model,
             continue;
         }
         model = drive->media_cd ? cd_model : hd_model;
-        if (!drive->media_cd && model && !strcmp(model, "auto")) {
-            model = pci_ide_auto_hd_model(drive);
+        if (!drive->media_cd) {
+            model = legacy_drive_resolve_hd_model(drive, model);
         }
         if (!drive->media_cd && model && strcmp(model, "ide-hd") &&
             blk_getlength(blk_by_legacy_dinfo(drive)) >

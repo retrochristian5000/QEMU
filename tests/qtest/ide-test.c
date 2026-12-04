@@ -870,6 +870,8 @@ static void test_pc_legacy_hd_model(gconstpointer opaque)
     g_autofree char *path = NULL;
     int fd = g_file_open_tmp("qemu-ide-model-XXXXXX", &path, NULL);
     int64_t bytes = TEST_IMAGE_SIZE;
+    unsigned slot = profile - ata_hd_identities;
+    uint16_t port = slot < 2 ? 0x1f0 : 0x170;
     uint16_t id[256];
     char expected[40];
 
@@ -885,16 +887,15 @@ static void test_pc_legacy_hd_model(gconstpointer opaque)
     close(fd);
     g_autofree char *quoted = g_shell_quote(path);
     QTestState *qts = qtest_initf(
-        "-machine pc -nodefaults "
-        "-drive if=ide,index=0,format=raw,file=%s", quoted);
+        "-machine pc -nodefaults -snapshot -hd%c %s", 'a' + slot, quoted);
     unlink(path);
-    qtest_outb(qts, 0x1f6, 0xe0);
-    qtest_outb(qts, 0x1f7, CMD_IDENTIFY);
-    assert_bit_set(qtest_inb(qts, 0x1f7), DRDY | DRQ);
+    qtest_outb(qts, port + reg_device, 0xe0 | ((slot & 1) << 4));
+    qtest_outb(qts, port + reg_command, CMD_IDENTIFY);
+    assert_bit_set(qtest_inb(qts, port + reg_status), DRDY | DRQ);
     for (unsigned i = 0; i < ARRAY_SIZE(id); i++) {
-        id[i] = qtest_inw(qts, 0x1f0);
+        id[i] = qtest_inw(qts, port + reg_data);
     }
-    assert_bit_clear(qtest_inb(qts, 0x1f7), BSY | DRQ | ERR);
+    assert_bit_clear(qtest_inb(qts, port + reg_status), BSY | DRQ | ERR);
     memset(expected, ' ', sizeof(expected));
     memcpy(expected, profile->model, strlen(profile->model));
     string_cpu_to_be16(&id[27], sizeof(expected));
@@ -2453,10 +2454,14 @@ static void test_piix4_timing_registers(void)
     qtest_quit(qts);
 }
 
-static void assert_single_legacy_drive_pair(const char *tree)
+static void assert_single_legacy_drive_pair(const char *tree,
+                                            const char *hd_model,
+                                            const char *cd_model)
 {
-    g_autoptr(GRegex) hd = g_regex_new("dev: ide-hd,", 0, 0, NULL);
-    g_autoptr(GRegex) cd = g_regex_new("dev: ide-cd,", 0, 0, NULL);
+    g_autofree char *hd_pattern = g_strdup_printf("dev: %s,", hd_model);
+    g_autofree char *cd_pattern = g_strdup_printf("dev: %s,", cd_model);
+    g_autoptr(GRegex) hd = g_regex_new(hd_pattern, 0, 0, NULL);
+    g_autoptr(GRegex) cd = g_regex_new(cd_pattern, 0, 0, NULL);
     g_auto(GStrv) hd_parts = g_regex_split(hd, tree, 0);
     g_auto(GStrv) cd_parts = g_regex_split(cd, tree, 0);
 
@@ -2473,7 +2478,7 @@ static void test_piix4_onboard_drive_pair(void)
                                   disk, cd);
     g_autofree char *tree = qtest_hmp(qts, "info qtree");
 
-    assert_single_legacy_drive_pair(tree);
+    assert_single_legacy_drive_pair(tree, "ide-hd", "toshiba-xm-6202b");
     qtest_quit(qts);
 }
 
@@ -2495,13 +2500,46 @@ static void test_legacy_drive_controller(gconstpointer opaque)
                       "-cdrom %s -hda %s -device %s,id=alt "
                       "-legacy-drive-controller alt", cd, disk, model);
     tree = qtest_hmp(qts, "info qtree");
-    assert_single_legacy_drive_pair(tree);
+    assert_single_legacy_drive_pair(tree, "ide-hd", "ide-cd");
     g_assert_true(g_regex_match_simple(
         "bus: alt\\.0\\s+type IDE\\s+dev: ide-hd,", tree, 0, 0));
     g_assert_true(g_regex_match_simple(
         sata ? "bus: alt\\.2\\s+type IDE\\s+dev: ide-cd,"
              : "bus: alt\\.1\\s+type IDE\\s+dev: ide-cd,",
         tree, 0, 0));
+    qtest_quit(qts);
+}
+
+static void test_pc_legacy_controller_models(gconstpointer opaque)
+{
+    bool explicit_model = GPOINTER_TO_INT(opaque);
+    g_autofree char *path = NULL;
+    int fd = g_file_open_tmp("qemu-ide-route-XXXXXX", &path, NULL);
+    g_autofree char *cd = g_shell_quote(tmp_path[1]);
+    const char *hd_model = explicit_model ? "seagate-st32140a" :
+                                           "seagate-st31640a";
+    const char *cd_model = explicit_model ? "oti-910" : "toshiba-xm-6202b";
+
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(ftruncate(fd, INT64_C(3175200) * 512), ==, 0);
+    close(fd);
+    g_autofree char *disk = g_shell_quote(path);
+    QTestState *qts = qtest_initf(
+        "-M pc%s -nodefaults -snapshot -hda %s -cdrom %s "
+        "-device piix4-ide,id=alt -legacy-drive-controller alt",
+        explicit_model ? ",ide-hd-model=seagate-st32140a,ide-cd-model=oti-910"
+                       : "",
+        disk, cd);
+    unlink(path);
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+    g_autofree char *hd_pattern = g_strdup_printf(
+        "bus: alt\\.0\\s+type IDE\\s+dev: %s,", hd_model);
+    g_autofree char *cd_pattern = g_strdup_printf(
+        "bus: alt\\.1\\s+type IDE\\s+dev: %s,", cd_model);
+
+    assert_single_legacy_drive_pair(tree, hd_model, cd_model);
+    g_assert_true(g_regex_match_simple(hd_pattern, tree, 0, 0));
+    g_assert_true(g_regex_match_simple(cd_pattern, tree, 0, 0));
     qtest_quit(qts);
 }
 
@@ -2568,6 +2606,12 @@ int main(int argc, char **argv)
             qtest_add_data_func("/ide/legacy-controller/ahci",
                                 "ich9-ahci", test_legacy_drive_controller);
         }
+    }
+    if (qtest_has_machine("pc") && qtest_has_device("piix4-ide")) {
+        qtest_add_data_func("/ide/legacy-controller/pc-auto",
+                            GINT_TO_POINTER(0), test_pc_legacy_controller_models);
+        qtest_add_data_func("/ide/legacy-controller/pc-explicit",
+                            GINT_TO_POINTER(1), test_pc_legacy_controller_models);
     }
     if (qtest_has_machine("pc") && qtest_has_device("piix3-ide")) {
         qtest_add_func("/ide/piix3/hda-controller-identity",

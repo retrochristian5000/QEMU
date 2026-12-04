@@ -10,5 +10,6 @@ void legacy_drive_record(QemuOpts *opts, int index, bool cdrom);
 void legacy_drive_prepare(void);
 void legacy_drive_record_backend(QemuOpts *opts, DriveInfo *drive);
 void legacy_drive_attach(void);
+const char *legacy_drive_resolve_hd_model(DriveInfo *drive, const char *model);
 
 #endif
