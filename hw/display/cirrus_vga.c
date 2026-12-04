@@ -193,6 +193,7 @@ struct PCICirrusVGAState {
     bool pci_legacy_decode;
     bool precise_timing;
     uint32_t reset_subsystem_id;
+    uint32_t board_subsystem_id;
 };
 
 #define TYPE_PCI_CIRRUS_VGA "cirrus-vga-generic"
@@ -3835,6 +3836,13 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
                    s->vga.vram_size_mb);
         return;
     }
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        d->board_subsystem_id != UINT32_MAX &&
+        d->board_subsystem_id > 0x00ffffff) {
+        error_setg(errp, "GD5446B board-subsystem-id must fit in 24 bits "
+                   "(GPIO disabled)");
+        return;
+    }
     /* setup VGA */
     if (!vga_common_init(&s->vga, OBJECT(dev), errp)) {
         return;
@@ -3923,9 +3931,11 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
         pci_set_word(dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0);
         pci_set_word(dev->config + PCI_SUBSYSTEM_ID, 0);
     } else if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
-        /* GPIO-disabled board: high subsystem byte is zero at reset.
-         * Retain the virtual board's remaining default ID bytes. */
-        d->reset_subsystem_id =
+        /* TRM 7.8: ROM bytes 7FFCh-7FFEh supply the low 24 bits.
+         * GPIO is disabled, so the upper byte is zero. An explicit board
+         * value represents those ROM bytes; otherwise retain compatibility. */
+        d->reset_subsystem_id = d->board_subsystem_id != UINT32_MAX ?
+            d->board_subsystem_id :
             pci_get_long(dev->config + PCI_SUBSYSTEM_VENDOR_ID) & 0x00ffffff;
         pci_set_long(dev->config + PCI_SUBSYSTEM_VENDOR_ID,
                      d->reset_subsystem_id);
@@ -4060,12 +4070,19 @@ static void cirrus_gd5446b_write_config(PCIDevice *dev, uint32_t addr,
     }
 }
 
+static const Property cirrus_gd5446b_properties[] = {
+    DEFINE_PROP_UINT32("board-subsystem-id", PCICirrusVGAState,
+                       board_subsystem_id, UINT32_MAX),
+};
+
 static void cirrus_gd5446b_pci_class_init(ObjectClass *klass, const void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
+    DeviceClass *dc = DEVICE_CLASS(klass);
 
     k->config_write = cirrus_gd5446b_write_config;
-    DEVICE_CLASS(klass)->desc = "Cirrus Logic CL-GD5446 Revision B PCI VGA";
+    dc->desc = "Cirrus Logic CL-GD5446 Revision B PCI VGA";
+    device_class_set_props(dc, cirrus_gd5446b_properties);
 }
 
 static const TypeInfo cirrus_gd5446b_pci_info = {

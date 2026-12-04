@@ -878,13 +878,16 @@ static void test_gd5446b_bank_reset(void)
     qtest_quit(qts);
 }
 
-static void test_gd5446b_pc97(void)
+static void test_gd5446b_pc97(gconstpointer opaque)
 {
     const uint32_t config = 0x80002000U;
     const uint32_t mmio = 0xe2000000U;
+    bool explicit_id = GPOINTER_TO_INT(opaque);
     uint32_t original;
-    QTestState *qts = qtest_init("-M pc -device gd5446b-pci,addr=4,romfile=,"
-                                "pci-legacy-decode=on");
+    /* Test fixture only: not a historical board ID. */
+    QTestState *qts = qtest_initf("-M pc -device gd5446b-pci,addr=4,romfile=,"
+                                 "pci-legacy-decode=on%s",
+                                 explicit_id ? ",board-subsystem-id=0x00ab1013" : "");
 
     qtest_outl(qts, 0xcf8, config | 4);
     g_assert_cmphex(qtest_inw(qts, 0xcfe) & 0x600, ==, 0x200);
@@ -898,6 +901,9 @@ static void test_gd5446b_pc97(void)
     original = qtest_inl(qts, 0xcfc);
     g_assert_cmphex(original >> 24, ==, 0);
     g_assert_cmphex(original & 0xffff, !=, 0);
+    if (explicit_id) {
+        g_assert_cmphex(original, ==, 0x00ab1013);
+    }
     qtest_outl(qts, 0xcfc, 0x12345678);
     g_assert_cmphex(qtest_inl(qts, 0xcfc), ==, original);
 
@@ -2246,8 +2252,10 @@ int main(int argc, char **argv)
                            test_gd5446b_vdd_context);
             qtest_add_func("/display/pci/cirrus-gd5446b-bank-reset",
                            test_gd5446b_bank_reset);
-            qtest_add_func("/display/pci/cirrus-gd5446b-pc97",
-                           test_gd5446b_pc97);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-pc97",
+                                GINT_TO_POINTER(0), test_gd5446b_pc97);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-pc97-board-id",
+                                GINT_TO_POINTER(1), test_gd5446b_pc97);
             qtest_add_func("/display/pci/cirrus-gd5446b-swapped-apertures",
                            test_gd5446b_swapped_apertures);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-native",

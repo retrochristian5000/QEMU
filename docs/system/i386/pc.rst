@@ -590,11 +590,34 @@ DWORD writes and honor the source-select and pause controls. The 12 MiB
 YUV planar-assist view remains unimplemented; 28-32 MiB is unused.
 Revision A and the historical compatibility profile retain their previous
 aperture behavior. Other strap configurations and silicon-specific PCI
-revision ID values are not yet modeled. Revision B uses QEMU's virtual board subsystem IDs (with the upper
-subsystem byte zero for the GPIO-disabled configuration) rather than
-claiming a specific physical board. SR17[3] enables PCI2C subsystem ID
-writes for motherboard firmware; clearing it locks the register again.
-Reset restores the virtual board ID. BAR0 is non-prefetchable as specified
+revision ID values are not yet modeled. Revision B defaults to QEMU's
+virtual subsystem ID with the high byte zero for disabled GPIO. This can
+produce Windows 98's SUBSYS_00001AF4; it is not a physical Cirrus board ID.
+TRM 7.8 specifies ROM offsets 7FFCh, 7FFDh and 7FFEh as the low vendor,
+high vendor and low subsystem bytes, respectively. The revision ID at
+PCI08 is assigned by Cirrus; TRM 7.3 does not establish a numeric value
+for Revision B.
+
+An optional ``gd5446b-pci,board-subsystem-id=VALUE`` supplies the three
+verified ROM bytes as a 24-bit integer (vendor in bits 15:0, subsystem
+low byte in bits 23:16). The high subsystem byte remains zero at reset;
+values above 00FFFFFFh are rejected except FFFFFFFFh, which selects the
+legacy default. For a verified raw 32 KiB board ROM, inspect the bytes
+with ``od -An -tx1 -j 32764 -N 3 board.rom`` and assemble the value in
+little-endian order. This property does not change or automatically
+read the ROM file. Do not infer an OEM subsystem ID from PCI vendor/device
+alone. SR17[3] enables PCI2C subsystem ID writes for motherboard firmware;
+clearing it locks the register again. Reset restores the configured
+board ID. Use the same property on migration source and destination.
+Changing the ID on an installed Windows guest can trigger redetection;
+test using an authorized disposable guest copy.
+
+The PC97 regression exercises both the default and an explicit test-only
+board ID, including protected writes, unlocked writes and reset.
+A changed subsystem ID may influence INF matching, but is not an
+established cause of AOL's color corruption.
+
+ BAR0 is non-prefetchable as specified
 in TRM 7.4, BAR1 provides relocated VGA and BitBLT registers, and the
 interrupt pin is zero because no interrupt is implemented.
 
@@ -602,9 +625,9 @@ For PCI-controlled legacy VGA resource decoding, select
 ``gd5446b-pci,pci-legacy-decode=on``. The historical decode default is
 unchanged pending firmware boot validation. These changes address parts
 of PC 97 Hardware Design Guide chapter 15 (requirements 43-46); they do
-not constitute PC97 certification. Loading subsystem IDs from a physical
-board ROM, DAC shadowing and display power management are not implemented
-by this profile.
+not constitute PC97 certification. Automatic loading of subsystem IDs
+from a physical board ROM, DAC shadowing and display power management
+are not implemented by this profile.
 
 Revision B provides a DDC2B monitor through SR8[6,1:0], with pin
 readback on SR8[7,2] as described in TRM section 8.3 and Appendix B8.
