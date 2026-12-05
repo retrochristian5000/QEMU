@@ -2542,6 +2542,74 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_gd5446b_direct8_scanout(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t brown[] = { 128, 64, 0 };
+    static const uint8_t gray1[] = { 0xe0, 0xe0, 0xe0 };
+    static const uint8_t gray2[] = { 0x03, 0x03, 0x03 };
+    static const uint8_t red[] = { 255, 0, 0 };
+    static const uint8_t black[] = { 0, 0, 0 };
+    uint8_t pixels[64 * 32];
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 1, 1);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x12, 0);
+    vga_gfx_write(qts, 5, 0x40);
+    vga_gfx_write(qts, 6, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 0);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 8);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, 0x3c0, 0x20); /* Enable display. */
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 0xe0, 0, 0, 0x3f);
+    gd5446_palette_entry(qts, 0x03, 0x20, 0x10, 0);
+    gd5446_palette_entry(qts, 0, 0, 0, 0);
+
+    for (unsigned i = 0; i < sizeof(pixels); i++) {
+        pixels[i] = i % 64 < 32 ? 0xe0 : 0x03;
+    }
+    qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+    gd5446_expect_scanout(qts, blue, brown);
+    /* Switch DAC interpretation without writing another framebuffer byte. */
+    cirrus_dac_unlock(qts, 0xff);
+    qtest_outb(qts, VGA_PEL_MSK, 0xc8);
+    gd5446_expect_scanout(qts, gray1, gray2);
+    cirrus_dac_unlock(qts, 0xff);
+    qtest_outb(qts, VGA_PEL_MSK, 0xc9);
+    gd5446_expect_scanout(qts, red, blue);
+    /* The pixel mask applies only to palette lookup. */
+    qtest_outb(qts, VGA_PEL_MSK, 0);
+    gd5446_expect_scanout(qts, red, blue);
+    cirrus_dac_unlock(qts, 0);
+    qtest_outb(qts, VGA_PEL_MSK, 0);
+    gd5446_expect_scanout(qts, black, black);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_expect_scanout(qts, blue, brown);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_scanout_wrap(gconstpointer opaque)
 {
     unsigned mb = GPOINTER_TO_UINT(opaque);
@@ -2962,7 +3030,7 @@ static void test_cirrus_pci_timing(gconstpointer opaque)
     qtest_outb(qts, VGA_PEL_MSK, 0xc1);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
     cirrus_dac_unlock(qts, 0xff);
-    qtest_outb(qts, VGA_PEL_MSK, 0x4a);
+    qtest_outb(qts, VGA_PEL_MSK, 0xca);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
     vga_seq_write(qts, 0x07, 0);
     cirrus_dac_unlock(qts, 0xff);
@@ -3332,6 +3400,8 @@ int main(int argc, char **argv)
                            test_gd5446b_display_line);
             qtest_add_func("/display/pci/cirrus-gd5446b-ddc",
                            test_gd5446b_ddc);
+            qtest_add_data_func("/display/pci/gd5446b-direct8-scanout",
+                                "gd5446b-pci", test_gd5446b_direct8_scanout);
             qtest_add_data_func("/display/pci/gd5446b-scanout-wrap-4mb",
                                 GUINT_TO_POINTER(4), test_gd5446b_scanout_wrap);
             qtest_add_data_func("/display/pci/gd5446b-scanout-wrap-8mb",

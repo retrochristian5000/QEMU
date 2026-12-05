@@ -1320,6 +1320,36 @@ static uint32_t cirrus_get_bpp16_depth(CirrusVGAState * s)
     return ret;
 }
 
+/* GD5446 TRM 9.3.2.2-3: these 8-bit formats bypass the CLUT and mask.
+ * Build the scanout conversion table once per refresh, not per pixel.
+ */
+static bool cirrus_get_direct8_pixel(VGACommonState *vga, uint8_t pixel,
+                                     uint32_t *rgb)
+{
+    CirrusVGAState *s = container_of(vga, CirrusVGAState, vga);
+    unsigned r, g, b;
+
+    if (s->device_id != CIRRUS_ID_CLGD5446 ||
+        (vga->sr[7] & 0x0f) != 1) {
+        return false;
+    }
+
+    switch (s->cirrus_hidden_dac_data & 0xcf) {
+    case 0xc8:
+        r = g = b = pixel;
+        break;
+    case 0xc9:
+        r = ((pixel >> 5) & 7) * 255 / 7;
+        g = ((pixel >> 2) & 7) * 255 / 7;
+        b = (pixel & 3) * 255 / 3;
+        break;
+    default:
+        return false;
+    }
+    *rgb = rgb_to_pixel32(r, g, b);
+    return true;
+}
+
 static int cirrus_get_bpp(VGACommonState *s1)
 {
     CirrusVGAState * s = container_of(s1, CirrusVGAState, vga);
@@ -4009,6 +4039,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     s->linear_mmio_mask = s->real_vram_size - 256;
 
     s->vga.get_bpp = cirrus_get_bpp;
+    s->vga.get_direct8_pixel = cirrus_get_direct8_pixel;
     s->vga.get_params = cirrus_get_params;
     s->vga.get_resolution = cirrus_get_resolution;
     s->vga.cursor_invalidate = cirrus_cursor_invalidate;

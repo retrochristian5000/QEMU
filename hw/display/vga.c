@@ -1107,8 +1107,10 @@ static int update_palette256(VGACommonState *s)
     full_update = 0;
     palette = s->last_palette;
     for(i = 0; i < 256; i++) {
-        v = vga_palette_index256(i, s->dac_pixel_mask);
-        col = vga_dac_pixel(s, v);
+        if (!s->get_direct8_pixel || !s->get_direct8_pixel(s, i, &col)) {
+            v = vga_palette_index256(i, s->dac_pixel_mask);
+            col = vga_dac_pixel(s, v);
+        }
         if (col != palette[i]) {
             full_update = 1;
             palette[i] = col;
