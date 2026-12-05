@@ -1926,32 +1926,16 @@ static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
         break;
 
     case 0x80:
-        {
-            int irq = irq_of_magic (val);
-            ldebug("setting irq to %d (val=0x%x)", irq, val);
-            if (irq > 0) {
-                s->irq = irq;
-            }
-        }
-        break;
-
     case 0x81:
-        {
-            int dma, hdma;
-
-            dma = ctz32 (val & 0xf);
-            hdma = ctz32 (val & 0xf0);
-            if (dma != s->dma || hdma != s->hdma) {
-                qemu_log_mask(LOG_GUEST_ERROR, "attempt to change DMA 8bit"
-                              " %d(%d), 16bit %d(%d) (val=0x%x)\n", dma, s->dma,
-                              hdma, s->hdma, val);
-            }
-#if 0
-            s->dma = dma;
-            s->hdma = hdma;
-#endif
+        /*
+         * Generic SB16 resources are wired at realization. Do not report
+         * guest selections that have not been applied to the ISA bus.
+         */
+        if (val != s->mixer_regs[s->mixer_nreg]) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "sb16: generic ISA resources are fixed at realization\n");
         }
-        break;
+        return;
 
     case 0x82:
         qemu_log_mask(LOG_GUEST_ERROR, "attempt to write into IRQ status"
