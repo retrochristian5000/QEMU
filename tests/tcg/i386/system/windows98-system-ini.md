@@ -1,0 +1,62 @@
+# Windows 98 SYSTEM.INI diagnostic matrix
+
+Scope: Windows 98 on the Pentium/PC TCG path. SYSTEM.INI is guest
+configuration, not an emulator configuration file. Do not modify the
+user's VM images during this audit. For a guest-side experiment, record
+the original setting and change one variable per boot in a disposable
+copy or snapshot. Keep the CPU, machine version, memory and device
+configuration fixed. A successful workaround is not evidence of a
+confirmed emulator defect.
+
+## Documented Windows 98 switches
+
+Microsoft KB Q181966 (Windows 98) and Q142544 (Windows 95/98) describe
+the following isolation switches:
+
+| Section/key or WIN switch | What to isolate | QEMU investigation |
+| --- | --- | --- |
+| [386Enh] EMMExclude=A000-FFFF, WIN /D:X | Suppresses unused upper-memory scanning | i440FX PAM, VGA aperture, option ROM mappings, E820/reservations |
+| [386Enh] SystemROMBreakPoint=0, WIN /D:S | Avoids use of system ROM breakpoint space | F0000-FFFFF ROM reads, shadowing and breakpoint/exception handling |
+| [386Enh] VirtualHDIRQ=0, WIN /D:V | Uses ROM disk-interrupt handling instead of virtualized route | IDE IRQ14/15, PIC, virtual interrupts, acknowledgement |
+| [386Enh] 32BitDiskAccess=False, WIN /D:F | Compatibility-mode disk access | IDE PIO/DMA and BIOS versus protected-mode I/O |
+| [386Enh] MaxPhysPage=8000 | Limit available physical pages to 128 MiB | BIOS memory enumeration, paging, guest memory limits |
+| [vcache] MaxFileCache=65536 | Example cache ceiling of 64 MiB, in KiB | Distinguish guest cache pressure from host emulation problems |
+| [boot] display.drv=vga.drv | Standard VGA troubleshooting driver | VGA legacy aperture, mode switches and display drivers |
+
+The full A000-FFFF exclusion is diagnostic only; it can prevent
+EMS/UMB allocation. Do not force EMMInclude over live device/ROM ranges.
+The MaxPhysPage and MaxFileCache examples are optional, not default
+settings or universal tuning recommendations. A 32-128 MiB guest can
+serve as a controlled historical baseline. Preserve the user's
+existing settings and restore them after each experiment.
+
+The older Windows 3.1 Resource Kit Q83435 also describes EMMPageFrame,
+EMMInclude and EMMSize. Do not assume all those entries have identical
+Windows 98 behavior without version-specific evidence. EMS and XMS
+settings for DOS drivers belong to CONFIG.SYS, not SYSTEM.INI.
+Windows 98's protected-mode memory manager is a distinct layer.
+
+## Existing tests and gaps
+
+- emm386-pageframe: synthetic linear-to-RAM bank switching; alternate
+  E0000h configuration, adjacent guards and all internal boundaries.
+- cr3-tlb, a20-tlb: translation invalidation.
+- vme-flags, pvi-flags, interrupt-gates, iret-legacy: virtual flag and
+  interrupt semantics.
+- rep-io: repeated port I/O.
+- tests/qtest/i440fx-test.c: chipset configuration and memory mappings.
+
+The EMS test does not verify actual Windows upper-memory scanning,
+ROM shadowing, disk interrupts or VxD startup. Inspect chipset and
+device behavior next if the corresponding single-variable test makes
+a reproducible difference. No production CPU or device logic changed
+without a demonstrated fault.
+
+## Sources (archived Microsoft Knowledge Base)
+
+- Q181966: https://helparchive.huntertur.net/document/106543
+- Q142544: https://www.betaarchive.com/wiki/index.php?title=Microsoft_KB_Archive%2F142544
+- Q71264: https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/71/264.HTM
+- Q181862: https://helparchive.huntertur.net/document/44885
+- Q253912: https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/253912
+- Q83435 (Windows 3.1 only): https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/83/435.HTM

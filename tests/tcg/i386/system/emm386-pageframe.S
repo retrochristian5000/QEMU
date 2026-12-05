@@ -6,7 +6,10 @@
     .text
     .code32
     .globl main
-    .set FRAME, 0xd0000
+#ifndef EMS_FRAME
+#define EMS_FRAME 0xd0000
+#endif
+    .set FRAME, EMS_FRAME
     .set FRAME_PTE, FRAME / 4096 * 4
 
     .macro bank_map bank
@@ -47,6 +50,16 @@ main:
     orl $3, %eax
     movl %eax, directory
 
+    /* Back adjacent pages with RAM, never probe or write physical ROM. */
+    movl $guard_before, %eax
+    orl $3, %eax
+    movl %eax, identity + FRAME_PTE - 4
+    movl $guard_after, %eax
+    orl $3, %eax
+    movl %eax, identity + FRAME_PTE + 16
+    movl $0x13579bdf, guard_before + 4092
+    movl $0x2468ace0, guard_after
+
     /* Four distinct sentinel values per 16 KiB backing bank. */
     movl $bank_a, %edi
     movl $0xa0000000, %eax
@@ -73,6 +86,11 @@ main:
     bank_map bank_a
     movl $32, %ebp
 4:
+    /* Warm both neighboring translations before each remap. */
+    cmpl $0x13579bdf, FRAME - 4
+    jne fail
+    cmpl $0x2468ace0, FRAME + 16384
+    jne fail
     /* Read every page: warm the translations before changing the PTEs. */
     movl $FRAME, %esi
     movl $0xa0000000, %eax
@@ -94,20 +112,39 @@ main:
     addl $4096, %esi
     loop 6b
 
-    /* Write across a 4 KiB boundary within the EMS window. */
-    movl $0x12345678, FRAME + 4094
-    cmpw $0x5678, bank_b + 4094
+    /* Check all three internal 4 KiB boundaries, including bank isolation. */
+    movl $4096, %esi
+    movl $1, %ebx
+7:
+    movl $0x12345678, FRAME - 2(%esi)
+    cmpw $0x5678, bank_b - 2(%esi)
     jne fail
-    cmpw $0x1234, bank_b + 4096
+    cmpw $0x1234, bank_b(%esi)
     jne fail
-    cmpl $0xa0000001, bank_a + 4096
+    leal 0xa0000000(%ebx), %eax
+    cmpl %eax, bank_a(%esi)
     jne fail
-    movl $0xb0000001, bank_b + 4096
-    movw $0, bank_b + 4094
+    cmpw $0, bank_a - 2(%esi)
+    jne fail
+    leal 0xb0000000(%ebx), %eax
+    movl %eax, bank_b(%esi)
+    movw $0, bank_b - 2(%esi)
+    addl $4096, %esi
+    incl %ebx
+    cmpl $4, %ebx
+    jne 7b
+    cmpl $0x13579bdf, FRAME - 4
+    jne fail
+    cmpl $0x2468ace0, FRAME + 16384
+    jne fail
     bank_map bank_a
     cmpl $0xa0000000, FRAME
     jne fail
     cmpl $0xa0000001, FRAME + 4096
+    jne fail
+    cmpl $0x13579bdf, guard_before + 4092
+    jne fail
+    cmpl $0x2468ace0, guard_after
     jne fail
     decl %ebp
     jnz 4b
@@ -133,4 +170,6 @@ directory: .space 4096
 identity: .space 4096
 bank_a: .space 16384
 bank_b: .space 16384
+guard_before: .space 4096
+guard_after: .space 4096
     .section .note.GNU-stack,"",@progbits
