@@ -63,6 +63,8 @@ struct PCIPCNetState {
 
     PCNetState state;
     MemoryRegion io_bar;
+    uint16_t subsystem_vendor_id;
+    uint16_t subsystem_id;
 };
 
 static void pcnet_aprom_writeb(void *opaque, uint32_t addr, uint32_t val)
@@ -219,8 +221,19 @@ static void pci_pcnet_realize(PCIDevice *pci_dev, Error **errp)
     pci_set_word(pci_conf + PCI_STATUS,
                  PCI_STATUS_FAST_BACK | PCI_STATUS_DEVSEL_MEDIUM);
 
-    pci_set_word(pci_conf + PCI_SUBSYSTEM_VENDOR_ID, 0x0);
-    pci_set_word(pci_conf + PCI_SUBSYSTEM_ID, 0x0);
+    if (s->am79c971) {
+        /* AMD 20550: EEPROM board identity aliases BCR23 and BCR24. */
+        s->bcr[BCR_SVID] = d->subsystem_vendor_id;
+        s->bcr[BCR_SID] = d->subsystem_id;
+        pci_set_word(pci_conf + PCI_SUBSYSTEM_VENDOR_ID, s->bcr[BCR_SVID]);
+        pci_set_word(pci_conf + PCI_SUBSYSTEM_ID, s->bcr[BCR_SID]);
+        /* A migration destination must represent the same board. */
+        pci_set_word(pci_dev->cmask + PCI_SUBSYSTEM_VENDOR_ID, 0xffff);
+        pci_set_word(pci_dev->cmask + PCI_SUBSYSTEM_ID, 0xffff);
+    } else {
+        pci_set_word(pci_conf + PCI_SUBSYSTEM_VENDOR_ID, 0);
+        pci_set_word(pci_conf + PCI_SUBSYSTEM_ID, 0);
+    }
 
     pci_conf[PCI_INTERRUPT_PIN] = 1; /* interrupt pin A */
     pci_conf[PCI_MIN_GNT] = 0x06;
@@ -309,6 +322,9 @@ static const TypeInfo am79c970a_info = {
 
 static const Property am79c971_properties[] = {
     DEFINE_PROP_BOOL("external-phy", PCIPCNetState, state.external_phy, true),
+    DEFINE_PROP_UINT16("subsystem-vendor-id", PCIPCNetState,
+                       subsystem_vendor_id, 0),
+    DEFINE_PROP_UINT16("subsystem-id", PCIPCNetState, subsystem_id, 0),
 };
 
 static void am79c971_class_init(ObjectClass *klass, const void *data)
