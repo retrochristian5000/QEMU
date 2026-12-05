@@ -295,6 +295,79 @@ static void test_csr122(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_csr112(gconstpointer opaque)
+{
+    bool fast = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=",
+                                 fast ? "am79c971-pci" : "am79c970a-pci");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t txbuf = 0x104000;
+    uint8_t frame[60] = { 0 };
+    unsigned i;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    g_assert_cmphex(csr_read(qts, 112), ==, 0);
+    csr_write(qts, 112, 0xffff);
+    g_assert_cmphex(csr_read(qts, 112), ==, 0);
+
+    /* One host-owned RX descriptor: internal loopback must miss. */
+    memset(frame, 0xff, 6);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0x80 }, 24);
+    qtest_writel(qts, init + 16, rx);
+    qtest_writel(qts, init + 20, tx);
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    qtest_writel(qts, rx, 0x103000);
+    qtest_writew(qts, rx + 4, (uint16_t)-128);
+    qtest_writew(qts, rx + 6, 0);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+    qtest_writew(qts, tx + 6, 0);
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 3, 0x1300); /* Mask MISS, TINT and IDON. */
+    csr_write(qts, 0, 0x0043);
+    qtest_writel(qts, tx, txbuf | 0x83000000);
+    csr_write(qts, 0, 0x0048);
+    g_assert_cmphex(csr_read(qts, 112), ==, 1);
+    g_assert_cmphex(csr_read(qts, 0) & 0x1080, ==, 0x1000);
+    csr_write(qts, 112, 0xffff);
+    g_assert_cmphex(csr_read(qts, 112), ==, 1);
+    csr_write(qts, 0, 0x1040); /* Acknowledge MISS, not the counter. */
+    g_assert_cmphex(csr_read(qts, 112), ==, 1);
+
+    /* Real rollover through received frames, without a test-only register. */
+    if (g_test_slow()) {
+        for (i = 1; i < 65536; i++) {
+            qtest_writel(qts, tx, txbuf | 0x83000000);
+            csr_write(qts, 0, 0x0048);
+        }
+        g_assert_cmphex(csr_read(qts, 112), ==, 0);
+        g_assert_cmphex(csr_read(qts, 4) & 0x0300, ==, 0x0300);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0080, ==, 0);
+        csr_write(qts, 4, 0x0015); /* Unmask without clearing MFCO. */
+        g_assert_cmphex(csr_read(qts, 0) & 0x0080, ==, 0x0080);
+        csr_write(qts, 4, 0x0215); /* W1C MFCO. */
+        g_assert_cmphex(csr_read(qts, 4) & 0x0200, ==, 0);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0080, ==, 0);
+        qtest_writel(qts, tx, txbuf | 0x83000000);
+        csr_write(qts, 0, 0x0048);
+        g_assert_cmphex(csr_read(qts, 112), ==, 1);
+    }
+
+    csr_write(qts, 5, 1);
+    csr_write(qts, 112, 0x1234);
+    g_assert_cmphex(csr_read(qts, 112), ==, 1);
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 112), ==, 0);
+    g_assert_cmphex(csr_read(qts, 4) & 0x0200, ==, 0);
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 112), ==, 0);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -322,5 +395,9 @@ int main(int argc, char **argv)
                         test_csr122);
     qtest_add_data_func("/pcnet/profile/am79c971-csr122", GUINT_TO_POINTER(2),
                         test_csr122);
+    qtest_add_data_func("/pcnet/profile/am79c970a-csr112", GINT_TO_POINTER(0),
+                        test_csr112);
+    qtest_add_data_func("/pcnet/profile/am79c971-csr112", GINT_TO_POINTER(1),
+                        test_csr112);
     return g_test_run();
 }
