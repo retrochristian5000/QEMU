@@ -1455,6 +1455,18 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
     case 78: /* XMTRL */
         val = (val > 0) ? val : 512;
         break;
+    case 80: /* DMA and FIFO thresholds */
+        if (!(s->am79c970a || s->am79c971) ||
+            !(CSR_STOP(s) || CSR_SPND(s))) {
+            return;
+        }
+        /* AMD 19436 / 20550: bits 15:14 are reserved. */
+        val &= 0x3fff;
+        if (s->am79c971) {
+            /* FAST does not implement the legacy DMA transfer counter. */
+            val = (val & 0x3f00) | (s->csr[80] & 0x00ff);
+        }
+        break;
     case 100:
         if (!s->am79c970a || !(CSR_STOP(s) || CSR_SPND(s))) {
             return;
