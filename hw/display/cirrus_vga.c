@@ -1606,6 +1606,11 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
     case 0x1d:                  // VCLK 2 Denominator & Post
     case 0x1e:                  // VCLK 3 Denominator & Post
     case 0x1f:                  // BIOS Write Enable and MCLK select
+        if (s->vga.sr_index == 0x07 &&
+            (s->vga.sr[0x07] & 1) && !(val & 1)) {
+            /* Packed VRAM writes bypass the VGA font-plane update flag. */
+            s->vga.plane_updated |= 1 << 2;
+        }
         s->vga.sr[s->vga.sr_index] = val;
         if (s->vga.sr_index == 0x07) {
             /* Bank aliases must reflect the newly written extended mode. */

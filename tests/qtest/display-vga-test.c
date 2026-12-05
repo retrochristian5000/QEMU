@@ -2028,6 +2028,101 @@ static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
     }
 }
 
+/*
+ * DOS text cells and font data share VRAM with the packed-pixel aperture.
+ * A mode save/restore can complete between two display refreshes.
+ */
+static void test_cirrus_text_restore(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t text_base = 0xb8000;
+    const uint32_t font_a = 'A' * 32;
+    const uint32_t font_b = 'B' * 32;
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t black[] = { 0, 0, 0 };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_seq_write(qts, 1, 1);
+    vga_seq_write(qts, VGA_SEQ_CHARACTER_MAP, 0);
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << 2);
+    vga_gfx_write(qts, VGA_GFX_PLANE_READ, 2);
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x06, 0);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 7);
+    cirrus_crtc_write(qts, 0x0a, 0x20);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 4);
+    cirrus_crtc_write(qts, 0x14, 0);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    cirrus_crtc_write(qts, 0x1d, 0);
+
+    for (unsigned i = 0; i < 8; i++) {
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + font_a + i, 0xff);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + font_b + i, 0);
+    }
+
+    /* Odd/even addressing: even bytes are characters, odd bytes attributes. */
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 3);
+    vga_seq_write(qts, VGA_SEQ_MEMORY_MODE, VGA_SR04_EXT_MEM);
+    vga_gfx_write(qts, VGA_GFX_PLANE_READ, 0);
+    vga_gfx_write(qts, VGA_GFX_MODE, 0x10);
+    vga_gfx_write(qts, VGA_GFX_MISC, 0x0e);
+    for (unsigned row = 0; row < 4; row++) {
+        uint32_t addr = text_base + row * 16;
+
+        qtest_writel(qts, addr, 0x01410141);
+        qtest_writel(qts, addr + 4, 0x01410141);
+        qtest_writew(qts, addr + 8, 0x0142);
+        qtest_writeb(qts, addr + 10, 'B');
+        qtest_writeb(qts, addr + 11, 1);
+        qtest_writel(qts, addr + 12, 0x01420142);
+    }
+    g_assert_cmphex(qtest_readw(qts, text_base), ==, 0x0141);
+    g_assert_cmphex(qtest_readl(qts, text_base + 8), ==, 0x01420142);
+    g_assert_cmphex(qtest_readb(qts, 0xb0000), ==, 0xff);
+
+    vga_attr_write(qts, 0, 0);
+    vga_attr_write(qts, 1, 1);
+    vga_attr_write(qts, VGA_ATC_MODE, 0);
+    vga_attr_write(qts, 0x12, 0x0f);
+    vga_attr_write(qts, 0x14, 0);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, VGA_ATT_W, VGA_AR_ENABLE_DISPLAY);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 0, 0, 0, 0);
+    gd5446_palette_entry(qts, 1, 0, 0, 0x3f);
+    gd5446_expect_scanout(qts, blue, black);
+
+    /* Replace glyphs via packed VRAM without changing any text cells. */
+    vga_gfx_write(qts, 0x0b, 0);
+    vga_gfx_write(qts, 9, 0);
+    vga_seq_write(qts, 7, 1);
+    vga_gfx_write(qts, VGA_GFX_MISC, 1);
+    for (unsigned i = 0; i < 8; i++) {
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + 4 * (font_a + i) + 2, 0);
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + 4 * (font_b + i) + 2, 0xff);
+    }
+    vga_seq_write(qts, 7, 0);
+    vga_gfx_write(qts, VGA_GFX_MISC, 0x0e);
+
+    g_assert_cmphex(qtest_readl(qts, text_base), ==, 0x01410141);
+    g_assert_cmphex(qtest_readl(qts, text_base + 8), ==, 0x01420142);
+    gd5446_expect_scanout(qts, black, blue);
+    qtest_quit(qts);
+}
+
 static void test_gd5446_palette_scanout(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -2590,6 +2685,17 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-legacy-decode",
                            test_cirrus_pci_legacy_decode);
+            qtest_add_data_func("/display/pci/cirrus-text-restore",
+                                "cirrus-vga-generic",
+                                test_cirrus_text_restore);
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-text-restore",
+                                    "gd5446a-pci", test_cirrus_text_restore);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-text-restore",
+                                    "gd5446b-pci", test_cirrus_text_restore);
+            }
             if (qtest_has_device("gd5446-pci")) {
                 qtest_add_func("/display/pci/cirrus-legacy-eram",
                                test_cirrus_legacy_eram);
