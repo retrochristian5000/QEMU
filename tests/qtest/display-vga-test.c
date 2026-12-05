@@ -186,6 +186,26 @@ static void test_isa_cirrus_gd5422_profile(void)
     qtest_quit(qts);
 }
 
+static void test_isa_cirrus_gd5424_profile(void)
+{
+    QTestState *qts = qtest_init("-vga none -device gd5424");
+
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 0x06, 0x12);
+
+    g_assert_cmphex(vga_crtc_read(qts, 0x27), ==, 0x94);
+    g_assert_cmphex(vga_seq_read(qts, 0x17), ==, 0x38);
+    g_assert_cmphex(vga_seq_read(qts, 0x0f) & 0x18, ==, 0x10);
+
+    /* No later BitBLT extensions or active accelerator. */
+    vga_gfx_write(qts, 0x33, 0x04);
+    g_assert_cmphex(vga_gfx_read(qts, 0x33) & 0x04, ==, 0);
+    vga_gfx_write(qts, 0x31, 0x02);
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x03, ==, 0);
+
+    qtest_quit(qts);
+}
+
 static void test_vlb_cirrus_decoder(gconstpointer data)
 {
     uint32_t base = GPOINTER_TO_UINT(data);
@@ -528,6 +548,7 @@ typedef struct CirrusWiringCase {
 static const CirrusWiringCase cirrus_wiring_cases[] = {
     { "cirrus-vga-generic-isa", 0x98, 0x38, false },
     { "gd5422",               0x8c, 0x38, false },
+    { "gd5424",               0x94, 0x38, false },
     { "gd5426",               0x90, 0x38, false },
     { "gd5428",               0x98, 0x38, false },
     { "gd5430-vlb",           0xa0, 0x10, false },
@@ -3339,6 +3360,12 @@ int main(int argc, char **argv)
         (!strcmp(arch, "i386") || !strcmp(arch, "x86_64"))) {
         qtest_add_func("/display/isa/cirrus-gd5422-profile",
                        test_isa_cirrus_gd5422_profile);
+    }
+
+    if (qtest_has_device("gd5424") &&
+        (!strcmp(arch, "i386") || !strcmp(arch, "x86_64"))) {
+        qtest_add_func("/display/isa/cirrus-gd5424-profile",
+                       test_isa_cirrus_gd5424_profile);
     }
 
     if (qtest_has_device("gd5430-vlb") &&

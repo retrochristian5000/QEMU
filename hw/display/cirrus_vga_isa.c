@@ -37,6 +37,7 @@
 #define TYPE_ISA_CIRRUS_GD5428 "gd5428"
 #define TYPE_ISA_CIRRUS_GD5426 "gd5426"
 #define TYPE_ISA_CIRRUS_GD5422 "gd5422"
+#define TYPE_ISA_CIRRUS_GD5424 "gd5424"
 OBJECT_DECLARE_SIMPLE_TYPE(ISACirrusVGAState, ISA_CIRRUS_VGA)
 OBJECT_DECLARE_SIMPLE_TYPE(ISACirrusGD5422State, ISA_CIRRUS_GD5422)
 
@@ -105,6 +106,15 @@ static void isa_cirrus_gd5422_realizefn(DeviceState *dev, Error **errp)
     d->cirrus_vga.enable_blitter = false;
     isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
                            CIRRUS_ID_CLGD5422, 1, 1);
+}
+
+static void isa_cirrus_gd5424_realizefn(DeviceState *dev, Error **errp)
+{
+    ISACirrusGD5422State *d = ISA_CIRRUS_GD5422(dev);
+
+    d->cirrus_vga.enable_blitter = false;
+    isa_cirrus_vga_realize(dev, errp, &d->cirrus_vga,
+                           CIRRUS_ID_CLGD5424, 1, 1);
 }
 
 static const Property isa_cirrus_gd5422_properties[] = {
@@ -178,6 +188,25 @@ static const TypeInfo isa_cirrus_gd5422_info = {
     .class_init = isa_cirrus_gd5422_class_init,
 };
 
+/* GD5424 ISA boards share the early GD5422 accelerator and memory limits.
+ * See DOS Days CL-GD5422/5424/5425 and VGA Legacy MKIII GD5424.
+ * The separate VLB interface and 512 KiB boards are not modeled here.
+ */
+static void isa_cirrus_gd5424_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    dc->realize = isa_cirrus_gd5424_realizefn;
+    dc->desc = "Cirrus Logic CL-GD5424 ISA VGA (experimental)";
+    dc->fw_name = "isa-cirrus-gd5424";
+}
+
+static const TypeInfo isa_cirrus_gd5424_info = {
+    .name = TYPE_ISA_CIRRUS_GD5424,
+    .parent = TYPE_ISA_CIRRUS_GD5422,
+    .class_init = isa_cirrus_gd5424_class_init,
+};
+
 static void isa_cirrus_gd5428_realizefn(DeviceState *dev, Error **errp)
 {
     ISACirrusVGAState *d = ISA_CIRRUS_VGA(dev);
@@ -207,6 +236,7 @@ static void cirrus_vga_isa_register_types(void)
     type_register_static(&isa_cirrus_gd5428_info);
     type_register_static(&isa_cirrus_gd5426_info);
     type_register_static(&isa_cirrus_gd5422_info);
+    type_register_static(&isa_cirrus_gd5424_info);
 }
 
 type_init(cirrus_vga_isa_register_types)

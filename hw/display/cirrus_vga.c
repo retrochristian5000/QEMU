@@ -253,6 +253,7 @@ static bool cirrus_has_blt_modeext(const CirrusVGAState *s)
 {
     switch (s->device_id) {
     case CIRRUS_ID_CLGD5422:
+    case CIRRUS_ID_CLGD5424:
     case CIRRUS_ID_CLGD5426:
     case CIRRUS_ID_CLGD5428:
         return false;
@@ -1053,7 +1054,8 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
         return;
     }
 
-    if (!s->enable_blitter || s->device_id == CIRRUS_ID_CLGD5422) {
+    if (!s->enable_blitter || s->device_id == CIRRUS_ID_CLGD5422 ||
+        s->device_id == CIRRUS_ID_CLGD5424) {
         goto bitblt_ignore;
     }
 
@@ -3780,6 +3782,7 @@ static void cirrus_reset(void *opaque)
         s->vga.sr[0x1F] = 0x22;         // MemClock
         /* Report installed memory, rather than the chip's maximum. */
         s->vga.sr[0x0F] = (s->device_id == CIRRUS_ID_CLGD5422 ||
+                          s->device_id == CIRRUS_ID_CLGD5424 ||
                           ((s->device_id == CIRRUS_ID_CLGD5426 ||
                             s->device_id == CIRRUS_ID_CLGD5428) &&
                            s->real_vram_size == MiB)) ?
