@@ -698,6 +698,81 @@ static void test_cirrus_legacy_eram(void)
     qtest_quit(qts);
 }
 
+/*
+ * CL-GD5446 TRM 4.56: GR06[3:2] selects the legacy VGA aperture.
+ * Test both ends of each range and rejected writes in adjacent ranges.
+ */
+static void test_cirrus_legacy_memory_map(gconstpointer opaque)
+{
+    const char *model = opaque;
+    static const struct {
+        uint32_t first, length;
+    } maps[] = {
+        { 0,       0x20000 },
+        { 0,       0x10000 },
+        { 0x10000, 0x08000 },
+        { 0x18000, 0x08000 },
+    };
+    static const uint32_t offsets[] = {
+        0, 0x7fff, 0x8000, 0xffff, 0x10000, 0x17fff, 0x18000, 0x1ffff,
+    };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1);
+    vga_gfx_write(qts, 1, 0);
+    vga_gfx_write(qts, 3, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(offsets); i++) {
+        qtest_writeb(qts, VGA_LEGACY_MEM_BASE + offsets[i], 0x20 + i);
+    }
+
+    for (unsigned map = 0; map < ARRAY_SIZE(maps); map++) {
+        vga_gfx_write(qts, VGA_GFX_MISC, map << 2);
+        for (unsigned i = 0; i < ARRAY_SIZE(offsets); i++) {
+            uint32_t off = offsets[i];
+            uint32_t addr = VGA_LEGACY_MEM_BASE + off;
+
+            if (off >= maps[map].first &&
+                off - maps[map].first < maps[map].length) {
+                unsigned j = 0;
+
+                while (j < ARRAY_SIZE(offsets) &&
+                       offsets[j] != off - maps[map].first) {
+                    j++;
+                }
+                g_assert_cmpuint(j, <, ARRAY_SIZE(offsets));
+                g_assert_cmphex(qtest_readb(qts, addr), ==, 0x20 + j);
+                qtest_writeb(qts, addr, 0x70 + i);
+                g_assert_cmphex(qtest_readb(qts, addr), ==, 0x70 + i);
+                qtest_writeb(qts, addr, 0x20 + j);
+            } else {
+                g_assert_cmphex(qtest_readb(qts, addr), ==, 0xff);
+                qtest_writeb(qts, addr, 0x99);
+            }
+        }
+
+        /* Returning to the full aperture must reveal unchanged VRAM. */
+        vga_gfx_write(qts, VGA_GFX_MISC, 0);
+        for (unsigned i = 0; i < ARRAY_SIZE(offsets); i++) {
+            g_assert_cmphex(qtest_readb(qts, VGA_LEGACY_MEM_BASE + offsets[i]),
+                            ==, 0x20 + i);
+        }
+    }
+
+    /* Split a word at the graphics/monochrome aperture boundary. */
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+    qtest_writew(qts, 0xaffff, 0xa55a);
+    g_assert_cmphex(qtest_readw(qts, 0xaffff), ==, 0xff5a);
+    vga_gfx_write(qts, VGA_GFX_MISC, 0);
+    g_assert_cmphex(qtest_readb(qts, 0xb0000), ==, 0x24);
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_legacy_decode(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -2685,6 +2760,19 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-legacy-decode",
                            test_cirrus_pci_legacy_decode);
+            qtest_add_data_func("/display/pci/cirrus-legacy-memory-map",
+                                "cirrus-vga-generic",
+                                test_cirrus_legacy_memory_map);
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-legacy-memory-map",
+                                    "gd5446a-pci",
+                                    test_cirrus_legacy_memory_map);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-legacy-memory-map",
+                                    "gd5446b-pci",
+                                    test_cirrus_legacy_memory_map);
+            }
             qtest_add_data_func("/display/pci/cirrus-text-restore",
                                 "cirrus-vga-generic",
                                 test_cirrus_text_restore);
