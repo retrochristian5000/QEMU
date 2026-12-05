@@ -146,6 +146,39 @@ static void test_am79c970a_tx_poll(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_csr80(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const uint16_t expected[] = { 0x1410, 0x245a, 0x2410 };
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device %s,addr=4,romfile=",
+                                 models[profile]);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(csr_read(qts, 80), ==, 0x1410);
+    csr_write(qts, 80, 0xe45a);
+    g_assert_cmphex(csr_read(qts, 80), ==, expected[profile]);
+
+    /* Running writes must not change the threshold configuration. */
+    csr_write(qts, 15, 3);
+    csr_write(qts, 0, 2);
+    csr_write(qts, 80, 0x1805);
+    g_assert_cmphex(csr_read(qts, 80), ==, expected[profile]);
+
+    /* Suspend permits configuration on the explicit silicon profiles. */
+    csr_write(qts, 5, 1);
+    csr_write(qts, 80, 0x1805);
+    g_assert_cmphex(csr_read(qts, 80), ==,
+                    profile == 1 ? 0x1805 :
+                    profile == 2 ? 0x1810 : 0x1410);
+
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 80), ==, 0x1410);
+    qtest_quit(qts);
+}
+
 static void bcr_write(QTestState *qts, unsigned reg, uint16_t value)
 {
     qtest_outw(qts, PCNET_IO + 0x12, reg);
@@ -218,5 +251,11 @@ int main(int argc, char **argv)
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),
                         test_am79c970a_tx_poll);
+    qtest_add_data_func("/pcnet/profile/legacy-csr80", GUINT_TO_POINTER(0),
+                        test_csr80);
+    qtest_add_data_func("/pcnet/profile/am79c970a-csr80", GUINT_TO_POINTER(1),
+                        test_csr80);
+    qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
+                        test_csr80);
     return g_test_run();
 }
