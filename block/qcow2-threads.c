@@ -188,56 +188,15 @@ static ssize_t qcow2_zlib_decompress(void *dest, size_t dest_size,
 static ssize_t qcow2_zstd_compress(void *dest, size_t dest_size,
                                    const void *src, size_t src_size)
 {
-    ssize_t ret;
-    size_t zstd_ret;
-    ZSTD_outBuffer output = {
-        .dst = dest,
-        .size = dest_size,
-        .pos = 0
-    };
-    ZSTD_inBuffer input = {
-        .src = src,
-        .size = src_size,
-        .pos = 0
-    };
-    ZSTD_CCtx *cctx = ZSTD_createCCtx();
+    size_t ret;
 
-    if (!cctx) {
-        return -EIO;
-    }
-    /*
-     * Use the zstd streamed interface for symmetry with decompression,
-     * where streaming is essential since we don't record the exact
-     * compressed size.
-     *
-     * ZSTD_compressStream2() tries to compress everything it could
-     * with a single call. Although, ZSTD docs says that:
-     * "You must continue calling ZSTD_compressStream2() with ZSTD_e_end
-     * until it returns 0, at which point you are free to start a new frame",
-     * in out tests we saw the only case when it returned with >0 -
-     * when the output buffer was too small. In that case,
-     * ZSTD_compressStream2() expects a bigger buffer on the next call.
-     * We can't provide a bigger buffer because we are limited with dest_size
-     * which we pass to the ZSTD_compressStream2() at once.
-     * So, we don't need any loops and just abort the compression when we
-     * don't get 0 result on the first call.
-     */
-    zstd_ret = ZSTD_compressStream2(cctx, &output, &input, ZSTD_e_end);
-
-    if (zstd_ret) {
-        if (zstd_ret > output.size - output.pos) {
-            ret = -ENOMEM;
-        } else {
-            ret = -EIO;
-        }
-        goto out;
+    /* Each QCOW2 cluster is compressed as a complete frame. */
+    ret = ZSTD_compress(dest, dest_size, src, src_size, ZSTD_CLEVEL_DEFAULT);
+    if (ZSTD_isError(ret)) {
+        return ZSTD_getErrorCode(ret) == ZSTD_error_dstSize_tooSmall ?
+               -ENOMEM : -EIO;
     }
 
-    /* make sure that zstd didn't overflow the dest buffer */
-    assert(output.pos <= dest_size);
-    ret = output.pos;
-out:
-    ZSTD_freeCCtx(cctx);
     return ret;
 }
 
