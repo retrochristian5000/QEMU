@@ -607,9 +607,15 @@ void ps2_write_keyboard(PS2KbdState *s, int val)
      * a pending LED or typematic parameter without applying it.
      * Valid parameter bytes cannot overlap the command range ED-FF.
      */
-    if ((ps2->write_cmd == KBD_CMD_SET_LEDS ||
-         ps2->write_cmd == KBD_CMD_SET_RATE) &&
-        val >= KBD_CMD_SET_LEDS) {
+    /*
+     * Reset is not a valid scan-set, LED, rate or set-3 key parameter.
+     * Let it recover the keyboard even if a previous host transaction
+     * stopped before supplying its parameter.
+     */
+    if (val == KBD_CMD_RESET ||
+        ((ps2->write_cmd == KBD_CMD_SET_LEDS ||
+          ps2->write_cmd == KBD_CMD_SET_RATE) &&
+         val >= KBD_CMD_SET_LEDS)) {
         ps2->write_cmd = -1;
     }
     switch (ps2->write_cmd) {
@@ -930,6 +936,14 @@ void ps2_write_mouse(PS2MouseState *s, int val)
     PS2State *ps2 = PS2_DEVICE(s);
 
     trace_ps2_write_mouse(s, val);
+    /*
+     * FF is not a valid standard sample rate or resolution.  A reset
+     * must recover a mouse left awaiting either parameter, including
+     * the generic profile which accepts other nonstandard values.
+     */
+    if (val == AUX_RESET) {
+        ps2->write_cmd = -1;
+    }
     switch (ps2->write_cmd) {
     default:
     case -1:

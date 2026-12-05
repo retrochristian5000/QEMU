@@ -201,6 +201,66 @@ static void aux_reset(QTestState *s)
     g_assert_cmphex(read_aux(s), ==, 0);
 }
 
+/*
+ * A device reset is different from a machine reset.  Firmware may issue
+ * FF while the previous DOS/Windows driver left a parameter pending.
+ */
+static void test_keyboard_reset_pending(void)
+{
+    static const uint8_t commands[] = { 0xed, 0xf0, 0xf3, 0xfc };
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off");
+
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03); /* untranslated responses */
+    for (unsigned i = 0; i < G_N_ELEMENTS(commands); i++) {
+        kbd_ack(s, 0xf0);
+        kbd_ack(s, 3);
+        kbd_ack(s, commands[i]);
+        kbd_ack(s, 0xff);
+        g_assert_cmphex(read_kbd(s), ==, 0xaa);
+        g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+        kbd_ack(s, 0xf0);
+        kbd_ack(s, 0);
+        g_assert_cmphex(read_kbd(s), ==, 2);
+        kbd_id(s, 0x83);
+    }
+    qtest_quit(s);
+}
+
+static void test_mouse_reset_pending(gconstpointer opaque)
+{
+    static const uint8_t commands[] = { 0xe8, 0xf3 };
+    const char *opts = opaque;
+    QTestState *s = qtest_initf("-M pc -nodefaults %s", opts);
+
+    for (unsigned i = 0; i < G_N_ELEMENTS(commands); i++) {
+        aux_rate(s, 200);
+        aux_cmd(s, 0xe8);
+        aux_cmd(s, 3);
+        aux_cmd(s, 0xf0); /* remote */
+        aux_cmd(s, 0xe7); /* 2:1 scaling */
+        aux_cmd(s, commands[i]);
+        aux_reset(s); /* FF, FA, AA, 00 without completing the parameter */
+        g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+        aux_cmd(s, 0xe9);
+        g_assert_cmphex(read_aux(s), ==, 0);
+        g_assert_cmphex(read_aux(s), ==, 2);
+        g_assert_cmphex(read_aux(s), ==, 100);
+        aux_id(s, 0);
+        /* A normal parameter transaction still works after recovery. */
+        aux_rate(s, 80);
+        aux_cmd(s, 0xe9);
+        g_assert_cmphex(read_aux(s), ==, 0);
+        g_assert_cmphex(read_aux(s), ==, 2);
+        g_assert_cmphex(read_aux(s), ==, 80);
+    }
+    aux_cmd(s, 0xee); /* wrap mode: FF is a reset, not an echo */
+    aux_reset(s);
+    aux_id(s, 0);
+    qtest_quit(s);
+}
+
 static void test_intellimouse(gconstpointer opaque)
 {
     const char *opts = opaque;
@@ -259,6 +319,13 @@ int main(int argc, char **argv)
     qtest_add_func("/i8042/altboot-reset", test_altboot_reset);
     qtest_add_func("/i8042/keyboard-identification",
                    test_keyboard_identification);
+    qtest_add_func("/i8042/keyboard-reset-pending",
+                   test_keyboard_reset_pending);
+    qtest_add_data_func("/i8042/mouse-reset-pending/default", "",
+                        test_mouse_reset_pending);
+    qtest_add_data_func("/i8042/mouse-reset-pending/intellimouse",
+                        "-global i8042.mouse-model=intellimouse",
+                        test_mouse_reset_pending);
     qtest_add_data_func("/i8042/intellimouse/default", "", test_intellimouse);
     qtest_add_data_func("/i8042/intellimouse/alias",
                         "-global i8042.mouse-model=intellimouse",

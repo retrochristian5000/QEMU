@@ -43,3 +43,34 @@ https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/191473
 
 No changes to guest CONFIG.SYS or VM images. Full firmware and qtest
 execution remain outstanding.
+
+## PS/2 device reset recovery
+
+A keyboard can be left waiting for a scan-set (F0), LED (ED),
+typematic (F3), or make/break (FC) parameter; a mouse can be left
+waiting for a resolution (E8) or sample rate (F3) parameter.
+A host-side restart need not have completed the old device command.
+The FF reset byte is not a valid parameter in these transactions.
+Handle it as reset before the parameter dispatch, rather than
+swallowing it as data or returning a parameter error. The normal
+keyboard FA AA and mouse FA AA 00 replies use the existing reset
+handlers, queue clearing and default restoration. Controller
+translation is not reset by a keyboard device command.
+
+The new i8042 qtests exercise the four pending keyboard commands,
+both pending mouse commands on default and IntelliMouse profiles,
+mouse wrap mode reset, and post-reset parameter transactions.
+They verify scan set 2, device ID, mouse defaults, ACK/BAT order
+and an empty response queue. No migration fields or device timing
+are changed. The recovery rule does not implement arbitrary command
+preemption or resend history. The default and named mouse profiles
+retain their existing behavior for non-reset parameter bytes.
+
+Reference: IBM PS/2 Hardware Interface Technical Reference,
+Common Interfaces (84F9735), Keyboards pp. 13-17; PS/2 mouse
+command reference at
+https://www.scs.stanford.edu/23wi-cs212/pintos/specs/kbd/scancodes-12.html
+
+The firmware already checks keyboard BAT and expects mouse BAT/ID;
+no firmware change is required for this controller-side correction.
+Full qtest and Windows 98 warm reboot execution remain outstanding.
