@@ -110,3 +110,21 @@ Firmware host regressions (from roms/seabios):
 These are mock-backed source-level tests, not full ROM/guest tests.
 No Windows or DOS disk image was accessed. Full GNU firmware build and
 Windows 98/EMM386 boot verification remain outstanding.
+
+## ATAPI final DRQ word
+
+A final ATAPI PIO data-in phase may report an odd byte count. The legacy
+word data-port handler formerly refused the last read when only one
+payload byte remained, leaving DRQ asserted indefinitely. It now returns
+that byte in the low half of the word, zero padding in the high half,
+and invokes normal completion without advancing past the data buffer.
+This is confined to ATAPI replies, with no change to ATA sector writes,
+DMA or AHCI transfer sizes. SeaBIOS already consumes odd reply tails
+with a word read and retains only its low byte.
+
+The ide-test /ide/cdrom/odd-drq regression checks INQUIRY allocation
+lengths 1, 5, 35 and 13 (the last split into 6+6+1 byte phases), including
+byte-count reporting, DRQ, INTRQ, completion reason and subsequent command
+acceptance. A 36-byte even reply serves as a data reference. The test uses
+a temporary synthetic image, not an installed guest. Full execution
+remains outstanding.

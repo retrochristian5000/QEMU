@@ -351,12 +351,23 @@ uint32_t ide_data_readw(void *opaque, uint32_t addr)
 
         ret = *p++;
     } else {
-        if (p + 2 > s->data_end) {
+        if (p >= s->data_end) {
             return 0;
         }
-
-        ret = cpu_to_le16(*(uint16_t *)p);
-        p += 2;
+        if (s->data_end - p == 1) {
+            /*
+             * ATAPI permits an odd byte count in the final PIO phase.
+             * The last valid byte is on D7:0; D15:8 is padding.
+             * Consume only the payload byte, then complete the phase.
+             */
+            if (s->end_transfer_fn_idx != IDE_TRANSFER_END_ATAPI_REPLY) {
+                return 0;
+            }
+            ret = *p++;
+        } else {
+            ret = cpu_to_le16(*(uint16_t *)p);
+            p += 2;
+        }
     }
     s->data_ptr = p;
     if (p >= s->data_end) {

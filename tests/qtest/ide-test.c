@@ -2341,6 +2341,95 @@ static void test_cdrom_subchannel_header(void)
     free_pci_device(dev);
 }
 
+/* An odd final ATAPI data-in phase still consumes a complete port word. */
+static void test_cdrom_odd_drq(void)
+{
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    static const struct {
+        uint8_t length, limit;
+    } cases[] = {
+        { 1, 1 }, { 5, 5 }, { 35, 36 }, { 13, 6 },
+    };
+    uint8_t reference[36];
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    fclose(fh);
+    qts = ide_test_start(
+        "-drive if=none,file=%s,media=cdrom,format=raw,id=sr0 "
+        "-device ide-cd,drive=sr0,bus=ide.0", tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    /* First obtain the full even-sized INQUIRY reply for comparison. */
+    for (unsigned test = 0; test <= ARRAY_SIZE(cases); test++) {
+        unsigned len = test ? cases[test - 1].length : sizeof(reference);
+        unsigned limit = test ? cases[test - 1].limit : sizeof(reference);
+        uint8_t packet[12] = { 0x12, 0, 0, 0, len };
+        unsigned done = 0;
+
+        qtest_outb(qts, 0x1f6, 0xa0);
+        qtest_outb(qts, 0x1f1, 0);
+        qtest_outb(qts, 0x1f4, limit);
+        qtest_outb(qts, 0x1f5, 0);
+        qtest_outb(qts, 0x1f7, CMD_PACKET);
+        assert_bit_set(qtest_inb(qts, 0x1f7), DRQ);
+        for (unsigned i = 0; i < sizeof(packet); i += 2) {
+            qtest_outw(qts, 0x1f0, packet[i] | (packet[i + 1] << 8));
+        }
+
+        while (done < len) {
+            unsigned phase;
+            uint8_t status;
+
+            ide_wait_intr(qts, IDE_PRIMARY_IRQ);
+            status = qtest_inb(qts, 0x3f6);
+            assert_bit_set(status, DRQ);
+            assert_bit_clear(status, BSY | ERR);
+            g_assert_true(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+            qtest_inb(qts, 0x1f7);
+            g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+            g_assert_cmphex(qtest_inb(qts, 0x1f2) & 7, ==, 2);
+            phase = qtest_inb(qts, 0x1f4) |
+                    (qtest_inb(qts, 0x1f5) << 8);
+            g_assert_cmpuint(phase, ==, MIN(len - done, limit));
+
+            for (unsigned i = 0; i < phase; i += 2) {
+                uint16_t word;
+
+                assert_bit_set(qtest_inb(qts, 0x3f6), DRQ);
+                word = qtest_inw(qts, 0x1f0);
+                if (!test) {
+                    reference[done + i] = word;
+                    reference[done + i + 1] = word >> 8;
+                } else {
+                    g_assert_cmphex(word & 0xff, ==, reference[done + i]);
+                    if (i + 1 < phase) {
+                        g_assert_cmphex(word >> 8, ==,
+                                        reference[done + i + 1]);
+                    } else {
+                        /* Chosen deterministic pad, not an ATA requirement. */
+                        g_assert_cmphex(word >> 8, ==, 0);
+                    }
+                }
+            }
+            done += phase;
+        }
+        /* The last word must end DRQ and assert the completion interrupt. */
+        assert_bit_clear(qtest_inb(qts, 0x3f6), BSY | DRQ | ERR);
+        ide_wait_intr(qts, IDE_PRIMARY_IRQ);
+        g_assert_cmphex(qtest_inb(qts, 0x1f2) & 7, ==, 3);
+        assert_bit_clear(qtest_inb(qts, 0x1f7), BSY | DRQ | ERR);
+        g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+    }
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_cdrom_invalid_bcl(void)
 {
     QTestState *qts;
@@ -3037,6 +3126,7 @@ int main(int argc, char **argv)
                         test_oak_identify_model);
     qtest_add_func("/ide/cdrom/subchannel-header", test_cdrom_subchannel_header);
     qtest_add_func("/ide/cdrom/invalid-bcl", test_cdrom_invalid_bcl);
+    qtest_add_func("/ide/cdrom/odd-drq", test_cdrom_odd_drq);
     qtest_add_func("/ide/cdrom/pio", test_cdrom_pio);
     qtest_add_func("/ide/cdrom/pio_large", test_cdrom_pio_large);
     qtest_add_func("/ide/cdrom/pio-linux-limit", test_cdrom_pio_linux_limit);
