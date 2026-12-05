@@ -60,7 +60,8 @@ static PCIDevice *powermac3_1_vga_init(PCIBus *bus, VGAInterfaceType vga_type)
     case VGA_QXL:
         return pci_create_simple(bus, PCI_DEVFN(16, 0), "qxl-vga");
     case VGA_STD:
-        /* "std" is the machine-standard factory display for this profile. */
+    case VGA_ATI:
+        /* Both select the factory Rage 128 in the dedicated AGP slot. */
         return powermac3_1_rage128_init(bus);
     case VGA_VMWARE:
         return pci_create_simple(bus, PCI_DEVFN(16, 0), "vmware-svga");

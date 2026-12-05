@@ -53,6 +53,7 @@
 #include "chardev/char.h"
 #include "chardev/modem.h"
 #include "hw/core/irq.h"
+#include "hw/core/or-irq.h"
 #include "qom/compat-properties.h"
 #include "exec/target_page.h"
 #include "hw/ppc/ppc.h"
@@ -527,22 +528,30 @@ static void ppc_core99_init(MachineState *machine)
 
     pic_dev = DEVICE(object_resolve_path_component(macio, "pic"));
     for (i = 0; i < 4; i++) {
-        qdev_connect_gpio_out(uninorth_pci_dev, i,
-                              qdev_get_gpio_in(pic_dev, 0x1b + i));
-    }
+        qemu_irq input = qdev_get_gpio_in(pic_dev, 0x1b + i);
 
-    /* TODO: additional PCI buses only wired up for 32-bit machines */
-    if (PPC_INPUT(env) != PPC_FLAGS_INPUT_970) {
-        /* Uninorth AGP bus */
-        for (i = 0; i < 4; i++) {
+        if (sawtooth_topology && uninorth_agp_dev && uninorth_internal_dev) {
+            DeviceState *gate = qdev_new(TYPE_OR_IRQ);
+            g_autofree char *name = g_strdup_printf("pci-irq-or%d", i);
+
+            /* Each root holds its contribution until it deasserts. */
+            object_property_add_child(OBJECT(machine), name, OBJECT(gate));
+            qdev_prop_set_uint16(gate, "num-lines", 3);
+            qdev_realize_and_unref(gate, NULL, &error_fatal);
+            qdev_connect_gpio_out(gate, 0, input);
+            qdev_connect_gpio_out(uninorth_pci_dev, i,
+                                  qdev_get_gpio_in(gate, 0));
             qdev_connect_gpio_out(uninorth_agp_dev, i,
-                                  qdev_get_gpio_in(pic_dev, 0x1b + i));
-        }
-
-        /* Uninorth internal bus */
-        for (i = 0; i < 4; i++) {
+                                  qdev_get_gpio_in(gate, 1));
             qdev_connect_gpio_out(uninorth_internal_dev, i,
-                                  qdev_get_gpio_in(pic_dev, 0x1b + i));
+                                  qdev_get_gpio_in(gate, 2));
+        } else {
+            /* Preserve the historical generic mac99 and U3 wiring. */
+            qdev_connect_gpio_out(uninorth_pci_dev, i, input);
+            if (uninorth_agp_dev && uninorth_internal_dev) {
+                qdev_connect_gpio_out(uninorth_agp_dev, i, input);
+                qdev_connect_gpio_out(uninorth_internal_dev, i, input);
+            }
         }
     }
 

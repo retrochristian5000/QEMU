@@ -1124,6 +1124,68 @@ static void test_sawtooth_via_clock(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_agp_selection(gconstpointer opaque)
+{
+    const char *vga = opaque;
+    const uint32_t ati_id =
+        (PCI_DEVICE_ID_ATI_RAGE128_PF << 16) | PCI_VENDOR_ID_ATI;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64") ||
+        !qtest_has_device("ati-rage128p")) {
+        g_test_skip("Sawtooth Rage 128 unavailable");
+        return;
+    }
+
+    qts = qtest_initf("-M powermac3_1 -nodefaults -vga %s", vga);
+    /* Native CFA0 on AGP, then the same slot on the main PCI root. */
+    write_le32(qts, UNINORTH_AGP_CONFIG_ADDR, 1U << 16);
+    g_assert_cmphex(read_le32(qts, UNINORTH_AGP_CONFIG_DATA), ==, ati_id);
+    write_le32(qts, UNINORTH_CONFIG_ADDR, 1U << 16);
+    g_assert_cmphex(read_le32(qts, UNINORTH_CONFIG_DATA), !=, ati_id);
+    qtest_quit(qts);
+}
+
+static void test_sawtooth_agp_shared_irq(void)
+{
+    const uint64_t pic = MACIO_BAR_BASE + 0x40000;
+    const uint64_t src = pic + 0x10000 + 0x1b * 0x20;
+    const uint64_t ctpr = pic + 0x20080;
+    const uint64_t iack = pic + 0x200a0;
+    const uint64_t eoi = pic + 0x200b0;
+    const char *gate = "/machine/pci-irq-or0";
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults -vga none");
+    map_sawtooth_keylargo(qts);
+    write_le32(qts, src, 0x00c50041);
+    write_le32(qts, src + 0x10, 1);
+    write_le32(qts, ctpr, 0);
+
+    /* Simulate two root outputs sharing one level-sensitive IRQ. */
+    qtest_set_irq_in(qts, gate, NULL, 1, 1); /* AGP */
+    qtest_set_irq_in(qts, gate, NULL, 0, 1); /* main PCI */
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x41);
+    qtest_set_irq_in(qts, gate, NULL, 0, 0);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x41);
+
+    /* Internal PCI still holds the line when AGP deasserts. */
+    qtest_set_irq_in(qts, gate, NULL, 2, 1);
+    qtest_set_irq_in(qts, gate, NULL, 1, 0);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x41);
+    qtest_set_irq_in(qts, gate, NULL, 2, 0);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -1140,6 +1202,12 @@ int main(int argc, char **argv)
                        test_sawtooth_uninorth_native_config);
         qtest_add_func("/ppc/display/sawtooth-rage128-firmware-mmio",
                        test_sawtooth_rage128_firmware_mmio);
+        qtest_add_data_func("/ppc/display/sawtooth-agp-std", "std",
+                            test_sawtooth_agp_selection);
+        qtest_add_data_func("/ppc/display/sawtooth-agp-ati", "ati",
+                            test_sawtooth_agp_selection);
+        qtest_add_func("/ppc/uninorth/sawtooth-agp-shared-irq",
+                       test_sawtooth_agp_shared_irq);
         qtest_add_data_func("/ppc/macio/mac99-ata-map", GINT_TO_POINTER(0),
                             test_keylargo_ata_map);
         qtest_add_data_func("/ppc/macio/sawtooth-ata-map", GINT_TO_POINTER(1),
