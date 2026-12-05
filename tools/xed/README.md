@@ -50,7 +50,7 @@ https://www.gnu.org/licenses/license-compatibility.html
 
 ## Pentium opcode checks
 
-Run the Pentium and SSE chip matrices after compiling the observer:
+Run the Pentium, SSE and x87 chip matrices after compiling the observer:
 
     build/xed-runtime/xed-observer --selftest
 
@@ -105,3 +105,28 @@ availability only. The metadata assertions in the fixed matrix are
 independent XED reference checks; they do not compare TCG's operand
 widths or actual memory accesses yet. No SSE arithmetic, MXCSR,
 exception handling, or guest state changes are made by this observer.
+
+## Intel x87 checks
+
+The build selftest includes 348 x87 checks: 29 encodings, six Intel
+profiles (i386fp, i486, pentium, pentiumpro, pentium4, prescott),
+and 16- and 32-bit protected-mode decoding. Run separately with:
+
+    build/xed-runtime/xed-observer --selftest-x87
+
+Check instruction identity, length, chip support, memory operand width,
+address width and read/write direction. The matrix covers 80-bit real
+and packed BCD, integer conversions, control words, 80387-era
+transcendental/remainder and unordered comparison instructions,
+P6 conditional moves and EFLAGS comparisons, and all three SSE3
+FISTTP operand sizes. XED groups early x87 instructions under X87,
+so i386fp is the earliest tested reference, not proof of 8087/80287
+instruction availability. No AMD-specific or undocumented aliases are
+asserted. See the pinned xed-isa.txt and xed-chips.txt:
+https://github.com/intelxed/xed/blob/0bcb6237345c5066726dcc08b3d87928df3b5b26/datafiles/xed-isa.txt
+https://github.com/intelxed/xed/blob/0bcb6237345c5066726dcc08b3d87928df3b5b26/datafiles/xed-chips.txt
+
+The i386 TCG FISTTP execution regression also checks 16-bit stores
+and truncation under all four x87 rounding-control settings.
+XED does not evaluate x87 numerical results, stack state, exception
+priority or control-word behavior. These require guest execution tests.

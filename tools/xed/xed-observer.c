@@ -32,6 +32,18 @@ static const struct {
     { "nehalem", XED_CHIP_NEHALEM },
 };
 
+static const struct {
+    const char *name;
+    xed_chip_enum_t chip;
+} x87_chips[] = {
+    { "i386fp", XED_CHIP_I386FP },
+    { "i486", XED_CHIP_I486 },
+    { "pentium", XED_CHIP_PENTIUM },
+    { "pentiumpro", XED_CHIP_PENTIUMPRO },
+    { "pentium4", XED_CHIP_PENTIUM4 },
+    { "prescott", XED_CHIP_P4PRESCOTT },
+};
+
 static bool parse_chip(const char *name, xed_chip_enum_t *chip)
 {
     for (size_t i = 0; i < sizeof(pentium_chips) / sizeof(pentium_chips[0]);
@@ -44,6 +56,12 @@ static bool parse_chip(const char *name, xed_chip_enum_t *chip)
     for (size_t i = 0; i < sizeof(sse_chips) / sizeof(sse_chips[0]); i++) {
         if (!strcmp(name, sse_chips[i].name)) {
             *chip = sse_chips[i].chip;
+            return true;
+        }
+    }
+    for (size_t i = 0; i < sizeof(x87_chips) / sizeof(x87_chips[0]); i++) {
+        if (!strcmp(name, x87_chips[i].name)) {
+            *chip = x87_chips[i].chip;
             return true;
         }
     }
@@ -247,6 +265,109 @@ static int selftest_sse(void)
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/*
+ * XED groups documented early x87 instructions in one X87 ISA set.
+ * Do not infer 8087/80287 availability from the i386fp baseline.
+ */
+static int selftest_x87(void)
+{
+    static const struct {
+        const char *hex;
+        const char *iclass;
+        unsigned first_chip;
+        unsigned mem_bytes;
+        char access;
+    } cases[] = {
+        { "d900", "FLD",     0,  4, 'r' },
+        { "dd00", "FLD",     0,  8, 'r' },
+        { "db28", "FLD",     0, 10, 'r' },
+        { "db38", "FSTP",    0, 10, 'w' },
+        { "df20", "FBLD",    0, 10, 'r' },
+        { "df30", "FBSTP",   0, 10, 'w' },
+        { "df00", "FILD",    0,  2, 'r' },
+        { "db00", "FILD",    0,  4, 'r' },
+        { "df28", "FILD",    0,  8, 'r' },
+        { "df18", "FISTP",   0,  2, 'w' },
+        { "db18", "FISTP",   0,  4, 'w' },
+        { "df38", "FISTP",   0,  8, 'w' },
+        { "d928", "FLDCW",   0,  2, 'r' },
+        { "d938", "FNSTCW",  0,  2, 'w' },
+        { "d9f5", "FPREM1",  0,  0,  0  },
+        { "d9fb", "FSINCOS", 0,  0,  0  },
+        { "d9fe", "FSIN",    0,  0,  0  },
+        { "d9ff", "FCOS",    0,  0,  0  },
+        { "dde1", "FUCOM",   0,  0,  0  },
+        { "dae9", "FUCOMPP", 0,  0,  0  },
+        { "dac1", "FCMOVB",  3,  0,  0  },
+        { "dbc1", "FCMOVNB", 3,  0,  0  },
+        { "dbe9", "FUCOMI",  3,  0,  0  },
+        { "dbf1", "FCOMI",   3,  0,  0  },
+        { "dfe9", "FUCOMIP", 3,  0,  0  },
+        { "dff1", "FCOMIP",  3,  0,  0  },
+        { "df08", "FISTTP",  5,  2, 'w' },
+        { "db08", "FISTTP",  5,  4, 'w' },
+        { "dd08", "FISTTP",  5,  8, 'w' },
+    };
+    size_t checks = 0, failures = 0;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        xed_uint8_t bytes[15];
+        unsigned len = strlen(cases[i].hex) / 2;
+
+        if (!parse_bytes(cases[i].hex, len, bytes)) {
+            return EXIT_FAILURE;
+        }
+        for (size_t j = 0; j < sizeof(x87_chips) / sizeof(x87_chips[0]);
+             j++) {
+            for (unsigned bits = 16; bits <= 32; bits *= 2) {
+                xed_decoded_inst_t inst;
+                xed_chip_enum_t chip = x87_chips[j].chip;
+                xed_machine_mode_enum_t mode = bits == 16 ?
+                    XED_MACHINE_MODE_LEGACY_16 : XED_MACHINE_MODE_LEGACY_32;
+                xed_address_width_enum_t stack = bits == 16 ?
+                    XED_ADDRESS_WIDTH_16b : XED_ADDRESS_WIDTH_32b;
+                xed_error_enum_t err = decode(&inst, mode, stack, chip,
+                                              bytes, len);
+                bool expected = j >= cases[i].first_chip;
+                bool actual = chip_accepts(&inst, err, chip, len);
+                bool metadata = true;
+
+                if (actual) {
+                    metadata = !strcmp(xed_iclass_enum_t2str(
+                        xed_decoded_inst_get_iclass(&inst)), cases[i].iclass);
+                    if (cases[i].mem_bytes) {
+                        metadata = metadata &&
+                            xed_decoded_inst_number_of_memory_operands(&inst) == 1 &&
+                            xed_decoded_inst_get_memory_operand_length(&inst, 0) ==
+                                cases[i].mem_bytes &&
+                            xed_decoded_inst_get_memop_address_width(&inst, 0) ==
+                                bits &&
+                            !!xed_decoded_inst_mem_read(&inst, 0) ==
+                                (cases[i].access == 'r') &&
+                            !!xed_decoded_inst_mem_written(&inst, 0) ==
+                                (cases[i].access == 'w');
+                    } else {
+                        metadata = metadata &&
+                            !xed_decoded_inst_number_of_memory_operands(&inst);
+                    }
+                }
+                checks++;
+                if (actual != expected || !metadata) {
+                    fprintf(stderr, "x87 %s/%s (%s) mode=%u: expected=%u "
+                            "got=%u metadata=%u status=%s\n",
+                            x87_chips[j].name, cases[i].iclass, cases[i].hex,
+                            bits, (unsigned)expected, (unsigned)actual,
+                            (unsigned)metadata, xed_error_enum_t2str(err));
+                    failures++;
+                }
+            }
+        }
+    }
+    fprintf(stderr, "XED x87 matrix: %zu checks, %zu failures\n",
+            checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
     char line[256];
@@ -258,18 +379,23 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--selftest")) {
         int pentium = selftest();
         int sse = selftest_sse();
+        int x87 = selftest_x87();
 
-        return pentium || sse ? EXIT_FAILURE : EXIT_SUCCESS;
+        return pentium || sse || x87 ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (argc == 2 && !strcmp(argv[1], "--selftest-sse")) {
         return selftest_sse();
     }
+    if (argc == 2 && !strcmp(argv[1], "--selftest-x87")) {
+        return selftest_x87();
+    }
     if (argc != 1 &&
         (argc != 3 || strcmp(argv[1], "--chip") ||
          !parse_chip(argv[2], &chip))) {
-        fputs("usage: xed-observer [--selftest | --selftest-sse | --chip "
-              "{pentium|pentium_mmx|pentiumpro|pentium2|pentium3|pentium4|"
-              "prescott|merom|penryn|nehalem}]\n",
+        fputs("usage: xed-observer [--selftest | --selftest-sse | "
+              "--selftest-x87 | --chip "
+              "{i386fp|i486|pentium|pentium_mmx|pentiumpro|pentium2|"
+              "pentium3|pentium4|prescott|merom|penryn|nehalem}]\n",
               stderr);
         return EXIT_FAILURE;
     }
