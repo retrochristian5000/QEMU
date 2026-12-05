@@ -173,6 +173,9 @@ uint32_t vga_ioport_read(void *opaque, uint32_t addr);
 void vga_ioport_write(void *opaque, uint32_t addr, uint32_t val);
 uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr);
 void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val);
+uint32_t vga_mem_read_planar(VGACommonState *s, hwaddr addr, unsigned plane);
+void vga_mem_write_planar(VGACommonState *s, hwaddr addr, uint32_t val,
+                          unsigned mask);
 void vga_invalidate_scanlines(VGACommonState *s, int y1, int y2);
 
 int vga_ioport_invalid(VGACommonState *s, uint32_t addr);

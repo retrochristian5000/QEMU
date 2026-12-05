@@ -796,7 +796,6 @@ void vbe_ioport_write_data(void *opaque, uint32_t addr, uint32_t val)
 uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr)
 {
     int memory_map_mode, plane;
-    uint32_t ret;
 
     /* convert to VGA memory offset */
     memory_map_mode = (s->gr[VGA_GFX_MISC] >> 2) & 3;
@@ -860,6 +859,17 @@ uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr)
         return s->vram_ptr[(addr << 2) | plane];
     }
 
+    return vga_mem_read_planar(s, addr, plane);
+}
+
+/* addr is a four-plane group index, not a byte offset. */
+uint32_t vga_mem_read_planar(VGACommonState *s, hwaddr addr, unsigned plane)
+{
+    uint32_t ret;
+
+    if (addr >= s->vram_size / sizeof(uint32_t)) {
+        return 0xff;
+    }
     s->latch = ((uint32_t *)s->vram_ptr)[addr];
     if (!(s->gr[VGA_GFX_MODE] & 0x08)) {
         /* read mode 0 */
@@ -879,8 +889,7 @@ uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr)
 /* called for accesses between 0xa0000 and 0xc0000 */
 void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val)
 {
-    int memory_map_mode, write_mode, b, func_select, mask;
-    uint32_t write_mask, bit_mask, set_mask;
+    int memory_map_mode, mask;
     int plane = 0;
 
 #ifdef DEBUG_VGA_MEM
@@ -965,6 +974,20 @@ void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val)
             s->plane_updated |= mask; /* only used to detect font change */
             memory_region_set_dirty(&s->vram, (addr << 2) | plane, 1);
         }
+        return;
+    }
+
+    vga_mem_write_planar(s, addr, val, mask);
+}
+
+/* addr is a four-plane group index, not a byte offset. */
+void vga_mem_write_planar(VGACommonState *s, hwaddr addr, uint32_t val,
+                          unsigned mask)
+{
+    int write_mode, b, func_select;
+    uint32_t write_mask, bit_mask, set_mask;
+
+    if (addr >= s->vram_size / sizeof(uint32_t)) {
         return;
     }
 

@@ -2023,6 +2023,58 @@ static void test_cirrus_sr04_chain4_priority(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* SR07 stays set while SR04 switches the host between two access modes. */
+static void test_gd5446_sr07_unchained(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t base = VGA_LEGACY_MEM_BASE;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on,"
+                                 "strict-sr07-unchained=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, true);
+    vga_seq_write(qts, 6, 0x12);
+    vga_gfx_write(qts, 0x0b, 0);
+    vga_gfx_write(qts, 9, 0);
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+    vga_gfx_write(qts, 1, 0);
+    vga_gfx_write(qts, 3, 0);
+    vga_seq_write(qts, 7, 1);
+    qtest_writel(qts, base + 0x400, 0x44332211);
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        vga_seq_write(qts, VGA_SEQ_MEMORY_MODE,
+                      VGA_SR04_EXT_MEM | VGA_SR04_SEQ_MODE);
+        vga_gfx_write(qts, VGA_GFX_PLANE_READ, 2);
+        vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << 2);
+        g_assert_cmphex(qtest_readb(qts, base + 0x100), ==, 0x33 + pass);
+        qtest_writeb(qts, base + 0x100, 0x34 + pass);
+
+        /* Read latches and write mode 1 operate on all four planes. */
+        qtest_readb(qts, base + 0x100);
+        vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, VGA_SR02_ALL_PLANES);
+        vga_gfx_write(qts, VGA_GFX_MODE, 1);
+        qtest_writeb(qts, base + 0x101, 0);
+        vga_gfx_write(qts, VGA_GFX_MODE, 0);
+
+        vga_seq_write(qts, VGA_SEQ_MEMORY_MODE, 0x0e);
+        g_assert_cmphex(qtest_readl(qts, base + 0x400), ==,
+                        0x44002211 | ((0x34 + pass) << 16));
+        g_assert_cmphex(qtest_readl(qts, base + 0x404), ==,
+                        0x44002211 | ((0x34 + pass) << 16));
+    }
+
+    /* GR06[1] also changes the decoder without an SR07 write. */
+    vga_seq_write(qts, VGA_SEQ_MEMORY_MODE, 0x06);
+    vga_gfx_write(qts, VGA_GFX_MISC, 6);
+    g_assert_cmphex(qtest_readl(qts, base + 0x400), ==, 0x44352211);
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+    g_assert_cmphex(qtest_readb(qts, base + 0x100), ==, 0x35);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_crtc_legacy(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -2823,15 +2875,24 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-sr04-chain4-priority",
                                 "cirrus-vga-generic",
                                 test_cirrus_sr04_chain4_priority);
+            qtest_add_data_func("/display/pci/cirrus-sr07-unchained",
+                                "cirrus-vga-generic",
+                                test_gd5446_sr07_unchained);
             if (qtest_has_device("gd5446a-pci")) {
                 qtest_add_data_func("/display/pci/gd5446a-sr04-chain4-priority",
                                     "gd5446a-pci",
                                     test_cirrus_sr04_chain4_priority);
+                qtest_add_data_func("/display/pci/gd5446a-sr07-unchained",
+                                    "gd5446a-pci",
+                                    test_gd5446_sr07_unchained);
             }
             if (qtest_has_device("gd5446b-pci")) {
                 qtest_add_data_func("/display/pci/gd5446b-sr04-chain4-priority",
                                     "gd5446b-pci",
                                     test_cirrus_sr04_chain4_priority);
+                qtest_add_data_func("/display/pci/gd5446b-sr07-unchained",
+                                    "gd5446b-pci",
+                                    test_gd5446_sr07_unchained);
             }
             if (qtest_has_device("gd5446a-pci")) {
                 qtest_add_data_func("/display/pci/gd5446a-legacy-memory-map",

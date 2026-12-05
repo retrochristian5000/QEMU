@@ -1544,6 +1544,10 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
         s->vga.sr[s->vga.sr_index] = val & sr_mask[s->vga.sr_index];
         if (s->vga.sr_index == 1)
             s->vga.update_retrace_info(&s->vga);
+        if (s->strict_sr07_unchained &&
+            s->vga.sr_index == VGA_SEQ_MEMORY_MODE) {
+            cirrus_update_memory_access(s);
+        }
         break;
     case 0x06:                  // Unlock Cirrus extensions
         val &= 0x17;
@@ -1842,6 +1846,9 @@ cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
     case 0x07:                  // Standard VGA
     case 0x08:                  // Standard VGA
         s->vga.gr[reg_index] = reg_value & gr_mask[reg_index];
+        if (s->strict_sr07_unchained && reg_index == VGA_GFX_MISC) {
+            cirrus_update_memory_access(s);
+        }
         break;
     case 0x05:                  // Standard VGA, Cirrus extended mode
         s->vga.gr[reg_index] = reg_value & 0x7f;
@@ -2376,6 +2383,29 @@ static void cirrus_mem_writeb_mode4and5_16bpp(CirrusVGAState * s,
 
 static bool cirrus_legacy_eram_enabled(CirrusVGAState *s);
 
+/* GD5446 TRM 8.2: extended display and CPU addressing are independent. */
+static bool cirrus_sr07_unchained(const CirrusVGAState *s)
+{
+    return s->strict_sr07_unchained && (s->vga.sr[7] & 1) &&
+           (s->vga.sr[VGA_SEQ_MEMORY_MODE] &
+            (VGA_SR04_CHN_4M | VGA_SR04_SEQ_MODE)) == VGA_SR04_SEQ_MODE &&
+           !(s->vga.gr[VGA_GFX_MISC] & VGA_GR06_CHAIN_ODD_EVEN);
+}
+
+/* Resolve banked A0000 accesses to a VGA plane-group index. */
+static bool cirrus_sr07_planar_index(CirrusVGAState *s, hwaddr addr,
+                                     hwaddr *index)
+{
+    unsigned bank = addr >> 15;
+    unsigned offset = addr & 0x7fff;
+
+    if (addr >= 0x10000 || offset >= s->cirrus_bank_limit[bank]) {
+        return false;
+    }
+    *index = s->cirrus_bank_base[bank] + offset;
+    return *index < s->real_vram_size / sizeof(uint32_t);
+}
+
 static uint64_t cirrus_vga_mem_read(void *opaque,
                                     hwaddr addr,
                                     uint32_t size)
@@ -2391,6 +2421,16 @@ static uint64_t cirrus_vga_mem_read(void *opaque,
     }
     if ((s->vga.sr[0x07] & 0x01) == 0) {
         return vga_mem_readb(&s->vga, addr);
+    }
+
+    if (addr < 0x10000 && cirrus_sr07_unchained(s)) {
+        hwaddr index;
+
+        if (!cirrus_sr07_planar_index(s, addr, &index)) {
+            return 0xff;
+        }
+        return vga_mem_read_planar(&s->vga, index,
+                                   s->vga.gr[VGA_GFX_PLANE_READ]);
     }
 
     if (addr < 0x10000) {
@@ -2486,6 +2526,16 @@ static void cirrus_vga_mem_write(void *opaque,
         return;
     }
 
+    if (addr < 0x10000 && cirrus_sr07_unchained(s)) {
+        hwaddr index;
+
+        if (cirrus_sr07_planar_index(s, addr, &index)) {
+            vga_mem_write_planar(&s->vga, index, mem_value,
+                                 s->vga.sr[VGA_SEQ_PLANE_WRITE]);
+        }
+        return;
+    }
+
     if (addr < 0x10000) {
         if (s->cirrus_srcptr != s->cirrus_srcptr_end &&
             !cirrus_blt_host_paused(s) && !cirrus_blt_alternate_source(s)) {
@@ -2556,7 +2606,7 @@ static void cirrus_gd5446_mem_write(void *opaque, hwaddr addr,
     CirrusVGAState *s = opaque;
 
     if (cirrus_legacy_eram_enabled(s) && addr < 0x10000 &&
-        (s->vga.sr[7] & 1) &&
+        (s->vga.sr[7] & 1) && !cirrus_sr07_unchained(s) &&
         s->cirrus_srcptr != s->cirrus_srcptr_end &&
         !cirrus_blt_host_paused(s) && !cirrus_blt_alternate_source(s)) {
         cirrus_blt_source_write(s, value, size, 0);
@@ -3072,6 +3122,7 @@ static void map_linear_vram_bank(CirrusVGAState *s, unsigned bank)
         s->cirrus_bank_limit[bank] >= 0x8000
         && s->cirrus_srcptr == s->cirrus_srcptr_end
         && (s->vga.sr[0x07] & 0x01)
+        && !cirrus_sr07_unchained(s)
         && !((s->vga.gr[0x0B] & 0x14) == 0x14)
         && !(s->vga.gr[0x0B] & 0x02);
 
@@ -3940,6 +3991,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
                    "(GPIO disabled)");
         return;
     }
+    if (s->strict_sr07_unchained && device_id != CIRRUS_ID_CLGD5446) {
+        error_setg(errp, "strict-sr07-unchained requires a GD5446 profile");
+        return;
+    }
     if (s->strict_legacy_eram && device_id != CIRRUS_ID_CLGD5446) {
         error_setg(errp, "strict-legacy-eram requires a GD5446 profile");
         return;
@@ -4057,6 +4112,9 @@ static const Property pci_vga_cirrus_properties[] = {
     /* Optional MISC[1] decoding; independent of PCI command routing. */
     DEFINE_PROP_BOOL("strict-legacy-eram", PCICirrusVGAState,
                      cirrus_vga.strict_legacy_eram, false),
+    /* Opt in to extended unchained accesses through the legacy aperture. */
+    DEFINE_PROP_BOOL("strict-sr07-unchained", PCICirrusVGAState,
+                     cirrus_vga.strict_sr07_unchained, false),
     DEFINE_PROP_BOOL("precise-timing", PCICirrusVGAState,
                      precise_timing, false),
 };
