@@ -40,6 +40,7 @@ struct Qcow2Cache {
     struct Qcow2Cache      *depends;
     int                     size;
     int                     table_size;
+    int                     last_index;
     bool                    depends_on_flush;
     void                   *table_array;
     uint64_t                lru_counter;
@@ -343,6 +344,12 @@ qcow2_cache_do_get(BlockDriverState *bs, Qcow2Cache *c, uint64_t offset,
         return -EIO;
     }
 
+    /* Sequential requests often use the same metadata table. */
+    i = c->last_index;
+    if (c->entries[i].offset == offset) {
+        goto found;
+    }
+
     /* Check if the table is already cached */
     i = lookup_index = (offset / c->table_size * 4) % c->size;
     do {
@@ -394,6 +401,7 @@ qcow2_cache_do_get(BlockDriverState *bs, Qcow2Cache *c, uint64_t offset,
 
     /* And return the right table */
 found:
+    c->last_index = i;
     c->entries[i].ref++;
     *table = qcow2_cache_get_table_addr(c, i);
 
