@@ -2692,6 +2692,77 @@ static void test_piix3_timing_registers(void)
     qtest_quit(qts);
 }
 
+static void test_piix4_long_prdt(void)
+{
+    enum { ENTRIES = 513, SECTORS = 129, BYTES = SECTORS * 512 };
+    QTestState *qts = qtest_initf("-M pc,x-south-bridge=piix4-isa "
+                                 "-nodefaults -snapshot "
+                                 "-drive file=%s,if=ide,format=raw",
+                                 tmp_path[0]);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
+                                                     IDE_PCI_FUNC));
+    QPCIBar bm, ide;
+    g_autofree PrdtEntry *prdt = g_new0(PrdtEntry, ENTRIES);
+    g_autofree uint8_t *expected = g_malloc(BYTES);
+    g_autofree uint8_t *actual = g_malloc0(BYTES);
+    uint64_t table, data, table_alloc, data_alloc;
+
+    g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_DEVICE_ID), ==,
+                    PCI_DEVICE_ID_INTEL_82371AB);
+    bm = qpci_iomap(dev, 4, NULL);
+    ide = qpci_legacy_iomap(dev, IDE_BASE);
+    qpci_device_enable(dev);
+    qtest_irq_intercept_in(qts, "ioapic");
+    pc_alloc_init(&guest_malloc, qts, 0);
+
+    /* Align the table and data so neither crosses a forbidden boundary. */
+    table_alloc = guest_alloc(&guest_malloc, 65536 + ENTRIES * sizeof(*prdt));
+    data_alloc = guest_alloc(&guest_malloc, 65536 + BYTES);
+    table = (table_alloc + 65535) & ~UINT64_C(65535);
+    data = (data_alloc + 65535) & ~UINT64_C(65535);
+    for (unsigned i = 0; i < ENTRIES; i++) {
+        prdt[i].addr = cpu_to_le32(data + i * 128);
+        prdt[i].size = cpu_to_le32(i == ENTRIES - 1 ? 512 | PRDT_EOT : 128);
+    }
+    for (unsigned i = 0; i < BYTES; i++) {
+        expected[i] = i ^ (i >> 8) ^ (i >> 16);
+    }
+    qtest_memwrite(qts, table, prdt, ENTRIES * sizeof(*prdt));
+    qtest_memwrite(qts, data, expected, BYTES);
+
+    /* Write and read all 129 sectors, including the 513th descriptor. */
+    for (unsigned read = 0; read < 2; read++) {
+        qpci_io_writeb(dev, bm, bmreg_cmd, 0);
+        qpci_io_writeb(dev, bm, bmreg_status, BM_STS_INTR | BM_STS_ERROR);
+        qpci_io_writel(dev, bm, bmreg_prdt, table);
+        qpci_io_writeb(dev, ide, reg_device, LBA);
+        qpci_io_writeb(dev, ide, reg_nsectors, SECTORS);
+        qpci_io_writeb(dev, ide, reg_lba_low, 0);
+        qpci_io_writeb(dev, ide, reg_lba_middle, 0);
+        qpci_io_writeb(dev, ide, reg_lba_high, 0);
+        qpci_io_writeb(dev, ide, reg_command,
+                       read ? CMD_READ_DMA : CMD_WRITE_DMA);
+        qpci_io_writeb(dev, bm, bmreg_cmd,
+                       BM_CMD_START | (read ? BM_CMD_WRITE : 0));
+        g_assert_cmphex(wait_dma_completion(qts, dev, bm, ide), ==,
+                        BM_STS_INTR);
+        if (!read) {
+            qtest_memwrite(qts, data, actual, BYTES);
+        }
+    }
+    qtest_memread(qts, data, actual, BYTES);
+    g_assert_cmpmem(actual, BYTES, expected, BYTES);
+
+    guest_free(&guest_malloc, data_alloc);
+    guest_free(&guest_malloc, table_alloc);
+    alloc_destroy(&guest_malloc);
+    free_pci_device(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix4_timing_registers(void)
 {
     QTestState *qts = qtest_init("-M pc,x-south-bridge=piix4-isa "
@@ -2911,6 +2982,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/piix/irq-mask", test_piix_irq_mask);
     if (qtest_has_machine("pc") && qtest_has_device("piix4-ide") &&
         qtest_has_device("piix4-isa")) {
+        qtest_add_func("/ide/piix4/long-prdt", test_piix4_long_prdt);
         qtest_add_func("/ide/piix4/timing-registers",
                        test_piix4_timing_registers);
         qtest_add_func("/ide/piix4/onboard-drive-pair",
