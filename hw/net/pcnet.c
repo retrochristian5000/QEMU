@@ -100,6 +100,8 @@ struct qemu_ether_header {
 #define CSR_RCVRL(S)     ((S)->csr[76])
 #define CSR_XMTRL(S)     ((S)->csr[78])
 #define CSR_MISSC(S)     ((S)->csr[112])
+#define CSR_RCVALGN(S)   (((S)->am79c970a || (S)->am79c971) && \
+                          ((S)->csr[122] & 1))
 
 #define CSR_IADR(S)      ((S)->csr[ 1] | ((uint32_t)(S)->csr[ 2] << 16))
 #define CSR_CRBA(S)      ((S)->csr[18] | ((uint32_t)(S)->csr[19] << 16))
@@ -1040,6 +1042,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             s->csr[0] |= 0x1000; /* Set MISS flag */
             CSR_MISSC(s)++;
         } else {
+            uint8_t aligned_frame[sizeof(s->buffer) + 2];
             uint8_t *src = s->buffer;
             hwaddr crda = CSR_CRDA(s);
             struct pcnet_RMD rmd;
@@ -1096,6 +1099,13 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
 } while (0)
 
             remaining = size;
+            if (CSR_RCVALGN(s)) {
+                /* DMA alignment bytes are not part of the frame or MCNT. */
+                aligned_frame[0] = aligned_frame[1] = 0;
+                memcpy(aligned_frame + 2, src, size);
+                src = aligned_frame;
+                remaining += 2;
+            }
             PCNET_RECV_STORE();
             if ((remaining > 0) && CSR_NRDA(s)) {
                 hwaddr nrda = CSR_NRDA(s);
@@ -1471,6 +1481,12 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
         if (!s->am79c970a || !(CSR_STOP(s) || CSR_SPND(s))) {
             return;
         }
+        break;
+    case 122: /* Receive Frame Alignment Control */
+        if (!(s->am79c970a || s->am79c971)) {
+            return;
+        }
+        val &= 1;
         break;
     case 112:
         if (CSR_STOP(s) || CSR_SPND(s)) {
