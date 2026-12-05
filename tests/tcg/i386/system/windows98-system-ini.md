@@ -60,3 +60,14 @@ without a demonstrated fault.
 - Q181862: https://helparchive.huntertur.net/document/44885
 - Q253912: https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/253912
 - Q83435 (Windows 3.1 only): https://ftp.zx.net.nz/pub/archive/ftp.microsoft.com/MISC/KB/en-us/83/435.HTM
+
+## PAM register fidelity
+
+Intel 82441FX datasheet 290549-001 section 3.2.18 specifies the
+PAM0 BIOS RE/WE field in bits 4-5 and two RE/WE pairs for PAM1-6.
+The native strict-reserved-config policy now masks those registers
+to 30h and 33h respectively, including post-load normalization.
+Compatibility and derivative profiles retain their previous policy.
+The i440fx qtests cover single-bit, byte, word and dword writes,
+independent PAM3 windows and reset. This addresses configuration
+readback fidelity, not a demonstrated Windows boot failure.

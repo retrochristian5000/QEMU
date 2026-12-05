@@ -169,6 +169,22 @@ static void i440fx_clear_reserved_config(PCIDevice *dev)
         memset(dev->wmask + start, 0, size);
         memset(dev->w1cmask + start, 0, size);
     }
+
+    /*
+     * Intel 290549-001, section 3.2.18, Tables 2 and 3.
+     * PAM0 has only the high-nibble BIOS RE/WE bits; PAM1-6
+     * have two RE/WE pairs. Reserved bits are not storage.
+     * Also normalize configuration restored from older strict models.
+     */
+    for (unsigned i = 0; i < I440FX_PAM_SIZE; i++) {
+        unsigned reg = I440FX_PAM + i;
+        uint8_t mask = i == 0 ? PAM_ATTR_MASK << 4 :
+                                (PAM_ATTR_MASK << 4) | PAM_ATTR_MASK;
+
+        dev->config[reg] &= mask;
+        dev->wmask[reg] = mask;
+        dev->w1cmask[reg] = 0;
+    }
 }
 
 static bool i440fx_is_native(PCIDevice *dev)

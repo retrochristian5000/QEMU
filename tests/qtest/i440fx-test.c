@@ -1696,6 +1696,66 @@ static void test_pc_pam_write_only(void)
     qtest_quit(qts);
 }
 
+/*
+ * The native FX model exposes only implemented PAM attribute bits.
+ * Verify both nibble independence and byte/word/dword config writes;
+ * the older compatibility policy intentionally retains reserved storage.
+ */
+static void test_pc_pam_reserved(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf(
+        "-M pc -nodefaults -vga none "
+        "-global i440FX.strict-reserved-config=%s",
+        strict ? "on" : "off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+
+    g_assert_nonnull(dev);
+    for (unsigned reg = 0x59; reg <= 0x5f; reg++) {
+        uint8_t mask = strict ? (reg == 0x59 ? 0x30 : 0x33) : 0xff;
+
+        g_assert_cmphex(qpci_config_readb(dev, reg), ==, 0);
+        for (unsigned bit = 0; bit < 8; bit++) {
+            uint8_t value = 1u << bit;
+
+            qpci_config_writeb(dev, reg, value);
+            g_assert_cmphex(qpci_config_readb(dev, reg), ==, value & mask);
+        }
+        qpci_config_writeb(dev, reg, 0xff);
+        g_assert_cmphex(qpci_config_readb(dev, reg), ==, mask);
+        qpci_config_writeb(dev, reg, 0);
+    }
+
+    /* Distinct fields across adjacent registers, including reserved bits. */
+    qpci_config_writew(dev, 0x5a, 0xdea7);
+    g_assert_cmphex(qpci_config_readw(dev, 0x5a), ==,
+                    strict ? (0xdea7 & 0x3333) : 0xdea7);
+    qpci_config_writel(dev, 0x5c, 0x8fc5a7de);
+    g_assert_cmphex(qpci_config_readl(dev, 0x5c), ==,
+                    strict ? (0x8fc5a7de & 0x33333333) : 0x8fc5a7de);
+
+    /* Independently select the two 16 KiB windows in PAM3. */
+    qpci_config_writeb(dev, 0x5c, 0x33);
+    qtest_writel(qts, 0xd0000, 0x11223344);
+    qtest_writel(qts, 0xd4000, 0x55667788);
+    pam_set(dev, 6, PAM_RE);
+    g_assert_cmphex(qpci_config_readb(dev, 0x5c), ==, 0x31);
+    g_assert_cmphex(qtest_readl(qts, 0xd0000), ==, 0x11223344);
+    g_assert_cmphex(qtest_readl(qts, 0xd4000), ==, 0x55667788);
+    pam_set(dev, 7, PAM_RE);
+    g_assert_cmphex(qpci_config_readb(dev, 0x5c), ==, 0x11);
+
+    qtest_system_reset(qts);
+    for (unsigned reg = 0x59; reg <= 0x5f; reg++) {
+        g_assert_cmphex(qpci_config_readb(dev, reg), ==, 0);
+    }
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_pam_endian(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -3214,6 +3274,10 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/pc-pmc-header", test_pc_pmc_header);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
     qtest_add_func("i440fx/pc-pam-endian", test_pc_pam_endian);
+    qtest_add_data_func("i440fx/pc-pam-reserved", GINT_TO_POINTER(1),
+                        test_pc_pam_reserved);
+    qtest_add_data_func("i440fx/compat-pam-reserved", GINT_TO_POINTER(0),
+                        test_pc_pam_reserved);
     if (qtest_has_device("sst39sf010a")) {
         qtest_add_data_func("i440fx/pc-pam-read-routing", GINT_TO_POINTER(1),
                             test_pc_pam_read_routing);
