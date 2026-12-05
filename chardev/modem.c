@@ -1385,7 +1385,7 @@ static void modem_dial(ModemChardev *modem)
         bool blind = (modem->model->dataport_3740_line ||
                       modem->model->creative_blaster_144 ||
                       modem->model->packard_bell_f114 ||
-                      modem->model->rockwell_v32bis ||
+                      modem_uses_rockwell_commands(modem) ||
                       modem->model->lucent_v34plus) &&
                      (modem->x_mode == 0 || modem->x_mode == 1 ||
                       modem->x_mode == 3);

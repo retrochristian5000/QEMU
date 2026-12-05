@@ -67,6 +67,9 @@ Supported models are:
   https://manuals.plus/m/8702eece012d30d762a424ab570165ebf09e402f8eaa6e77fb5c7bec9f904267
   and the Rockwell RC288ACx/RC144ACx reference, section 3.2.4:
   https://manualzz.com/doc/29221493/rockwell-rc288acx--rc144acx-modem-reference-manual
+  On the disconnected line, X0/X1/X3 blind dialing returns NO CARRIER;
+  X2/X4 dial-tone detection returns NO DIALTONE. This models the call
+  result, not analogue tone detection or dialing delays.
   No carrier, fax, voice or TCP line transport is provided by this profile.
   Reference: `Rockwell AT command reference <https://www.loescher-online.de/atcom.html>`_,
   sections 3.2.2, 3.2.4, 3.3.2 and 4.2 (S39 and S40).

@@ -137,6 +137,17 @@ static void test_rockwell_rc288dpi_flow(void)
                              "\r\n003\r\n");
     assert_response_contains(modem_command(&fe, &out, "ATA\r"),
                              "\r\nNO CARRIER\r\n");
+    /* Disconnected line: blind dial cannot report a missing dial tone. */
+    assert_response_contains(modem_command(&fe, &out, "ATX0D0\r"),
+                             "\r\nNO CARRIER\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX1D0\r"),
+                             "\r\nNO CARRIER\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX2D0\r"),
+                             "\r\nNO DIALTONE\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX3D0\r"),
+                             "\r\nNO CARRIER\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATX4D0\r"),
+                             "\r\nNO DIALTONE\r\n");
     modem_frontend_cleanup(&fe, chr);
 }
 
