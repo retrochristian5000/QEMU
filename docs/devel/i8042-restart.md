@@ -127,3 +127,24 @@ available for the complete INT 15h/C2 path. No installed guest image
 was modified. Full firmware build, host regression execution and
 DOS/Windows warm reboot verification remain outstanding. Mouse FEh
 packet retransmission and automatic wire-error retry remain separate work.
+
+## IRQ12 / INT 74h recovery
+
+The firmware INT 74h handler now rejects absent-controller status
+(FFh), never consumes keyboard output in an auxiliary interrupt,
+and drains parity/timeout-marked auxiliary bytes before EOI without
+passing them to the packet decoder. Corrupt or deliberately discarded
+auxiliary bytes invalidate any partial three-byte report. The polled
+firmware path uses the same packet reset and stops on absent-controller
+status. The callback address and packet size are preserved. Existing
+slave-then-master PIC EOI order and IRQ2 cascade setup are unchanged.
+
+The expanded firmware scripts/test-ps2-recovery.py exercises actual
+INT 74h and polling functions with mocked status, bytes and EOI.
+The QEMU /i8042/irq12 qtest checks device-reply IRQ masking/unmasking,
+keyboard/AUX arbitration, deassertion on consumption and reset with
+pending AUX output. It observes controller interrupt lines at IOAPIC
+inputs, not CPU/PIC interrupt delivery. The firmware test observes the
+EOI call, not the electrical PIC cascade. Neither test constitutes
+DOS driver or Windows 98 warm-reboot validation. No production QEMU
+controller or PIC logic is changed by this pin update.

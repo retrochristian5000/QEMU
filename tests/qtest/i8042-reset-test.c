@@ -182,6 +182,61 @@ static void aux_cmd(QTestState *s, uint8_t cmd)
     g_assert_cmphex(read_aux(s), ==, 0xfa);
 }
 
+static void test_irq12(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off "
+                              "-global i8042.extended-state=on");
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+
+    /* Real device replies: mask IRQ12 without consuming pending AUX data. */
+    qtest_outb(s, KBD_CMD, 0xd4);
+    qtest_outb(s, KBD_DATA, 0xf2);
+    g_assert_true(qtest_get_irq(s, 12));
+    g_assert_false(qtest_get_irq(s, 1));
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x01);
+    g_assert_false(qtest_get_irq(s, 12));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, OBF | AUX);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+    g_assert_true(qtest_get_irq(s, 12));
+
+    /* Queue a keyboard byte while AUX owns OBF. */
+    qtest_outb(s, KBD_CMD, 0xd2);
+    qtest_outb(s, KBD_DATA, 0x1e);
+    g_assert_true(qtest_get_irq(s, 12));
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(read_aux(s), ==, 0xfa);
+    g_assert_true(qtest_get_irq(s, 1));
+    g_assert_false(qtest_get_irq(s, 12));
+    g_assert_cmphex(read_kbd(s), ==, 0x1e);
+    g_assert_true(qtest_get_irq(s, 12));
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(read_aux(s), ==, 0);
+    g_assert_false(qtest_get_irq(s, 12));
+
+    /* Leave an auxiliary byte pending at a controller warm-reset request. */
+    qtest_outb(s, KBD_CMD, 0xd3);
+    qtest_outb(s, KBD_DATA, 0x08);
+    g_assert_true(qtest_get_irq(s, 12));
+    qtest_outb(s, KBD_CMD, 0xfe);
+    qtest_qmp_eventwait(s, "RESET");
+    g_assert_false(qtest_get_irq(s, 12));
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, 0);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+    qtest_outb(s, KBD_CMD, 0xd3);
+    qtest_outb(s, KBD_DATA, 0x09);
+    g_assert_true(qtest_get_irq(s, 12));
+    g_assert_cmphex(read_aux(s), ==, 0x09);
+    g_assert_false(qtest_get_irq(s, 12));
+    qtest_quit(s);
+}
+
 static void aux_rate(QTestState *s, uint8_t rate)
 {
     aux_cmd(s, 0xf3);
@@ -371,6 +426,7 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8042/restart", test_restart);
+    qtest_add_func("/i8042/irq12", test_irq12);
     qtest_add_func("/i8042/altboot-reset", test_altboot_reset);
     qtest_add_func("/i8042/keyboard-identification",
                    test_keyboard_identification);
