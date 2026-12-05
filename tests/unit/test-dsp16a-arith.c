@@ -4,6 +4,55 @@
 #include <stdint.h>
 #include "hw/cpu/dsp16a-arith.h"
 
+static void test_register_transfers(void)
+{
+    static const uint64_t acc[] = {
+        UINT64_C(0x000000000), UINT64_C(0x07fffffff),
+        UINT64_C(0x080000000), UINT64_C(0x7ffffffff),
+        UINT64_C(0x800000000), UINT64_C(0xf7fffffff),
+        UINT64_C(0xf80000000), UINT64_C(0xfffffffff),
+    };
+    const uint64_t old = UINT64_C(0x51234abcd);
+    const uint32_t y = UINT32_C(0x5678abcd);
+
+    for (unsigned auc = 0; auc < 128; auc++) {
+        for (uint32_t word = 0; word <= UINT16_MAX; word++) {
+            uint64_t high = (uint64_t)word << 16;
+
+            if (word >= 0x8000) {
+                high |= UINT64_C(0xf00000000);
+            }
+            assert(dsp16a_y_write_high(y, word, auc) ==
+                   ((word << 16) | ((auc & 64) ? 0xabcd : 0)));
+            assert(dsp16a_y_write_low(y, word) == (0x56780000u | word));
+            assert(dsp16a_acc_write_high(old, word, auc, false) ==
+                   (high | ((auc & 16) ? 0xabcd : 0)));
+            assert(dsp16a_acc_write_high(old, word, auc, true) ==
+                   (high | ((auc & 32) ? 0xabcd : 0)));
+            assert(dsp16a_acc_write_low(old, word) ==
+                   (UINT64_C(0x512340000) | word));
+        }
+        for (unsigned i = 0; i < sizeof(acc) / sizeof(acc[0]); i++) {
+            uint32_t raw = (uint32_t)acc[i];
+            uint32_t clipped = raw;
+
+            if (i == 2 || i == 3) {
+                clipped = UINT32_C(0x7fffffff);
+            } else if (i == 4 || i == 5) {
+                clipped = UINT32_C(0x80000000);
+            }
+            for (unsigned a = 0; a < 2; a++) {
+                uint32_t expected = (auc & (4u << a)) ? raw : clipped;
+
+                assert(dsp16a_acc_read_word(acc[i], auc, a, false) ==
+                       (expected >> 16));
+                assert(dsp16a_acc_read_word(acc[i], auc, a, true) ==
+                       (expected & UINT16_MAX));
+            }
+        }
+    }
+}
+
 int main(void)
 {
     static const int32_t factors[] = {
@@ -54,5 +103,6 @@ int main(void)
     }
     assert(dsp16a_acc_add(DSP16A_ACC_SIGN - 1, 1) == DSP16A_ACC_SIGN);
     assert(dsp16a_acc_add(DSP16A_ACC_SIGN, -1) == DSP16A_ACC_SIGN - 1);
+    test_register_transfers();
     return 0;
 }

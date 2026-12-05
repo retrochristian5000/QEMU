@@ -1488,3 +1488,36 @@ keep board-specific controller firmware and bus attachment separate.
 Test each variant against its documented limits and reset behavior.
 Do not add aliases or advertise hardware capabilities on the basis of
 this research alone.
+
+
+HSM192 data-pump variants
+------------------------
+
+The January 1996 AT&T guide, table 1, lists nine 19.2 Kbit/s
+data-pump variants using the 16A32-MJ DSP and V.32 interface.
+HSM192DD uses the T7525 codec. HSM192LD and HSM192PD use CSP1027;
+each has +3 (3.3 V), +C (cellular) and +C3 (both) variants.
+HSM192DW+S instead uses 1632-MS and host-side controller logic.
+Do not equate its firmware with the MJ data pump.
+
+The DSP16A arithmetic helper now models the AUC-controlled register
+transfers from the January 1989 WE DSP16/DSP16A information manual,
+section 2.5, tables 2-1 and 2-2. High-word writes to Y, A0 and A1
+independently clear or preserve the low word; accumulator high-word
+writes sign-extend the guard bits. Low-word writes preserve the upper
+bits. Accumulator reads apply the selected accumulator's active-low
+SAT control before selecting either bus word. The test exhausts the
+16-bit input word space and all 128 AUC settings, including the
+independence of CLR and SAT fields. These are base DSP16A primitives,
+not verified MJ firmware execution or a complete HSM192 device.
+AUC reset retention, PSW flags, peripheral timing and the V.32
+interface are not implemented by these stateless helpers.
+
+References:
+
+* AT&T Microelectronics, Product Selection Guide, January 1996,
+  tables 1 and 3:
+  https://www.bitsavers.org/components/att/1995_ATT_Product_Selection_Guide.pdf
+* AT&T, WE DSP16 and DSP16A Digital Signal Processor Information
+  Manual, January 1989, section 2.5:
+  https://www.bitsavers.org/components/att/dsp/WE_DSP-16_DSP_Information_Manual_Jan89.pdf
