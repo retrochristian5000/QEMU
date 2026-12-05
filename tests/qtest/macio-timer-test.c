@@ -994,6 +994,86 @@ static void test_sawtooth_via_port_a(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_via_cb2(gconstpointer opaque)
+{
+    bool pmu = GPOINTER_TO_INT(opaque);
+    const char *via = pmu ? "mos6522-pmu" : "mos6522-cuda";
+    const uint64_t base = MACIO_BAR_BASE + 0x16000;
+    const uint64_t orb = base;
+    const uint64_t sr = base + 0x1400;
+    const uint64_t acr = base + 0x1600;
+    const uint64_t pcr = base + 0x1800;
+    const uint64_t ifr = base + 0x1a00;
+    const uint64_t ier = base + 0x1c00;
+    const uint8_t cb2 = 0x08, shift = 0x04;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64") ||
+        !qtest_has_machine("powermac3_1")) {
+        g_test_skip("PowerMac3,1 unavailable");
+        return;
+    }
+
+    qts = qtest_init(pmu ? "-M powermac3_1,via=pmu -nodefaults" :
+                          "-M powermac3_1,via=cuda -nodefaults");
+    map_sawtooth_keylargo(qts);
+    qtest_writeb(qts, acr, 0);
+    qtest_writeb(qts, ier, 0x80 | cb2);
+
+    /* Test both edges for all eight PCR modes. */
+    for (unsigned mode = 0; mode < 8; mode++) {
+        qtest_writeb(qts, pcr, mode << 5);
+        qtest_set_irq_in(qts, via, NULL, 3, 0);
+        qtest_writeb(qts, ifr, 0x7f);
+        qtest_set_irq_in(qts, via, NULL, 3, 1);
+        g_assert_cmphex(qtest_readb(qts, ifr) & (0x80 | cb2), ==,
+                        mode < 4 && (mode & 2) ? 0x80 | cb2 : 0);
+        qtest_writeb(qts, ifr, cb2);
+        qtest_set_irq_in(qts, via, NULL, 3, 0);
+        g_assert_cmphex(qtest_readb(qts, ifr) & (0x80 | cb2), ==,
+                        mode < 4 && !(mode & 2) ? 0x80 | cb2 : 0);
+    }
+
+    /* Reading ORB acknowledges normal input, but not independent input. */
+    for (unsigned mode = 2; mode <= 3; mode++) {
+        qtest_writeb(qts, pcr, mode << 5);
+        qtest_set_irq_in(qts, via, NULL, 3, 0);
+        qtest_writeb(qts, ifr, cb2);
+        qtest_set_irq_in(qts, via, NULL, 3, 1);
+        qtest_readb(qts, orb);
+        g_assert_cmphex(qtest_readb(qts, ifr) & cb2, ==,
+                        mode == 3 ? cb2 : 0);
+    }
+
+    /* Serial data edges do not generate PCR-controlled CB2 interrupts. */
+    qtest_writeb(qts, pcr, 0x40);
+    for (unsigned mode = 1; mode < 8; mode++) {
+        qtest_writeb(qts, acr, mode << 2);
+        qtest_set_irq_in(qts, via, NULL, 3, 0);
+        qtest_writeb(qts, ifr, 0x7f);
+        qtest_set_irq_in(qts, via, NULL, 3, 1);
+        g_assert_cmphex(qtest_readb(qts, ifr) & cb2, ==, 0);
+    }
+
+    /* Board-level byte completion still uses SR_INT, not CB2_INT. */
+    qtest_writeb(qts, ier, 0x80 | shift);
+    qtest_set_irq_in(qts, via, NULL, 2, 1);
+    g_assert_cmphex(qtest_readb(qts, ifr) & (0x80 | shift | cb2), ==,
+                    0x80 | shift);
+    qtest_writeb(qts, sr, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, ifr) & (0x80 | shift | cb2), ==, 0);
+    qtest_set_irq_in(qts, via, NULL, 2, 1);
+    g_assert_cmphex(qtest_readb(qts, sr), ==, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, ifr) & (0x80 | shift | cb2), ==, 0);
+
+    /* Returning to parallel mode restores CB2 edge detection. */
+    qtest_writeb(qts, acr, 0);
+    qtest_set_irq_in(qts, via, NULL, 3, 0);
+    qtest_set_irq_in(qts, via, NULL, 3, 1);
+    g_assert_cmphex(qtest_readb(qts, ifr) & cb2, ==, cb2);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -1030,6 +1110,10 @@ int main(int argc, char **argv)
                             GINT_TO_POINTER(1), test_sawtooth_via_port_a);
         qtest_add_data_func("/ppc/macio/sawtooth-via-port-a-cuda",
                             GINT_TO_POINTER(0), test_sawtooth_via_port_a);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-cb2-pmu",
+                            GINT_TO_POINTER(1), test_sawtooth_via_cb2);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-cb2-cuda",
+                            GINT_TO_POINTER(0), test_sawtooth_via_cb2);
     }
     return g_test_run();
 }

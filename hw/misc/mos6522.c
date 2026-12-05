@@ -60,6 +60,13 @@ static void mos6522_update_irq(MOS6522State *s)
     }
 }
 
+/* PCR owns CB2 only when the shift register is disabled. */
+static bool mos6522_cb2_irq_input(const MOS6522State *s)
+{
+    return !(s->acr & SR_CTRL) &&
+           ((s->pcr & CB2_CTRL_MASK) >> CB2_CTRL_SHIFT) < 4;
+}
+
 static void mos6522_set_irq(void *opaque, int n, int level)
 {
     MOS6522State *s = MOS6522(opaque);
@@ -102,9 +109,9 @@ static void mos6522_set_irq(void *opaque, int n, int level)
         break;
     case CB2_INT_BIT:
         ctrl = (s->pcr & CB2_CTRL_MASK) >> CB2_CTRL_SHIFT;
-        if ((positive_edge && (ctrl & C2_POS)) ||
-             (!positive_edge && !(ctrl & C2_POS))) {
-            s->ifr |= 1 << n;
+        if (mos6522_cb2_irq_input(s) &&
+            positive_edge == !!(ctrl & C2_POS)) {
+            s->ifr |= CB2_INT;
         }
         break;
     case CB1_INT_BIT:
@@ -309,6 +316,17 @@ static void mos6522_port_a_ack(MOS6522State *s)
     }
 }
 
+static void mos6522_port_b_ack(MOS6522State *s)
+{
+    int ctrl = (s->pcr & CB2_CTRL_MASK) >> CB2_CTRL_SHIFT;
+
+    if (!(ctrl & C2_IND)) {
+        s->ifr &= ~CB2_INT;
+    }
+    s->ifr &= ~CB1_INT;
+    mos6522_update_irq(s);
+}
+
 static void mos6522_portB_write(MOS6522State *s)
 {
     qemu_log_mask(LOG_UNIMP, "portB_write unimplemented\n");
@@ -318,7 +336,6 @@ uint64_t mos6522_read(void *opaque, hwaddr addr, unsigned size)
 {
     MOS6522State *s = opaque;
     uint32_t val;
-    int ctrl;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
     if (now >= s->timers[0].next_irq_time) {
@@ -332,12 +349,7 @@ uint64_t mos6522_read(void *opaque, hwaddr addr, unsigned size)
     switch (addr) {
     case VIA_REG_B:
         val = s->b;
-        ctrl = (s->pcr & CB2_CTRL_MASK) >> CB2_CTRL_SHIFT;
-        if (!(ctrl & C2_IND)) {
-            s->ifr &= ~CB2_INT;
-        }
-        s->ifr &= ~CB1_INT;
-        mos6522_update_irq(s);
+        mos6522_port_b_ack(s);
         break;
     case VIA_REG_A:
     case VIA_REG_ANH:
@@ -411,7 +423,6 @@ void mos6522_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
 {
     MOS6522State *s = opaque;
     MOS6522DeviceClass *mdc = MOS6522_GET_CLASS(s);
-    int ctrl;
 
     trace_mos6522_write(addr, mos6522_reg_names[addr], val);
 
@@ -419,12 +430,7 @@ void mos6522_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
     case VIA_REG_B:
         s->b = (s->b & ~s->dirb) | (val & s->dirb);
         mdc->portB_write(s);
-        ctrl = (s->pcr & CB2_CTRL_MASK) >> CB2_CTRL_SHIFT;
-        if (!(ctrl & C2_IND)) {
-            s->ifr &= ~CB2_INT;
-        }
-        s->ifr &= ~CB1_INT;
-        mos6522_update_irq(s);
+        mos6522_port_b_ack(s);
         break;
     case VIA_REG_A:
     case VIA_REG_ANH:
@@ -475,6 +481,8 @@ void mos6522_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         break;
     case VIA_REG_SR:
         s->sr = val;
+        s->ifr &= ~SR_INT;
+        mos6522_update_irq(s);
         break;
     case VIA_REG_ACR:
         s->acr = val;
