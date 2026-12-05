@@ -59,6 +59,7 @@ struct PS2State {
 
     PS2Queue queue;
     int32_t write_cmd;
+    uint16_t resend_byte; /* Last non-FE output + 1, zero = unavailable */
     qemu_irq irq;
     QemuInputHandlerState *hs;
 };

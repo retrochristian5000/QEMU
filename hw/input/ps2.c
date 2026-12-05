@@ -46,6 +46,7 @@
 #define KBD_CMD_ENABLE          0xF4    /* Enable scanning */
 #define KBD_CMD_RESET_DISABLE   0xF5    /* reset and disable scanning */
 #define KBD_CMD_RESET_ENABLE    0xF6    /* reset and enable scanning */
+#define KBD_CMD_RESEND          0xFE    /* Repeat previous output */
 #define KBD_CMD_RESET           0xFF    /* Reset */
 #define KBD_CMD_SET_MAKE_BREAK  0xFC    /* Set Make and Break mode */
 #define KBD_CMD_SET_TYPEMATIC   0xFA    /* Set Typematic Make and Break mode */
@@ -153,6 +154,7 @@ static void ps2_reset_queue(PS2State *s)
     q->wptr = 0;
     q->cwptr = -1;
     q->count = 0;
+    s->resend_byte = 0;
 }
 
 int ps2_queue_empty(PS2State *s)
@@ -286,6 +288,32 @@ static void ps2_cqueue_reset(PS2State *s)
     q->count -= ccount;
     q->rptr = q->cwptr;
     q->cwptr = -1;
+}
+
+/*
+ * Put the retransmission before unsent output, without discarding the
+ * rest of a multi-byte reply.  Bound it by the existing reply headroom.
+ * resend_byte encodes the last delivered non-FE byte plus one; zero
+ * means no history (for example just after reset).
+ */
+static void ps2_kbd_resend(PS2State *s)
+{
+    PS2Queue *q = &s->queue;
+    int ccount = q->cwptr == -1 ? 0 :
+                 (q->cwptr - q->rptr) & (PS2_BUFFER_SIZE - 1);
+
+    if (ccount >= PS2_QUEUE_HEADROOM ||
+        q->count >= PS2_QUEUE_SIZE + PS2_QUEUE_HEADROOM) {
+        return;
+    }
+    if (q->cwptr == -1) {
+        q->cwptr = q->rptr;
+    }
+    q->rptr = (q->rptr - 1) & (PS2_BUFFER_SIZE - 1);
+    q->data[q->rptr] = s->resend_byte ? s->resend_byte - 1 :
+                       KBD_REPLY_RESEND;
+    q->count++;
+    ps2_raise_irq(s);
 }
 
 /* keycode is the untranslated scancode in the current scancode set. */
@@ -556,6 +584,11 @@ uint32_t ps2_read_data(PS2State *s)
         val = q->data[index];
     } else {
         val = q->data[q->rptr];
+        /* IBM: do not replace the previous output with a resend request.
+         * Empty reads are not device transmissions. */
+        if (val != KBD_REPLY_RESEND) {
+            s->resend_byte = val + 1;
+        }
         if (++q->rptr == PS2_BUFFER_SIZE) {
             q->rptr = 0;
         }
@@ -601,6 +634,12 @@ void ps2_write_keyboard(PS2KbdState *s, int val)
     PS2State *ps2 = PS2_DEVICE(s);
 
     trace_ps2_write_keyboard(s, val);
+    if (val == KBD_CMD_RESEND) {
+        /* A new command overrides an unfinished parameter transaction. */
+        ps2->write_cmd = -1;
+        ps2_kbd_resend(ps2);
+        return;
+    }
     ps2_cqueue_reset(ps2);
     /*
      * IBM PS/2 TRM 6-26 through 6-28: a new command cancels
@@ -1288,6 +1327,24 @@ static const VMStateDescription vmstate_ps2_keyboard_cqueue = {
     }
 };
 
+static bool ps2_keyboard_resend_needed(void *opaque)
+{
+    PS2KbdState *s = opaque;
+
+    return PS2_DEVICE(s)->resend_byte != 0;
+}
+
+static const VMStateDescription vmstate_ps2_keyboard_resend = {
+    .name = "ps2kbd/resend",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = ps2_keyboard_resend_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT16(parent_obj.resend_byte, PS2KbdState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static int ps2_kbd_post_load(void *opaque, int version_id)
 {
     PS2KbdState *s = (PS2KbdState *)opaque;
@@ -1298,6 +1355,10 @@ static int ps2_kbd_post_load(void *opaque, int version_id)
     }
 
     ps2_common_post_load(ps2);
+    if (ps2->resend_byte > 256 ||
+        ps2->resend_byte == KBD_REPLY_RESEND + 1) {
+        return -EINVAL;
+    }
 
     return 0;
 }
@@ -1319,6 +1380,7 @@ static const VMStateDescription vmstate_ps2_keyboard = {
         &vmstate_ps2_keyboard_ledstate,
         &vmstate_ps2_keyboard_need_high_bit,
         &vmstate_ps2_keyboard_cqueue,
+        &vmstate_ps2_keyboard_resend,
         NULL
     }
 };

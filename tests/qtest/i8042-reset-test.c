@@ -205,6 +205,61 @@ static void aux_reset(QTestState *s)
  * A device reset is different from a machine reset.  Firmware may issue
  * FF while the previous DOS/Windows driver left a parameter pending.
  */
+static void expect_resend(QTestState *s, uint8_t value)
+{
+    qtest_outb(s, KBD_DATA, 0xfe);
+    g_assert_cmphex(read_kbd(s), ==, value);
+}
+
+static void test_keyboard_resend(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off "
+                              "-global i8042.extended-state=on");
+
+    /* No transmitted byte since machine reset: retain the NAK fallback. */
+    expect_resend(s, 0xfe);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+
+    /* Repeat an echo, not an ACK or the just-issued command. */
+    qtest_outb(s, KBD_DATA, 0xee);
+    g_assert_cmphex(read_kbd(s), ==, 0xee);
+    expect_resend(s, 0xee);
+    expect_resend(s, 0xee);
+    qtest_outb(s, KBD_DATA, 0x05);
+    g_assert_cmphex(read_kbd(s), ==, 0xfe);
+    expect_resend(s, 0xee);
+
+    /* Controller-originated bytes must not replace keyboard history. */
+    qtest_outb(s, KBD_CMD, 0xd2);
+    qtest_outb(s, KBD_DATA, 0x5a);
+    g_assert_cmphex(read_kbd(s), ==, 0x5a);
+    expect_resend(s, 0xee);
+
+    /* Retransmit only the delivered byte; preserve unread ID bytes. */
+    kbd_ack(s, 0xf2);
+    expect_resend(s, 0xfa);
+    g_assert_cmphex(read_kbd(s), ==, 0xab);
+    expect_resend(s, 0xab);
+    g_assert_cmphex(read_kbd(s), ==, 0x83);
+    expect_resend(s, 0x83);
+
+    /* FE is a command, not an invalid scan-set parameter. */
+    kbd_ack(s, 0xf0);
+    expect_resend(s, 0xfa);
+    kbd_id(s, 0x83);
+
+    /* A reset changes history to the new BAT completion. */
+    kbd_ack(s, 0xff);
+    g_assert_cmphex(read_kbd(s), ==, 0xaa);
+    expect_resend(s, 0xaa);
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+    qtest_system_reset(s);
+    expect_resend(s, 0xfe);
+    qtest_quit(s);
+}
+
 static void test_keyboard_reset_pending(void)
 {
     static const uint8_t commands[] = { 0xed, 0xf0, 0xf3, 0xfc };
@@ -319,6 +374,7 @@ int main(int argc, char **argv)
     qtest_add_func("/i8042/altboot-reset", test_altboot_reset);
     qtest_add_func("/i8042/keyboard-identification",
                    test_keyboard_identification);
+    qtest_add_func("/i8042/keyboard-resend", test_keyboard_resend);
     qtest_add_func("/i8042/keyboard-reset-pending",
                    test_keyboard_reset_pending);
     qtest_add_data_func("/i8042/mouse-reset-pending/default", "",

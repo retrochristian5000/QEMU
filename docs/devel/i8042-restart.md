@@ -74,3 +74,37 @@ https://www.scs.stanford.edu/23wi-cs212/pintos/specs/kbd/scancodes-12.html
 The firmware already checks keyboard BAT and expects mouse BAT/ID;
 no firmware change is required for this controller-side correction.
 Full qtest and Windows 98 warm reboot execution remain outstanding.
+
+## Keyboard FEh retransmission
+
+IBM defines FEh as retransmission of the previous output byte, skipping
+an intervening FEh error response. The keyboard now records delivered
+non-FEh output at dequeue time, not when it is queued; empty reads
+do not update history. The retransmission is prepended within existing
+command-reply headroom without dropping unread identification or BAT
+bytes. FEh overrides an incomplete parameter command. With no valid
+history the previous FEh response is retained. Reset clears history;
+subsequent ACK/BAT output becomes new history.
+
+The optional ps2kbd/resend migration subsection carries the byte plus
+one (zero means unavailable). Older incoming streams without the
+subsection have no resend history on a freshly initialized destination.
+Migration to an older receiver that does not recognize the subsection
+is not guaranteed. The legacy non-extended i8042 controller queues
+injected bytes through the PS/2 device queue, so those bytes cannot
+be distinguished from genuine device data on that older path.
+The extended controller separates injected and device output.
+
+The new /i8042/keyboard-resend qtest covers no-history fallback,
+repeated resend, preceding NAK, injected controller data, partly read
+ID replies, interrupted scan-set commands, BAT and system reset.
+Mouse FEh is deliberately unchanged: its protocol requires replay
+of complete packets (including multi-byte status or movement data),
+not simply one byte. Electrical parity and wire timing are not modeled.
+
+References:
+- IBM PS/2 Hardware Interface Technical Reference, Keyboard,
+  https://www.ardent-tool.com/docs/pdf/ps2_50-60_techref_ch6_keyboard.pdf
+- https://www.sra.uni-hannover.de/Lehre/WS25/L_BST/doc/ps2mouse.html
+
+Full qtest, migration and Windows 98 execution remain outstanding.
