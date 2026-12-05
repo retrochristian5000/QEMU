@@ -76,6 +76,91 @@ done:
     return failed;
 }
 
+struct mmx_vector {
+    const char *name;
+    uint64_t a, b, want;
+    unsigned len;
+    uint8_t code[15];
+};
+
+#define CASE(n, a, b, w, ...) \
+    { #n, a, b, w, sizeof((uint8_t[]){ __VA_ARGS__ }), { __VA_ARGS__ } },
+static const struct mmx_vector mmx_vectors[] = {
+#include "../../tests/tcg/i386/mmx-reference-vectors.h"
+};
+#undef CASE
+
+static void store_le64(uint8_t *p, uint64_t v)
+{
+    for (unsigned i = 0; i < 8; i++) {
+        p[i] = v >> (8 * i);
+    }
+}
+
+static uint64_t load_le64(const uint8_t *p)
+{
+    uint64_t v = 0;
+
+    for (unsigned i = 0; i < 8; i++) {
+        v |= (uint64_t)p[i] << (8 * i);
+    }
+    return v;
+}
+
+static int check_mmx(const struct mmx_vector *v)
+{
+    const uint64_t pc = 0x1000, data = 0x2000;
+    /* movq mm0,[eax]; movq mm1,[eax+8]; operation;
+     * movq [eax+16],mm0; emms */
+    const uint8_t prefix[] = { 0x0f, 0x6f, 0x00, 0x0f, 0x6f, 0x48, 8 };
+    const uint8_t suffix[] = { 0x0f, 0x7f, 0x40, 16, 0x0f, 0x77 };
+    uint8_t mem[24] = {0};
+    uint32_t eax = data, eip = 0;
+    uint64_t result;
+    uc_engine *uc = NULL;
+    uc_err err;
+    int failed = 1;
+
+#define CHECK(call) do { \
+        err = (call); \
+        if (err != UC_ERR_OK) { \
+            fprintf(stderr, "%s: %s: %s\n", v->name, #call, \
+                    uc_strerror(err)); \
+            goto done; \
+        } \
+    } while (0)
+    store_le64(mem, v->a);
+    store_le64(mem + 8, v->b);
+    CHECK(uc_open(UC_ARCH_X86, UC_MODE_32, &uc));
+    CHECK(uc_ctl_set_cpu_model(uc, UC_CPU_X86_PENTIUM2));
+    CHECK(uc_mem_map(uc, pc, 4096, UC_PROT_READ | UC_PROT_WRITE));
+    CHECK(uc_mem_map(uc, data, 4096, UC_PROT_READ | UC_PROT_WRITE));
+    CHECK(uc_mem_write(uc, data, mem, sizeof(mem)));
+    CHECK(uc_mem_write(uc, pc, prefix, sizeof(prefix)));
+    CHECK(uc_mem_write(uc, pc + sizeof(prefix), v->code, v->len));
+    CHECK(uc_mem_write(uc, pc + sizeof(prefix) + v->len,
+                       suffix, sizeof(suffix)));
+    CHECK(uc_mem_protect(uc, pc, 4096, UC_PROT_READ | UC_PROT_EXEC));
+    CHECK(uc_reg_write(uc, UC_X86_REG_EAX, &eax));
+    CHECK(uc_emu_start(uc, pc, pc + sizeof(prefix) + v->len + sizeof(suffix),
+                       1000000, 5));
+    CHECK(uc_reg_read(uc, UC_X86_REG_EIP, &eip));
+    CHECK(uc_mem_read(uc, data + 16, mem + 16, 8));
+    result = load_le64(mem + 16);
+    failed = result != v->want ||
+             eip != pc + sizeof(prefix) + v->len + sizeof(suffix);
+    if (failed) {
+        fprintf(stderr, "%s: result=%016" PRIx64 "/%016" PRIx64
+                " eip=%08" PRIx32 "\n", v->name, result, v->want, eip);
+    }
+done:
+    if (uc && uc_close(uc) != UC_ERR_OK) {
+        failed = 1;
+    }
+#undef CHECK
+    return failed;
+}
+
 int main(void)
 {
     size_t failures = 0;
@@ -85,5 +170,12 @@ int main(void)
     }
     fprintf(stderr, "Unicorn integer reference: %zu cases, %zu candidates\n",
             sizeof(vectors) / sizeof(vectors[0]), failures);
-    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    size_t mmx_failures = 0;
+
+    for (size_t i = 0; i < sizeof(mmx_vectors) / sizeof(mmx_vectors[0]); i++) {
+        mmx_failures += check_mmx(&mmx_vectors[i]);
+    }
+    fprintf(stderr, "Unicorn MMX reference: %zu cases, %zu candidates\n",
+            sizeof(mmx_vectors) / sizeof(mmx_vectors[0]), mmx_failures);
+    return failures || mmx_failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

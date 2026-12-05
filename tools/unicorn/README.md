@@ -52,3 +52,21 @@ freestanding 32-bit guest source compiled, but native 32-bit execution
 was unavailable in that environment. Emulator execution remains to be
 verified. No production flag helper replacement is justified by these
 reference checks alone.
+
+## Base Intel MMX comparison
+
+The reference also runs ten fixed MMX vectors on UC_CPU_X86_PENTIUM2,
+using the same instruction bytes and expected 64-bit results as the
+freestanding test-i386-mmx-reference guest. The vectors cover PMADDWD
+wraparound and self-aliasing, full-width variable shift counts, and
+signed/unsigned saturation. All ten expected results were checked on
+native x86-64 hardware using the legacy MMX encodings. A standalone
+UBSan reproducer diagnosed the original signed PMADDWD sum overflow
+and the unsigned replacement produced 0x80000000 without that diagnostic.
+Full QEMU and Unicorn builds and execution remain unverified.
+
+The Unicorn runner initializes MMX registers using guest MOVQ loads,
+executes one fixed operation, stores the result with MOVQ and executes
+EMMS. It uses separate code and data pages, explicit little-endian
+encoding and a five-instruction budget. The 41 integer cases remain
+unchanged; libx86emu does not participate in MMX testing.

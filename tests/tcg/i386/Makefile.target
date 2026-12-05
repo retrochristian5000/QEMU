@@ -43,6 +43,12 @@ test-i386-i486: CFLAGS += -march=i486 -ffreestanding -fno-pie -fno-stack-protect
 test-i386-i486: LDFLAGS += -nostdlib
 run-test-i386-i486: QEMU_OPTS += -cpu 486
 
+# Base MMX arithmetic shared with the Unicorn reference.
+test-i386-mmx-reference: CFLAGS += -march=pentium2 -mmmx -ffreestanding -fno-pie -fno-stack-protector
+test-i386-mmx-reference: LDFLAGS += -nostdlib
+test-i386-mmx-reference: mmx-reference-vectors.h
+run-test-i386-mmx-reference: QEMU_OPTS += -cpu pentium2
+
 # Pentium II provides FXSR and MMX but not SSE.
 test-i386-pentium2: CFLAGS += -march=pentium2 -ffreestanding -fno-pie -fno-stack-protector
 test-i386-pentium2: LDFLAGS += -nostdlib

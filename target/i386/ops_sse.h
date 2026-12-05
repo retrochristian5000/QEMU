@@ -336,8 +336,15 @@ void glue(helper_pmaddwd, SUFFIX)(CPUX86State *env, Reg *d, Reg *v, Reg *s)
     int i;
 
     for (i = 0; i < (2 << SHIFT); i++) {
-        d->L(i) = (int16_t)s->W(2 * i) * (int16_t)v->W(2 * i) +
-            (int16_t)s->W(2 * i + 1) * (int16_t)v->W(2 * i + 1);
+        /*
+         * Each signed word product fits in int32_t, but their sum may
+         * be 0x80000000 when all four words are INT16_MIN.  The ISA
+         * requires wraparound, so perform the addition as uint32_t.
+         */
+        uint32_t lo = (int16_t)s->W(2 * i) * (int16_t)v->W(2 * i);
+        uint32_t hi = (int16_t)s->W(2 * i + 1) * (int16_t)v->W(2 * i + 1);
+
+        d->L(i) = lo + hi;
     }
 }
 
