@@ -37,7 +37,7 @@ when `-D` is omitted, but logs and guest output sharing stderr should be
 considered when choosing the transport. Each record is self-describing
 so firmware mode switches do not require separate runs. Decode errors or
 length differences are diagnostic candidates, not proof of a TCG bug:
-faulting instructions, vendor extensions and CPU feature availability
+faulting instructions, vendor extensions and custom CPUID feature overrides
 are not modeled by this comparison. Missing bytes are reported separately.
 No records, malformed records, unavailable bytes or candidates produce
 a nonzero observer exit status. QEMU retains all execution authority.
@@ -47,3 +47,33 @@ unchanged. No direct library linking or guest-semantic changes are made.
 
 License background:
 https://www.gnu.org/licenses/license-compatibility.html
+
+## Pentium opcode checks
+
+Run the fixed 60-case chip matrix after compiling the observer:
+
+    build/xed-runtime/xed-observer --selftest
+
+It checks both acceptance and rejection of CPUID, RDTSC, CMPXCHG8B,
+EMMS, PADDB, CMOVZ, SYSENTER, FXSAVE, ADDPS and ADDPD in 32-bit mode.
+Pentium Pro is an independent P6 reference, not an MMX superset.
+The expected boundaries follow the pinned XED chip definitions:
+https://github.com/intelxed/xed/blob/0bcb6237345c5066726dcc08b3d87928df3b5b26/datafiles/xed-chips.txt
+
+For a controlled guest using the P54C model:
+
+    qemu-system-i386 -accel tcg -cpu pentium-v2 -d xed -D pentium.log ...
+    build/xed-runtime/xed-observer --chip pentium < pentium.log
+
+For the historical QEMU Pentium (P55C), use --chip pentium_mmx.
+The unversioned QEMU alias must be checked against the active machine's
+CPU version. For Pentium II and III use --chip pentium2 or --chip pentium3.
+Pentium Pro and Pentium 4 are also available as reference profiles even
+where QEMU does not provide an exact corresponding named CPU model.
+
+The profile is explicit: it applies to every record in the selected log
+and is not inferred from the CPU name or CPUID overrides. No --chip
+retains unrestricted decoding. Chip rejection is a diagnostic candidate,
+not evidence that TCG incorrectly executed the instruction: an instruction
+which correctly raises #UD can also produce a translation record.
+The matrix exercises XED only, not guest execution or exception delivery.

@@ -44,3 +44,5 @@ fi
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -O2 \
     -I"$XED_KIT/include/xed" "$src/xed-observer.c" \
     "$XED_KIT/lib/libxed.a" -o "$build/xed-observer"
+
+"$build/xed-observer" --selftest
