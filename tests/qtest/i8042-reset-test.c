@@ -69,6 +69,42 @@ static void test_restart(void)
     qtest_quit(s);
 }
 
+/* Low pulse mask bit 0 selects reset; the other bits do not. */
+static void test_altboot_reset(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off");
+
+    for (unsigned cmd = 0xf0; cmd <= 0xff; cmd++) {
+        qtest_outb(s, KBD_CMD, 0xd2);
+        qtest_outb(s, KBD_DATA, 0x5a);
+        qtest_outb(s, KBD_CMD, cmd);
+        if (!(cmd & 1)) {
+            qtest_qmp_eventwait(s, "RESET");
+            g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, 0);
+        } else {
+            /* Non-reset pulses are no-ops in the current controller. */
+            g_assert_cmphex(read_kbd(s), ==, 0x5a);
+        }
+    }
+
+    /* Alternate reset through the controller output-port latch. */
+    qtest_outb(s, KBD_CMD, 0xd1);
+    qtest_outb(s, KBD_DATA, 0x02);
+    qtest_qmp_eventwait(s, "RESET");
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, 0);
+
+    /* Fast reset at port 92 is distinct from the controller pulse. */
+    qtest_outb(s, 0x92, 0x02);
+    qtest_outb(s, 0x92, 0x03);
+    qtest_qmp_eventwait(s, "RESET");
+    g_assert_cmphex(qtest_inb(s, 0x92) & 1, ==, 0);
+    qtest_outb(s, KBD_DATA, 0xff);
+    g_assert_cmphex(read_kbd(s), ==, 0xfa);
+    g_assert_cmphex(read_kbd(s), ==, 0xaa);
+    qtest_quit(s);
+}
+
 static void kbd_ack(QTestState *s, uint8_t cmd)
 {
     qtest_outb(s, KBD_DATA, cmd);
@@ -220,6 +256,7 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8042/restart", test_restart);
+    qtest_add_func("/i8042/altboot-reset", test_altboot_reset);
     qtest_add_func("/i8042/keyboard-identification",
                    test_keyboard_identification);
     qtest_add_data_func("/i8042/intellimouse/default", "", test_intellimouse);
