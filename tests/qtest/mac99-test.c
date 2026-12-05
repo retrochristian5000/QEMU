@@ -625,7 +625,17 @@ static void test_mac99_74xx_spr0(gconstpointer opaque)
 {
     const SPR0Test *test = opaque;
     uint32_t code[] = {
+        0x38a01000 | test->ip, /* li r5,MSR[ME|IP] */
+        0x7ca00124, /* mtmsr r5 */
+        0x4c00012c, /* isync */
+        0x7d0000a6, /* mfmsr r8 */
+        0x91004028, /* stw r8,0x4028(0): ME set */
         0x38a00000 | test->ip, /* li r5,MSR[IP] */
+        0x7ca00124, /* mtmsr r5 */
+        0x4c00012c, /* isync */
+        0x7d0000a6, /* mfmsr r8 */
+        0x9100402c, /* stw r8,0x402c(0): ME clear */
+        0x38a01002 | test->ip, /* li r5,MSR[ME|RI|IP] */
         0x7ca00124, /* mtmsr r5 */
         0x4c00012c, /* isync */
         0x39404000, /* li r10,0x4000: exception log */
@@ -657,7 +667,7 @@ static void test_mac99_74xx_spr0(gconstpointer opaque)
     uint32_t rom[0x700 / sizeof(uint32_t) + ARRAY_SIZE(handler)] = { 0 };
     g_autofree char *path = NULL;
     QTestState *qts;
-    uint8_t results[40];
+    uint8_t results[48];
     int64_t deadline;
     int fd;
 
@@ -695,15 +705,17 @@ static void test_mac99_74xx_spr0(gconstpointer opaque)
     } while (g_get_monotonic_time() < deadline);
 
     g_assert_cmphex(ldl_be_p(results + 36), ==, 0x5a);
-    g_assert_cmphex(ldl_be_p(results), ==, 0xfff00118);
-    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x00080000 | test->ip);
-    g_assert_cmphex(ldl_be_p(results + 8), ==, test->ip);
-    g_assert_cmphex(ldl_be_p(results + 12), ==, 0xfff00120);
-    g_assert_cmphex(ldl_be_p(results + 16), ==, 0x00080000 | test->ip);
-    g_assert_cmphex(ldl_be_p(results + 20), ==, test->ip);
+    g_assert_cmphex(ldl_be_p(results), ==, 0xfff00140);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x00081002 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0x1000 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0xfff00148);
+    g_assert_cmphex(ldl_be_p(results + 16), ==, 0x00081002 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 20), ==, 0x1000 | test->ip);
     g_assert_cmphex(ldl_be_p(results + 24), ==, 0x5678);
     g_assert_cmphex(ldl_be_p(results + 28), ==, 0x1234);
-    g_assert_cmphex(ldl_be_p(results + 32), ==, test->ip);
+    g_assert_cmphex(ldl_be_p(results + 32), ==, 0x1002 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 40), ==, 0x1000 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 44), ==, test->ip);
     qtest_quit(qts);
     unlink(path);
 }

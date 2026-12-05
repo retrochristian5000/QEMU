@@ -4231,7 +4231,8 @@ static inline void gen_op_mfspr(DisasContext *ctx)
         /* Not defined */
         qemu_log_mask(LOG_GUEST_ERROR,
                       "Trying to read invalid spr %d (0x%03x) at "
-                      TARGET_FMT_lx "\n", sprn, sprn, ctx->cia);
+                      TARGET_FMT_lx " (opcode=%08x, PR=%d)\n",
+                      sprn, sprn, ctx->cia, ctx->opcode, ctx->pr);
 
         /*
          * MPC7400/7410 define an invalid SPR field as an illegal
@@ -4361,8 +4362,11 @@ static void gen_mtmsr(DisasContext *ctx)
         mask &= (1ULL << MSR_RI) | (1ULL << MSR_EE);
     } else {
         if (likely(!(ctx->insns_flags2 & PPC2_PPE42))) {
-            /* mtmsr does not alter S, ME, or LE */
-            mask &= ~((1ULL << MSR_LE) | (1ULL << MSR_ME) | (1ULL << MSR_S));
+            /* Keep the existing LE/S handling; G4 mtmsr can change ME. */
+            mask &= ~((1ULL << MSR_LE) | (1ULL << MSR_S));
+            if (ctx->excp_model != POWERPC_EXCP_74xx) {
+                mask &= ~(1ULL << MSR_ME);
+            }
         }
 
         /*
@@ -4422,7 +4426,8 @@ static void gen_mtspr(DisasContext *ctx)
         /* Not defined */
         qemu_log_mask(LOG_GUEST_ERROR,
                       "Trying to write invalid spr %d (0x%03x) at "
-                      TARGET_FMT_lx "\n", sprn, sprn, ctx->cia);
+                      TARGET_FMT_lx " (opcode=%08x, PR=%d)\n",
+                      sprn, sprn, ctx->cia, ctx->opcode, ctx->pr);
 
         /*
          * MPC7400/7410 define an invalid SPR field as an illegal
