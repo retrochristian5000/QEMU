@@ -514,6 +514,79 @@ static void test_gd5434_pci_profile(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * Exercise the common VGA aperture on every registered Cirrus board.
+ * Explicit PCI command routing isolates bus wiring from compatibility defaults.
+ */
+typedef struct CirrusWiringCase {
+    const char *model;
+    uint16_t chip;
+    uint8_t bus;
+    bool pci;
+} CirrusWiringCase;
+
+static const CirrusWiringCase cirrus_wiring_cases[] = {
+    { "cirrus-vga-generic-isa", 0x98, 0x38, false },
+    { "gd5422",               0x8c, 0x38, false },
+    { "gd5426",               0x90, 0x38, false },
+    { "gd5428",               0x98, 0x38, false },
+    { "gd5430-vlb",           0xa0, 0x10, false },
+    { "gd5430-pci",           0xa0, 0x20, true },
+    { "gd5434-pci",           0xa8, 0x20, true },
+    { "cirrus-vga-generic",   0xb8, 0x20, true },
+    { "cirrus-vga-generic-pci", 0xb8, 0x20, true },
+    { "gd5446-pci",           0xb8, 0x20, true },
+    { "gd5446a-pci",          0xb8, 0x20, true },
+    { "gd5446b-pci",          0xb8, 0x00, true },
+};
+
+static void test_cirrus_board_wiring(gconstpointer opaque)
+{
+    const CirrusWiringCase *board = opaque;
+    const uint32_t config = 0x80002000;
+    const uint32_t text_base = 0xb8000;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none -device %s%s",
+                                 board->model,
+                                 board->pci ? ",addr=4,romfile=,"
+                                 "pci-legacy-decode=on" : "");
+
+    if (board->pci) {
+        qtest_outl(qts, 0xcf8, config);
+        g_assert_cmphex(qtest_inl(qts, 0xcfc), ==,
+                        ((uint32_t)board->chip << 16) | 0x1013);
+        cirrus_pci_command(qts, config, 3);
+    }
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    g_assert_cmphex(vga_crtc_read(qts, 0x27), ==, board->chip);
+    g_assert_cmphex(vga_seq_read(qts, 0x17) & 0x38, ==, board->bus);
+
+    /* Sequential planar byte accesses isolate physical aperture routing. */
+    vga_gfx_write(qts, 1, 0);
+    vga_gfx_write(qts, 3, 0);
+    vga_gfx_write(qts, VGA_GFX_MISC, 0x0c);
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1);
+    qtest_writeb(qts, text_base + 0x100, 0x41);
+    g_assert_cmphex(qtest_readb(qts, text_base + 0x100), ==, 0x41);
+    g_assert_cmphex(qtest_readb(qts, 0xa0100), ==, 0xff);
+
+    if (board->pci) {
+        cirrus_pci_command(qts, config, PCI_COMMAND_IO);
+        qtest_writeb(qts, text_base + 0x100, 0x58);
+        g_assert_cmphex(vga_crtc_read(qts, 0x27), ==, board->chip);
+
+        cirrus_pci_command(qts, config, PCI_COMMAND_MEMORY);
+        g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+        g_assert_cmphex(qtest_readb(qts, text_base + 0x100), ==, 0x41);
+        qtest_writeb(qts, text_base + 0x100, 0x42);
+
+        cirrus_pci_command(qts, config, 3);
+        g_assert_cmphex(qtest_readb(qts, text_base + 0x100), ==, 0x42);
+    }
+    qtest_quit(qts);
+}
+
 static void test_cirrus_named_pci_profile(gconstpointer opaque)
 {
     unsigned int gd5430_mb = GPOINTER_TO_UINT(opaque);
@@ -558,6 +631,14 @@ static void test_cirrus_named_pci_profile(gconstpointer opaque)
     g_assert_cmphex(vga_gfx_read(qts, 0x33) & 0x04, ==, gd5430 ? 0 : 4);
     vga_gfx_write(qts, 0x31, 0x80);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x80, ==, gd5430 ? 0 : 0x80);
+
+    if (gd5430) {
+        /* The named Alpine PCI profile defaults to PCI command routing. */
+        cirrus_pci_command(qts, 0x80002000, 0);
+        g_assert_cmphex(qtest_inb(qts, VGA_SEQ_I), ==, 0xff);
+        cirrus_pci_command(qts, 0x80002000, 3);
+        g_assert_cmphex(vga_crtc_read(qts, 0x27), ==, chip);
+    }
 
     qtest_quit(qts);
 }
@@ -2894,6 +2975,20 @@ int main(int argc, char **argv)
     const char *arch = qtest_get_arch();
 
     g_test_init(&argc, &argv, NULL);
+
+    if ((!strcmp(arch, "i386") || !strcmp(arch, "x86_64")) &&
+        qtest_has_machine("pc")) {
+        for (unsigned i = 0; i < ARRAY_SIZE(cirrus_wiring_cases); i++) {
+            const CirrusWiringCase *board = &cirrus_wiring_cases[i];
+
+            if (qtest_has_device(board->model)) {
+                g_autofree char *path = g_strdup_printf(
+                    "/display/cirrus/wiring/%s", board->model);
+
+                qtest_add_data_func(path, board, test_cirrus_board_wiring);
+            }
+        }
+    }
 
     for (int i = 0; i < ARRAY_SIZE(devices); i++) {
         if (qtest_has_device(devices[i])) {

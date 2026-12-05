@@ -4175,7 +4175,11 @@ static const TypeInfo cirrus_vga_explicit_pci_info = {
 
 static void cirrus_gd5430_pci_init(Object *obj)
 {
-    PCI_CIRRUS_VGA(obj)->cirrus_vga.vga.vram_size_mb = 2;
+    PCICirrusVGAState *d = PCI_CIRRUS_VGA(obj);
+
+    d->cirrus_vga.vga.vram_size_mb = 2;
+    /* Alpine TRM 4-18: PCI command controls legacy I/O and memory. */
+    d->pci_legacy_decode = true;
 }
 
 static void cirrus_gd5430_pci_class_init(ObjectClass *klass, const void *data)
