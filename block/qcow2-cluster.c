@@ -905,10 +905,9 @@ perform_cow(BlockDriverState *bs, QCowL2Meta *m)
         return 0;
     }
 
-    /* If we have to read both the start and end COW regions and the
-     * middle region is not too large then perform just one read
-     * operation */
-    merge_reads = start->nb_bytes && end->nb_bytes && data_bytes <= 16384;
+    /* Merge small gaps, or avoid decompressing the same cluster twice. */
+    merge_reads = start->nb_bytes && end->nb_bytes &&
+        (data_bytes <= 16384 || m->cow_single_compressed);
     if (merge_reads) {
         buffer_size = start->nb_bytes + data_bytes + end->nb_bytes;
     } else {
@@ -1307,6 +1306,8 @@ calculate_l2_meta(BlockDriverState *bs, uint64_t host_cluster_offset,
         .nb_clusters    = nb_clusters,
 
         .keep_old_clusters = keep_old,
+        .cow_single_compressed = nb_clusters == 1 &&
+                                 type == QCOW2_SUBCLUSTER_COMPRESSED,
 
         .cow_start = {
             .offset     = cow_start_from,
