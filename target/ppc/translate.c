@@ -411,6 +411,12 @@ static inline void gen_hvpriv_exception(DisasContext *ctx, uint32_t error)
 /*****************************************************************************/
 /* SPR READ/WRITE CALLBACKS */
 
+/* Preserve the invalid-read behavior of unimplemented boot-write SPRs. */
+void spr_read_invalid(DisasContext *ctx, int gprn, int sprn)
+{
+    gen_inval_exception(ctx, POWERPC_EXCP_INVAL_SPR);
+}
+
 void spr_noaccess(DisasContext *ctx, int gprn, int sprn)
 {
 #if 0

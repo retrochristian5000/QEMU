@@ -481,7 +481,10 @@ void register_generic_sprs(PowerPCCPU *cpu)
                  SPR_NOACCESS,
 #endif
                  SPR_NOACCESS,
-                 &spr_read_generic, SPR_NOACCESS,
+                 &spr_read_generic,
+                 ((pcc->pvr >> 16) == (CPU_POWERPC_7400_v10 >> 16) ||
+                  (pcc->pvr >> 16) == (CPU_POWERPC_7410_v10 >> 16)) ?
+                 spr_access_nop : SPR_NOACCESS,
                  pcc->pvr);
 
     /* PPE42 doesn't support SPRG1-3, SVR or TB regs */

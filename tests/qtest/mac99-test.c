@@ -481,6 +481,69 @@ static void test_mac99_74xx_mmcr1(gconstpointer opaque)
     unlink(path);
 }
 
+/* The 7400/7410 ignore documented compatibility writes in supervisor mode. */
+static void test_mac99_74xx_boot_spr(gconstpointer opaque)
+{
+    const char *cpu = opaque;
+    static const uint32_t code[] = {
+        0x7cff42a6, /* mfspr r7,PVR */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x7d11faa6, /* mfspr r8,HID1 */
+        0x91004004, /* stw r8,0x4004(0) */
+        0x38c0ffff, /* li r6,-1 */
+        0x7cdf43a6, /* mtspr PVR,r6 */
+        0x7cd1fba6, /* mtspr HID1,r6 */
+        0x7cdfeba6, /* mtspr SDA,r6 */
+        0x7ccfeba6, /* mtspr USDA,r6 */
+        0x7cff42a6, /* mfspr r7,PVR */
+        0x90e04008, /* stw r7,0x4008(0) */
+        0x7d11faa6, /* mfspr r8,HID1 */
+        0x9100400c, /* stw r8,0x400c(0) */
+        0x3900005a, /* li r8,0x5a */
+        0x91004010, /* stw r8,0x4010(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[20];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-boot-spr-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 16) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 16), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results) >> 16, ==,
+                    !strcmp(cpu, "7400") ? 0x000c : 0x800c);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, ldl_be_p(results));
+    g_assert_cmphex(ldl_be_p(results + 12), ==, ldl_be_p(results + 4));
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const MMCR1Test mmcr1_7400 = { "7400", 0xffc00000 };
@@ -546,6 +609,10 @@ int main(int argc, char **argv)
                             test_mac99_74xx_mmcr1);
         qtest_add_data_func("mac99/tcg/7450-mmcr1", &mmcr1_7450,
                             test_mac99_74xx_mmcr1);
+        qtest_add_data_func("mac99/tcg/7400-boot-spr", "7400",
+                            test_mac99_74xx_boot_spr);
+        qtest_add_data_func("mac99/tcg/7410-boot-spr", "7410",
+                            test_mac99_74xx_boot_spr);
         qtest_add_data_func("mac99/firmware/elf-default", &elf_default,
                             test_firmware_reset);
         qtest_add_data_func("mac99/firmware/raw-default", &raw_default,

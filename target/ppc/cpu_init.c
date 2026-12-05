@@ -638,8 +638,24 @@ static void register_74xx_sprs(CPUPPCState *env, bool mpc7400,
 
     spr_register(env, SPR_HID1, "HID1",
                  SPR_NOACCESS, SPR_NOACCESS,
-                 &spr_read_generic, &spr_write_generic,
+                 &spr_read_generic,
+                 six_pmcs ? &spr_write_generic : spr_access_nop,
                  0x00000000);
+
+    /*
+     * The 7400/7410 allow boot writes to unimplemented SDA/USDA.
+     * Do not expose storage or permit problem-state writes.
+     */
+    if (!six_pmcs) {
+        spr_register(env, SPR_SDA, "SDA",
+                     &spr_read_invalid, SPR_NOACCESS,
+                     &spr_read_invalid, spr_access_nop,
+                     0x00000000);
+        spr_register(env, SPR_USDA, "USDA",
+                     &spr_read_invalid, SPR_NOACCESS,
+                     &spr_read_invalid, spr_access_nop,
+                     0x00000000);
+    }
     /* Altivec */
     spr_register(env, SPR_VRSAVE, "VRSAVE",
                  &spr_read_generic, &spr_write_generic,
