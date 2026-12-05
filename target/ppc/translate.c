@@ -178,8 +178,8 @@ struct DisasContext {
     int access_type;
     /* Translation flags */
     MemOp default_tcg_memop_mask;
-#if defined(TARGET_PPC64)
     powerpc_excp_t excp_model;
+#if defined(TARGET_PPC64)
     bool sf_mode;
     bool has_cfar;
     bool has_bhrb;
@@ -4188,6 +4188,16 @@ static inline void gen_op_mfspr(DisasContext *ctx)
                       TARGET_FMT_lx "\n", sprn, sprn, ctx->cia);
 
         /*
+         * MPC7400/7410 define an invalid SPR field as an illegal
+         * instruction, not a privileged-register access.
+         */
+        if (ctx->excp_model == POWERPC_EXCP_74xx &&
+            ctx->spr_cb[sprn].name == NULL) {
+            gen_inval_exception(ctx, POWERPC_EXCP_INVAL_SPR);
+            return;
+        }
+
+        /*
          * The behaviour depends on MSR:PR and SPR# bit 0x10, it can
          * generate a priv, a hv emu or a no-op
          */
@@ -4366,6 +4376,16 @@ static void gen_mtspr(DisasContext *ctx)
         qemu_log_mask(LOG_GUEST_ERROR,
                       "Trying to write invalid spr %d (0x%03x) at "
                       TARGET_FMT_lx "\n", sprn, sprn, ctx->cia);
+
+        /*
+         * MPC7400/7410 define an invalid SPR field as an illegal
+         * instruction, not a privileged-register access.
+         */
+        if (ctx->excp_model == POWERPC_EXCP_74xx &&
+            ctx->spr_cb[sprn].name == NULL) {
+            gen_inval_exception(ctx, POWERPC_EXCP_INVAL_SPR);
+            return;
+        }
 
 
         /*
@@ -6558,8 +6578,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
     ctx->le_mode = (hflags >> HFLAGS_LE) & 1;
     ctx->default_tcg_memop_mask = ctx->le_mode ? MO_LE : MO_BE;
     ctx->flags = env->flags;
-#if defined(TARGET_PPC64)
     ctx->excp_model = env->excp_model;
+#if defined(TARGET_PPC64)
     ctx->sf_mode = (hflags >> HFLAGS_64) & 1;
     ctx->has_cfar = !!(env->flags & POWERPC_FLAG_CFAR);
     ctx->has_bhrb = !!(env->flags & POWERPC_FLAG_BHRB);
