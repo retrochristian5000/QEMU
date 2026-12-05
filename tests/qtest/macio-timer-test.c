@@ -936,6 +936,64 @@ static void test_sawtooth_openpic_arbitration(void)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_via_port_a(gconstpointer opaque)
+{
+    bool pmu = GPOINTER_TO_INT(opaque);
+    const char *via = pmu ? "mos6522-pmu" : "mos6522-cuda";
+    const uint64_t base = MACIO_BAR_BASE + 0x16000;
+    const uint64_t ora = base + 0x200;
+    const uint64_t ddra = base + 0x600;
+    const uint64_t pcr = base + 0x1800;
+    const uint64_t ifr = base + 0x1a00;
+    const uint64_t anh = base + 0x1e00;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init(pmu ? "-M powermac3_1,via=pmu -nodefaults" :
+                          "-M powermac3_1,via=cuda -nodefaults");
+    map_sawtooth_keylargo(qts);
+
+    /* Preload ORA while all pins are inputs, then enable output bits. */
+    qtest_writeb(qts, ddra, 0);
+    qtest_writeb(qts, anh, 0xa5);
+    qtest_writeb(qts, ddra, 0xff);
+    g_assert_cmphex(qtest_readb(qts, anh), ==, 0xa5);
+    qtest_writeb(qts, ddra, 0x0f);
+    qtest_writeb(qts, ora, 0x3c);
+    g_assert_cmphex(qtest_readb(qts, anh) & 0x0f, ==, 0x0c);
+    qtest_writeb(qts, ddra, 0xff);
+    g_assert_cmphex(qtest_readb(qts, anh), ==, 0x3c);
+
+    /* CA1 and CA2 positive-edge inputs. */
+    qtest_writeb(qts, pcr, 0x05);
+    qtest_set_irq_in(qts, via, NULL, 0, 0);
+    qtest_set_irq_in(qts, via, NULL, 1, 0);
+    qtest_writeb(qts, ifr, 0x03);
+    qtest_set_irq_in(qts, via, NULL, 0, 1);
+    qtest_set_irq_in(qts, via, NULL, 1, 1);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 3, ==, 3);
+    qtest_readb(qts, anh);
+    qtest_writeb(qts, anh, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 3, ==, 3);
+    g_assert_cmphex(qtest_readb(qts, ora), ==, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 3, ==, 0);
+
+    /* CA2 independent positive-edge input must not be acknowledged by ORA. */
+    qtest_writeb(qts, pcr, 0x07);
+    qtest_set_irq_in(qts, via, NULL, 0, 0);
+    qtest_set_irq_in(qts, via, NULL, 1, 0);
+    qtest_set_irq_in(qts, via, NULL, 0, 1);
+    qtest_set_irq_in(qts, via, NULL, 1, 1);
+    qtest_writeb(qts, ora, 0);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 3, ==, 1);
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -968,6 +1026,10 @@ int main(int argc, char **argv)
                        test_sawtooth_ata_intrq);
         qtest_add_func("/ppc/openpic/sawtooth-arbitration",
                        test_sawtooth_openpic_arbitration);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-port-a-pmu",
+                            GINT_TO_POINTER(1), test_sawtooth_via_port_a);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-port-a-cuda",
+                            GINT_TO_POINTER(0), test_sawtooth_via_port_a);
     }
     return g_test_run();
 }

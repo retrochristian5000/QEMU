@@ -283,9 +283,30 @@ static uint64_t mos6522_get_load_time(MOS6522State *s, MOS6522Timer *ti)
     return load_time;
 }
 
-static void mos6522_portA_write(MOS6522State *s)
+static void mos6522_drive_port_a(MOS6522State *s)
 {
-    qemu_log_mask(LOG_UNIMP, "portA_write unimplemented\n");
+    MOS6522DeviceClass *mdc = MOS6522_GET_CLASS(s);
+
+    s->a = (s->a & ~s->dira) | (s->ora & s->dira);
+    if (mdc->portA_write) {
+        mdc->portA_write(s);
+    }
+}
+
+static void mos6522_port_a_ack(MOS6522State *s)
+{
+    int ctrl = (s->pcr & CA2_CTRL_MASK) >> CA2_CTRL_SHIFT;
+
+    /* CA2 independent input modes retain their flag. */
+    if (!(ctrl & C2_IND)) {
+        s->ifr &= ~CA2_INT;
+    }
+    s->ifr &= ~CA1_INT;
+    mos6522_update_irq(s);
+
+    if (ctrl == 4 || ctrl == 5) {
+        qemu_log_mask(LOG_UNIMP, "VIA CA2 handshake output unimplemented\n");
+    }
 }
 
 static void mos6522_portB_write(MOS6522State *s)
@@ -319,16 +340,11 @@ uint64_t mos6522_read(void *opaque, hwaddr addr, unsigned size)
         mos6522_update_irq(s);
         break;
     case VIA_REG_A:
-       qemu_log_mask(LOG_UNIMP, "Read access to register A with handshake");
-       /* fall through */
     case VIA_REG_ANH:
         val = s->a;
-        ctrl = (s->pcr & CA2_CTRL_MASK) >> CA2_CTRL_SHIFT;
-        if (!(ctrl & C2_IND)) {
-            s->ifr &= ~CA2_INT;
+        if (addr == VIA_REG_A) {
+            mos6522_port_a_ack(s);
         }
-        s->ifr &= ~CA1_INT;
-        mos6522_update_irq(s);
         break;
     case VIA_REG_DIRB:
         val = s->dirb;
@@ -411,23 +427,19 @@ void mos6522_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         mos6522_update_irq(s);
         break;
     case VIA_REG_A:
-       qemu_log_mask(LOG_UNIMP, "Write access to register A with handshake");
-       /* fall through */
     case VIA_REG_ANH:
-        s->a = (s->a & ~s->dira) | (val & s->dira);
-        mdc->portA_write(s);
-        ctrl = (s->pcr & CA2_CTRL_MASK) >> CA2_CTRL_SHIFT;
-        if (!(ctrl & C2_IND)) {
-            s->ifr &= ~CA2_INT;
+        s->ora = val;
+        mos6522_drive_port_a(s);
+        if (addr == VIA_REG_A) {
+            mos6522_port_a_ack(s);
         }
-        s->ifr &= ~CA1_INT;
-        mos6522_update_irq(s);
         break;
     case VIA_REG_DIRB:
         s->dirb = val;
         break;
     case VIA_REG_DIRA:
         s->dira = val;
+        mos6522_drive_port_a(s);
         break;
     case VIA_REG_T1CL:
         s->timers[0].latch = (s->timers[0].latch & 0xff00) | val;
@@ -621,10 +633,58 @@ static const VMStateDescription vmstate_mos6522_timer = {
     }
 };
 
+/* Older streams contain only the effective port value. */
+static int mos6522_pre_load(void *opaque)
+{
+    MOS6522State *s = opaque;
+
+    s->ora_loaded = false;
+    return 0;
+}
+
+static int mos6522_post_load(void *opaque, int version_id)
+{
+    MOS6522State *s = opaque;
+
+    if (!s->ora_loaded) {
+        s->ora = s->a;
+    }
+    return 0;
+}
+
+static bool mos6522_ora_needed(void *opaque)
+{
+    MOS6522State *s = opaque;
+
+    return s->ora != s->a;
+}
+
+static int mos6522_ora_post_load(void *opaque, int version_id)
+{
+    MOS6522State *s = opaque;
+
+    s->ora_loaded = true;
+    return 0;
+}
+
+static const VMStateDescription vmstate_mos6522_ora = {
+    .name = "mos6522/ora",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = mos6522_ora_needed,
+    .post_load = mos6522_ora_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT8(ora, MOS6522State),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_mos6522 = {
     .name = "mos6522",
     .version_id = 1,
     .minimum_version_id = 1,
+    .pre_load = mos6522_pre_load,
+    .post_load = mos6522_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(a, MOS6522State),
         VMSTATE_UINT8(b, MOS6522State),
@@ -639,6 +699,10 @@ const VMStateDescription vmstate_mos6522 = {
         VMSTATE_STRUCT_ARRAY(timers, MOS6522State, 2, 0,
                              vmstate_mos6522_timer, MOS6522Timer),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription * const []) {
+        &vmstate_mos6522_ora,
+        NULL
     }
 };
 
@@ -648,6 +712,7 @@ static void mos6522_reset_hold(Object *obj, ResetType type)
 
     s->b = 0;
     s->a = 0;
+    s->ora = 0;
     s->dirb = 0xff;
     s->dira = 0;
     s->sr = 0;
@@ -710,7 +775,6 @@ static void mos6522_class_init(ObjectClass *oc, const void *data)
     dc->vmsd = &vmstate_mos6522;
     device_class_set_props(dc, mos6522_properties);
     mdc->portB_write = mos6522_portB_write;
-    mdc->portA_write = mos6522_portA_write;
     mdc->get_timer1_counter_value = mos6522_get_counter_value;
     mdc->get_timer2_counter_value = mos6522_get_counter_value;
     mdc->get_timer1_load_time = mos6522_get_load_time;

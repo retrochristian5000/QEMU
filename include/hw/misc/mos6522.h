@@ -114,7 +114,9 @@ typedef struct MOS6522Timer {
 /**
  * MOS6522State:
  * @b: B-side data
- * @a: A-side data
+ * @a: A-side effective pin data
+ * @ora: A-side output latch, independent of direction
+ * @ora_loaded: output latch subsection present during migration load
  * @dirb: B-side direction (1=output)
  * @dira: A-side direction (1=output)
  * @sr: Shift register
@@ -135,6 +137,8 @@ struct MOS6522State {
     /* VIA registers */
     uint8_t b;
     uint8_t a;
+    uint8_t ora;
+    bool ora_loaded;
     uint8_t dirb;
     uint8_t dira;
     uint8_t sr;
