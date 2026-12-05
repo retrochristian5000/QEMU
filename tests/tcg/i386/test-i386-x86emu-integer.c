@@ -16,7 +16,9 @@ __attribute__((noreturn)) void _start(void)
         failures += a != (u32)(wa) || c != (u32)(wc) || \
                     (flags & (m)) != (wf); \
     } while (0);
+#define SEQ(n, count, ...) CASE(n, __VA_ARGS__)
 #include "x86emu-vectors.h"
+#undef SEQ
 #undef CASE
     __asm__ volatile ("int $0x80" : : "a"(1), "b"(failures) : "memory");
     __builtin_unreachable();

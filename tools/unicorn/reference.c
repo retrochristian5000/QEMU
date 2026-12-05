@@ -10,17 +10,19 @@
 struct vector {
     const char *name;
     uint32_t eax, ecx, flags, want_eax, want_ecx, mask, want_flags;
-    unsigned len;
+    unsigned len, count;
     uint8_t code[15];
 };
 
-#define CASE(n, a, c, f, wa, wc, m, wf, ...) \
+#define SEQ(n, count, a, c, f, wa, wc, m, wf, ...) \
     { #n, a, c, f, wa, wc, m, wf, sizeof((uint8_t[]){ __VA_ARGS__ }), \
-      { __VA_ARGS__ } },
+      count, { __VA_ARGS__ } },
+#define CASE(n, ...) SEQ(n, 1, __VA_ARGS__)
 static const struct vector vectors[] = {
 #include "../../tests/tcg/i386/x86emu-vectors.h"
 };
 #undef CASE
+#undef SEQ
 
 static int check(const struct vector *v)
 {
@@ -46,8 +48,8 @@ static int check(const struct vector *v)
     CHECK(uc_reg_write(uc, UC_X86_REG_EAX, &eax));
     CHECK(uc_reg_write(uc, UC_X86_REG_ECX, &ecx));
     CHECK(uc_reg_write(uc, UC_X86_REG_EFLAGS, &flags));
-    /* Execute only one fixed instruction, with a finite timeout. */
-    CHECK(uc_emu_start(uc, pc, pc + v->len, 1000000, 1));
+    /* Execute only the fixed instruction sequence, with a finite timeout. */
+    CHECK(uc_emu_start(uc, pc, pc + v->len, 1000000, v->count));
     CHECK(uc_reg_read(uc, UC_X86_REG_EAX, &eax));
     CHECK(uc_reg_read(uc, UC_X86_REG_ECX, &ecx));
     CHECK(uc_reg_read(uc, UC_X86_REG_EFLAGS, &flags));

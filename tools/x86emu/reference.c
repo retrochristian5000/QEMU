@@ -8,17 +8,19 @@
 struct vector {
     const char *name;
     uint32_t eax, ecx, flags, want_eax, want_ecx, mask, want_flags;
-    unsigned len;
+    unsigned len, count;
     uint8_t code[15];
 };
 
-#define CASE(n, a, c, f, wa, wc, m, wf, ...) \
+#define SEQ(n, count, a, c, f, wa, wc, m, wf, ...) \
     { #n, a, c, f, wa, wc, m, wf, sizeof((uint8_t[]){ __VA_ARGS__ }), \
-      { __VA_ARGS__ } },
+      count, { __VA_ARGS__ } },
+#define CASE(n, ...) SEQ(n, 1, __VA_ARGS__)
 static const struct vector vectors[] = {
 #include "../../tests/tcg/i386/x86emu-vectors.h"
 };
 #undef CASE
+#undef SEQ
 
 static int stop_interrupt(x86emu_t *emu, uint8_t num, unsigned type)
 {
@@ -59,7 +61,7 @@ static int check(const struct vector *v)
     for (unsigned i = 0; i < v->len; i++) {
         x86emu_write_byte(emu, 0x1000 + i, v->code[i]);
     }
-    emu->max_instr = 1;
+    emu->max_instr = v->count;
     status = x86emu_run(emu, X86EMU_RUN_MAX_INSTR | X86EMU_RUN_NO_EXEC);
     ok = !fault && status == X86EMU_RUN_MAX_INSTR &&
          emu->x86.R_EIP == 0x1000 + v->len &&
