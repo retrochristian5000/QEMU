@@ -430,6 +430,81 @@ static int selftest_pentium2(void)
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/* Intel 386/486/Pentium boundary, in protected mode. */
+static int selftest_i486(void)
+{
+    static const xed_chip_enum_t chips[] = {
+        XED_CHIP_I386FP, XED_CHIP_I486, XED_CHIP_PENTIUM,
+    };
+    static const struct {
+        const char *hex;
+        const char *iclass;
+        unsigned first_chip;
+        unsigned mem_bytes;
+    } cases[] = {
+        { "89c1",     "MOV",       0, 0 },
+        { "0fc8",     "BSWAP",     1, 0 },
+        { "0fb0c1",   "CMPXCHG",   1, 0 },
+        { "0fb1c1",   "CMPXCHG",   1, 0 },
+        { "0fb000",   "CMPXCHG",   1, 1 },
+        { "0fb100",   "CMPXCHG",   1, 4 },
+        { "660fb100", "CMPXCHG",   1, 2 },
+        { "0fc0c1",   "XADD",      1, 0 },
+        { "0fc1c1",   "XADD",      1, 0 },
+        { "0fc000",   "XADD",      1, 1 },
+        { "0fc100",   "XADD",      1, 4 },
+        { "660fc100", "XADD",      1, 2 },
+        { "0fa2",     "CPUID",     1, 0 },
+        { "0f08",     "INVD",      1, 0 },
+        { "0f09",     "WBINVD",    1, 0 },
+        { "0f0138",   "INVLPG",    1, 0 },
+        { "0faa",     "RSM",       1, 0 },
+        { "0f31",     "RDTSC",     2, 0 },
+        { "0f32",     "RDMSR",     2, 0 },
+        { "0f30",     "WRMSR",     2, 0 },
+        { "0fc708",   "CMPXCHG8B", 2, 8 },
+    };
+    size_t checks = 0, failures = 0;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        xed_uint8_t bytes[15];
+        unsigned len = strlen(cases[i].hex) / 2;
+
+        if (!parse_bytes(cases[i].hex, len, bytes)) {
+            return EXIT_FAILURE;
+        }
+        for (size_t j = 0; j < sizeof(chips) / sizeof(chips[0]); j++) {
+            xed_decoded_inst_t inst;
+            xed_error_enum_t err = decode(&inst, XED_MACHINE_MODE_LEGACY_32,
+                                          XED_ADDRESS_WIDTH_32b,
+                                          chips[j], bytes, len);
+            bool expected = j >= cases[i].first_chip;
+            bool actual = chip_accepts(&inst, err, chips[j], len);
+            bool metadata = !actual || !strcmp(xed_iclass_enum_t2str(
+                xed_decoded_inst_get_iclass(&inst)), cases[i].iclass);
+
+            if (actual && cases[i].mem_bytes) {
+                metadata = metadata &&
+                    xed_decoded_inst_number_of_memory_operands(&inst) == 1 &&
+                    xed_decoded_inst_get_memory_operand_length(&inst, 0) ==
+                        cases[i].mem_bytes;
+            }
+            checks++;
+            if (actual != expected || !metadata) {
+                fprintf(stderr, "i486 %s/%s (%s): expected=%u got=%u "
+                        "metadata=%u status=%s\n",
+                        xed_chip_enum_t2str(chips[j]), cases[i].iclass,
+                        cases[i].hex, (unsigned)expected, (unsigned)actual,
+                        (unsigned)metadata, xed_error_enum_t2str(err));
+                failures++;
+            }
+        }
+    }
+    fprintf(stderr, "XED i486 matrix: %zu checks, %zu failures\n",
+            checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
     char line[256];
@@ -443,8 +518,10 @@ int main(int argc, char **argv)
         int sse = selftest_sse();
         int x87 = selftest_x87();
         int p6 = selftest_pentium2();
+        int i486 = selftest_i486();
 
-        return pentium || sse || x87 || p6 ? EXIT_FAILURE : EXIT_SUCCESS;
+        return pentium || sse || x87 || p6 || i486 ?
+               EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (argc == 2 && !strcmp(argv[1], "--selftest-sse")) {
         return selftest_sse();
@@ -455,11 +532,14 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--selftest-pentium2")) {
         return selftest_pentium2();
     }
+    if (argc == 2 && !strcmp(argv[1], "--selftest-i486")) {
+        return selftest_i486();
+    }
     if (argc != 1 &&
         (argc != 3 || strcmp(argv[1], "--chip") ||
          !parse_chip(argv[2], &chip))) {
         fputs("usage: xed-observer [--selftest | --selftest-sse | "
-              "--selftest-x87 | --selftest-pentium2 | --chip "
+              "--selftest-x87 | --selftest-pentium2 | --selftest-i486 | --chip "
               "{i386fp|i486|pentium|pentium_mmx|pentiumpro|pentium2|"
               "pentium3|pentium4|prescott|merom|penryn|nehalem}]\n",
               stderr);

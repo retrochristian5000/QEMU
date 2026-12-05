@@ -149,3 +149,25 @@ preservation, EMMS and subsequent x87 execution. It runs with
 1 through 4 identify CPUID, tag, MMX data and x87 failures respectively.
 It does not test privileged SYSENTER execution or exception delivery.
 XED remains an independent decoding reference, not a numerical model.
+
+## Intel i486 checks
+
+Run 63 fixed checks (21 encodings across i386fp, i486 and pentium)
+in 32-bit protected mode:
+
+    build/xed-runtime/xed-observer --selftest-i486
+
+The matrix checks the 486 instruction boundary, including BSWAP,
+CMPXCHG, XADD, CPUID, INVD, WBINVD, INVLPG and RSM, plus MOV as
+a positive baseline and RDTSC, RDMSR, WRMSR and CMPXCHG8B as
+Pentium-only controls. XED's CPUID support represents a later 486
+reference, not every early 486 stepping. Memory widths are checked
+for the byte, word and dword integer forms. Privilege and SMM
+requirements are not tested by decode.
+
+The separate freestanding i386-linux-user test test-i386-i486 runs
+with QEMU's -cpu 486 (not -cpu i486). It checks BSWAP, XADD overflow
+and carry, locked word XADD, successful/failed CMPXCHG and partial
+accumulator preservation. Exit codes 1, 2 and 3 identify BSWAP,
+XADD and CMPXCHG failures. No privileged instructions are executed.
+The full observer build selftest includes the i486 matrix.

@@ -32,6 +32,11 @@ run-test-i386-adcox: QEMU_OPTS += -cpu max
 run-test-i386-fisttp: QEMU_OPTS += -cpu max
 run-test-i386-fisttp-ud: QEMU_OPTS += -cpu pentium
 
+# Test 486 integer instructions without a modern guest libc.
+test-i386-i486: CFLAGS += -march=i486 -ffreestanding -fno-pie -fno-stack-protector
+test-i386-i486: LDFLAGS += -nostdlib
+run-test-i386-i486: QEMU_OPTS += -cpu 486
+
 # Pentium II provides FXSR and MMX but not SSE.
 test-i386-pentium2: CFLAGS += -march=pentium2 -ffreestanding -fno-pie -fno-stack-protector
 test-i386-pentium2: LDFLAGS += -nostdlib
