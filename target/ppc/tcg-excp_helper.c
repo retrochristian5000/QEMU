@@ -530,7 +530,25 @@ static void do_rfi(CPUPPCState *env, target_ulong nip, target_ulong msr)
 
 void helper_rfi(CPUPPCState *env)
 {
-    do_rfi(env, env->spr[SPR_SRR0], env->spr[SPR_SRR1] & 0xfffffffful);
+    target_ulong msr = env->spr[SPR_SRR1] & 0xfffffffful;
+
+    if (env->excp_model == POWERPC_EXCP_74xx) {
+        /*
+         * SRR1[15] is exception information, not saved MSR[ILE].
+         * Preserve the interrupt endian setting across rfi.
+         */
+        msr = (msr & ~R_MSR_ILE_MASK) | (env->msr & R_MSR_ILE_MASK);
+    }
+
+    do_rfi(env, env->spr[SPR_SRR0], msr);
+
+    if (env->excp_model == POWERPC_EXCP_74xx) {
+        qemu_log_mask(CPU_LOG_INT, "74xx rfi: SRR0=" TARGET_FMT_lx
+                      " SRR1=" TARGET_FMT_lx " NIP=" TARGET_FMT_lx
+                      " MSR=" TARGET_FMT_lx "\n",
+                      env->spr[SPR_SRR0], env->spr[SPR_SRR1],
+                      env->nip, env->msr);
+    }
 }
 
 #ifdef TARGET_PPC64

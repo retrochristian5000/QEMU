@@ -795,6 +795,82 @@ static void test_mac99_74xx_mtmsr_ee(gconstpointer opaque)
     unlink(path);
 }
 
+/* SRR1 exception information must not change interrupt endianness. */
+static void test_mac99_74xx_rfi_ile(gconstpointer opaque)
+{
+    const char *cpu = opaque;
+    static const uint32_t code[] = {
+        0x38a01040, /* li r5,MSR[ME|IP] */
+        0x7ca00124, /* mtmsr r5: ILE clear */
+        0x4c00012c, /* isync */
+        0x3cc0020f, /* lis r6,0x020f: VEC and exception information */
+        0x60c61042, /* ori r6,r6,0x1042: ME|IP|RI */
+        0x7cdb03a6, /* mtspr SRR1,r6 */
+        0x3ce0fff0, /* lis r7,0xfff0 */
+        0x60e7012f, /* ori r7,r7,return1+3 */
+        0x7cfa03a6, /* mtspr SRR0,r7 */
+        0x4c000064, /* rfi */
+        0x48000000, /* b .: must not fall through */
+        0x7d0000a6, /* return1: mfmsr r8 */
+        0x91004000, /* stw r8,0x4000(0) */
+        0x3ca00001, /* lis r5,1: ILE */
+        0x60a51040, /* ori r5,r5,0x1040 */
+        0x7ca00124, /* mtmsr r5: ILE set, LE clear */
+        0x4c00012c, /* isync */
+        0x38c01042, /* li r6,ME|IP|RI, ILE absent */
+        0x7cdb03a6, /* mtspr SRR1,r6 */
+        0x3ce0fff0, /* lis r7,0xfff0 */
+        0x60e70161, /* ori r7,r7,return2+1 */
+        0x7cfa03a6, /* mtspr SRR0,r7 */
+        0x4c000064, /* rfi */
+        0x48000000, /* b .: must not fall through */
+        0x7d0000a6, /* return2: mfmsr r8 */
+        0x91004004, /* stw r8,0x4004(0) */
+        0x38a01040, /* li r5,ME|IP */
+        0x7ca00124, /* mtmsr r5: restore ILE clear */
+        0x4c00012c, /* isync */
+        0x3900005a, /* li r8,0x5a */
+        0x91004008, /* stw r8,0x4008(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[12];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-rfi-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 8) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0x02001042);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x00011042);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const SPR0Test spr0_7400_low = { "7400", 0 };
@@ -854,6 +930,10 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-rfi-ile", "7400",
+                            test_mac99_74xx_rfi_ile);
+        qtest_add_data_func("mac99/tcg/7410-rfi-ile", "7410",
+                            test_mac99_74xx_rfi_ile);
         qtest_add_data_func("mac99/tcg/7400-mtmsr-ee", "7400",
                             test_mac99_74xx_mtmsr_ee);
         qtest_add_data_func("mac99/tcg/7410-mtmsr-ee", "7410",
