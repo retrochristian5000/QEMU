@@ -349,6 +349,66 @@ static void test_mac99_7400_l2cr(void)
     unlink(path);
 }
 
+/* Exercise SIAR and its read-only alias using real guest instructions. */
+static void test_mac99_74xx_siar(gconstpointer opaque)
+{
+    const char *cpu = opaque;
+    static const uint32_t code[] = {
+        0x3cc01234, /* lis r6,0x1234 */
+        0x60c65678, /* ori r6,r6,0x5678 */
+        0x7cdbeba6, /* mtspr 955,r6 */
+        0x7cfbeaa6, /* mfspr r7,955 */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x7d0beaa6, /* mfspr r8,939 (USIAR) */
+        0x91004004, /* stw r8,0x4004(0) */
+        0x38c00000, /* li r6,0 */
+        0x7cdbeba6, /* mtspr 955,r6 */
+        0x7d0beaa6, /* mfspr r8,939 */
+        0x91004008, /* stw r8,0x4008(0) */
+        0x3900005a, /* li r8,0x5a */
+        0x9100400c, /* stw r8,0x400c(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[16];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-siar-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 12) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0x12345678);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x12345678);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const FirmwareTest elf_default = {
@@ -401,6 +461,10 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-siar", "7400",
+                            test_mac99_74xx_siar);
+        qtest_add_data_func("mac99/tcg/7410-siar", "7410",
+                            test_mac99_74xx_siar);
         qtest_add_data_func("mac99/firmware/elf-default", &elf_default,
                             test_firmware_reset);
         qtest_add_data_func("mac99/firmware/raw-default", &raw_default,

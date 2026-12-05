@@ -557,9 +557,10 @@ static void register_74xx_sprs(CPUPPCState *env, bool mpc7400)
                  &spr_read_generic, &spr_write_generic,
                  0x00000000);
 
+    /* MPC7400/7410 SIAR supports supervisor reads and writes. */
     spr_register(env, SPR_7XX_SIAR, "SIAR",
                  SPR_NOACCESS, SPR_NOACCESS,
-                 &spr_read_generic, SPR_NOACCESS,
+                 &spr_read_generic, &spr_write_generic32,
                  0x00000000);
 
     spr_register(env, SPR_7XX_UMMCR0, "UMMCR0",
