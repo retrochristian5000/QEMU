@@ -130,3 +130,22 @@ The i386 TCG FISTTP execution regression also checks 16-bit stores
 and truncation under all four x87 rounding-control settings.
 XED does not evaluate x87 numerical results, stack state, exception
 priority or control-word behavior. These require guest execution tests.
+
+## Pentium II opcode and state checks
+
+Run the 56-case P6 boundary matrix (14 encodings, four Intel profiles):
+
+    build/xed-runtime/xed-observer --selftest-pentium2
+
+This compares Pentium MMX, Pentium Pro, Pentium II and Pentium III
+for MMX, P6 conditional operations, SYSENTER/SYSEXIT, FXSAVE/FXRSTOR
+and the absence of SSE before Pentium III. SSE2 is a negative control.
+The full build selftest includes this matrix.
+
+The freestanding i386-linux-user test test-i386-pentium2 checks CPUID
+feature bits, MMX packed addition, FXSAVE/FXRSTOR tag and data
+preservation, EMMS and subsequent x87 execution. It runs with
+-cpu pentium2 and does not rely on a modern guest libc. Exit codes
+1 through 4 identify CPUID, tag, MMX data and x87 failures respectively.
+It does not test privileged SYSENTER execution or exception delivery.
+XED remains an independent decoding reference, not a numerical model.

@@ -32,6 +32,11 @@ run-test-i386-adcox: QEMU_OPTS += -cpu max
 run-test-i386-fisttp: QEMU_OPTS += -cpu max
 run-test-i386-fisttp-ud: QEMU_OPTS += -cpu pentium
 
+# Pentium II provides FXSR and MMX but not SSE.
+test-i386-pentium2: CFLAGS += -march=pentium2 -ffreestanding -fno-pie -fno-stack-protector
+test-i386-pentium2: LDFLAGS += -nostdlib
+run-test-i386-pentium2: QEMU_OPTS += -cpu pentium2
+
 # Exercise the full unsigned immediate on a 32-bit stack without libc
 # (a hosted libc can itself require a newer CPU than Pentium).
 test-i386-ret-imm16: CFLAGS += -march=pentium -ffreestanding -fno-pie -fno-stack-protector
