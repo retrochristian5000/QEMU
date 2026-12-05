@@ -1892,7 +1892,8 @@ static void mixer_write_datab(void *opaque, uint32_t nport, uint32_t val)
                 return;
             }
             if (s->dma_running || s->dma_paused || s->dma_id_pending ||
-                s->direct_active || (sb16_irq_status(s) & 7) ||
+                s->direct_active || timer_pending(s->aux_ts) ||
+                (sb16_irq_status(s) & 7) ||
                 !(s->mixer_nreg == 0x80 ?
                   sb16_reconfigure_irq(s, val) :
                   sb16_reconfigure_dma(s, val))) {
