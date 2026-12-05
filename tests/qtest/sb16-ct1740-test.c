@@ -1430,6 +1430,83 @@ static void test_ct2230_resources(void)
     qtest_quit(s);
 }
 
+static void test_ct2230_reassigned_wiring(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                               "-audiodev none,id=snd "
+                               "-device sb16-ct2230,audiodev=snd");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+
+    /* An unfinished timed DSP command still owns its IRQ route. */
+    qtest_outb(s, 0x22c, 0x41);
+    qtest_outb(s, 0x22c, 0x27);
+    qtest_outb(s, 0x22c, 0x10); /* 10000 Hz */
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0xe7);
+    qtest_outb(s, 0x22c, 0x03); /* 1000 sample periods */
+    mixer_write(s, 0x220, 0x80, 8);
+    mixer_write(s, 0x220, 0x81, 0x48);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+    qtest_clock_step(s, 100000000);
+    g_assert_true(qtest_get_irq(s, 5));
+    g_assert_false(qtest_get_irq(s, 10));
+    mixer_write(s, 0x220, 0x80, 8);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    qtest_inb(s, 0x22e);
+    g_assert_false(qtest_get_irq(s, 5));
+
+    /* A masked pending DMA6 request prevents the two-channel move. */
+    qtest_outb(s, 0xd4, 6);
+    qtest_outb(s, 0xd2, 6);
+    mixer_write(s, 0x220, 0x81, 0x48);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+    qtest_outb(s, 0xd2, 2);
+
+    mixer_write(s, 0x220, 0x80, 8);
+    mixer_write(s, 0x220, 0x81, 0x48);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 8);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x48);
+    qtest_outb(s, 0x22c, 0xf2);
+    g_assert_false(qtest_get_irq(s, 5));
+    g_assert_true(qtest_get_irq(s, 10));
+    qtest_inb(s, 0x22e);
+    g_assert_false(qtest_get_irq(s, 10));
+
+    /* Exercise the moved low DMA callback, not just its mixer readback. */
+    qtest_outb(s, 0xd6, 0xc0);
+    qtest_outb(s, 0xd4, 0);
+    qtest_outb(s, 0x0a, 7);
+    qtest_outb(s, 0x0c, 0);
+    qtest_outb(s, 0x06, 0x00);
+    qtest_outb(s, 0x06, 0x10);
+    qtest_outb(s, 0x07, 0);
+    qtest_outb(s, 0x07, 0);
+    qtest_outb(s, 0x82, 0);
+    qtest_outb(s, 0x0b, 0x47);
+    qtest_inb(s, 0x08);
+    qtest_writeb(s, 0x1000, 0x11);
+    qtest_writeb(s, 0x1001, 0x77);
+    dma_id_send(s, false, 0);
+    g_assert_cmphex(qtest_inb(s, 0x08) & 0xa0, ==, 0x80);
+    mixer_write(s, 0x220, 0x81, 0x22);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x48);
+    qtest_outb(s, 0x0a, 3);
+    qtest_clock_step(s, 10000000);
+    g_assert_cmphex(qtest_readb(s, 0x1000), ==, 0x40);
+    g_assert_cmphex(qtest_readb(s, 0x1001), ==, 0x77);
+    g_assert_cmphex(qtest_inb(s, 0x08) & 0x88, ==, 8);
+
+    /* The original pair can be reclaimed after the request completes. */
+    mixer_write(s, 0x220, 0x81, 0x22);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+    qtest_quit(s);
+}
+
 static void test_sb16_pcspk(gconstpointer opaque)
 {
     const char *board = opaque;
@@ -1458,6 +1535,8 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct2230")) {
         qtest_add_func("/ct2230/resources", test_ct2230_resources);
+        qtest_add_func("/ct2230/reassigned-wiring",
+                       test_ct2230_reassigned_wiring);
         qtest_add_data_func("/ct2230/pcspk", "sb16-ct2230", test_sb16_pcspk);
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct1740")) {
