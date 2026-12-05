@@ -871,6 +871,71 @@ static void test_sawtooth_ata_intrq(void)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_openpic_arbitration(void)
+{
+    const uint64_t pic = MACIO_BAR_BASE + 0x40000;
+    const uint64_t ctpr = pic + 0x20080;
+    const uint64_t iack = pic + 0x200a0;
+    const uint64_t eoi = pic + 0x200b0;
+    const uint64_t src0 = pic + 0x10000 + 13 * 0x20;
+    const uint64_t src1 = pic + 0x10000 + 14 * 0x20;
+    const uint64_t ata0 = MACIO_BAR_BASE + 0x20000;
+    const uint64_t ata1 = MACIO_BAR_BASE + 0x1f000;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults "
+                     "-drive if=ide,index=0,format=raw,file.driver=null-co,"
+                     "file.size=1048576,file.read-zeroes=on "
+                     "-drive if=ide,index=2,format=raw,file.driver=null-co,"
+                     "file.size=1048576,file.read-zeroes=on");
+    map_sawtooth_keylargo(qts);
+
+    /* Queue an edge with no destination, then route it to CPU 0. */
+    write_le32(qts, src0, 0x00850031);
+    write_le32(qts, src0 + 0x10, 0);
+    write_le32(qts, ctpr, 0);
+    qtest_writeb(qts, ata0 + 0x60, 0xe0);
+    qtest_writeb(qts, ata0 + 0x70, 0xec);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    write_le32(qts, src0 + 0x10, 1);
+
+    /* A blocked IACK must not discard the edge. */
+    write_le32(qts, ctpr, 5);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    write_le32(qts, ctpr, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x31);
+    qtest_readb(qts, ata0 + 0x70);
+    for (unsigned j = 0; j < 256; j++) {
+        qtest_readw(qts, ata0);
+    }
+
+    /* A lower-priority level source waits behind the in-service edge. */
+    write_le32(qts, src1, 0x00c30032);
+    write_le32(qts, src1 + 0x10, 1);
+    qtest_writeb(qts, ata1 + 0x60, 0xe0);
+    qtest_writeb(qts, ata1 + 0x70, 0xec);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    write_le32(qts, ctpr, 3);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    write_le32(qts, ctpr, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x32);
+
+    /* An asserted level may be delivered again after EOI, not before. */
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0x32);
+    qtest_readb(qts, ata1 + 0x70);
+    write_le32(qts, eoi, 0);
+    g_assert_cmphex(read_le32(qts, iack), ==, 0xff);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -901,6 +966,8 @@ int main(int argc, char **argv)
                        test_sawtooth_dbdma_fetch_and_fault);
         qtest_add_func("/ppc/macio/sawtooth-ata-intrq",
                        test_sawtooth_ata_intrq);
+        qtest_add_func("/ppc/openpic/sawtooth-arbitration",
+                       test_sawtooth_openpic_arbitration);
     }
     return g_test_run();
 }

@@ -235,12 +235,24 @@ static int IRQ_get_next(OpenPICState *opp, IRQQueue *q)
     return q->next;
 }
 
+/*
+ * INT is asserted only for a pending source above both the task threshold
+ * and the highest interrupt currently in service.
+ */
+static void openpic_update_cpu_int(OpenPICState *opp, IRQDest *dst)
+{
+    IRQ_check(opp, &dst->raised);
+    IRQ_check(opp, &dst->servicing);
+    qemu_set_irq(dst->irqs[OPENPIC_OUTPUT_INT],
+                 dst->raised.priority > dst->ctpr &&
+                 dst->raised.priority > dst->servicing.priority);
+}
+
 static void IRQ_local_pipe(OpenPICState *opp, int n_CPU, int n_IRQ,
                            bool active, bool was_active)
 {
     IRQDest *dst;
     IRQSource *src;
-    int priority;
 
     dst = &opp->dst[n_CPU];
     src = &opp->src[n_IRQ];
@@ -275,50 +287,14 @@ static void IRQ_local_pipe(OpenPICState *opp, int n_CPU, int n_IRQ,
         return;
     }
 
-    priority = IVPR_PRIORITY(src->ivpr);
-
-    /*
-     * Even if the interrupt doesn't have enough priority,
-     * it is still raised, in case ctpr is lowered later.
-     */
+    /* Keep masked-by-priority requests queued for a later CTPR/EOI. */
     if (active) {
         IRQ_setbit(&dst->raised, n_IRQ);
     } else {
         IRQ_resetbit(&dst->raised, n_IRQ);
     }
 
-    IRQ_check(opp, &dst->raised);
-
-    if (active && priority <= dst->ctpr) {
-        DPRINTF("%s: IRQ %d priority %d too low for ctpr %d on CPU %d",
-                __func__, n_IRQ, priority, dst->ctpr, n_CPU);
-        active = 0;
-    }
-
-    if (active) {
-        if (IRQ_get_next(opp, &dst->servicing) >= 0 &&
-                priority <= dst->servicing.priority) {
-            DPRINTF("%s: IRQ %d is hidden by servicing IRQ %d on CPU %d",
-                    __func__, n_IRQ, dst->servicing.next, n_CPU);
-        } else {
-            DPRINTF("%s: Raise OpenPIC INT output cpu %d irq %d/%d",
-                    __func__, n_CPU, n_IRQ, dst->raised.next);
-            qemu_irq_raise(opp->dst[n_CPU].irqs[OPENPIC_OUTPUT_INT]);
-        }
-    } else {
-        IRQ_get_next(opp, &dst->servicing);
-        if (dst->raised.priority > dst->ctpr &&
-                dst->raised.priority > dst->servicing.priority) {
-            DPRINTF("%s: IRQ %d inactive, IRQ %d prio %d above %d/%d, CPU %d",
-                    __func__, n_IRQ, dst->raised.next, dst->raised.priority,
-                    dst->ctpr, dst->servicing.priority, n_CPU);
-            /* IRQ line stays asserted */
-        } else {
-            DPRINTF("%s: IRQ %d inactive, current prio %d/%d, CPU %d",
-                    __func__, n_IRQ, dst->ctpr, dst->servicing.priority, n_CPU);
-            qemu_irq_lower(opp->dst[n_CPU].irqs[OPENPIC_OUTPUT_INT]);
-        }
-    }
+    openpic_update_cpu_int(opp, dst);
 }
 
 /* update pic state because registers for n_IRQ have changed value */
@@ -843,6 +819,15 @@ static void openpic_src_write(void *opaque, hwaddr addr, uint64_t val,
         break;
     case 0x10:
         write_IRQreg_idr(opp, idx, val);
+        if (opp->model == OPENPIC_MODEL_KEYLARGO && idx < opp->max_irq) {
+            /* KeyLargo is UP: withdraw a source with no CPU destination. */
+            if (!(opp->src[idx].destmask & 1)) {
+                IRQ_resetbit(&opp->dst[0].raised, idx);
+                openpic_update_cpu_int(opp, &opp->dst[0]);
+            } else {
+                openpic_update_irq(opp, idx);
+            }
+        }
         break;
     case 0x18:
         write_IRQreg_ilr(opp, idx, val);
@@ -966,9 +951,8 @@ static void openpic_cpu_write_internal(void *opaque, hwaddr addr,
                                        uint32_t val, int idx)
 {
     OpenPICState *opp = opaque;
-    IRQSource *src;
     IRQDest *dst;
-    int s_IRQ, n_IRQ;
+    int s_IRQ;
 
     DPRINTF("%s: cpu %d addr %#" HWADDR_PRIx " <= 0x%08x", __func__, idx,
             addr, val);
@@ -1000,15 +984,7 @@ static void openpic_cpu_write_internal(void *opaque, hwaddr addr,
                 __func__, idx, dst->ctpr, dst->raised.priority,
                 dst->servicing.priority);
 
-        if (dst->raised.priority <= dst->ctpr) {
-            DPRINTF("%s: Lower OpenPIC INT output cpu %d due to ctpr",
-                    __func__, idx);
-            qemu_irq_lower(dst->irqs[OPENPIC_OUTPUT_INT]);
-        } else if (dst->raised.priority > dst->servicing.priority) {
-            DPRINTF("%s: Raise OpenPIC INT output cpu %d irq %d",
-                    __func__, idx, dst->raised.next);
-            qemu_irq_raise(dst->irqs[OPENPIC_OUTPUT_INT]);
-        }
+        openpic_update_cpu_int(opp, dst);
 
         break;
     case 0x90: /* WHOAMI */
@@ -1027,19 +1003,7 @@ static void openpic_cpu_write_internal(void *opaque, hwaddr addr,
         }
 
         IRQ_resetbit(&dst->servicing, s_IRQ);
-        /* Set up next servicing IRQ */
-        s_IRQ = IRQ_get_next(opp, &dst->servicing);
-        /* Check queued interrupts. */
-        n_IRQ = IRQ_get_next(opp, &dst->raised);
-        if (n_IRQ != -1) {
-            src = &opp->src[n_IRQ];
-            if (s_IRQ == -1 ||
-                IVPR_PRIORITY(src->ivpr) > dst->servicing.priority) {
-                DPRINTF("Raise OpenPIC INT output cpu %d irq %d",
-                        idx, n_IRQ);
-                qemu_irq_raise(opp->dst[idx].irqs[OPENPIC_OUTPUT_INT]);
-            }
-        }
+        openpic_update_cpu_int(opp, dst);
         break;
     default:
         break;
@@ -1070,17 +1034,16 @@ static uint32_t openpic_iack(OpenPICState *opp, IRQDest *dst, int cpu)
     }
 
     src = &opp->src[irq];
+    IRQ_check(opp, &dst->servicing);
     if (!(src->ivpr & IVPR_ACTIVITY_MASK) ||
-            !(IVPR_PRIORITY(src->ivpr) > dst->ctpr)) {
-        error_report("%s: bad raised IRQ %d ctpr %d ivpr 0x%08x",
-                __func__, irq, dst->ctpr, src->ivpr);
-        openpic_update_irq(opp, irq);
-        retval = opp->spve;
-    } else {
-        /* IRQ enter servicing state */
-        IRQ_setbit(&dst->servicing, irq);
-        retval = IVPR_VECTOR(opp, src->ivpr);
+        IVPR_PRIORITY(src->ivpr) <= dst->ctpr ||
+        IVPR_PRIORITY(src->ivpr) <= dst->servicing.priority) {
+        /* A spurious acknowledge must not consume a pending edge. */
+        return opp->spve;
     }
+
+    IRQ_setbit(&dst->servicing, irq);
+    retval = IVPR_VECTOR(opp, src->ivpr);
 
     if (!src->level) {
         /* edge-sensitive IRQ */
@@ -1103,6 +1066,7 @@ static uint32_t openpic_iack(OpenPICState *opp, IRQDest *dst, int cpu)
         }
     }
 
+    openpic_update_cpu_int(opp, dst);
     return retval;
 }
 
