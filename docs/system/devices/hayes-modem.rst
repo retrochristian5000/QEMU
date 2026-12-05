@@ -1395,3 +1395,96 @@ References:
   https://www.bitsavers.org/components/att/dsp/WE_DSP-16_DSP_Information_Manual_Jan89.pdf
 * US5809068A, example PCMCIA modem using the AT&T data pump:
   https://patents.google.com/patent/US5809068A/en
+
+
+Modem chipset family boundaries
+-------------------------------
+
+The following are hardware research targets, not new selectable models.
+A common modulation standard, package or maximum line rate does not
+establish register compatibility, a common instruction set or an OEM
+firmware identity.
+
+Rockwell
+~~~~~~~~
+
+* RC96DPi and RC144DPi: desktop V.32 and V.32bis data pumps,
+  respectively. RC96DPL and RC144DPL are low-power relatives.
+  RC144DPG is a 3.3 V variant; RC144DPi-LL supports leased lines.
+* RC288DPi/VFC and RC288DPi: distinguish V.FC from V.34.
+  RCV336DPi is a later 33.6 Kbit/s data/fax/voice data pump.
+* RC144ACi/ACL and RC288ACi/ACL: integrated modem device sets.
+  The RC144ACF/SP, RC144ATF/SP, RC288ACF/SP and RC288ATF/SP
+  variants have separate designer documentation.
+
+The existing RC288DPi, V.32bis and WinRPI command profiles are not
+register-level implementations of these data pumps. Keep command
+dialects, pump registers and host-assisted protocols separate.
+
+References:
+
+* Rockwell AT command reference, section 1.2, document 1048:
+  https://www.manualzz.com/doc/o/nuant/rockwell-rc288acx--rc144acx-modem-reference-manual-1.-introduction
+* Archived Rockwell data-sheet indexes (RC96DPi/RC144DPi, DPL,
+  DPG, leased-line and V.FC variants):
+  https://www.datasheetarchive.com/?q=rc144dp
+  https://lb-pub.se.aws.datasheetarchive.com/?q=v23hdx
+  https://lb-pub.se.aws.datasheetarchive.com/?q=rockwell+modem+rc
+  https://lb-pub.se.aws.datasheetarchive.com/?q=rc96dpi
+  https://lb-pub.se.aws.datasheetarchive.com/?q=data+cabinets
+
+AT&T Microelectronics
+~~~~~~~~~~~~~~~~~~~~~
+
+The January 1996 product selection guide, tables 1-4, identifies
+separate data-pump, complete modem and controllerless families:
+
+* HSM192DD/LD/PD: 19.2 Kbit/s data pumps using the 16A32-MJ
+  DSP and V.32 interface, with desktop, laptop and PCMCIA variants.
+  The codec differs by package.
+* HSM288DD/PD: 28.8 Kbit/s V.34 data pumps using 16345-AC and
+  VALV 34; the +D variants use 16345-AD for simultaneous voice
+  and data. HSM288PD+C uses the VALV 31 interface.
+* HSM288DC/PC: complete controller-based modem chipsets.
+* HSM192DW+S and HSM288DW+S: controllerless chipsets requiring
+  host driver logic, not an ordinary external Hayes modem.
+
+The catalog lists CSP1027 and CSP1635 codecs, and the optional PID2
+bus interface and 2560ABL optical DAA. Verify each constituent's
+register and timing documentation before implementing it. The WE DSP16A
+arithmetic helper is a starting point, not proof that every later DSP
+has identical instruction semantics.
+
+Reference:
+
+* AT&T Microelectronics, Product Selection Guide, January 1996,
+  pages 2-6 through 2-10 (file archived as 1995):
+  https://www.bitsavers.org/components/att/1995_ATT_Product_Selection_Guide.pdf
+
+Other documented families
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* Cirrus Logic CL-MD1414UXX: 14.4 Kbit/s data/fax/voice device
+  sets; CL-MD1414BA combines modem and sound-card functionality.
+* Texas Instruments TMS320C54V90: embedded V.90 modem DSP.
+  Do not substitute the WE DSP16A instruction set for TMS320C54x.
+
+References:
+
+* Cirrus Logic data-sheet index:
+  https://www.datasheetarchive.com/?q=cl1+adpcm
+* EDN, June 1, 1994, CL-MD1414BA:
+  https://www.edn.com/chipset-combines-modem-sound-card/
+* Texas Instruments TMS320C54V90 product documentation:
+  https://www.ti.com/product/TMS320C54V90
+
+Implementation order
+~~~~~~~~~~~~~~~~~~~~
+
+Prioritize documented arithmetic and register semantics, then DSP
+interfaces, codec sample transport, and line state. Reuse modulation
+and framing algorithms only where supported by the relevant standard;
+keep board-specific controller firmware and bus attachment separate.
+Test each variant against its documented limits and reset behavior.
+Do not add aliases or advertise hardware capabilities on the basis of
+this research alone.
