@@ -100,6 +100,8 @@ struct qemu_ether_header {
 #define CSR_RCVRL(S)     ((S)->csr[76])
 #define CSR_XMTRL(S)     ((S)->csr[78])
 #define CSR_MISSC(S)     ((S)->csr[112])
+#define CSR4_MFCO        0x0200
+#define CSR4_MFCOM       0x0100
 #define CSR_RCVALGN(S)   (((S)->am79c970a || (S)->am79c971) && \
                           ((S)->csr[122] & 1))
 
@@ -873,6 +875,9 @@ static void pcnet_stop(PCNetState *s)
     s->csr[0] |= 0x0014;
     s->csr[4] &= ~0x02c2;
     s->csr[5] &= ~0x0011;
+    if (s->am79c970a || s->am79c971) {
+        CSR_MISSC(s) = 0;
+    }
     pcnet_poll_timer(s);
 }
 
@@ -1041,6 +1046,11 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
 #endif
             s->csr[0] |= 0x1000; /* Set MISS flag */
             CSR_MISSC(s)++;
+            /* AMD 19436 / 20550: CSR4.MFCO latches on counter wrap. */
+            if ((s->am79c970a || s->am79c971) && !CSR_MISSC(s) &&
+                !(s->am79c970a && BCR_SWSTYLE(s) == 1)) {
+                s->csr[4] |= CSR4_MFCO;
+            }
         } else {
             uint8_t aligned_frame[sizeof(s->buffer) + 2];
             uint8_t *src = s->buffer;
@@ -1488,7 +1498,10 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
         }
         val &= 1;
         break;
-    case 112:
+    case 112: /* Missed Frame Count */
+        if (s->am79c970a || s->am79c971) {
+            return;
+        }
         if (CSR_STOP(s) || CSR_SPND(s)) {
             break;
         }
@@ -1498,6 +1511,9 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
     case 4:
         s->csr[4] &= ~(val & 0x026a);
         val &= ~0x026a; val |= s->csr[4] & 0x026a;
+        if (s->am79c970a && BCR_SWSTYLE(s) == 1) {
+            val &= ~(CSR4_MFCO | CSR4_MFCOM);
+        }
         break;
     case 5:
         s->csr[5] &= ~(val & 0x0a90);
@@ -1708,6 +1724,9 @@ static void pcnet_bcr_writew(PCNetState *s, uint32_t rap, uint32_t val)
             return;
         }
         s->bcr[rap] = val;
+        if (rap == BCR_SWS && s->am79c970a && BCR_SWSTYLE(s) == 1) {
+            s->csr[4] &= ~(CSR4_MFCO | CSR4_MFCOM);
+        }
         break;
     default:
         break;
