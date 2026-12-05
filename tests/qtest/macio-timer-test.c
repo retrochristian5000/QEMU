@@ -680,6 +680,15 @@ static void test_sawtooth_dbdma_registers(void)
     g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_CMDPTR),
                     ==, descriptor_addr);
 
+    /* The upper half of the channel stride is outside the register array. */
+    for (unsigned int offset = 0x40; offset < 0x80; offset += 4) {
+        write_le32(qts, MACIO_DBDMA_TX + offset, 0xffffffffU);
+        g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX + offset), ==, 0);
+    }
+    g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_CMDPTR),
+                    ==, descriptor_addr);
+    g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_STAT), ==, status);
+
     /* STATUS reflects hardware state; it cannot be overwritten by the CPU. */
     write_le32(qts, MACIO_DBDMA_TX_STAT, 0xffffffffU);
     g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_STAT), ==, status);
@@ -735,6 +744,48 @@ static void test_sawtooth_dbdma_zero_address(void)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_dbdma_fetch_and_fault(void)
+{
+    const uint32_t addr = 0x00105000;
+    uint8_t descriptor[32] = { 0 };
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults -boot c");
+    map_sawtooth_keylargo(qts);
+
+    /* Publish CMDPTR before finalizing the descriptor program. */
+    stw_le_p(descriptor + 2, 0x7000);
+    stw_le_p(descriptor + 18, 0x7000);
+    qtest_memwrite(qts, addr, descriptor, sizeof(descriptor));
+    write_le32(qts, MACIO_DBDMA_TX_CMDPTR, addr);
+    stw_le_p(descriptor + 2, 0x6000);
+    qtest_memwrite(qts, addr, descriptor, sizeof(descriptor));
+
+    write_le32(qts, MACIO_DBDMA_TX_CTRL, 0x80008000U);
+    qtest_clock_step(qts, 1000);
+    g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_CMDPTR), ==, addr + 16);
+    g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_STAT) &
+                    (DBDMA_TEST_ACTIVE | DBDMA_TEST_DEAD), ==, 0);
+
+    /* A reserved opcode must fault rather than leave the channel active. */
+    write_le32(qts, MACIO_DBDMA_TX_CTRL, 0x80000000U);
+    stw_le_p(descriptor + 2, 0xf000);
+    qtest_memwrite(qts, addr, descriptor, sizeof(descriptor));
+    write_le32(qts, MACIO_DBDMA_TX_CMDPTR, addr);
+    write_le32(qts, MACIO_DBDMA_TX_CTRL, 0x80008000U);
+    qtest_clock_step(qts, 1000);
+    g_assert_cmphex(read_le32(qts, MACIO_DBDMA_TX_STAT) &
+                    (DBDMA_TEST_ACTIVE | DBDMA_TEST_DEAD),
+                    ==, DBDMA_TEST_DEAD);
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -761,6 +812,8 @@ int main(int argc, char **argv)
                        test_sawtooth_dbdma_registers);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-zero-address",
                        test_sawtooth_dbdma_zero_address);
+        qtest_add_func("/ppc/macio/sawtooth-dbdma-fetch-and-fault",
+                       test_sawtooth_dbdma_fetch_and_fault);
     }
     return g_test_run();
 }

@@ -37,6 +37,13 @@ assert "if (reg == DBDMA_STATUS) {" in write
 assert write.index("if (reg == DBDMA_STATUS) {") < write.index(
     "ch->regs[reg] = value;")
 assert "ch->regs[DBDMA_CMDPTR_LO] &= ~0xf;" in write
+assert "dbdma_cmdptr_load(ch);" not in write
+assert write.index("if (reg >= DBDMA_REGS)") < write.index("ch->regs[reg] = value;")
+read = dma.split("static uint64_t dbdma_read(", 1)[1].split(
+    "static const MemoryRegionOps", 1)[0]
+assert read.index("if (reg >= DBDMA_REGS)") < read.index("value = ch->regs[reg];")
+assert "if (cmd != LOAD_WORD && cmd != STORE_WORD)" in dma
+assert "test_sawtooth_dbdma_fetch_and_fault" in qtest
 
 assert 'memory_region_add_subregion(&s->bar, 0x08000,' in macio
 assert "macio_screamer_register_dma(&ns->screamer, &s->dbdma, 0x10, 0x12);" in macio

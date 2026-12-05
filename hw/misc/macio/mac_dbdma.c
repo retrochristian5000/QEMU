@@ -503,6 +503,11 @@ static void channel_run(DBDMA_channel *ch)
         return;
     }
 
+    if (cmd != LOAD_WORD && cmd != STORE_WORD) {
+        kill_channel(ch);
+        return;
+    }
+
     if (key < KEY_REGS) {
         printf("command %x, invalid key %x\n", cmd, key);
         key = KEY_SYSTEM;
@@ -687,6 +692,12 @@ static void dbdma_control_write(DBDMA_channel *ch)
         ch->flush(&ch->io);
     }
 
+    /* Fetch the guest's current descriptor when activating an idle channel. */
+    if ((status & ACTIVE) && !(ch->regs[DBDMA_STATUS] & ACTIVE) &&
+        !ch->io.processing) {
+        dbdma_cmdptr_load(ch);
+    }
+
     /* Finally update the status register image */
     ch->regs[DBDMA_STATUS] = status;
 
@@ -709,6 +720,10 @@ static void dbdma_write(void *opaque, hwaddr addr,
     DBDMA_DPRINTFCH(ch, "channel 0x%x reg 0x%x\n",
                     (uint32_t)addr >> DBDMA_CHANNEL_SHIFT, reg);
 
+    if (reg >= DBDMA_REGS) {
+        return;
+    }
+
     /*
      * Command pointers cannot be rewritten while RUN is set, even while
      * PAUSE has deasserted ACTIVE.  Hardware status is not guest writable.
@@ -730,7 +745,6 @@ static void dbdma_write(void *opaque, hwaddr addr,
     case DBDMA_CMDPTR_LO:
         /* 16-byte aligned */
         ch->regs[DBDMA_CMDPTR_LO] &= ~0xf;
-        dbdma_cmdptr_load(ch);
         break;
     case DBDMA_STATUS:
     case DBDMA_INTR_SEL:
@@ -761,6 +775,10 @@ static uint64_t dbdma_read(void *opaque, hwaddr addr,
     DBDMAState *s = opaque;
     DBDMA_channel *ch = &s->channels[channel];
     int reg = (addr - (channel << DBDMA_CHANNEL_SHIFT)) >> 2;
+
+    if (reg >= DBDMA_REGS) {
+        return 0;
+    }
 
     value = ch->regs[reg];
 
