@@ -4996,27 +4996,45 @@ qcow2_co_preadv_compressed(BlockDriverState *bs,
                            size_t qiov_offset)
 {
     BDRVQcow2State *s = bs->opaque;
-    int ret = 0, csize;
-    uint64_t coffset;
-    uint8_t *buf, *out_buf;
+    BlockDriverState *file = bs->file->bs;
+    uint32_t align = file->bl.request_alignment;
+    int ret, csize;
+    uint64_t coffset, read_offset;
+    size_t head = 0, read_bytes;
+    uint8_t *buf, *out_buf = NULL;
     int offset_in_cluster = offset_into_cluster(s, offset);
 
     qcow2_parse_compressed_l2_entry(bs, l2_entry, &coffset, &csize);
 
-    buf = g_try_malloc(csize);
+    read_offset = coffset;
+    read_bytes = csize;
+    /* Avoid separate padding buffers, but bound the extra allocation. */
+    if (align && align <= 64 * KiB) {
+        head = coffset & (align - 1);
+        read_offset -= head;
+        read_bytes = QEMU_ALIGN_UP(head + read_bytes, align);
+    }
+
+    buf = qemu_try_blockalign(file, read_bytes);
     if (!buf) {
         return -ENOMEM;
     }
 
-    out_buf = qemu_blockalign(bs, s->cluster_size);
-
     BLKDBG_CO_EVENT(bs->file, BLKDBG_READ_COMPRESSED);
-    ret = bdrv_co_pread(bs->file, coffset, csize, buf, 0);
+    ret = bdrv_co_pread(bs->file, read_offset, read_bytes, buf, 0);
     if (ret < 0) {
         goto fail;
     }
 
-    if (qcow2_co_decompress(bs, out_buf, s->cluster_size, buf, csize) < 0) {
+    /* The decoder output is CPU-only and need not be block aligned. */
+    out_buf = g_try_malloc(s->cluster_size);
+    if (!out_buf) {
+        ret = -ENOMEM;
+        goto fail;
+    }
+
+    if (qcow2_co_decompress(bs, out_buf, s->cluster_size,
+                            buf + head, csize) < 0) {
         ret = -EIO;
         goto fail;
     }
@@ -5024,8 +5042,8 @@ qcow2_co_preadv_compressed(BlockDriverState *bs,
     qemu_iovec_from_buf(qiov, qiov_offset, out_buf + offset_in_cluster, bytes);
 
 fail:
-    qemu_vfree(out_buf);
-    g_free(buf);
+    g_free(out_buf);
+    qemu_vfree(buf);
 
     return ret;
 }
