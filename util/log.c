@@ -676,6 +676,8 @@ const QEMULogItem qemu_log_items[] = {
       "log invalid memory accesses" },
     { LOG_BUFFERED, "buffered",
       "buffer file logs (last records may be lost on abrupt termination)" },
+    { CPU_LOG_XED, "xed",
+      "x86 TCG: emit mode-aware instruction records for external XED" },
     { LOG_ROTATE, "rotate",
       "rotate tid logs at approximately 64 MiB; retain all segments" },
     { 0, NULL, NULL },
@@ -693,7 +695,8 @@ int qemu_str_to_log_mask(const char *str)
         if (g_str_equal(*tmp, "all")) {
             for (item = qemu_log_items; item->mask != 0; item++) {
                 /* Buffered output is an explicit durability tradeoff. */
-                if (item->mask != LOG_BUFFERED && item->mask != LOG_ROTATE) {
+                if (item->mask != LOG_BUFFERED && item->mask != LOG_ROTATE &&
+                    item->mask != CPU_LOG_XED) {
                     mask |= item->mask;
                 }
             }

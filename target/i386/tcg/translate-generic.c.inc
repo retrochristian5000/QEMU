@@ -3575,6 +3575,8 @@ static void i386_tr_insn_start(DisasContextBase *dcbase, CPUState *cpu)
 #endif
 }
 
+#include "xed-observe.c.inc"
+
 static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
 {
     DisasContext *dc = container_of(dcbase, DisasContext, base);
@@ -3596,6 +3598,9 @@ static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
     switch (sigsetjmp(dc->jmpbuf, 0)) {
     case 0:
         disas_insn(dc, cpu);
+        if (unlikely(qemu_loglevel_mask(CPU_LOG_XED))) {
+            x86_xed_observe(dc);
+        }
         break;
     case 1:
         gen_exception_gpf(dc);

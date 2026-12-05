@@ -41,6 +41,7 @@ bool qemu_log_separate(void);
 #define LOG_BUFFERED       (1u << 24)
 #define LOG_ROTATE         (1u << 25)
 #define LOG_WARNINGS       (1u << 26)
+#define CPU_LOG_XED        (1u << 27)
 
 /* Lock/unlock output. */
 
