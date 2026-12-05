@@ -720,6 +720,81 @@ static void test_mac99_74xx_spr0(gconstpointer opaque)
     unlink(path);
 }
 
+/* Check that pending DEC is delivered at the instruction after mtmsr. */
+static void test_mac99_74xx_mtmsr_ee(gconstpointer opaque)
+{
+    const char *cpu = opaque;
+    static const uint32_t code[] = {
+        0x38a01040, /* li r5,MSR[ME|IP] */
+        0x7ca00124, /* mtmsr r5: EE off */
+        0x4c00012c, /* isync */
+        0x3cc07fff, /* lis r6,0x7fff: positive DEC */
+        0x39000000, /* li r8,0 */
+        0x7cd603a6, /* mtspr DEC,r6 */
+        0x38c0ffff, /* li r6,-1 */
+        0x7cd603a6, /* mtspr DEC,r6: raise pending edge with EE off */
+        0x7cf602a6, /* mfspr r7,DEC */
+        0x2c070000, /* cmpwi r7,0 */
+        0x4080fff8, /* bge back to mfspr until DEC negative */
+        0x38a01042, /* li r5,MSR[ME|IP|RI] */
+        0x60a58000, /* ori r5,r5,0x8000: EE on */
+        0x7ca00124, /* mtmsr r5 */
+        0x3900005a, /* li r8,0x5a: must not execute before handler */
+        0x9100400c, /* stw r8,0x400c(0): done */
+        0x48000000, /* b . */
+    };
+    static const uint32_t handler[] = {
+        0x7d7a02a6, /* mfspr r11,SRR0 */
+        0x91604000, /* stw r11,0x4000(0) */
+        0x7d9b02a6, /* mfspr r12,SRR1 */
+        0x91804004, /* stw r12,0x4004(0) */
+        0x91004008, /* stw r8,0x4008(0): interrupted value */
+        0x39801042, /* li r12,MSR[ME|IP|RI]: mask further DEC */
+        0x7d9b03a6, /* mtspr SRR1,r12 */
+        0x4c000064, /* rfi */
+    };
+    uint32_t rom[0x900 / sizeof(uint32_t) + ARRAY_SIZE(handler)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[16];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(handler); i++) {
+        rom[0x900 / sizeof(uint32_t) + i] = cpu_to_be32(handler[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-mtmsr-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 12) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0xfff00138);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x9042);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const SPR0Test spr0_7400_low = { "7400", 0 };
@@ -779,6 +854,10 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-mtmsr-ee", "7400",
+                            test_mac99_74xx_mtmsr_ee);
+        qtest_add_data_func("mac99/tcg/7410-mtmsr-ee", "7410",
+                            test_mac99_74xx_mtmsr_ee);
         qtest_add_data_func("mac99/tcg/7400-spr0-low", &spr0_7400_low,
                             test_mac99_74xx_spr0);
         qtest_add_data_func("mac99/tcg/7400-spr0-high", &spr0_7400_high,

@@ -4381,6 +4381,16 @@ static void gen_mtmsr(DisasContext *ctx)
     tcg_gen_andi_tl(t1, cpu_msr, ~mask);
     tcg_gen_or_tl(t0, t0, t1);
 
+    /*
+     * A full G4 mtmsr can enter problem state before the following
+     * isync, which only checks deferred TLB invalidations in supervisor
+     * mode. Complete local invalidations before changing the context.
+     */
+    if (ctx->excp_model == POWERPC_EXCP_74xx &&
+        !(ctx->opcode & 0x00010000)) {
+        gen_check_tlb_flush(ctx, false);
+    }
+
     gen_helper_store_msr(tcg_env, t0);
 
     /* Must stop the translation as machine state (may have) changed */
