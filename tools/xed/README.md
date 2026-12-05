@@ -50,7 +50,7 @@ https://www.gnu.org/licenses/license-compatibility.html
 
 ## Pentium opcode checks
 
-Run the fixed 60-case chip matrix after compiling the observer:
+Run the Pentium and SSE chip matrices after compiling the observer:
 
     build/xed-runtime/xed-observer --selftest
 
@@ -77,3 +77,31 @@ retains unrestricted decoding. Chip rejection is a diagnostic candidate,
 not evidence that TCG incorrectly executed the instruction: an instruction
 which correctly raises #UD can also produce a translation record.
 The matrix exercises XED only, not guest execution or exception delivery.
+
+## Legacy SSE opcode checks
+
+The build script also runs 161 fixed SSE checks (23 encodings across
+seven XED profiles). To run only this matrix:
+
+    build/xed-runtime/xed-observer --selftest-sse
+
+The profiles are pentium2 (negative baseline), pentium3 (SSE),
+pentium4 (SSE2), prescott (SSE3), merom (SSSE3), penryn (SSE4.1)
+and nehalem (SSE4.2). These are Intel reference profiles, not claims
+that every corresponding QEMU model exposes the same CPUID bits.
+
+The matrix checks opcode identity, length, chip availability, explicit
+memory operand width and effective address width. It includes the four
+mandatory-prefix variants of ADD and MOV, load/store forms, address
+override, HADD, PSHUFB, PTEST, ROUND, PCMPGTQ and CRC32. CRC32 is an
+SSE4.2 feature but operates on integer registers, not XMM registers.
+
+For a runtime log captured with -d xed from a compatible guest model:
+
+    build/xed-runtime/xed-observer --chip penryn < sse.log
+
+The runtime path continues to compare instruction length and chip
+availability only. The metadata assertions in the fixed matrix are
+independent XED reference checks; they do not compare TCG's operand
+widths or actual memory accesses yet. No SSE arithmetic, MXCSR,
+exception handling, or guest state changes are made by this observer.

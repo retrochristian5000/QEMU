@@ -19,12 +19,31 @@ static const struct {
     { "pentium4", XED_CHIP_PENTIUM4 },
 };
 
+static const struct {
+    const char *name;
+    xed_chip_enum_t chip;
+} sse_chips[] = {
+    { "pentium2", XED_CHIP_PENTIUM2 },
+    { "pentium3", XED_CHIP_PENTIUM3 },
+    { "pentium4", XED_CHIP_PENTIUM4 },
+    { "prescott", XED_CHIP_P4PRESCOTT },
+    { "merom", XED_CHIP_MEROM },
+    { "penryn", XED_CHIP_PENRYN },
+    { "nehalem", XED_CHIP_NEHALEM },
+};
+
 static bool parse_chip(const char *name, xed_chip_enum_t *chip)
 {
     for (size_t i = 0; i < sizeof(pentium_chips) / sizeof(pentium_chips[0]);
          i++) {
         if (!strcmp(name, pentium_chips[i].name)) {
             *chip = pentium_chips[i].chip;
+            return true;
+        }
+    }
+    for (size_t i = 0; i < sizeof(sse_chips) / sizeof(sse_chips[0]); i++) {
+        if (!strcmp(name, sse_chips[i].name)) {
+            *chip = sse_chips[i].chip;
             return true;
         }
     }
@@ -147,6 +166,87 @@ static int selftest(void)
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/*
+ * Legacy SSE encodings only: distinguish mandatory prefixes, memory
+ * operand widths and instruction identity as well as chip availability.
+ * The XED MOVSD_XMM class is distinct from the string instruction.
+ */
+static int selftest_sse(void)
+{
+    static const struct {
+        const char *hex;
+        const char *iclass;
+        unsigned first_chip;
+        unsigned mem_bytes;
+        unsigned address_bits;
+    } cases[] = {
+        { "0f5800",       "ADDPS",     1, 16, 32 },
+        { "660f5800",     "ADDPD",     2, 16, 32 },
+        { "f30f5800",     "ADDSS",     1,  4, 32 },
+        { "f20f5800",     "ADDSD",     2,  8, 32 },
+        { "0f1000",       "MOVUPS",    1, 16, 32 },
+        { "660f1000",     "MOVUPD",    2, 16, 32 },
+        { "f30f1000",     "MOVSS",     1,  4, 32 },
+        { "f20f1000",     "MOVSD_XMM", 2,  8, 32 },
+        { "0f1100",       "MOVUPS",    1, 16, 32 },
+        { "660f1100",     "MOVUPD",    2, 16, 32 },
+        { "f30f1100",     "MOVSS",     1,  4, 32 },
+        { "f20f1100",     "MOVSD_XMM", 2,  8, 32 },
+        { "67f30f1000",   "MOVSS",     1,  4, 16 },
+        { "67f20f1100",   "MOVSD_XMM", 2,  8, 16 },
+        { "f20f7c00",     "HADDPS",    3, 16, 32 },
+        { "660f7c00",     "HADDPD",    3, 16, 32 },
+        { "660f380000",   "PSHUFB",    4, 16, 32 },
+        { "660f381700",   "PTEST",     5, 16, 32 },
+        { "660f3a080000", "ROUNDPS",   5, 16, 32 },
+        { "660f3a0a0000", "ROUNDSS",   5,  4, 32 },
+        { "660f3a0b0000", "ROUNDSD",   5,  8, 32 },
+        { "660f383700",   "PCMPGTQ",   6, 16, 32 },
+        { "f20f38f000",   "CRC32",     6,  1, 32 },
+    };
+    size_t checks = 0, failures = 0;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        xed_uint8_t bytes[15];
+        unsigned len = strlen(cases[i].hex) / 2;
+
+        if (!parse_bytes(cases[i].hex, len, bytes)) {
+            return EXIT_FAILURE;
+        }
+        for (size_t j = 0; j < sizeof(sse_chips) / sizeof(sse_chips[0]);
+             j++) {
+            xed_decoded_inst_t inst;
+            xed_chip_enum_t chip = sse_chips[j].chip;
+            xed_error_enum_t err = decode(&inst, XED_MACHINE_MODE_LEGACY_32,
+                                          XED_ADDRESS_WIDTH_32b,
+                                          chip, bytes, len);
+            bool expected = j >= cases[i].first_chip;
+            bool actual = chip_accepts(&inst, err, chip, len);
+            bool metadata = !actual ||
+                (!strcmp(xed_iclass_enum_t2str(
+                    xed_decoded_inst_get_iclass(&inst)), cases[i].iclass) &&
+                 xed_decoded_inst_number_of_memory_operands(&inst) == 1 &&
+                 xed_decoded_inst_get_memory_operand_length(&inst, 0) ==
+                    cases[i].mem_bytes &&
+                 xed_decoded_inst_get_memop_address_width(&inst, 0) ==
+                    cases[i].address_bits);
+
+            checks++;
+            if (actual != expected || !metadata) {
+                fprintf(stderr, "SSE %s/%s (%s): expected=%u got=%u "
+                        "metadata=%u status=%s\n",
+                        sse_chips[j].name, cases[i].iclass, cases[i].hex,
+                        (unsigned)expected, (unsigned)actual,
+                        (unsigned)metadata, xed_error_enum_t2str(err));
+                failures++;
+            }
+        }
+    }
+    fprintf(stderr, "XED SSE matrix: %zu checks, %zu failures\n",
+            checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
     char line[256];
@@ -156,13 +256,20 @@ int main(int argc, char **argv)
 
     xed_tables_init();
     if (argc == 2 && !strcmp(argv[1], "--selftest")) {
-        return selftest();
+        int pentium = selftest();
+        int sse = selftest_sse();
+
+        return pentium || sse ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--selftest-sse")) {
+        return selftest_sse();
     }
     if (argc != 1 &&
         (argc != 3 || strcmp(argv[1], "--chip") ||
          !parse_chip(argv[2], &chip))) {
-        fputs("usage: xed-observer [--selftest | --chip "
-              "{pentium|pentium_mmx|pentiumpro|pentium2|pentium3|pentium4}]\n",
+        fputs("usage: xed-observer [--selftest | --selftest-sse | --chip "
+              "{pentium|pentium_mmx|pentiumpro|pentium2|pentium3|pentium4|"
+              "prescott|merom|penryn|nehalem}]\n",
               stderr);
         return EXIT_FAILURE;
     }
