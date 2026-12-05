@@ -465,6 +465,27 @@ void spr_write_generic32(DisasContext *ctx, int sprn, int gprn)
 #endif
 }
 
+/* MMCR1 selector fields differ between four- and six-counter G4s. */
+static void spr_write_74xx_mmcr1(DisasContext *ctx, int sprn, int gprn,
+                                  uint32_t mask)
+{
+    TCGv value = tcg_temp_new();
+
+    tcg_gen_andi_tl(value, cpu_gpr[gprn], (target_ulong)mask);
+    gen_store_spr(sprn, value);
+    spr_store_dump_spr(sprn);
+}
+
+void spr_write_7400_mmcr1(DisasContext *ctx, int sprn, int gprn)
+{
+    spr_write_74xx_mmcr1(ctx, sprn, gprn, 0xffc00000);
+}
+
+void spr_write_7450_mmcr1(DisasContext *ctx, int sprn, int gprn)
+{
+    spr_write_74xx_mmcr1(ctx, sprn, gprn, 0xfffff800);
+}
+
 void spr_write_7400_l2cr(DisasContext *ctx, int sprn, int gprn)
 {
     const uint32_t writable = 0xffffff00;

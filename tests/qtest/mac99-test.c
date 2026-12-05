@@ -409,8 +409,83 @@ static void test_mac99_74xx_siar(gconstpointer opaque)
     unlink(path);
 }
 
+typedef struct {
+    const char *cpu;
+    uint32_t mask;
+} MMCR1Test;
+
+/* Check selector widths and the UMMCR1 alias with actual guest instructions. */
+static void test_mac99_74xx_mmcr1(gconstpointer opaque)
+{
+    const MMCR1Test *test = opaque;
+    static const uint32_t code[] = {
+        0x38c0ffff, /* li r6,-1 */
+        0x7cdceba6, /* mtspr 956,r6 */
+        0x7cfceaa6, /* mfspr r7,956 */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x7d0ceaa6, /* mfspr r8,940 (UMMCR1) */
+        0x91004004, /* stw r8,0x4004(0) */
+        0x3cc0a5a5, /* lis r6,0xa5a5 */
+        0x60c6a5a5, /* ori r6,r6,0xa5a5 */
+        0x7cdceba6, /* mtspr 956,r6 */
+        0x7cfceaa6, /* mfspr r7,956 */
+        0x90e04008, /* stw r7,0x4008(0) */
+        0x7d0ceaa6, /* mfspr r8,940 */
+        0x9100400c, /* stw r8,0x400c(0) */
+        0x38c007ff, /* li r6,0x7ff: reserved bits on both models */
+        0x7cdceba6, /* mtspr 956,r6 */
+        0x7d0ceaa6, /* mfspr r8,940 */
+        0x91004010, /* stw r8,0x4010(0) */
+        0x3900005a, /* li r8,0x5a */
+        0x91004014, /* stw r8,0x4014(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[24];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-mmcr1-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     test->cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 20) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 20), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, test->mask);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, test->mask);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0xa5a5a5a5 & test->mask);
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0xa5a5a5a5 & test->mask);
+    g_assert_cmphex(ldl_be_p(results + 16), ==, 0);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
+    static const MMCR1Test mmcr1_7400 = { "7400", 0xffc00000 };
+    static const MMCR1Test mmcr1_7410 = { "7410", 0xffc00000 };
+    static const MMCR1Test mmcr1_7450 = { "7450", 0xfffff800 };
     static const FirmwareTest elf_default = {
         .elf = true, .machine_options = "", .reset_entry = 0xfff00100,
     };
@@ -465,6 +540,12 @@ int main(int argc, char **argv)
                             test_mac99_74xx_siar);
         qtest_add_data_func("mac99/tcg/7410-siar", "7410",
                             test_mac99_74xx_siar);
+        qtest_add_data_func("mac99/tcg/7400-mmcr1", &mmcr1_7400,
+                            test_mac99_74xx_mmcr1);
+        qtest_add_data_func("mac99/tcg/7410-mmcr1", &mmcr1_7410,
+                            test_mac99_74xx_mmcr1);
+        qtest_add_data_func("mac99/tcg/7450-mmcr1", &mmcr1_7450,
+                            test_mac99_74xx_mmcr1);
         qtest_add_data_func("mac99/firmware/elf-default", &elf_default,
                             test_firmware_reset);
         qtest_add_data_func("mac99/firmware/raw-default", &raw_default,
