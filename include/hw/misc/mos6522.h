@@ -168,6 +168,9 @@ struct MOS6522DeviceClass {
     uint64_t (*get_timer2_counter_value)(MOS6522State *dev, MOS6522Timer *ti);
     uint64_t (*get_timer1_load_time)(MOS6522State *dev, MOS6522Timer *ti);
     uint64_t (*get_timer2_load_time)(MOS6522State *dev, MOS6522Timer *ti);
+    /* Convert elapsed timer ticks to an absolute virtual-ns deadline. */
+    uint64_t (*get_timer_deadline)(MOS6522State *dev, MOS6522Timer *ti,
+                                   uint64_t ticks);
 };
 
 

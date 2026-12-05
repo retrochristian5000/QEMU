@@ -798,12 +798,10 @@ static void mos6522_pmu_reset_hold(Object *obj, ResetType type)
     PMUState *s = container_of(mps, PMUState, mos6522_pmu);
     MOS6522DeviceClass *mdc = MOS6522_GET_CLASS(ms);
 
+    ms->frequency = VIA_TIMER_FREQ;
     if (mdc->parent_phases.hold) {
         mdc->parent_phases.hold(obj, type);
     }
-
-    ms->timers[0].frequency = VIA_TIMER_FREQ;
-    ms->timers[1].frequency = (SCALE_US * 6000) / 4700;
 
     s->last_b = ms->b = TACK | TREQ;
 }

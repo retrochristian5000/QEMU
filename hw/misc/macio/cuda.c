@@ -29,6 +29,7 @@
 #include "migration/vmstate.h"
 #include "hw/misc/macio/cuda.h"
 #include "qemu/timer.h"
+#include "qemu/host-utils.h"
 #include "system/runstate.h"
 #include "system/rtc.h"
 #include "qapi/error.h"
@@ -52,6 +53,7 @@
 #define PMU_PACKET      6
 
 #define CUDA_TIMER_FREQ (4700000 / 6)
+#define CUDA_CALIBRATION_SCALE 0xBF401675E5DULL
 
 /* CUDA returns time_t's offset from Jan 1, 1904, not 1970 */
 #define RTC_OFFSET                      2082844800
@@ -70,12 +72,20 @@ static uint64_t cuda_get_counter_value(MOS6522State *s, MOS6522Timer *ti)
     MOS6522CUDAState *mcs = container_of(s, MOS6522CUDAState, parent_obj);
     CUDAState *cs = container_of(mcs, CUDAState, mos6522_cuda);
 
-    /* Reverse of the tb calculation algorithm that Mac OS X uses on bootup */
-    uint64_t tb_diff = muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                                cs->tb_frequency, NANOSECONDS_PER_SECOND) -
-                           ti->load_time;
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t low, high, tb_now;
 
-    return (tb_diff * 0xBF401675E5DULL) / (cs->tb_frequency << 24);
+    if (!cs->tb_frequency) {
+        return muldiv64(now - ti->load_time, ti->frequency,
+                        NANOSECONDS_PER_SECOND);
+    }
+
+    /* Preserve the Mac OS calibration ratio without overflowing the product. */
+    tb_now = muldiv64(now, cs->tb_frequency, NANOSECONDS_PER_SECOND);
+    mulu64(&low, &high, tb_now >= ti->load_time ?
+           tb_now - ti->load_time : 0, CUDA_CALIBRATION_SCALE);
+    divu128(&low, &high, cs->tb_frequency << 24);
+    return low;
 }
 
 static uint64_t cuda_get_load_time(MOS6522State *s, MOS6522Timer *ti)
@@ -83,9 +93,29 @@ static uint64_t cuda_get_load_time(MOS6522State *s, MOS6522Timer *ti)
     MOS6522CUDAState *mcs = container_of(s, MOS6522CUDAState, parent_obj);
     CUDAState *cs = container_of(mcs, CUDAState, mos6522_cuda);
 
-    uint64_t load_time = muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                                  cs->tb_frequency, NANOSECONDS_PER_SECOND);
-    return load_time;
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+    return cs->tb_frequency ?
+           muldiv64(now, cs->tb_frequency, NANOSECONDS_PER_SECOND) : now;
+}
+
+static uint64_t cuda_get_timer_deadline(MOS6522State *s, MOS6522Timer *ti,
+                                        uint64_t ticks)
+{
+    MOS6522CUDAState *mcs = container_of(s, MOS6522CUDAState, parent_obj);
+    CUDAState *cs = container_of(mcs, CUDAState, mos6522_cuda);
+    uint64_t low, high, remainder;
+
+    if (!cs->tb_frequency) {
+        return ti->load_time + muldiv64_round_up(ticks,
+                        NANOSECONDS_PER_SECOND, ti->frequency);
+    }
+
+    /* Invert the calibrated count, rounding up to the first valid tick. */
+    mulu64(&low, &high, ticks, cs->tb_frequency << 24);
+    remainder = divu128(&low, &high, CUDA_CALIBRATION_SCALE);
+    return muldiv64_round_up(ti->load_time + low + !!remainder,
+                             NANOSECONDS_PER_SECOND, cs->tb_frequency);
 }
 
 static void cuda_set_sr_int(void *opaque)
@@ -590,12 +620,10 @@ static void mos6522_cuda_reset_hold(Object *obj, ResetType type)
     MOS6522State *ms = MOS6522(obj);
     MOS6522DeviceClass *mdc = MOS6522_GET_CLASS(ms);
 
+    ms->frequency = CUDA_TIMER_FREQ;
     if (mdc->parent_phases.hold) {
         mdc->parent_phases.hold(obj, type);
     }
-
-    ms->timers[0].frequency = CUDA_TIMER_FREQ;
-    ms->timers[1].frequency = (SCALE_US * 6000) / 4700;
 }
 
 static void mos6522_cuda_class_init(ObjectClass *oc, const void *data)
@@ -610,6 +638,7 @@ static void mos6522_cuda_class_init(ObjectClass *oc, const void *data)
     mdc->get_timer2_counter_value = cuda_get_counter_value;
     mdc->get_timer1_load_time = cuda_get_load_time;
     mdc->get_timer2_load_time = cuda_get_load_time;
+    mdc->get_timer_deadline = cuda_get_timer_deadline;
 }
 
 static const TypeInfo mos6522_cuda_type_info = {

@@ -1074,6 +1074,56 @@ static void test_sawtooth_via_cb2(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_via_clock(gconstpointer opaque)
+{
+    bool pmu = GPOINTER_TO_INT(opaque);
+    const uint64_t base = MACIO_BAR_BASE + 0x16000;
+    const uint64_t t2lo = base + 0x1000;
+    const uint64_t t2hi = base + 0x1200;
+    const uint64_t acr = base + 0x1600;
+    const uint64_t ifr = base + 0x1a00;
+    const uint64_t ier = base + 0x1c00;
+    uint16_t count;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init(pmu ? "-M powermac3_1,via=pmu -nodefaults" :
+                          "-M powermac3_1,via=cuda -nodefaults");
+    map_sawtooth_keylargo(qts);
+
+    /* A nonzero epoch catches timebase ticks used as nanoseconds. */
+    qtest_clock_step(qts, 2000000000LL);
+    qtest_writeb(qts, acr, 0);
+    qtest_writeb(qts, ier, 0xa0);
+    qtest_writeb(qts, t2lo, 0xff);
+    qtest_writeb(qts, t2hi, 0xff);
+
+    qtest_clock_step(qts, 1000000);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 0xa0, ==, 0);
+    count = qtest_readb(qts, t2hi) << 8;
+    count |= qtest_readb(qts, t2lo);
+    g_assert_cmpuint(count, >=, 65535 - 785);
+    g_assert_cmpuint(count, <=, 65535 - 782);
+
+    /* CUDA's former 64-bit product overflowed before this sample. */
+    qtest_clock_step(qts, 59000000);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 0xa0, ==, 0);
+    count = qtest_readb(qts, t2hi) << 8;
+    count |= qtest_readb(qts, t2lo);
+    g_assert_cmpuint(count, >=, 65535 - 47005);
+    g_assert_cmpuint(count, <=, 65535 - 46998);
+
+    qtest_clock_step(qts, 30000000);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 0x20, ==, 0x20);
+    qtest_readb(qts, t2lo);
+    g_assert_cmphex(qtest_readb(qts, ifr) & 0x20, ==, 0);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -1114,6 +1164,10 @@ int main(int argc, char **argv)
                             GINT_TO_POINTER(1), test_sawtooth_via_cb2);
         qtest_add_data_func("/ppc/macio/sawtooth-via-cb2-cuda",
                             GINT_TO_POINTER(0), test_sawtooth_via_cb2);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-clock-pmu",
+                            GINT_TO_POINTER(1), test_sawtooth_via_clock);
+        qtest_add_data_func("/ppc/macio/sawtooth-via-clock-cuda",
+                            GINT_TO_POINTER(0), test_sawtooth_via_clock);
     }
     return g_test_run();
 }

@@ -83,9 +83,10 @@
 
 #define MAX_IDE_BUS 2
 #define CFG_ADDR 0xf0000510
-#define TBFREQ (25UL * 1000UL * 1000UL)
-#define CLOCKFREQ (900UL * 1000UL * 1000UL)
 #define BUSFREQ (100UL * 1000UL * 1000UL)
+#define TBFREQ (BUSFREQ / 4)
+#define CLOCKFREQ (900UL * 1000UL * 1000UL)
+#define SAWTOOTH_CLOCKFREQ (400UL * 1000UL * 1000UL)
 
 #define NDRV_VGA_FILENAME "qemu_vga.ndrv"
 
@@ -227,8 +228,8 @@ static void ppc_core99_init(MachineState *machine)
         cpu = POWERPC_CPU(cpu_create(machine->cpu_type));
         env = &cpu->env;
 
-        /* Set time-base frequency to 100 Mhz */
-        cpu_ppc_tb_init(env, TBFREQ);
+        /* Use the same timebase frequency as firmware and MacIO. */
+        cpu_ppc_tb_init(env, tbfreq);
         cpu_reset_data[i] = g_new0(Core99CPUResetData, 1);
         cpu_reset_data[i]->cpu = cpu;
         cpu_reset_data[i]->firmware_entry = PROM_DEFAULT_ENTRY;
@@ -718,8 +719,10 @@ static void ppc_core99_init(MachineState *machine)
         fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_KVM_PID, getpid());
     }
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_TBFREQ, tbfreq);
-    /* Mac OS X requires a "known good" clock-frequency value; pass it one. */
-    fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ, CLOCKFREQ);
+    /* Preserve the generic mac99 calibration value; advertise a real G4 SKU. */
+    fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ,
+                   sawtooth_topology && !kvm_enabled() ?
+                   SAWTOOTH_CLOCKFREQ : CLOCKFREQ);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_BUSFREQ, BUSFREQ);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_ADDR, nvram_addr);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_FLAT, 0);

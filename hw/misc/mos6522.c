@@ -183,15 +183,16 @@ static void set_counter(MOS6522State *s, MOS6522Timer *ti, unsigned int val)
     ti->load_time = get_load_time(s, ti);
     ti->counter_value = val;
     if (ti->index == 0) {
-        mos6522_timer1_update(s, ti, ti->load_time);
+        mos6522_timer1_update(s, ti, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
     } else {
-        mos6522_timer2_update(s, ti, ti->load_time);
+        mos6522_timer2_update(s, ti, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
     }
 }
 
 static int64_t get_next_irq_time(MOS6522State *s, MOS6522Timer *ti,
                                  int64_t current_time)
 {
+    MOS6522DeviceClass *mdc = MOS6522_GET_CLASS(s);
     int64_t d, next_time;
     unsigned int counter;
 
@@ -200,8 +201,7 @@ static int64_t get_next_irq_time(MOS6522State *s, MOS6522Timer *ti,
     }
 
     /* current counter value */
-    d = muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - ti->load_time,
-                 ti->frequency, NANOSECONDS_PER_SECOND);
+    d = get_counter_value(s, ti);
 
     /* the timer goes down from latch to -1 (period of latch + 2) */
     if (d <= (ti->counter_value + 1)) {
@@ -220,8 +220,12 @@ static int64_t get_next_irq_time(MOS6522State *s, MOS6522Timer *ti,
         next_time = d + counter;
     }
     trace_mos6522_get_next_irq_time(ti->latch, d, next_time - d);
-    next_time = muldiv64(next_time, NANOSECONDS_PER_SECOND, ti->frequency) +
-                         ti->load_time;
+    if (mdc->get_timer_deadline) {
+        next_time = mdc->get_timer_deadline(s, ti, next_time);
+    } else {
+        next_time = muldiv64_round_up(next_time, NANOSECONDS_PER_SECOND,
+                                      ti->frequency) + ti->load_time;
+    }
 
     if (next_time <= current_time) {
         next_time = current_time + 1;
@@ -737,6 +741,9 @@ static void mos6522_reset_hold(Object *obj, ResetType type)
 
     s->timers[1].frequency = s->frequency;
     s->timers[1].latch = 0xffff;
+    s->timers[1].counter_value = 0xffff;
+    s->timers[1].load_time = get_load_time(s, &s->timers[1]);
+    s->timers[1].next_irq_time = INT64_MAX;
     timer_del(s->timers[1].timer);
 }
 
