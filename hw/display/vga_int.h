@@ -101,6 +101,7 @@ typedef struct VGACommonState {
     uint8_t palette[768];
     int32_t bank_offset;
     int (*get_bpp)(struct VGACommonState *s);
+    bool (*get_mixed_rgb555)(struct VGACommonState *s);
     bool (*get_direct8_pixel)(struct VGACommonState *s, uint8_t pixel,
                               uint32_t *rgb);
     void (*get_params)(struct VGACommonState *s, VGADisplayParams *params);
@@ -130,6 +131,7 @@ typedef struct VGACommonState {
     uint32_t last_scr_width, last_scr_height; /* in pixels */
     uint32_t last_depth; /* in bits */
     bool last_byteswap;
+    bool last_mixed_rgb555;
     bool force_shadow;
     uint8_t cursor_start, cursor_end;
     bool cursor_visible_phase;

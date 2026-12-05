@@ -1350,6 +1350,19 @@ static bool cirrus_get_direct8_pixel(VGACommonState *vga, uint8_t pixel,
     return true;
 }
 
+/* GD5446 TRM 8.37, 9.3.2.6: HDR[4] enables per-pixel LUT selection. */
+static bool cirrus_get_mixed_rgb555(VGACommonState *vga)
+{
+    CirrusVGAState *s = container_of(vga, CirrusVGAState, vga);
+    uint8_t hdr = s->cirrus_hidden_dac_data;
+    unsigned mode = vga->sr[7] & 0x0f;
+
+    return s->device_id == CIRRUS_ID_CLGD5446 &&
+           (mode == 3 || mode == 7) &&
+           (hdr & 0x90) == 0x90 &&
+           (!(hdr & 0x40) || !(hdr & 0x0f));
+}
+
 static int cirrus_get_bpp(VGACommonState *s1)
 {
     CirrusVGAState * s = container_of(s1, CirrusVGAState, vga);
@@ -4039,6 +4052,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     s->linear_mmio_mask = s->real_vram_size - 256;
 
     s->vga.get_bpp = cirrus_get_bpp;
+    s->vga.get_mixed_rgb555 = cirrus_get_mixed_rgb555;
     s->vga.get_direct8_pixel = cirrus_get_direct8_pixel;
     s->vga.get_params = cirrus_get_params;
     s->vga.get_resolution = cirrus_get_resolution;

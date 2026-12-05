@@ -1454,6 +1454,7 @@ enum {
     VGA_DRAW_LINE8D2,
     VGA_DRAW_LINE8,
     VGA_DRAW_LINE15_LE,
+    VGA_DRAW_LINE15_MIXED_LE,
     VGA_DRAW_LINE16_LE,
     VGA_DRAW_LINE24_LE,
     VGA_DRAW_LINE32_LE,
@@ -1483,6 +1484,8 @@ static inline void *vga_draw_line_dispatch(int draw_line, VGACommonState *s,
         return vga_draw_line8(s, d, srcaddr, width, hpel);
     case VGA_DRAW_LINE15_LE:
         return vga_draw_line15_le(s, d, srcaddr, width, hpel);
+    case VGA_DRAW_LINE15_MIXED_LE:
+        return vga_draw_line15_mixed_le(s, d, srcaddr, width, hpel);
     case VGA_DRAW_LINE16_LE:
         return vga_draw_line16_le(s, d, srcaddr, width, hpel);
     case VGA_DRAW_LINE24_LE:
@@ -1577,6 +1580,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     uint8_t *d;
     uint32_t v, addr1, addr;
     bool allocate_surface, force_shadow = false;
+    bool mixed_rgb555 = false;
     pixman_format_code_t format;
 #if HOST_BIG_ENDIAN
     bool byteswap = !s->big_endian_fb;
@@ -1637,7 +1641,15 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
             bits = 8;
             break;
         case 15:
-            v = s->big_endian_fb ? VGA_DRAW_LINE15_BE : VGA_DRAW_LINE15_LE;
+            mixed_rgb555 = s->get_mixed_rgb555 && s->get_mixed_rgb555(s);
+            if (mixed_rgb555) {
+                full_update |= update_palette256(s);
+                v = VGA_DRAW_LINE15_MIXED_LE;
+                force_shadow = true;
+            } else {
+                v = s->big_endian_fb ? VGA_DRAW_LINE15_BE :
+                                      VGA_DRAW_LINE15_LE;
+            }
             bits = 16;
             break;
         case 16:
@@ -1702,6 +1714,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
         disp_width != s->last_width ||
         height != s->last_height ||
         s->last_depth != depth ||
+        s->last_mixed_rgb555 != mixed_rgb555 ||
         s->last_byteswap != byteswap ||
         allocate_surface != surface_is_allocated(surface)) {
         /* display parameters changed -> need new display surface */
@@ -1711,6 +1724,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
         s->last_height = height;
         s->last_line_offset = s->params.line_offset;
         s->last_depth = depth;
+        s->last_mixed_rgb555 = mixed_rgb555;
         s->last_byteswap = byteswap;
         /* 16 extra pixels are needed for double-width planar modes.  */
         s->panning_buf = g_realloc(s->panning_buf,

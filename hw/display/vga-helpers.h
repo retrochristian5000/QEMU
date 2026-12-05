@@ -341,6 +341,27 @@ static void *vga_draw_line15_le(VGACommonState *vga, uint8_t *d,
     return NULL;
 }
 
+/* Mixed RGB555/indexed pixels cannot use a native RGB555 surface. */
+static void *vga_draw_line15_mixed_le(VGACommonState *vga, uint8_t *d,
+                                      uint32_t addr, int width, int hpel)
+{
+    for (int x = 0; x < width; x++) {
+        uint16_t pixel = vga_read_word_le(vga, addr);
+        uint32_t rgb;
+
+        if (pixel & 0x8000) {
+            rgb = vga->last_palette[pixel & 0xff];
+        } else {
+            rgb = rgb_to_pixel32((pixel >> 7) & 0xf8,
+                                 (pixel >> 2) & 0xf8,
+                                 (pixel << 3) & 0xf8);
+        }
+        ((uint32_t *)d)[x] = rgb;
+        addr += 2;
+    }
+    return NULL;
+}
+
 static void *vga_draw_line15_be(VGACommonState *vga, uint8_t *d,
                                 uint32_t addr, int width, int hpel)
 {
