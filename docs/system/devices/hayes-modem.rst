@@ -1510,8 +1510,23 @@ SAT control before selecting either bus word. The test exhausts the
 16-bit input word space and all 128 AUC settings, including the
 independence of CLR and SAT fields. These are base DSP16A primitives,
 not verified MJ firmware execution or a complete HSM192 device.
-AUC reset retention, PSW flags, peripheral timing and the V.32
-interface are not implemented by these stateless helpers.
+The companion ``include/hw/cpu/dsp16a-psw.h`` implements PSW
+guard-bit access (table 2-1) and DAU result flags (section 3.3).
+It separates 36-bit logical overflow from 32-bit mathematical
+overflow, and computes sign and zero from the wrapped result.
+Explicit PSW writes replace both guard nibbles while preserving
+the low 32 bits of each accumulator. A0[V] and A1[V] remain
+independently writable status bits; their automatic instruction
+update rules are not modeled. Reserved bits read zero and ignore
+writes as an emulator policy. Add/subtract helpers accept raw
+36-bit operands and use a wide signed intermediate. Ordinary
+register transfers do not recompute DAU flags.
+
+The standalone PSW test exercises every 16-bit register image,
+signed overflow boundaries, prior flag replacement and accumulator
+status preservation. AUC reset retention, instruction-level
+overflow latch behavior, peripheral timing and the V.32 interface
+remain unimplemented.
 
 References:
 

@@ -31,6 +31,7 @@ tests = {
   'test-uninorth-gart': [],
   'test-isa-slot': [],
   'test-dsp16a-arith': [],
+  'test-dsp16a-psw': [],
   'test-pc87108-bank': [],
   'test-mcs51': [meson.project_source_root() / 'hw/cpu/mcs51.c'],
   'test-ct1745-pcm': [meson.project_source_root() / 'hw/audio/ct1745-mixer.c'],
