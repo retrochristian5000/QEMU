@@ -628,7 +628,8 @@ static void register_74xx_sprs(CPUPPCState *env, bool mpc7400,
 
     spr_register(env, SPR_MSSCR0, "MSSCR0",
                  SPR_NOACCESS, SPR_NOACCESS,
-                 &spr_read_generic, &spr_write_generic,
+                 &spr_read_generic,
+                 six_pmcs ? &spr_write_generic : &spr_write_7400_msscr0,
                  0x00000000);
     /* Hardware implementation registers */
     spr_register(env, SPR_HID0, "HID0",

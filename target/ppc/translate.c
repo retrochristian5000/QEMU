@@ -492,6 +492,25 @@ void spr_write_7450_mmcr1(DisasContext *ctx, int sprn, int gprn)
     spr_write_74xx_mmcr1(ctx, sprn, gprn, 0xfffff800);
 }
 
+void spr_write_7400_msscr0(DisasContext *ctx, int sprn, int gprn)
+{
+    const uint32_t controls = 0xff000000;
+    const uint32_t straps = 0x00300000;
+    TCGv value = tcg_temp_new();
+    TCGv old = tcg_temp_new();
+
+    /*
+     * MPC7400/7410: preserve EMODE and ABD, clear reserved bits.
+     * TCG has no dirty L1 cache lines; DL1HWF completes immediately.
+     */
+    gen_load_spr(old, sprn);
+    tcg_gen_andi_tl(old, old, straps);
+    tcg_gen_andi_tl(value, cpu_gpr[gprn], (target_ulong)controls);
+    tcg_gen_or_tl(value, value, old);
+    gen_store_spr(sprn, value);
+    spr_store_dump_spr(sprn);
+}
+
 void spr_write_7400_l2cr(DisasContext *ctx, int sprn, int gprn)
 {
     const uint32_t writable = 0xffffff00;
