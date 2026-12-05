@@ -1,0 +1,35 @@
+# Unicorn x86 execution reference
+
+Optional standalone execution reference using Unicorn 2.1.4,
+pinned to [8028ec436f2d9376525352dd38ed9ed6b9f6be10](https://github.com/unicorn-engine/unicorn/commit/8028ec436f2d9376525352dd38ed9ed6b9f6be10).
+Unicorn is derived from QEMU CPU emulation; agreement with current TCG
+is not independent architectural proof and shared defects are possible.
+The separate upstream checkout retains its license and notices.
+
+    tools/unicorn/build-reference.sh build/unicorn-reference
+
+This verifies the exact dependency commit, refuses tracked modifications,
+builds only the x86 backend via CMake, and runs the reference. Darwin
+uses the native arm64 or x86_64 slice rather than the upstream universal
+default. Set CC before the initial CMake configure, CMAKE to select
+the CMake executable, and JOBS for parallelism. Use a single-config
+CMake generator for the script. Native macOS compilation is not yet verified.
+
+The same fixed 13 vectors in tests/tcg/i386/x86emu-vectors.h are used by
+Unicorn, libx86emu and test-i386-x86emu-integer under QEMU TCG.
+The Unicorn reference selects UC_MODE_32 and UC_CPU_X86_486, creates
+a fresh engine per vector, maps private code memory, removes write
+permission after loading, and executes one instruction with a timeout.
+It checks EAX, ECX, defined EFLAGS bits and the final instruction pointer
+against the explicit expectations. It does not load arbitrary binaries,
+firmware or VM images or map host devices. The default QEMU build
+and existing XED and libx86emu tools are unchanged.
+
+Run the existing libx86emu reference separately:
+
+    tools/x86emu/build-reference.sh build/x86emu-reference
+
+Run test-i386-x86emu-integer using the configured i386-linux-user
+TCG test harness. An engine failure or mismatched state is a diagnostic
+candidate. These tests do not establish descriptor, paging, interrupt,
+privilege, floating-point or full CPU-generation correctness.
