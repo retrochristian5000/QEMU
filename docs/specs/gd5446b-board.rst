@@ -1,0 +1,29 @@
+CL-GD5446 revision B PCI profile
+================================
+
+The gd5446b-pci device models the CL-GD5446 revision B controller, not a
+specific retail card. Its PCI interface, VGA core, RAMDAC, clock
+synthesizer, BitBLT, cursor, video overlay, V-Port and DDC controller
+are integrated functions. Shared helpers do not imply a substitute chip.
+
+External components
+-------------------
+
+* Display DRAM: modeled as 4 MiB. Historical 8 and 16 MiB backing
+  allocations are compatibility settings, not installed DRAM.
+  CPU, BitBLT and scanout must use the physical limit. The 1, 2 and
+  3 MiB hardware configurations are not implemented.
+* Option ROM: SeaVGABIOS is compatible firmware, not an original
+  manufacturer-specific ROM or physical ROM chip identification.
+* Subsystem identity: set board-subsystem-id to the documented board
+  ROM-derived value when known. The compatibility default does not
+  identify a particular retail card.
+* Generated DDC EDID represents a virtual attached monitor, not a
+  graphics-card configuration EEPROM. No such EEPROM is modeled.
+* No external video decoder or capture source is connected. The
+  CL-PX4072 interface does not establish that every board has that chip.
+
+Reference: Cirrus Logic, CL-GD5446 Technical Reference Manual,
+November 1996, sections 2.2-2.7, 7.2, 7.4-7.8, 8.36 and appendices
+A2, B2 and B3:
+https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf

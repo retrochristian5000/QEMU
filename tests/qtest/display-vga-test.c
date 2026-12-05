@@ -2542,6 +2542,62 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_gd5446b_scanout_wrap(gconstpointer opaque)
+{
+    unsigned mb = GPOINTER_TO_UINT(opaque);
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t brown[] = { 128, 64, 0 };
+    uint8_t pixels[64 * 32];
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device gd5446b-pci,addr=4,romfile=,"
+                                 "pci-legacy-decode=on,vgamem_mb=%u", mb);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 1, 1);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x12, 0);
+    vga_gfx_write(qts, 5, 0x40);
+    vga_gfx_write(qts, 6, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 0);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 8);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, 0x3c0, 0x20); /* Enable display. */
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 0x2a, 0, 0, 0x3f);
+    gd5446_palette_entry(qts, 0xaa, 0x20, 0x10, 0);
+
+    for (unsigned i = 0; i < sizeof(pixels); i++) {
+        pixels[i] = i % 64 < 32 ? 0x2a : 0xaa;
+    }
+    qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+    gd5446_expect_scanout(qts, blue, brown);
+    /* The screen crosses the physical 4 MiB boundary. */
+    qtest_memwrite(qts, lfb + 0x400000 - sizeof(pixels) / 2,
+                   pixels, sizeof(pixels) / 2);
+    cirrus_crtc_write(qts, 0x0c, 0xff);
+    cirrus_crtc_write(qts, 0x0d, 0x00);
+    cirrus_crtc_write(qts, 0x1b, 0x0d);
+    cirrus_crtc_write(qts, 0x1d, 0x80);
+    gd5446_expect_scanout(qts, blue, brown);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_crtc_font_address(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -3276,6 +3332,12 @@ int main(int argc, char **argv)
                            test_gd5446b_display_line);
             qtest_add_func("/display/pci/cirrus-gd5446b-ddc",
                            test_gd5446b_ddc);
+            qtest_add_data_func("/display/pci/gd5446b-scanout-wrap-4mb",
+                                GUINT_TO_POINTER(4), test_gd5446b_scanout_wrap);
+            qtest_add_data_func("/display/pci/gd5446b-scanout-wrap-8mb",
+                                GUINT_TO_POINTER(8), test_gd5446b_scanout_wrap);
+            qtest_add_data_func("/display/pci/gd5446b-scanout-wrap-16mb",
+                                GUINT_TO_POINTER(16), test_gd5446b_scanout_wrap);
             qtest_add_data_func("/display/pci/cirrus-gd5446-host-alignment",
                                 "gd5446-pci", test_gd5446_host_alignment);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-host-alignment",

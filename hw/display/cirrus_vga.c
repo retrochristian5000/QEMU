@@ -4084,6 +4084,13 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
         error_setg(errp, "strict-legacy-eram requires a GD5446 profile");
         return;
     }
+    /*
+     * GD5446B: compatibility backing allocations are not physical DRAM.
+     * Scanout must wrap at the same boundary as CPU and BitBLT access.
+     */
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
+        s->vga.vbe_size = 4 * MiB;
+    }
     /* setup VGA */
     if (!vga_common_init(&s->vga, OBJECT(dev), errp)) {
         return;
