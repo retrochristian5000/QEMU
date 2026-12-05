@@ -102,6 +102,10 @@ struct qemu_ether_header {
 #define CSR_MISSC(S)     ((S)->csr[112])
 #define CSR4_MFCO        0x0200
 #define CSR4_MFCOM       0x0100
+#define CSR4_EN124       0x8000
+#define CSR124_RPA       0x0008
+#define BCR9_FDEN        0x0001
+#define BCR9_FDRPAD      0x0004
 #define CSR_RCVALGN(S)   (((S)->am79c970a || (S)->am79c971) && \
                           ((S)->csr[122] & 1))
 
@@ -716,6 +720,7 @@ static void pcnet_s_reset(PCNetState *s)
     s->csr[114] = 0x0000;
     s->csr[122] = 0x0000;
     s->csr[124] = 0x0000;
+    s->csr124_locked = false;
 
     s->tx_busy = 0;
 }
@@ -994,6 +999,29 @@ static int pcnet_tdte_poll(PCNetState *s)
 
 #define MIN_BUF_SIZE 60
 
+static bool pcnet_reject_runt(PCNetState *s, size_t size)
+{
+    uint16_t fdc = s->bcr[BCR_FDC];
+
+    /* Backends omit the FCS; diagnostic loopback has separate rules. */
+    if (!(s->am79c970a || s->am79c971) || s->looptest ||
+        size >= MIN_BUF_SIZE) {
+        return false;
+    }
+
+    /* Explicit full-duplex mode accepts runts unless FAST disables it. */
+    if (fdc & BCR9_FDEN) {
+        return s->am79c971 && (fdc & BCR9_FDRPAD);
+    }
+
+    /* FAST's external PHY duplex negotiation is not fully modelled. */
+    if (s->am79c971 && s->external_phy) {
+        return false;
+    }
+
+    return !(s->csr[124] & CSR124_RPA);
+}
+
 ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
 {
     PCNetState *s = qemu_get_nic_opaque(nc);
@@ -1009,6 +1037,11 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
 #ifdef PCNET_DEBUG
     printf("pcnet_receive size=%zu\n", size);
 #endif
+
+    if (pcnet_reject_runt(s, size)) {
+        /* FIFO rejection is not a missed frame due to descriptor shortage. */
+        return size_;
+    }
 
     if (CSR_PROM(s)
         || (is_padr=padr_match(s, buf, size))
@@ -1498,6 +1531,13 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
         }
         val &= 1;
         break;
+    case 124: /* Test Register 1: Runt Packet Accept */
+        if (s->am79c970a ? !(s->csr[4] & CSR4_EN124) :
+            !(s->am79c971 && CSR_STOP(s))) {
+            return;
+        }
+        val &= CSR124_RPA;
+        break;
     case 112: /* Missed Frame Count */
         if (s->am79c970a || s->am79c971) {
             return;
@@ -1509,6 +1549,15 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
     case 3:
         break;
     case 4:
+        if (s->am79c970a) {
+            /* EN124 must be set on the first CSR4 write after reset. */
+            if (s->csr124_locked) {
+                val &= ~CSR4_EN124;
+            }
+            if (!(val & CSR4_EN124)) {
+                s->csr124_locked = true;
+            }
+        }
         s->csr[4] &= ~(val & 0x026a);
         val &= ~0x026a; val |= s->csr[4] & 0x026a;
         if (s->am79c970a && BCR_SWSTYLE(s) == 1) {
@@ -1932,6 +1981,24 @@ static const VMStateDescription vmstate_pcnet_fast = {
     }
 };
 
+static bool pcnet_csr124_latch_needed(void *opaque)
+{
+    PCNetState *s = opaque;
+
+    return s->am79c970a && s->csr124_locked;
+}
+
+static const VMStateDescription vmstate_pcnet_csr124_latch = {
+    .name = "pcnet/csr124-latch",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = pcnet_csr124_latch_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(csr124_locked, PCNetState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_pcnet = {
     .name = "pcnet",
     .version_id = 3,
@@ -1955,6 +2022,7 @@ const VMStateDescription vmstate_pcnet = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_pcnet_fast,
+        &vmstate_pcnet_csr124_latch,
         NULL
     }
 };
