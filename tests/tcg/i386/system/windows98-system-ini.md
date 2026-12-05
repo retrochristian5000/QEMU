@@ -71,3 +71,17 @@ Compatibility and derivative profiles retain their previous policy.
 The i440fx qtests cover single-bit, byte, word and dword writes,
 independent PAM3 windows and reset. This addresses configuration
 readback fidelity, not a demonstrated Windows boot failure.
+
+## SeaBIOS memory service audit
+
+The pinned X86-Firmware fork already bounds legacy AH=88h/E801h memory
+reports to contiguous usable ranges, handles A20 gate state, and
+classifies PAM upper-memory blocks. INT 15h/E820h now additionally
+rejects result buffers that would wrap a 16-bit segment during the
+far copy. The same checked predicate retains the AH=87h descriptor-table
+boundary policy. No valid E820 entry or UMB allocation policy changes.
+The firmware regression checks all 65536 offsets for 20- and 48-byte
+buffers. Standalone C predicate checks passed under UBSan; complete
+firmware build and DOS/Windows boot tests remain outstanding.
+
+Firmware commit: 13ed17c6b6a5cb7286e38ee9ba162af4da28e839
