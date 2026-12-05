@@ -2774,6 +2774,8 @@ static void dump_unknown_opcode(DisasContext *s)
  * Convert one instruction. s->base.is_jmp is set if the translation must
  * be stopped.
  */
+#include "xed-pm32.c.inc"
+
 static void disas_insn(DisasContext *s, CPUState *cpu)
 {
     CPUX86State *env = cpu_env(cpu);
@@ -3060,6 +3062,9 @@ static void disas_insn(DisasContext *s, CPUState *cpu)
 
     if (!validate_vex(s, &decode)) {
         return;
+    }
+    if (unlikely(qemu_loglevel_mask(CPU_LOG_XED))) {
+        x86_xed_pm_mov(s, &decode);
     }
 
     /*

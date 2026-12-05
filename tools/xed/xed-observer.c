@@ -505,10 +505,129 @@ static int selftest_i486(void)
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/* The TCG record is captured after its own operand decode. */
+static bool pm_matches(const xed_decoded_inst_t *inst, xed_error_enum_t err,
+                       xed_chip_enum_t chip, unsigned len,
+                       unsigned address_bits, unsigned width, char direction)
+{
+    return chip_accepts(inst, err, chip, len) &&
+        xed_decoded_inst_get_iclass(inst) == XED_ICLASS_MOV &&
+        xed_decoded_inst_number_of_memory_operands(inst) == 1 &&
+        xed_decoded_inst_get_memop_address_width(inst, 0) == address_bits &&
+        xed_decoded_inst_get_memory_operand_length(inst, 0) == width &&
+        !!xed_decoded_inst_mem_read(inst, 0) == (direction == 'r') &&
+        !!xed_decoded_inst_mem_written(inst, 0) == (direction == 'w');
+}
+
+static bool check_pm_record(const char *line, xed_chip_enum_t chip)
+{
+    unsigned stack, len, address_bits, width;
+    uint64_t pc;
+    char direction, hex[31], extra;
+    xed_uint8_t bytes[15];
+    xed_decoded_inst_t inst;
+    xed_error_enum_t err;
+
+    if (!strchr(line, '\n') ||
+        sscanf(line, "XEDPM %u %" SCNx64 " %u %u %u %c %30s %c",
+               &stack, &pc, &len, &address_bits, &width,
+               &direction, hex, &extra) != 7 ||
+        (stack != 16 && stack != 32) ||
+        (address_bits != 16 && address_bits != 32) ||
+        (width != 1 && width != 2 && width != 4) ||
+        (direction != 'r' && direction != 'w') ||
+        !parse_bytes(hex, len, bytes)) {
+        fprintf(stderr, "Malformed or unavailable XEDPM record: %s", line);
+        return false;
+    }
+    err = decode(&inst, XED_MACHINE_MODE_LEGACY_32,
+                 stack == 16 ? XED_ADDRESS_WIDTH_16b : XED_ADDRESS_WIDTH_32b,
+                 chip, bytes, len);
+    if (!pm_matches(&inst, err, chip, len, address_bits, width, direction)) {
+        fprintf(stderr, "XEDPM candidate pc=%" PRIx64
+                " stack=%u tcg_addr=%u tcg_bytes=%u dir=%c bytes=%s status=%s",
+                pc, stack, address_bits, width, direction, hex,
+                xed_error_enum_t2str(err));
+        if (err == XED_ERROR_NONE &&
+            xed_decoded_inst_number_of_memory_operands(&inst) == 1) {
+            fprintf(stderr, " xed_addr=%u xed_bytes=%u read=%u write=%u",
+                    xed_decoded_inst_get_memop_address_width(&inst, 0),
+                    xed_decoded_inst_get_memory_operand_length(&inst, 0),
+                    (unsigned)!!xed_decoded_inst_mem_read(&inst, 0),
+                    (unsigned)!!xed_decoded_inst_mem_written(&inst, 0));
+        }
+        fputc('\n', stderr);
+        return false;
+    }
+    return true;
+}
+
+static int selftest_pm32(void)
+{
+    static const struct {
+        const char *hex;
+        unsigned address_bits, width;
+        char direction;
+    } cases[] = {
+        { "8a00",         32, 1, 'r' },
+        { "8b00",         32, 4, 'r' },
+        { "668b00",       32, 2, 'r' },
+        { "678b00",       16, 4, 'r' },
+        { "66678b00",     16, 2, 'r' },
+        { "67668900",     16, 2, 'w' },
+        { "8800",         32, 1, 'w' },
+        { "8900",         32, 4, 'w' },
+        { "8b448dfc",     32, 4, 'r' },
+        { "8b0424",       32, 4, 'r' },
+        { "8b048d78563412",32, 4, 'r' },
+        { "8b0578563412", 32, 4, 'r' },
+        { "678b063412",   16, 4, 'r' },
+        { "678b46fe",     16, 4, 'r' },
+        { "648b00",       32, 4, 'r' },
+        { "6566678900",   16, 2, 'w' },
+    };
+    static const xed_chip_enum_t chips[] = {
+        XED_CHIP_I386FP, XED_CHIP_I486, XED_CHIP_PENTIUM,
+        XED_CHIP_PENTIUM2,
+    };
+    size_t checks = 0, failures = 0;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        xed_uint8_t bytes[15];
+        unsigned len = strlen(cases[i].hex) / 2;
+
+        if (!parse_bytes(cases[i].hex, len, bytes)) {
+            return EXIT_FAILURE;
+        }
+        for (size_t j = 0; j < sizeof(chips) / sizeof(chips[0]); j++) {
+            for (unsigned stack = 16; stack <= 32; stack *= 2) {
+                xed_decoded_inst_t inst;
+                xed_error_enum_t err = decode(&inst,
+                    XED_MACHINE_MODE_LEGACY_32,
+                    stack == 16 ? XED_ADDRESS_WIDTH_16b : XED_ADDRESS_WIDTH_32b,
+                    chips[j], bytes, len);
+                bool ok = pm_matches(&inst, err, chips[j], len,
+                    cases[i].address_bits, cases[i].width, cases[i].direction);
+
+                checks++;
+                if (!ok) {
+                    fprintf(stderr, "PM32 %s stack=%u bytes=%s status=%s\n",
+                            xed_chip_enum_t2str(chips[j]), stack, cases[i].hex,
+                            xed_error_enum_t2str(err));
+                    failures++;
+                }
+            }
+        }
+    }
+    fprintf(stderr, "XED PM32 matrix: %zu checks, %zu failures\n",
+            checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
     char line[256];
-    size_t records = 0, mismatches = 0, unavailable = 0;
+    size_t records = 0, mismatches = 0, unavailable = 0, pm_records = 0;
 
     xed_chip_enum_t chip = XED_CHIP_INVALID;
 
@@ -519,8 +638,9 @@ int main(int argc, char **argv)
         int x87 = selftest_x87();
         int p6 = selftest_pentium2();
         int i486 = selftest_i486();
+        int pm32 = selftest_pm32();
 
-        return pentium || sse || x87 || p6 || i486 ?
+        return pentium || sse || x87 || p6 || i486 || pm32 ?
                EXIT_FAILURE : EXIT_SUCCESS;
     }
     if (argc == 2 && !strcmp(argv[1], "--selftest-sse")) {
@@ -535,11 +655,15 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--selftest-i486")) {
         return selftest_i486();
     }
+    if (argc == 2 && !strcmp(argv[1], "--selftest-pm32")) {
+        return selftest_pm32();
+    }
     if (argc != 1 &&
         (argc != 3 || strcmp(argv[1], "--chip") ||
          !parse_chip(argv[2], &chip))) {
         fputs("usage: xed-observer [--selftest | --selftest-sse | "
-              "--selftest-x87 | --selftest-pentium2 | --selftest-i486 | --chip "
+              "--selftest-x87 | --selftest-pentium2 | --selftest-i486 | "
+              "--selftest-pm32 | --chip "
               "{i386fp|i486|pentium|pentium_mmx|pentiumpro|pentium2|"
               "pentium3|pentium4|prescott|merom|penryn|nehalem}]\n",
               stderr);
@@ -555,6 +679,13 @@ int main(int argc, char **argv)
         unsigned bits, len;
         uint64_t pc;
 
+        if (!strncmp(line, "XEDPM ", 6)) {
+            pm_records++;
+            if (!check_pm_record(line, chip)) {
+                mismatches++;
+            }
+            continue;
+        }
         if (strncmp(line, "XEDLIVE ", 8)) {
             continue;
         }
@@ -594,8 +725,9 @@ int main(int argc, char **argv)
             mismatches++;
         }
     }
-    fprintf(stderr, "XED runtime: %zu records, %zu candidates, "
-            "%zu unavailable\n", records, mismatches, unavailable);
-    return ferror(stdin) || !records || mismatches || unavailable ?
+    fprintf(stderr, "XED runtime: %zu records, %zu PM32 metadata records, "
+            "%zu candidates, %zu unavailable\n",
+            records, pm_records, mismatches, unavailable);
+    return ferror(stdin) || (!records && !pm_records) || mismatches || unavailable ?
            EXIT_FAILURE : EXIT_SUCCESS;
 }

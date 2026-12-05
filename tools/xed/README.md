@@ -171,3 +171,27 @@ and carry, locked word XADD, successful/failed CMPXCHG and partial
 accumulator preservation. Exit codes 1, 2 and 3 identify BSWAP,
 XADD and CMPXCHG failures. No privileged instructions are executed.
 The full observer build selftest includes the i486 matrix.
+
+## 32-bit protected-mode MOV metadata
+
+Run the 128-case reference matrix (16 encodings, four Intel chip
+profiles, two stack widths):
+
+    build/xed-runtime/xed-observer --selftest-pm32
+
+Ordinary MOV register/memory forms 88-8B in 32-bit protected mode
+now also emit XEDPM records when -d xed is enabled. Both decoders
+capture their own decoded address width, memory operand byte count
+and direction after operand validation. Records use the bytes already
+consumed by TCG. The standalone observer compares these fields to XED
+in legacy32 mode using the recorded stack width. XEDLIVE records remain
+backward compatible. XEDPM records are counted separately; an unavailable
+or mismatching record fails the observer. A log with no XEDPM records
+does not establish that this comparison ran.
+
+The matrix includes 66/67 overrides, SIB, displacement-only and
+FS/GS override examples. It checks instruction identity and widths
+and direction, not the actual SIB arithmetic, segment base, descriptor
+permissions or paging. Stack width is independent of code and operand
+size. This is a translation-time comparison, not a record of actual
+memory transactions or guest execution. No guest semantics change.
