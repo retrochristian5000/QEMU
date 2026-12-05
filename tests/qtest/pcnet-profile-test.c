@@ -368,6 +368,61 @@ static void test_csr112(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_csr124(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device %s,addr=4,romfile=",
+                                 models[profile]);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(csr_read(qts, 124), ==, 0);
+    csr_write(qts, 124, 0xffff);
+    g_assert_cmphex(csr_read(qts, 124), ==, profile == 2 ? 8 : 0);
+
+    if (profile == 1) {
+        /* First CSR4 write may unlock RPA; reserved bits are ignored. */
+        csr_write(qts, 4, 0x8115);
+        g_assert_cmphex(csr_read(qts, 4) & 0x8000, ==, 0x8000);
+        csr_write(qts, 124, 0xffff);
+        g_assert_cmphex(csr_read(qts, 124), ==, 8);
+        csr_write(qts, 4, 0x0115);
+        csr_write(qts, 124, 0);
+        g_assert_cmphex(csr_read(qts, 124), ==, 8);
+        csr_write(qts, 4, 0x8115);
+        g_assert_cmphex(csr_read(qts, 4) & 0x8000, ==, 0);
+    }
+
+    csr_write(qts, 15, 3);
+    csr_write(qts, 0, 2);
+    csr_write(qts, 124, 0);
+    g_assert_cmphex(csr_read(qts, 124), ==, profile ? 8 : 0);
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 124), ==, profile ? 8 : 0);
+    if (profile == 2) {
+        csr_write(qts, 124, 0);
+        g_assert_cmphex(csr_read(qts, 124), ==, 0);
+        csr_write(qts, 124, 8);
+    }
+
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 124), ==, 0);
+    if (profile == 1) {
+        /* A zero on the first write permanently closes the access gate. */
+        csr_write(qts, 4, 0x0115);
+        csr_write(qts, 4, 0x8115);
+        csr_write(qts, 124, 8);
+        g_assert_cmphex(csr_read(qts, 124), ==, 0);
+        qtest_inw(qts, PCNET_IO + 0x14);
+        csr_write(qts, 4, 0x8115);
+        csr_write(qts, 124, 8);
+        g_assert_cmphex(csr_read(qts, 124), ==, 8);
+    }
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -399,5 +454,11 @@ int main(int argc, char **argv)
                         test_csr112);
     qtest_add_data_func("/pcnet/profile/am79c971-csr112", GINT_TO_POINTER(1),
                         test_csr112);
+    qtest_add_data_func("/pcnet/profile/legacy-csr124", GUINT_TO_POINTER(0),
+                        test_csr124);
+    qtest_add_data_func("/pcnet/profile/am79c970a-csr124", GUINT_TO_POINTER(1),
+                        test_csr124);
+    qtest_add_data_func("/pcnet/profile/am79c971-csr124", GUINT_TO_POINTER(2),
+                        test_csr124);
     return g_test_run();
 }
