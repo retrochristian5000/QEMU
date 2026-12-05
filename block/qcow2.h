@@ -484,6 +484,9 @@ typedef struct QCowL2Meta
      */
     bool skip_cow;
 
+    /* Both COW regions belong to one compressed source cluster. */
+    bool cow_single_compressed;
+
     /**
      * Indicates that this is not a normal write request but a preallocation.
      * If the image has extended L2 entries this means that no new individual
