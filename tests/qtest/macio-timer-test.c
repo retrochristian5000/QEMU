@@ -786,6 +786,91 @@ static void test_sawtooth_dbdma_fetch_and_fault(void)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_ata_intrq(void)
+{
+    const uint64_t base[] = {
+        MACIO_BAR_BASE + 0x20000,
+        MACIO_BAR_BASE + 0x1f000,
+    };
+    const uint32_t intrq = 0x40000000U;
+    const uint8_t nien = 0x02;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults "
+                     "-drive if=ide,index=0,format=raw,file.driver=null-co,"
+                     "file.size=1048576,file.read-zeroes=on "
+                     "-drive if=ide,index=2,format=raw,file.driver=null-co,"
+                     "file.size=1048576,file.read-zeroes=on");
+    map_sawtooth_keylargo(qts);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(base); i++) {
+        uint64_t ata = base[i];
+
+        /* IDENTIFY completes while INTRQ is masked. */
+        qtest_writeb(qts, ata + 0x160, nien);
+        qtest_writeb(qts, ata + 0x60, 0xe0);
+        qtest_writeb(qts, ata + 0x70, 0xec);
+        g_assert_cmphex(qtest_readb(qts, ata + 0x160) & 0x08, ==, 0x08);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+
+        /* Unmasking restores the pending line; alternate status is passive. */
+        qtest_writeb(qts, ata + 0x160, 0);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+        qtest_readb(qts, ata + 0x160);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+
+        /* The separate DMA latch acknowledgement must not clear ATA INTRQ. */
+        write_le32(qts, ata + 0x300, 0x80000000U);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+
+        qtest_writeb(qts, ata + 0x160, nien);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+        qtest_writeb(qts, ata + 0x160, 0);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+
+        /* A normal status read acknowledges even with nIEN set. */
+        qtest_writeb(qts, ata + 0x160, nien);
+        qtest_readb(qts, ata + 0x70);
+        qtest_writeb(qts, ata + 0x160, 0);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+        for (unsigned j = 0; j < 256; j++) {
+            qtest_readw(qts, ata);
+        }
+
+        /* Leave a pending interrupt on each channel for the reset test. */
+        qtest_writeb(qts, ata + 0x70, 0xec);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+    }
+
+    /* Reset one channel without acknowledging the other. */
+    for (unsigned i = 0; i < ARRAY_SIZE(base); i++) {
+        uint64_t ata = base[i];
+
+        qtest_writeb(qts, ata + 0x160, nien | 0x04);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+        if (i == 0) {
+            g_assert_cmphex(read_le32(qts, base[1] + 0x300) & intrq,
+                            ==, intrq);
+        }
+        qtest_clock_step(qts, 5000);
+        qtest_writeb(qts, ata + 0x160, 0);
+        qtest_clock_step(qts, 2000000);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+        qtest_writeb(qts, ata + 0x60, 0xe0);
+        qtest_writeb(qts, ata + 0x70, 0xec);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, intrq);
+        qtest_readb(qts, ata + 0x70);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+    }
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -814,6 +899,8 @@ int main(int argc, char **argv)
                        test_sawtooth_dbdma_zero_address);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-fetch-and-fault",
                        test_sawtooth_dbdma_fetch_and_fault);
+        qtest_add_func("/ppc/macio/sawtooth-ata-intrq",
+                       test_sawtooth_ata_intrq);
     }
     return g_test_run();
 }

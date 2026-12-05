@@ -520,6 +520,10 @@ static void macio_newworld_realize(PCIDevice *d, Error **errp)
         memory_region_add_subregion(&s->bar, legacy_addr, &ns->legacy_ata4);
     }
 
+    /* KeyLargo masks INTRQ with nIEN without dropping pending interrupts. */
+    ns->ide[0].bus.latch_irq = true;
+    ns->ide[1].bus.latch_irq = true;
+
     /* IDE buses */
     if (!macio_realize_ide(s, &ns->ide[0],
                            qdev_get_gpio_in(pic_dev, NEWWORLD_IDE0_IRQ),
