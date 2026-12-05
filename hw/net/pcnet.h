@@ -38,6 +38,7 @@ typedef struct PCNetState_st PCNetState;
 
 struct PCNetState_st {
     bool am79c970a; /* Explicit silicon profile; fixed at realization. */
+    bool csr124_locked; /* PCI II: EN124 cannot be reopened before reset. */
     bool am79c971;
     bool external_phy;
     uint16_t mii_control;
