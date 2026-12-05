@@ -844,8 +844,10 @@ static void powerpc_excp_74xx(PowerPCCPU *cpu, int excp)
     /* new srr1 value excluding must-be-zero bits */
     msr = env->msr & ~0x783f0000ULL;
 
-    /* new interrupt handler msr preserves ME unless explicitly overridden */
-    new_msr = env->msr & ((target_ulong)1 << MSR_ME);
+    /* IP and ILE are unchanged; ME is cleared only for machine check. */
+    new_msr = env->msr & (((target_ulong)1 << MSR_ME) |
+                         ((target_ulong)1 << MSR_EP) |
+                         ((target_ulong)1 << MSR_ILE));
 
     /* HV emu assistance interrupt only exists on server arch 2.05 or later */
     if (excp == POWERPC_EXCP_HV_EMU) {
@@ -979,6 +981,13 @@ static void powerpc_excp_74xx(PowerPCCPU *cpu, int excp)
     }
     env->spr[SPR_SRR0] = env->nip;
     env->spr[SPR_SRR1] = msr;
+    if (excp == POWERPC_EXCP_PROGRAM) {
+        qemu_log_mask(CPU_LOG_INT, "74xx program exception: SRR0="
+                      TARGET_FMT_lx " SRR1=" TARGET_FMT_lx
+                      " vector=" TARGET_FMT_lx " MSR=" TARGET_FMT_lx "\n",
+                      env->spr[SPR_SRR0], env->spr[SPR_SRR1],
+                      vector, new_msr);
+    }
     powerpc_set_excp_state(cpu, vector, new_msr);
     powerpc_do_plugin_vcpu_interrupt_cb(env_cpu(env), excp, last_pc);
 }

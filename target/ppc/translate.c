@@ -4239,7 +4239,8 @@ static inline void gen_op_mfspr(DisasContext *ctx)
          */
         if (ctx->excp_model == POWERPC_EXCP_74xx &&
             ctx->spr_cb[sprn].name == NULL) {
-            gen_inval_exception(ctx, POWERPC_EXCP_INVAL_SPR);
+            gen_exception_err(ctx, POWERPC_EXCP_PROGRAM,
+                              POWERPC_EXCP_INVAL | POWERPC_EXCP_INVAL_SPR);
             return;
         }
 
@@ -4429,7 +4430,8 @@ static void gen_mtspr(DisasContext *ctx)
          */
         if (ctx->excp_model == POWERPC_EXCP_74xx &&
             ctx->spr_cb[sprn].name == NULL) {
-            gen_inval_exception(ctx, POWERPC_EXCP_INVAL_SPR);
+            gen_exception_err(ctx, POWERPC_EXCP_PROGRAM,
+                              POWERPC_EXCP_INVAL | POWERPC_EXCP_INVAL_SPR);
             return;
         }
 

@@ -615,8 +615,105 @@ static void test_mac99_74xx_msscr0(gconstpointer opaque)
     unlink(path);
 }
 
+typedef struct {
+    const char *cpu;
+    uint32_t ip;
+} SPR0Test;
+
+/* Reproduce the paired MQ probes, with a minimal program exception handler. */
+static void test_mac99_74xx_spr0(gconstpointer opaque)
+{
+    const SPR0Test *test = opaque;
+    uint32_t code[] = {
+        0x38a00000 | test->ip, /* li r5,MSR[IP] */
+        0x7ca00124, /* mtmsr r5 */
+        0x4c00012c, /* isync */
+        0x39404000, /* li r10,0x4000: exception log */
+        0x38c01234, /* li r6,0x1234 */
+        0x38e05678, /* li r7,0x5678 */
+        0x7cc003a6, /* mtspr 0,r6: must trap */
+        0x60000000, /* nop */
+        0x7ce002a6, /* mfspr r7,0: must trap */
+        0x90e04018, /* stw r7,0x4018(0): unchanged destination */
+        0x90c0401c, /* stw r6,0x401c(0): unchanged source */
+        0x7d0000a6, /* mfmsr r8 */
+        0x91004020, /* stw r8,0x4020(0): restored MSR */
+        0x3900005a, /* li r8,0x5a */
+        0x91004024, /* stw r8,0x4024(0): done */
+        0x48000000, /* b . */
+    };
+    static const uint32_t handler[] = {
+        0x7d7a02a6, /* mfspr r11,SRR0 */
+        0x916a0000, /* stw r11,0(r10) */
+        0x7d9b02a6, /* mfspr r12,SRR1 */
+        0x918a0004, /* stw r12,4(r10) */
+        0x7d2000a6, /* mfmsr r9 */
+        0x912a0008, /* stw r9,8(r10) */
+        0x394a000c, /* addi r10,r10,12 */
+        0x396b0004, /* addi r11,r11,4: skip faulting instruction */
+        0x7d7a03a6, /* mtspr SRR0,r11 */
+        0x4c000064, /* rfi */
+    };
+    uint32_t rom[0x700 / sizeof(uint32_t) + ARRAY_SIZE(handler)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[40];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned k = 0; k < ARRAY_SIZE(code); k++) {
+        rom[0x100 / sizeof(uint32_t) + k] = cpu_to_be32(code[k]);
+    }
+    for (unsigned k = 0; k < ARRAY_SIZE(handler); k++) {
+        rom[0x700 / sizeof(uint32_t) + k] = cpu_to_be32(handler[k]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-spr0-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -S -bios '%s'",
+                     test->cpu, path);
+    /* The low vector has the same handler as the high PROM vector. */
+    qtest_memwrite(qts, 0x700, &rom[0x700 / sizeof(uint32_t)],
+                   sizeof(handler));
+    qtest_qmp_assert_success(qts, "{ 'execute': 'cont' }");
+
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 36) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 36), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0xfff00118);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x00080000 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 8), ==, test->ip);
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0xfff00120);
+    g_assert_cmphex(ldl_be_p(results + 16), ==, 0x00080000 | test->ip);
+    g_assert_cmphex(ldl_be_p(results + 20), ==, test->ip);
+    g_assert_cmphex(ldl_be_p(results + 24), ==, 0x5678);
+    g_assert_cmphex(ldl_be_p(results + 28), ==, 0x1234);
+    g_assert_cmphex(ldl_be_p(results + 32), ==, test->ip);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
+    static const SPR0Test spr0_7400_low = { "7400", 0 };
+    static const SPR0Test spr0_7400_high = { "7400", 0x40 };
+    static const SPR0Test spr0_7410_low = { "7410", 0 };
+    static const SPR0Test spr0_7410_high = { "7410", 0x40 };
     static const MMCR1Test mmcr1_7400 = { "7400", 0xffc00000 };
     static const MMCR1Test mmcr1_7410 = { "7410", 0xffc00000 };
     static const MMCR1Test mmcr1_7450 = { "7450", 0xfffff800 };
@@ -670,6 +767,14 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-spr0-low", &spr0_7400_low,
+                            test_mac99_74xx_spr0);
+        qtest_add_data_func("mac99/tcg/7400-spr0-high", &spr0_7400_high,
+                            test_mac99_74xx_spr0);
+        qtest_add_data_func("mac99/tcg/7410-spr0-low", &spr0_7410_low,
+                            test_mac99_74xx_spr0);
+        qtest_add_data_func("mac99/tcg/7410-spr0-high", &spr0_7410_high,
+                            test_mac99_74xx_spr0);
         qtest_add_data_func("mac99/tcg/7400-siar", "7400",
                             test_mac99_74xx_siar);
         qtest_add_data_func("mac99/tcg/7410-siar", "7410",
