@@ -1768,9 +1768,20 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
 
 static int cirrus_vga_read_gr(CirrusVGAState * s, unsigned reg_index)
 {
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x17) {
-        /* No external video source or active-line counter is modeled. */
-        return s->vga.gr[reg_index] & CIRRUS_VPORT_GR17_CONTROL_MASK;
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        (reg_index == 0x16 || reg_index == 0x17)) {
+        unsigned line = 0;
+
+        /* No capture source: interrupt status stays clear. The display
+         * line counter is independent of capture (TRM 8.25-8.26). */
+        if (s->vga.update_retrace_info == cirrus_gd5446_update_retrace_info) {
+            line = cirrus_gd5446_display_line(s);
+        }
+        if (reg_index == 0x16) {
+            return line & 0xff;
+        }
+        return (s->vga.gr[reg_index] & CIRRUS_VPORT_GR17_CONTROL_MASK) |
+               (line >> 8);
     }
     if (reg_index == 0x23) {
         return s->vga.gr[reg_index] & cirrus_blt_height_hi_mask(s);
@@ -1817,6 +1828,9 @@ static void
 cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
 {
     trace_vga_cirrus_write_gr(reg_index, reg_value);
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x16) {
+        return; /* Read-only vertical line counter. */
+    }
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x17) {
         s->vga.gr[reg_index] = reg_value & CIRRUS_VPORT_GR17_CONTROL_MASK;
         return;

@@ -144,5 +144,6 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
 
 void cirrus_gd5446_update_retrace_info(VGACommonState *vga);
 uint8_t cirrus_gd5446_retrace(VGACommonState *vga);
+unsigned cirrus_gd5446_display_line(const CirrusVGAState *s);
 
 #endif

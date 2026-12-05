@@ -2761,7 +2761,7 @@ static void test_gd5446b_vport(void)
     cirrus_crtc_write(qts, 0x3f, 0xff);
     g_assert_cmphex(vga_crtc_read(qts, 0x3f), ==, 0x33);
     vga_gfx_write(qts, 0x17, 0xff);
-    g_assert_cmphex(vga_gfx_read(qts, 0x17), ==, 0x6c);
+    g_assert_cmphex(vga_gfx_read(qts, 0x17) & 0xfc, ==, 0x6c);
 
     /* Arm YUV-to-AccuPak capture through relocated CRTC ports. */
     qtest_writeb(qts, mmio + 0x14, 0x51);
@@ -2789,6 +2789,44 @@ static void test_gd5446b_vport(void)
     for (unsigned i = 0; i < ARRAY_SIZE(registers); i++) {
         g_assert_cmphex(vga_crtc_read(qts, registers[i].index), ==, 0);
     }
+    g_assert_cmphex(vga_gfx_read(qts, 0x17) & 0xfc, ==, 0);
+    qtest_quit(qts);
+}
+
+/* TRM 8.25-8.26: the two ports expose the live vertical line counter. */
+static void test_gd5446b_display_line(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                 "-device gd5446b-pci,addr=4,romfile=,"
+                                 "pci-legacy-decode=on");
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);
+    vga_seq_write(qts, 0x0b, 60);
+    vga_seq_write(qts, 0x1b, 60);
+    cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_END, 0);
+    cirrus_crtc_write(qts, VGA_CRTC_H_TOTAL, 95);
+    cirrus_crtc_write(qts, VGA_CRTC_V_TOTAL, 142);
+    cirrus_crtc_write(qts, VGA_CRTC_OVERFLOW, 1);
+    /* 100 characters/line, 400 lines/frame, 3,579,545 characters/s. */
+    vga_gfx_write(qts, 0x17, 0xff);
+    qtest_clock_set(qts, 7100000);
+    g_assert_cmphex(vga_gfx_read(qts, 0x16), ==, 254);
+    g_assert_cmphex(vga_gfx_read(qts, 0x17), ==, 0x6c);
+    qtest_clock_set(qts, 7200000);
+    g_assert_cmphex(vga_gfx_read(qts, 0x16), ==, 1);
+    g_assert_cmphex(vga_gfx_read(qts, 0x17), ==, 0x6d);
+
+    /* Neither counter byte can be changed by guest writes. */
+    vga_gfx_write(qts, 0x16, 0xaa);
+    vga_gfx_write(qts, 0x17, 0x03);
+    g_assert_cmphex(vga_gfx_read(qts, 0x16), ==, 1);
+    g_assert_cmphex(vga_gfx_read(qts, 0x17), ==, 1);
+
+    qtest_clock_set(qts, 12000000);
+    g_assert_cmphex(vga_gfx_read(qts, 0x16), ==, 29);
     g_assert_cmphex(vga_gfx_read(qts, 0x17), ==, 0);
     qtest_quit(qts);
 }
@@ -3213,6 +3251,8 @@ int main(int argc, char **argv)
                            test_gd5446b_overlay_registers);
             qtest_add_func("/display/pci/cirrus-gd5446b-vport",
                            test_gd5446b_vport);
+            qtest_add_func("/display/pci/cirrus-gd5446b-display-line",
+                           test_gd5446b_display_line);
             qtest_add_func("/display/pci/cirrus-gd5446b-ddc",
                            test_gd5446b_ddc);
             qtest_add_data_func("/display/pci/cirrus-gd5446-host-alignment",
