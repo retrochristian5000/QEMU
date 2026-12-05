@@ -56,77 +56,44 @@ static const int debug_macio = 0;
 
 #define MACIO_PAGE_SIZE 4096
 
+/* A DBDMA descriptor can be shorter or longer than the ATA command. */
+static void pmac_ide_dma_account(IDEState *s, DBDMA_io *io, int len)
+{
+    s->io_buffer_size -= len;
+    s->io_buffer_index += len;
+    io->len -= len;
+}
+
+static void pmac_ide_atapi_finish(DBDMA_io *io, IDEState *s, int ret)
+{
+    MACIOIDEState *m = io->opaque;
+
+    if (ret < 0 || s->io_buffer_size == 0) {
+        m->dma_active = false;
+        if (ret < 0) {
+            block_acct_failed(blk_get_stats(s->blk), &s->acct);
+            ide_atapi_io_error(s, ret);
+        } else {
+            block_acct_done(blk_get_stats(s->blk), &s->acct);
+            ide_atapi_cmd_ok(s);
+        }
+        ide_set_inactive(s, false);
+    }
+    io->dma_end(io);
+}
+
 static void pmac_ide_atapi_transfer_cb(void *opaque, int ret)
 {
     DBDMA_io *io = opaque;
     MACIOIDEState *m = io->opaque;
     IDEState *s = ide_bus_active_if(&m->bus);
-    int64_t offset;
 
-    MACIO_DPRINTF("pmac_ide_atapi_transfer_cb\n");
-
-    if (ret < 0) {
-        MACIO_DPRINTF("DMA error: %d\n", ret);
-        qemu_sglist_destroy(&s->sg);
-        ide_atapi_io_error(s, ret);
-        goto done;
+    s->bus->dma->aiocb = NULL;
+    if (ret >= 0) {
+        pmac_ide_dma_account(s, io, s->sg.size);
     }
-
-    if (!m->dma_active) {
-        MACIO_DPRINTF("waiting for data (%#x - %#x - %x)\n",
-                      s->nsector, io->len, s->status);
-        /* data not ready yet, wait for the channel to get restarted */
-        io->processing = false;
-        return;
-    }
-
-    if (s->io_buffer_size <= 0) {
-        MACIO_DPRINTF("End of IDE transfer\n");
-        qemu_sglist_destroy(&s->sg);
-        ide_atapi_cmd_ok(s);
-        m->dma_active = false;
-        goto done;
-    }
-
-    if (io->len == 0) {
-        MACIO_DPRINTF("End of DMA transfer\n");
-        goto done;
-    }
-
-    if (s->lba == -1) {
-        /* Non-block ATAPI transfer - just copy to RAM */
-        s->io_buffer_size = MIN(s->io_buffer_size, io->len);
-        dma_memory_write(&address_space_memory, io->addr, s->io_buffer,
-                         s->io_buffer_size, MEMTXATTRS_UNSPECIFIED);
-        io->len = 0;
-        ide_atapi_cmd_ok(s);
-        m->dma_active = false;
-        goto done;
-    }
-
-    /* Calculate current offset */
-    offset = ((int64_t)s->lba << 11) + s->io_buffer_index;
-
-    qemu_sglist_init(&s->sg, DEVICE(m), io->len / MACIO_PAGE_SIZE + 1,
-                     &address_space_memory);
-    qemu_sglist_add(&s->sg, io->addr, io->len);
-    s->io_buffer_size -= io->len;
-    s->io_buffer_index += io->len;
-    io->len = 0;
-
-    s->bus->dma->aiocb = dma_blk_read(s->blk, &s->sg, offset, 0x1,
-                                      pmac_ide_atapi_transfer_cb, io);
-    return;
-
-done:
-    if (ret < 0) {
-        block_acct_failed(blk_get_stats(s->blk), &s->acct);
-    } else {
-        block_acct_done(blk_get_stats(s->blk), &s->acct);
-    }
-
-    ide_set_inactive(s, false);
-    io->dma_end(opaque);
+    qemu_sglist_destroy(&s->sg);
+    pmac_ide_atapi_finish(io, s, ret);
 }
 
 static void pmac_ide_transfer_cb(void *opaque, int ret)
@@ -134,116 +101,93 @@ static void pmac_ide_transfer_cb(void *opaque, int ret)
     DBDMA_io *io = opaque;
     MACIOIDEState *m = io->opaque;
     IDEState *s = ide_bus_active_if(&m->bus);
-    int64_t offset;
+    bool accounted = s->dma_cmd == IDE_DMA_READ ||
+                     s->dma_cmd == IDE_DMA_WRITE;
 
-    MACIO_DPRINTF("pmac_ide_transfer_cb\n");
-
+    s->bus->dma->aiocb = NULL;
     if (ret < 0) {
-        MACIO_DPRINTF("DMA error: %d\n", ret);
-        qemu_sglist_destroy(&s->sg);
-        ide_dma_error(s);
-        goto done;
-    }
-
-    if (!m->dma_active) {
-        MACIO_DPRINTF("waiting for data (%#x - %#x - %x)\n",
-                      s->nsector, io->len, s->status);
-        /* data not ready yet, wait for the channel to get restarted */
-        io->processing = false;
-        return;
-    }
-
-    if (s->io_buffer_size <= 0) {
-        MACIO_DPRINTF("End of IDE transfer\n");
-        qemu_sglist_destroy(&s->sg);
-        s->status = READY_STAT | SEEK_STAT;
-        ide_bus_set_irq(s->bus);
         m->dma_active = false;
-        goto done;
-    }
-
-    if (io->len == 0) {
-        MACIO_DPRINTF("End of DMA transfer\n");
-        goto done;
-    }
-
-    /* Calculate number of sectors */
-    offset = (ide_get_sector(s) << 9) + s->io_buffer_index;
-
-    qemu_sglist_init(&s->sg, DEVICE(m), io->len / MACIO_PAGE_SIZE + 1,
-                     &address_space_memory);
-    qemu_sglist_add(&s->sg, io->addr, io->len);
-    s->io_buffer_size -= io->len;
-    s->io_buffer_index += io->len;
-    io->len = 0;
-
-    switch (s->dma_cmd) {
-    case IDE_DMA_READ:
-        /*
-         * ATA disk transfers must use the ATA completion path.  The ATAPI
-         * callback handles packet commands and reports errors/completion
-         * using ATAPI status, which corrupts ATA driver-update semantics.
-         */
-        s->bus->dma->aiocb = dma_blk_read(s->blk, &s->sg, offset, 0x1,
-                                          pmac_ide_transfer_cb, io);
-        break;
-    case IDE_DMA_WRITE:
-        s->bus->dma->aiocb = dma_blk_write(s->blk, &s->sg, offset, 0x1,
-                                           pmac_ide_transfer_cb, io);
-        break;
-    case IDE_DMA_TRIM:
-        s->bus->dma->aiocb = dma_blk_io(&s->sg, offset, 0x1, ide_issue_trim, s,
-                                        pmac_ide_transfer_cb, io,
-                                        DMA_DIRECTION_TO_DEVICE);
-        break;
-    default:
-        abort();
-    }
-
-    return;
-
-done:
-    if (s->dma_cmd == IDE_DMA_READ || s->dma_cmd == IDE_DMA_WRITE) {
-        if (ret < 0) {
+        if (accounted) {
             block_acct_failed(blk_get_stats(s->blk), &s->acct);
-        } else {
-            block_acct_done(blk_get_stats(s->blk), &s->acct);
+        }
+        /* ide_dma_error releases the scatter/gather list. */
+        ide_dma_error(s);
+    } else {
+        pmac_ide_dma_account(s, io, s->sg.size);
+        qemu_sglist_destroy(&s->sg);
+        if (s->io_buffer_size == 0) {
+            m->dma_active = false;
+            s->status = READY_STAT | SEEK_STAT;
+            if (accounted) {
+                block_acct_done(blk_get_stats(s->blk), &s->acct);
+            }
+            ide_set_inactive(s, false);
+            ide_bus_set_irq(s->bus);
         }
     }
-
-    ide_set_inactive(s, false);
-    io->dma_end(opaque);
+    io->dma_end(io);
 }
 
 static void pmac_ide_transfer(DBDMA_io *io)
 {
     MACIOIDEState *m = io->opaque;
     IDEState *s = ide_bus_active_if(&m->bus);
+    int64_t offset;
+    int len;
 
-    MACIO_DPRINTF("\n");
-
-    if (s->drive_kind == IDE_CD) {
-        block_acct_start(blk_get_stats(s->blk), &s->acct, io->len,
-                         BLOCK_ACCT_READ);
-
-        pmac_ide_atapi_transfer_cb(io, 0);
+    if (!m->dma_active) {
+        /* The ATA command has not arrived yet. */
+        io->processing = false;
         return;
     }
 
-    switch (s->dma_cmd) {
-    case IDE_DMA_READ:
-        block_acct_start(blk_get_stats(s->blk), &s->acct, io->len,
-                         BLOCK_ACCT_READ);
-        break;
-    case IDE_DMA_WRITE:
-        block_acct_start(blk_get_stats(s->blk), &s->acct, io->len,
-                         BLOCK_ACCT_WRITE);
-        break;
-    default:
-        break;
+    len = MIN(io->len, s->io_buffer_size);
+    if (len <= 0) {
+        io->dma_end(io);
+        return;
     }
 
-    pmac_ide_transfer_cb(io, 0);
+    if (s->drive_kind == IDE_CD && s->lba == -1) {
+        /* Non-block ATAPI replies can span multiple descriptors. */
+        MemTxResult result = dma_memory_write(&address_space_memory, io->addr,
+                                              s->io_buffer + s->io_buffer_index,
+                                              len, MEMTXATTRS_UNSPECIFIED);
+        if (result == MEMTX_OK) {
+            pmac_ide_dma_account(s, io, len);
+        }
+        pmac_ide_atapi_finish(io, s, result == MEMTX_OK ? 0 : -EIO);
+        return;
+    }
+
+    qemu_sglist_init(&s->sg, DEVICE(m), len / MACIO_PAGE_SIZE + 1,
+                     &address_space_memory);
+    qemu_sglist_add(&s->sg, io->addr, len);
+
+    if (s->drive_kind == IDE_CD) {
+        offset = ((int64_t)s->lba << 11) + s->io_buffer_index;
+        s->bus->dma->aiocb = dma_blk_read(s->blk, &s->sg, offset, 0x1,
+                                         pmac_ide_atapi_transfer_cb, io);
+        return;
+    }
+
+    offset = (ide_get_sector(s) << 9) + s->io_buffer_index;
+    switch (s->dma_cmd) {
+    case IDE_DMA_READ:
+        s->bus->dma->aiocb = dma_blk_read(s->blk, &s->sg, offset, 0x1,
+                                         pmac_ide_transfer_cb, io);
+        break;
+    case IDE_DMA_WRITE:
+        s->bus->dma->aiocb = dma_blk_write(s->blk, &s->sg, offset, 0x1,
+                                          pmac_ide_transfer_cb, io);
+        break;
+    case IDE_DMA_TRIM:
+        s->bus->dma->aiocb = dma_blk_io(&s->sg, offset, 0x1, ide_issue_trim, s,
+                                       pmac_ide_transfer_cb, io,
+                                       DMA_DIRECTION_TO_DEVICE);
+        break;
+    default:
+        abort();
+    }
 }
 
 static void pmac_ide_flush(DBDMA_io *io)
