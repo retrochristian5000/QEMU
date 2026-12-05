@@ -114,6 +114,50 @@ static void test_440fx_pairing(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix_pm_timer_rearm(void)
+{
+    enum { PM_BASE = 0xb000, PM_STS = PM_BASE, PM_EN = PM_BASE + 2,
+           PM_TMR = PM_BASE + 8, TMR_BIT = 1 };
+    const uint64_t edge = (UINT64_C(0x800000) * 1000000000) / 3579545;
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3,acpi=on "
+                               "-nodefaults -global PIIX4_PM.strict-pm-timer=on");
+
+    /* PIIX4-compatible ACPI function 3 on the i440FX machine. */
+    g_assert_cmphex(chipset_id(s, 11), ==, 0x71138086);
+    qtest_outl(s, 0xcf8, 0x80000b40);
+    qtest_outl(s, 0xcfc, PM_BASE | 1);
+    qtest_outl(s, 0xcf8, 0x80000b80);
+    qtest_outb(s, 0xcfc, 1);
+
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, 0);
+    qtest_outw(s, PM_EN, TMR_BIT);
+    qtest_clock_set(s, edge / 2);
+    for (unsigned i = 0; i < 16; i++) {
+        qtest_outw(s, PM_EN, TMR_BIT);
+    }
+    qtest_clock_set(s, edge - 2);
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, 0);
+    g_assert_cmphex(qtest_inl(s, PM_TMR), ==, 0x7fffff);
+    qtest_clock_set(s, edge + 2);
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, TMR_BIT);
+    g_assert_cmphex(qtest_inl(s, PM_TMR), ==, 0x800000);
+
+    /* Clearing status arms the next edge; disabling cancels delivery. */
+    qtest_outw(s, PM_STS, TMR_BIT);
+    qtest_outw(s, PM_EN, 0);
+    qtest_outw(s, PM_EN, 0);
+    qtest_clock_set(s, edge + 100);
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, 0);
+    qtest_outw(s, PM_EN, TMR_BIT);
+    qtest_clock_set(s, 2 * edge - 2);
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, 0);
+    qtest_clock_set(s, 2 * edge + 2);
+    g_assert_cmphex(qtest_inw(s, PM_STS) & TMR_BIT, ==, TMR_BIT);
+    g_assert_cmphex(qtest_inl(s, PM_TMR), ==, 0);
+
+    qtest_quit(s);
+}
+
 static void test_pc_alias(void)
 {
     QTestState *s = qtest_init("-machine none");
@@ -281,6 +325,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("/piix/config/440fx-native", GINT_TO_POINTER(0),
                         test_440fx_pairing);
     if (qtest_has_device("PIIX4_PM")) {
+        qtest_add_func("/piix/config/pm-timer-rearm", test_piix_pm_timer_rearm);
         qtest_add_data_func("/piix/config/440fx-acpi-extension",
                             GINT_TO_POINTER(1), test_440fx_pairing);
     }
