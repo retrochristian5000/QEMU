@@ -1286,6 +1286,36 @@ static void test_ct1740_alias(void)
     }
 }
 
+static void test_generic_isa_resources(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device sb16-generic,id=card,bus=isa.0,"
+                               "audiodev=snd,irq=5,dma=1,dma16=5,"
+                               "isa-slot-width=16");
+    g_autofree char *tree = qtest_hmp(s, "info qtree");
+
+    g_assert_nonnull(strstr(tree, "bus: isa.0"));
+    g_assert_nonnull(strstr(tree, "dev: sb16-generic,"));
+    g_assert_true(qtest_qom_get_bool(s, "/machine/peripheral/card",
+                                     "realized"));
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+
+    /* Driver probes must not advertise resources that are not wired. */
+    mixer_write(s, 0x220, 0x80, 4);
+    mixer_write(s, 0x220, 0x81, 0x48);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+
+    mixer_write(s, 0x220, 0, 0);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    g_assert_cmphex(qtest_inb(s, 0x22a), ==, 0xaa);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x80), ==, 2);
+    g_assert_cmphex(mixer_read(s, 0x220, 0x81), ==, 0x22);
+    qtest_quit(s);
+}
+
 static void test_ct1740_invalid(gconstpointer data)
 {
     const char *properties = data;
@@ -1513,6 +1543,7 @@ int main(int argc, char **argv)
                             test_ct1740_invalid);
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-generic")) {
+        qtest_add_func("/sb16-generic/isa-resources", test_generic_isa_resources);
         qtest_add_func("/sb16-generic/invalid-irq", test_generic_invalid_irq);
         qtest_add_func("/sb16-generic/invalid-slot", test_generic_invalid_slot);
         qtest_add_data_func("/sb16-generic/machine-reset", "sb16-generic",
