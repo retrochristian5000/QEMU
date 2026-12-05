@@ -25,6 +25,9 @@ __asm__(
     "fxsave empty\n"
     "cmpb $0, empty+4\n"
     "jne 2f\n"
+    /* Destroy MM0 before restoring the saved image. */
+    "pxor %mm0, %mm0\n"
+    "emms\n"
     "fxrstor saved\n"
     "fxsave restored\n"
     "cmpb $0xff, restored+4\n"
