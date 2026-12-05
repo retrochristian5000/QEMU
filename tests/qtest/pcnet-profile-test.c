@@ -236,6 +236,65 @@ static void test_am79c971(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_csr122(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=", models[profile]);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    uint8_t frame[60] = { 0 }, received[68], sentinel[68];
+    unsigned pad = profile ? 2 : 0;
+    unsigned i;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    g_assert_cmphex(csr_read(qts, 122), ==, 0);
+
+    /* Style 0, one descriptor per ring, promiscuous internal loopback. */
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    for (i = 0; i < sizeof(frame); i++) {
+        frame[i] = i;
+    }
+    memset(frame, 0xff, 6);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0x80 }, 24);
+    qtest_writel(qts, init + 16, rx);
+    qtest_writel(qts, init + 20, tx);
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    qtest_memwrite(qts, rxbuf, sentinel, sizeof(sentinel));
+    qtest_writel(qts, rx, rxbuf | 0x80000000);
+    qtest_writew(qts, rx + 4, (uint16_t)-128);
+    qtest_writew(qts, rx + 6, 0);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+    qtest_writew(qts, tx + 6, 0);
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    /* CSR122 is writable while running on both explicit profiles. */
+    csr_write(qts, 122, 0xffff);
+    g_assert_cmphex(csr_read(qts, 122), ==, !!profile);
+    qtest_writel(qts, tx, txbuf | 0x83000000);
+    csr_write(qts, 0, 8);
+    g_assert_cmphex(qtest_readl(qts, rx) & 0xc3000000, ==, 0x03000000);
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xfff, ==, 64);
+    qtest_memread(qts, rxbuf, received, sizeof(received));
+    if (pad) {
+        g_assert_cmphex(received[0], ==, 0);
+        g_assert_cmphex(received[1], ==, 0);
+    }
+    g_assert_cmpmem(received + pad, sizeof(frame), frame, sizeof(frame));
+    g_assert_cmphex(received[64 + pad], ==, 0xa5);
+
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 122), ==, !!profile);
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 122), ==, 0);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -257,5 +316,11 @@ int main(int argc, char **argv)
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
                         test_csr80);
+    qtest_add_data_func("/pcnet/profile/legacy-csr122", GUINT_TO_POINTER(0),
+                        test_csr122);
+    qtest_add_data_func("/pcnet/profile/am79c970a-csr122", GUINT_TO_POINTER(1),
+                        test_csr122);
+    qtest_add_data_func("/pcnet/profile/am79c971-csr122", GUINT_TO_POINTER(2),
+                        test_csr122);
     return g_test_run();
 }
