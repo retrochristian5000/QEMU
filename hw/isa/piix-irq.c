@@ -48,17 +48,11 @@ static bool piix_get_irq_pic_level(uint64_t levels, int pic_irq)
                (pic_irq * PIIX_NUM_PIRQS)));
 }
 
-static void piix_set_pci_irq_level_internal(PIIXState *s, int pirq, int level)
+static void piix_set_pci_irq_level_internal(PIIXState *s, int pic_irq,
+                                            int pirq, int level)
 {
-    int pic_irq;
-    uint64_t mask;
+    uint64_t mask = 1ULL << ((pic_irq * PIIX_NUM_PIRQS) + pirq);
 
-    pic_irq = piix_decode_pirq(s->dev.config[PIIX_PIRQCA + pirq]);
-    if (pic_irq < 0) {
-        return;
-    }
-
-    mask = 1ULL << ((pic_irq * PIIX_NUM_PIRQS) + pirq);
     s->pic_levels &= ~mask;
     s->pic_levels |= mask * !!level;
 }
@@ -75,7 +69,7 @@ static void piix_set_pci_irq_level(PIIXState *s, int pirq, int level)
     }
 
     old_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);
-    piix_set_pci_irq_level_internal(s, pirq, level);
+    piix_set_pci_irq_level_internal(s, pic_irq, pirq, level);
     new_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);
 
     if (old_level != new_level) {
@@ -113,19 +107,43 @@ void piix_rebuild_irq_levels(PIIXState *s)
 
     s->pic_levels = 0;
     for (pirq = 0; pirq < PIIX_NUM_PIRQS; pirq++) {
-        piix_set_pci_irq_level_internal(s, pirq,
-                                         pci_bus_get_irq_level(bus, pirq));
+        int pic_irq = piix_decode_pirq(s->dev.config[PIIX_PIRQCA + pirq]);
+
+        if (pic_irq >= 0) {
+            piix_set_pci_irq_level_internal(s, pic_irq, pirq,
+                                           pci_bus_get_irq_level(bus, pirq));
+        }
     }
 }
 
 void piix_write_config(PCIDevice *dev, uint32_t address, uint32_t val,
                               int len)
 {
+    uint8_t old_routes[PIIX_NUM_PIRQS];
+    bool routing_write = ranges_overlap(address, len, PIIX_PIRQCA,
+                                        PIIX_NUM_PIRQS);
+
+    if (routing_write) {
+        memcpy(old_routes, dev->config + PIIX_PIRQCA, sizeof(old_routes));
+    }
     pci_default_write_config(dev, address, val, len);
-    if (ranges_overlap(address, len, PIIX_PIRQCA, 4)) {
+    if (routing_write) {
         PIIXState *s = PIIX_PCI_DEVICE(dev);
         uint64_t old_levels = s->pic_levels;
+        bool changed = false;
         int pic_irq;
+
+        for (int pirq = 0; pirq < PIIX_NUM_PIRQS; pirq++) {
+            if (piix_decode_pirq(old_routes[pirq]) !=
+                piix_decode_pirq(dev->config[PIIX_PIRQCA + pirq])) {
+                changed = true;
+                break;
+            }
+        }
+        /* Register readback still changes even if the route does not. */
+        if (!changed) {
+            return;
+        }
 
         pci_bus_fire_intx_routing_notifier(pci_get_bus(&s->dev));
         piix_rebuild_irq_levels(s);
