@@ -1966,6 +1966,63 @@ static void cirrus_crtc_write(QTestState *qts, uint8_t index, uint8_t value)
     qtest_outb(qts, VGA_CRT_DC, value);
 }
 
+/*
+ * CL-GD5446 TRM 4.19: SR04[3] overrides SR04[2] and GR05[4].
+ * Keep the host addressing invariant while restoring VGA registers.
+ */
+static void test_cirrus_sr04_chain4_priority(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t base = VGA_LEGACY_MEM_BASE;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, true);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_gfx_write(qts, VGA_GFX_MISC, 4);
+    vga_gfx_write(qts, 1, 0);
+    vga_gfx_write(qts, 3, 0);
+    vga_gfx_write(qts, VGA_GFX_PLANE_READ, 3);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x14, 0);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+
+    /* Reserved bits must not survive a sequencer register write. */
+    vga_seq_write(qts, VGA_SEQ_MEMORY_MODE, 0xff);
+    g_assert_cmphex(vga_seq_read(qts, VGA_SEQ_MEMORY_MODE), ==, 0x0e);
+
+    /* Seed distinct groups with the odd/even controls disabled. */
+    qtest_writel(qts, base + 4, 0x44332211);
+    qtest_writel(qts, base + 8, 0x88776655);
+    for (unsigned sr4 = 0; sr4 < 2; sr4++) {
+        for (unsigned gr5 = 0; gr5 < 2; gr5++) {
+            vga_seq_write(qts, VGA_SEQ_MEMORY_MODE,
+                          VGA_SR04_EXT_MEM | VGA_SR04_CHN_4M |
+                          (sr4 ? VGA_SR04_SEQ_MODE : 0));
+            vga_gfx_write(qts, VGA_GFX_MODE, gr5 ? 0x10 : 0);
+            g_assert_cmphex(qtest_readl(qts, base + 4), ==, 0x44332211);
+            g_assert_cmphex(qtest_readl(qts, base + 8), ==, 0x88776655);
+            qtest_writel(qts, base + 8, 0xaabbccdd);
+
+            /* Check the write with both odd/even controls disabled. */
+            vga_seq_write(qts, VGA_SEQ_MEMORY_MODE, 0x0e);
+            vga_gfx_write(qts, VGA_GFX_MODE, 0);
+            g_assert_cmphex(qtest_readl(qts, base + 4), ==, 0x44332211);
+            g_assert_cmphex(qtest_readl(qts, base + 8), ==, 0xaabbccdd);
+            qtest_writel(qts, base + 8, 0x88776655);
+        }
+    }
+
+    /* The chain-4 plane selection must still honor SR02's write mask. */
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << 2);
+    qtest_writel(qts, base + 4, 0xdeadbeef);
+    g_assert_cmphex(qtest_readl(qts, base + 4), ==, 0x44ad2211);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_crtc_legacy(void)
 {
     QTestState *qts = qtest_init("-M pc -vga none "
@@ -2763,6 +2820,19 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-legacy-memory-map",
                                 "cirrus-vga-generic",
                                 test_cirrus_legacy_memory_map);
+            qtest_add_data_func("/display/pci/cirrus-sr04-chain4-priority",
+                                "cirrus-vga-generic",
+                                test_cirrus_sr04_chain4_priority);
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-sr04-chain4-priority",
+                                    "gd5446a-pci",
+                                    test_cirrus_sr04_chain4_priority);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-sr04-chain4-priority",
+                                    "gd5446b-pci",
+                                    test_cirrus_sr04_chain4_priority);
+            }
             if (qtest_has_device("gd5446a-pci")) {
                 qtest_add_data_func("/display/pci/gd5446a-legacy-memory-map",
                                     "gd5446a-pci",

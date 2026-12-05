@@ -843,7 +843,8 @@ uint32_t vga_mem_readb(VGACommonState *s, hwaddr addr)
         ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) ||
          (s->gr[VGA_GFX_MODE] & VGA_GR05_HOST_ODD_EVEN))) {
         addr >>= 2;
-    } else if ((s->gr[VGA_GFX_MODE] & VGA_GR05_HOST_ODD_EVEN) &&
+    } else if (!(sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) &&
+               (s->gr[VGA_GFX_MODE] & VGA_GR05_HOST_ODD_EVEN) &&
                (s->cr[VGA_CRTC_MODE] & VGA_CR17_WORD_BYTE) == 0) {
         addr >>= 1;
     }
@@ -939,12 +940,14 @@ void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val)
      * on font data is wrong.  So check the odd/even mode bits together with
      * word mode bit.  The odd/even read bit is 0 when reading font data,
      * and the odd/even write bit is 1 when writing it.
+     * Chain-4 takes precedence over either odd/even control.
      */
     if ((s->cr[VGA_CRTC_UNDERLINE] & VGA_CR14_DW) &&
         ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) ||
          !(sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_SEQ_MODE))) {
         addr >>= 2;
-    } else if ((sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_SEQ_MODE) == 0 &&
+    } else if (!(sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_CHN_4M) &&
+               !(sr(s, VGA_SEQ_MEMORY_MODE) & VGA_SR04_SEQ_MODE) &&
                (s->cr[VGA_CRTC_MODE] & VGA_CR17_WORD_BYTE) == 0) {
         addr >>= 1;
     }
@@ -960,7 +963,7 @@ void vga_mem_writeb(VGACommonState *s, hwaddr addr, uint32_t val)
             printf("vga: chain4: [0x" HWADDR_FMT_plx "]\n", addr);
 #endif
             s->plane_updated |= mask; /* only used to detect font change */
-            memory_region_set_dirty(&s->vram, addr, 1);
+            memory_region_set_dirty(&s->vram, (addr << 2) | plane, 1);
         }
         return;
     }
