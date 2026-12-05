@@ -1368,6 +1368,61 @@ static void test_gd5446b_blt_pause(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * The native framebuffer must not expose compatibility-only backing RAM.
+ * SR17 toggles the register-aware path without changing the VRAM contents.
+ */
+static void test_gd5446_framebuffer_alias(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    bool rev_b = !strcmp(model, "gd5446b-pci");
+
+    for (unsigned mb = 8; mb <= 16; mb *= 2) {
+        QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                     "-device %s,addr=4,romfile=,"
+                                     "pci-legacy-decode=on,vgamem_mb=%u",
+                                     model, mb);
+
+        cirrus_pci_command(qts, config, 0);
+        qtest_outl(qts, 0xcf8, config | PCI_BASE_ADDRESS_0);
+        qtest_outl(qts, 0xcfc, lfb);
+        cirrus_pci_command(qts, config, 3);
+        vga_prepare_memory_access(qts, true);
+        vga_seq_write(qts, 6, 0x12);
+        vga_seq_write(qts, 7, 1);
+        vga_gfx_write(qts, 0x0b, 0);
+        vga_gfx_write(qts, 9, 0);
+        vga_seq_write(qts, 0x17, 0);
+        qtest_writel(qts, lfb + 0x100, 0x44332211);
+
+        for (unsigned slow = 0; slow < 2; slow++) {
+            uint32_t value = slow ? 0x88776655 : 0x44332211;
+
+            /* MMIO at the top of VRAM disables the direct RAM mapping. */
+            vga_seq_write(qts, 0x17, slow ? 0x44 : 0);
+            g_assert_cmphex(qtest_readl(qts, lfb + 0x100), ==, value);
+            g_assert_cmphex(qtest_readl(qts, VGA_LEGACY_MEM_BASE + 0x100),
+                            ==, value);
+            if (rev_b) {
+                g_assert_cmphex(qtest_readl(qts, lfb + 0x400000 + 0x100),
+                                ==, slow ? 0x77885566 : 0x33441122);
+                qtest_writel(qts, lfb + 0x400000 + 0x100, 0x77885566);
+            } else {
+                /* Preserve the existing register-aware mirror semantics. */
+                g_assert_cmphex(qtest_readl(qts, lfb + 0x400000 + 0x100),
+                                ==, value);
+                qtest_writel(qts, lfb + 0x400000 + 0x100, 0x88776655);
+            }
+            g_assert_cmphex(qtest_readl(qts, lfb + 0x100), ==, 0x88776655);
+        }
+        vga_seq_write(qts, 0x17, 0);
+        g_assert_cmphex(qtest_readl(qts, lfb + 0x100), ==, 0x88776655);
+        qtest_quit(qts);
+    }
+}
+
 static void test_gd5446b_swapped_apertures(void)
 {
     const uint32_t config = 0x80002000U;
@@ -2869,6 +2924,19 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-legacy-decode",
                            test_cirrus_pci_legacy_decode);
+            qtest_add_data_func("/display/pci/cirrus-framebuffer-alias",
+                                "cirrus-vga-generic",
+                                test_gd5446_framebuffer_alias);
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-framebuffer-alias",
+                                    "gd5446a-pci",
+                                    test_gd5446_framebuffer_alias);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-framebuffer-alias",
+                                    "gd5446b-pci",
+                                    test_gd5446_framebuffer_alias);
+            }
             qtest_add_data_func("/display/pci/cirrus-legacy-memory-map",
                                 "cirrus-vga-generic",
                                 test_cirrus_legacy_memory_map);

@@ -2331,6 +2331,18 @@ static void cirrus_mmio_blt_write(CirrusVGAState * s, unsigned address,
  *
  ***************************************/
 
+/* Color expansion writes can wrap at the physical VRAM boundary. */
+static void cirrus_dirty_expansion(CirrusVGAState *s, unsigned offset,
+                                   unsigned length)
+{
+    unsigned first = MIN(length, s->real_vram_size - offset);
+
+    memory_region_set_dirty(&s->vga.vram, offset, first);
+    if (first < length) {
+        memory_region_set_dirty(&s->vga.vram, 0, length - first);
+    }
+}
+
 static void cirrus_mem_writeb_mode4and5_8bpp(CirrusVGAState * s,
                                              unsigned mode,
                                              unsigned offset,
@@ -2349,7 +2361,7 @@ static void cirrus_mem_writeb_mode4and5_8bpp(CirrusVGAState * s,
         }
         val <<= 1;
     }
-    memory_region_set_dirty(&s->vga.vram, offset, 8);
+    cirrus_dirty_expansion(s, offset & s->cirrus_addr_mask, 8);
 }
 
 static void cirrus_mem_writeb_mode4and5_16bpp(CirrusVGAState * s,
@@ -2372,7 +2384,7 @@ static void cirrus_mem_writeb_mode4and5_16bpp(CirrusVGAState * s,
         }
         val <<= 1;
     }
-    memory_region_set_dirty(&s->vga.vram, offset, 16);
+    cirrus_dirty_expansion(s, offset & s->cirrus_addr_mask & ~1, 16);
 }
 
 /***************************************
@@ -2559,8 +2571,7 @@ static void cirrus_vga_mem_write(void *opaque,
                 mode = s->vga.gr[0x05] & 0x7;
                 if (mode < 4 || mode > 5 || ((s->vga.gr[0x0B] & 0x4) == 0)) {
                     *(s->vga.vram_ptr + bank_offset) = mem_value;
-                    memory_region_set_dirty(&s->vga.vram, bank_offset,
-                                            sizeof(mem_value));
+                    memory_region_set_dirty(&s->vga.vram, bank_offset, 1);
                 } else {
                     if ((s->vga.gr[0x0B] & 0x14) != 0x14) {
                         cirrus_mem_writeb_mode4and5_8bpp(s, mode,
@@ -3132,12 +3143,11 @@ static void map_linear_vram_bank(CirrusVGAState *s, unsigned bank)
 
 static void map_linear_vram(CirrusVGAState *s)
 {
-    /* Oversized historical allocations must not cover the B swap views. */
-    if (s->bustype == CIRRUS_BUSTYPE_PCI && !s->linear_vram &&
-        (s->gd5446_revision != CIRRUS_GD5446_REV_B ||
-         s->vga.vram_size_mb == 4)) {
+    /* The fast path must expose only physically decoded VRAM. */
+    if (s->bustype == CIRRUS_BUSTYPE_PCI && !s->linear_vram) {
         s->linear_vram = true;
-        memory_region_add_subregion_overlap(&s->pci_bar, 0, &s->vga.vram, 1);
+        memory_region_add_subregion_overlap(&s->pci_bar, 0,
+                                            &s->linear_vram_alias, 1);
     }
     map_linear_vram_bank(s, 0);
     map_linear_vram_bank(s, 1);
@@ -3147,7 +3157,7 @@ static void unmap_linear_vram(CirrusVGAState *s)
 {
     if (s->bustype == CIRRUS_BUSTYPE_PCI && s->linear_vram) {
         s->linear_vram = false;
-        memory_region_del_subregion(&s->pci_bar, &s->vga.vram);
+        memory_region_del_subregion(&s->pci_bar, &s->linear_vram_alias);
     }
     memory_region_set_enabled(&s->cirrus_bank[0], false);
     memory_region_set_enabled(&s->cirrus_bank[1], false);
@@ -4053,6 +4063,9 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
                        high_aperture ? 32 * MiB : 16 * MiB);
 
     memory_region_add_subregion(&s->pci_bar, 0, &s->cirrus_linear_io);
+    memory_region_init_alias(&s->linear_vram_alias, OBJECT(dev),
+                             "cirrus-linear-vram", &s->vga.vram, 0,
+                             s->real_vram_size);
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         memory_region_init_io(&d->swapped_fb, OBJECT(dev),
                               &cirrus_swapped_fb_ops, s,

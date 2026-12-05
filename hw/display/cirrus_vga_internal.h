@@ -80,7 +80,8 @@ typedef struct CirrusVGAState {
     MemoryRegion cirrus_linear_bitblt_io;
     MemoryRegion cirrus_mmio_io;
     MemoryRegion pci_bar;
-    bool linear_vram;  /* vga.vram mapped over cirrus_linear_io */
+    bool linear_vram;  /* physical VRAM alias over cirrus_linear_io */
+    MemoryRegion linear_vram_alias;
     bool strict_legacy_eram; /* Board configuration, not migrated. */
     bool strict_sr07_unchained; /* Board configuration, not migrated. */
     MemoryRegion low_mem_container; /* container for 0xa0000-0xc0000 */
