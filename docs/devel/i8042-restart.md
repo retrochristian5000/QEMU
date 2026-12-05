@@ -108,3 +108,22 @@ References:
 - https://www.sra.uni-hannover.de/Lehre/WS25/L_BST/doc/ps2mouse.html
 
 Full qtest, migration and Windows 98 execution remain outstanding.
+
+## SeaBIOS PS/2 command and mouse recovery
+
+The firmware now rejects parity/timeout-marked controller replies and
+device replies rather than interpreting corrupt bytes as ACK or BAT.
+INT 15h/C207h callback removal returns an error if mouse disable fails,
+leaving the installed callback and EBDA state intact. At a known
+three-byte packet boundary the BIOS discards bytes lacking the standard
+bit-3 header marker. This is partial framing recovery, not detection of
+every dropped byte. USB legacy mouse emulation also sets that marker.
+
+Run the new mocked source-level regression:
+    python3 roms/seabios/scripts/test-ps2-recovery.py
+
+The existing synthetic boot-sector test (test-ps2-mouse.py) remains
+available for the complete INT 15h/C2 path. No installed guest image
+was modified. Full firmware build, host regression execution and
+DOS/Windows warm reboot verification remain outstanding. Mouse FEh
+packet retransmission and automatic wire-error retry remain separate work.
