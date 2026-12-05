@@ -491,8 +491,12 @@ void acpi_pm_tmr_update(ACPIREGS *ar, bool enable)
     if (enable) {
         expire_time = muldiv64(ar->tmr.overflow_time, NANOSECONDS_PER_SECOND,
                                PM_TIMER_FREQUENCY);
-        timer_mod(ar->tmr.timer, expire_time);
-    } else {
+        /* Keep an already armed deadline in place. */
+        if (!timer_pending(ar->tmr.timer) ||
+            timer_expire_time_ns(ar->tmr.timer) != expire_time) {
+            timer_mod(ar->tmr.timer, expire_time);
+        }
+    } else if (timer_pending(ar->tmr.timer)) {
         timer_del(ar->tmr.timer);
     }
 }
