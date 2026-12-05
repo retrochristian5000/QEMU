@@ -297,6 +297,12 @@ bool pci_bus_is_express(const PCIBus *bus);
 /* Fixed topology classification, set by the host before adding devices. */
 bool pci_bus_is_agp(const PCIBus *bus);
 void pci_bus_mark_agp(PCIBus *bus);
+/* Explicit AGP master transactions; ordinary PCI DMA is not remapped. */
+typedef MemTxResult (*PCIAGPRW)(void *opaque, uint64_t addr, void *buf,
+                                size_t len, bool write);
+void pci_bus_set_agp_rw(PCIBus *bus, PCIAGPRW rw, void *opaque);
+MemTxResult pci_agp_rw(PCIDevice *dev, uint64_t addr, void *buf,
+                       size_t len, bool write);
 
 void pci_root_bus_init(PCIBus *bus, size_t bus_size, DeviceState *parent,
                        const char *name,

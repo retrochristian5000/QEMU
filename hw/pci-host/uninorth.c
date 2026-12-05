@@ -30,6 +30,8 @@
 #include "hw/pci/pci_device.h"
 #include "hw/pci/pci_host.h"
 #include "hw/pci-host/uninorth.h"
+#include "hw/pci-host/uninorth-gart.h"
+#include "system/address-spaces.h"
 #include "system/system.h"
 #include "trace.h"
 
@@ -221,6 +223,31 @@ static void pci_u3_agp_init(Object *obj)
     qdev_init_gpio_out(DEVICE(obj), s->irqs, ARRAY_SIZE(s->irqs));
 }
 
+static bool uninorth_gart_ram(void *opaque, uint32_t addr, void *buf,
+                              size_t len, bool write)
+{
+    MemTxAttrs attrs = { .memory = true };
+
+    return dma_memory_rw(&address_space_memory, addr, buf, len,
+                         write ? DMA_DIRECTION_FROM_DEVICE :
+                                 DMA_DIRECTION_TO_DEVICE,
+                         attrs) == MEMTX_OK;
+}
+
+static MemTxResult uninorth_agp_rw(void *opaque, uint64_t addr, void *buf,
+                                   size_t len, bool write)
+{
+    PCIDevice *d = opaque;
+    uint32_t table = pci_get_long(d->config + UNINORTH_CFG_GART_BASE);
+    uint32_t base = pci_get_long(d->config + UNINORTH_CFG_AGP_BASE);
+    uint32_t ctrl = pci_get_long(d->config + UNINORTH_CFG_GART_CTRL);
+
+    /* No translation cache: invalidation requires no extra action. */
+    return uninorth_gart_rw(table, base, ctrl & UNINORTH_GART_CTRL_ENABLE,
+                            addr, buf, len, write, uninorth_gart_ram, NULL) ?
+           MEMTX_OK : MEMTX_ACCESS_ERROR;
+}
+
 static void pci_unin_agp_realize(DeviceState *dev, Error **errp)
 {
     UNINHostState *s = UNI_NORTH_AGP_HOST_BRIDGE(dev);
@@ -234,7 +261,9 @@ static void pci_unin_agp_realize(DeviceState *dev, Error **errp)
                                    PCI_DEVFN(11, 0), 4, TYPE_PCI_BUS);
 
     pci_bus_mark_agp(h->bus);
-    pci_create_simple(h->bus, PCI_DEVFN(11, 0), "uni-north-agp");
+    pci_bus_set_agp_rw(h->bus, uninorth_agp_rw,
+                      pci_create_simple(h->bus, PCI_DEVFN(11, 0),
+                                        "uni-north-agp"));
 
     /*
      * UniNorth's AGP ranges are fixed in the NewWorld physical map.  Map
@@ -357,13 +386,10 @@ static void unin_agp_pci_host_realize(PCIDevice *d, Error **errp)
     d->config[PCI_LATENCY_TIMER] = 0x10;
     /* d->config[PCI_CAPABILITY_LIST] = 0x80; */
 
-    /*
-     * UniNorth 1.x exposes its AGP GART controls as vendor-specific PCI
-     * configuration dwords.  Keep translation itself out of this first
-     * register pass, but preserve the guest-visible programming state.
-     */
-    pci_set_long(d->wmask + UNINORTH_CFG_GART_BASE, 0xffffffffU);
-    pci_set_long(d->wmask + UNINORTH_CFG_AGP_BASE, 0xffffffffU);
+    /* Table address and size; the AGP bus base is 256 MiB aligned. */
+    pci_set_long(d->wmask + UNINORTH_CFG_GART_BASE,
+                 UNINORTH_GART_PAGE_MASK | UNINORTH_GART_SIZE_MASK);
+    pci_set_long(d->wmask + UNINORTH_CFG_AGP_BASE, UNINORTH_GART_APER_MASK);
     pci_set_long(d->wmask + UNINORTH_CFG_GART_CTRL,
                  UNINORTH_GART_CTRL_WRITABLE_MASK);
 
@@ -441,11 +467,21 @@ static const TypeInfo u3_agp_pci_host_info = {
     },
 };
 
+static void unin_agp_pci_host_reset(DeviceState *dev)
+{
+    PCIDevice *d = PCI_DEVICE(dev);
+
+    pci_set_long(d->config + UNINORTH_CFG_GART_BASE, 0);
+    pci_set_long(d->config + UNINORTH_CFG_AGP_BASE, 0);
+    pci_set_long(d->config + UNINORTH_CFG_GART_CTRL, 0);
+}
+
 static void unin_agp_pci_host_class_init(ObjectClass *klass, const void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     DeviceClass *dc = DEVICE_CLASS(klass);
 
+    device_class_set_legacy_reset(dc, unin_agp_pci_host_reset);
     k->realize   = unin_agp_pci_host_realize;
     k->vendor_id = PCI_VENDOR_ID_APPLE;
     k->device_id = PCI_DEVICE_ID_APPLE_UNI_N_AGP;

@@ -28,6 +28,7 @@ tests = {
   'test-cutils': [],
   'test-tlb-usage': [],
   'test-isa-dma-transfer': [],
+  'test-uninorth-gart': [],
   'test-isa-slot': [],
   'test-dsp16a-arith': [],
   'test-pc87108-bank': [],

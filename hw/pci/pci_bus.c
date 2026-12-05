@@ -140,6 +140,26 @@ void pci_bus_mark_agp(PCIBus *bus)
     bus->flags |= PCI_BUS_AGP;
 }
 
+void pci_bus_set_agp_rw(PCIBus *bus, PCIAGPRW rw, void *opaque)
+{
+    assert(pci_bus_is_agp(bus));
+    assert(!bus->agp_rw);
+    bus->agp_rw = rw;
+    bus->agp_opaque = opaque;
+}
+
+MemTxResult pci_agp_rw(PCIDevice *dev, uint64_t addr, void *buf,
+                       size_t len, bool write)
+{
+    PCIBus *bus = pci_get_bus(dev);
+
+    if (!bus->agp_rw || !(pci_get_word(dev->config + PCI_COMMAND) &
+                          PCI_COMMAND_MASTER)) {
+        return MEMTX_ACCESS_ERROR;
+    }
+    return bus->agp_rw(bus->agp_opaque, addr, buf, len, write);
+}
+
 void pci_root_bus_init(PCIBus *bus, size_t bus_size, DeviceState *parent,
                        const char *name,
                        MemoryRegion *mem, MemoryRegion *io,

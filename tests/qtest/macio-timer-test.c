@@ -327,9 +327,12 @@ static void test_sawtooth_uninorth_registers(void)
     g_assert_cmphex(uninorth_agp_read(qts, UNINORTH_CFG_GART_BASE),
                     ==, 0x12345020U);
 
-    uninorth_agp_write(qts, UNINORTH_CFG_AGP_BASE, 0x90000000U);
+    uninorth_agp_write(qts, UNINORTH_CFG_AGP_BASE, 0x9fffffffU);
     g_assert_cmphex(uninorth_agp_read(qts, UNINORTH_CFG_AGP_BASE),
                     ==, 0x90000000U);
+    uninorth_agp_write(qts, UNINORTH_CFG_GART_BASE, 0x12345fffU);
+    g_assert_cmphex(uninorth_agp_read(qts, UNINORTH_CFG_GART_BASE),
+                    ==, 0x1234507fU);
 
     uninorth_agp_write(qts, UNINORTH_CFG_GART_CTRL, ctrl | 0x80000000U);
     g_assert_cmphex(uninorth_agp_read(qts, UNINORTH_CFG_GART_CTRL),

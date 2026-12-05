@@ -35,6 +35,8 @@ enum PCIBusFlags {
 struct PCIBus {
     BusState qbus;
     enum PCIBusFlags flags;
+    PCIAGPRW agp_rw;
+    void *agp_opaque;
     const PCIIOMMUOps *iommu_ops;
     void *iommu_opaque;
     bool iommu_per_bus;
