@@ -32,10 +32,12 @@
 #include "system/legacy-drive.h"
 #include "qemu/module.h"
 #include "hw/ide/pci.h"
+#include "hw/ide/piix.h"
 #include "ide-internal.h"
 #include "trace.h"
 
 #define BMDMA_PAGE_SIZE 4096
+#define PIIX4_PRDT_BOUNDARY 65536
 
 #define BM_MIGRATION_COMPAT_STATUS_BITS \
         (IDE_RETRY_DMA | IDE_RETRY_PIO | \
@@ -211,6 +213,19 @@ static void bmdma_start_dma(const IDEDMA *dma, IDEState *s,
     }
 }
 
+/*
+ * PIIX4 specification update: the DWORD-aligned PRDT must not cross a
+ * 64 KiB boundary. Keep the existing 4 KiB limit for other controllers.
+ */
+static uint32_t bmdma_prdt_limit(const BMDMAState *bm)
+{
+    if (object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX4_IDE)) {
+        return PIIX4_PRDT_BOUNDARY - (bm->addr & (PIIX4_PRDT_BOUNDARY - 1));
+    }
+
+    return BMDMA_PAGE_SIZE;
+}
+
 /**
  * Prepare an sglist based on available PRDs.
  * @limit: How many bytes to prepare total.
@@ -229,15 +244,17 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
         uint32_t size;
     } prd;
     int l, len;
+    uint32_t table_limit = bmdma_prdt_limit(bm);
 
     pci_dma_sglist_init(&s->sg, pci_dev,
                         s->nsector / (BMDMA_PAGE_SIZE / BDRV_SECTOR_SIZE) + 1);
     s->io_buffer_size = 0;
     for(;;) {
         if (bm->cur_prd_len == 0) {
-            /* end of table (with a fail safe of one page) */
+            /* Stop at EOT or before an incomplete table entry. */
             if (bm->cur_prd_last ||
-                (bm->cur_addr - bm->addr) >= BMDMA_PAGE_SIZE) {
+                (uint64_t)(bm->cur_addr - bm->addr) + sizeof(prd) >
+                table_limit) {
                 break;
             }
             /* PRD fetches can fail when bus mastering is disabled or
@@ -287,15 +304,17 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
         uint32_t size;
     } prd;
     int l, len;
+    uint32_t table_limit = bmdma_prdt_limit(bm);
 
     for(;;) {
         l = s->io_buffer_size - s->io_buffer_index;
         if (l <= 0)
             break;
         if (bm->cur_prd_len == 0) {
-            /* end of table (with a fail safe of one page) */
+            /* Stop at EOT or before an incomplete table entry. */
             if (bm->cur_prd_last ||
-                (bm->cur_addr - bm->addr) >= BMDMA_PAGE_SIZE)
+                (uint64_t)(bm->cur_addr - bm->addr) + sizeof(prd) >
+                table_limit)
                 return 0;
             /* PRD fetches can fail when bus mastering is disabled or
              * guest DMA memory is not accessible. Never parse stale data. */
