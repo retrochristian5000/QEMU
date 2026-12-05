@@ -52,6 +52,36 @@ static void test_piix3_header(void)
     qtest_quit(s);
 }
 
+static void test_piix3_pirq_rewrites(void)
+{
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3 -nodefaults");
+
+    /* Disabled routes can change readback without changing delivery. */
+    config_write(s, 0x60, 0x8f8b8a89);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x8f8b8a89);
+
+    /* Enable two PIRQs on the same IRQ, then repeat the write. */
+    config_write(s, 0x60, 0x8f8b0b0b);
+    config_write(s, 0x60, 0x8f8b0b0b);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x8f8b0b0b);
+
+    /* Reserved bits must not alter effective routing or readback. */
+    qtest_outl(s, 0xcf8, PIIX3_CONFIG | 0x60);
+    qtest_outb(s, 0xcfc, 0x7b);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x8f8b0b0b);
+
+    /* A real route change and then a disable must still take effect. */
+    qtest_outl(s, 0xcf8, PIIX3_CONFIG | 0x60);
+    qtest_outw(s, 0xcfc, 0x0b0a);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x8f8b0b0a);
+    config_write(s, 0x60, 0x80808080);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x80808080);
+
+    qtest_system_reset(s);
+    g_assert_cmphex(config_read(s, 0x60), ==, 0x80808080);
+    qtest_quit(s);
+}
+
 static uint32_t chipset_id(QTestState *s, unsigned devfn)
 {
     qtest_outl(s, 0xcf8, 0x80000000U | (devfn << 8));
@@ -247,6 +277,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("/piix/config/machine-name/legacy", "pc-hardware",
                         test_fx_machine_name);
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
+    qtest_add_func("/piix/config/pirq-rewrites", test_piix3_pirq_rewrites);
     qtest_add_data_func("/piix/config/440fx-native", GINT_TO_POINTER(0),
                         test_440fx_pairing);
     if (qtest_has_device("PIIX4_PM")) {
