@@ -1488,6 +1488,7 @@ typedef struct BdrvRequestPadding {
     size_t tail;
     bool merge_reads;
     bool write;
+    bool read_bounce;
     QEMUIOVector local_qiov;
 
     uint8_t *collapse_bounce_buf;
@@ -1757,7 +1758,14 @@ static int bdrv_pad_request(BlockDriverState *bs,
      * For prefetching in stream_populate(), no qiov is passed along, because
      * only copy-on-read matters.
      */
-    if (*qiov) {
+    if (*qiov && !write && pad->merge_reads &&
+        (!flags || !(*flags & BDRV_REQ_PREFETCH))) {
+        /* The existing padding buffer covers the entire aligned read. */
+        qemu_iovec_init_buf(&pad->local_qiov, pad->buf, pad->buf_len);
+        pad->read_bounce = true;
+        *qiov = &pad->local_qiov;
+        *qiov_offset = 0;
+    } else if (*qiov) {
         sliced_iov = qemu_iovec_slice(*qiov, *qiov_offset, *bytes,
                                       &sliced_head, &sliced_tail,
                                       &sliced_niov);
@@ -1803,6 +1811,8 @@ int coroutine_fn bdrv_co_preadv_part(BdrvChild *child,
     BlockDriverState *bs = child->bs;
     BdrvTrackedRequest req;
     BdrvRequestPadding pad;
+    QEMUIOVector *orig_qiov = qiov;
+    size_t orig_qiov_offset = qiov_offset;
     int ret;
     IO_CODE();
 
@@ -1846,6 +1856,10 @@ int coroutine_fn bdrv_co_preadv_part(BdrvChild *child,
     ret = bdrv_aligned_preadv(child, &req, offset, bytes,
                               bs->bl.request_alignment,
                               qiov, qiov_offset, flags);
+    if (ret == 0 && pad.read_bounce) {
+        qemu_iovec_from_buf(orig_qiov, orig_qiov_offset, pad.buf + pad.head,
+                            pad.buf_len - pad.head - pad.tail);
+    }
     tracked_request_end(&req);
     bdrv_padding_finalize(&pad);
 
