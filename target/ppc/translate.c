@@ -3006,6 +3006,9 @@ static inline void gen_check_tlb_flush(DisasContext *ctx, bool global)
     l = gen_new_label();
     t = tcg_temp_new_i32();
     tcg_gen_ld_i32(t, tcg_env, offsetof(CPUPPCState, tlb_need_flush));
+    if (!global) {
+        tcg_gen_andi_i32(t, t, TLB_NEED_LOCAL_FLUSH);
+    }
     tcg_gen_brcondi_i32(TCG_COND_EQ, t, 0, l);
     if (global) {
         gen_helper_check_tlb_flush_global(tcg_env);
@@ -3029,10 +3032,11 @@ static inline void gen_check_tlb_flush(DisasContext *ctx, bool global) { }
 static void gen_isync(DisasContext *ctx)
 {
     /*
-     * We need to check for a pending TLB flush. This can only happen in
-     * kernel mode however so check MSR_PR
+     * On G4, isync completes local context synchronization even after
+     * a switch to problem state. The pending flag, not PR, determines
+     * whether a local flush is necessary.
      */
-    if (!ctx->pr) {
+    if (!ctx->pr || ctx->excp_model == POWERPC_EXCP_74xx) {
         gen_check_tlb_flush(ctx, false);
     }
     tcg_gen_mb(TCG_MO_ALL | TCG_BAR_SC);

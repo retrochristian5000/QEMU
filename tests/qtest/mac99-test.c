@@ -871,6 +871,87 @@ static void test_mac99_74xx_rfi_ile(gconstpointer opaque)
     unlink(path);
 }
 
+/* Reuse and replace translated RAM code across supervisor/user isync. */
+static void test_mac99_74xx_isync(gconstpointer opaque)
+{
+    const char *cpu = opaque;
+    static const uint32_t code[] = {
+        0x38a01040, /* li r5,ME|IP */
+        0x7ca00124, /* mtmsr r5 */
+        0x4c00012c, /* isync */
+        0x39205000, /* li r9,0x5000: RAM code */
+        0x3cc03860, /* lis r6,0x3860: li r3,imm */
+        0x60c61111, /* ori r6,r6,0x1111 */
+        0x90c90000, /* stw r6,0(r9) */
+        0x3cc04e80, /* lis r6,0x4e80 */
+        0x60c60020, /* ori r6,r6,0x20: blr */
+        0x90c90004, /* stw r6,4(r9) */
+        0x7c00486c, /* dcbst 0,r9 */
+        0x7c0004ac, /* sync */
+        0x7c004fac, /* icbi 0,r9 */
+        0x4c00012c, /* isync */
+        0x7d2903a6, /* mtctr r9 */
+        0x4e800421, /* bctrl */
+        0x90604000, /* stw r3,0x4000(0): initial translation */
+        0x38a05040, /* li r5,ME|PR|IP */
+        0x7ca00124, /* mtmsr r5: enter problem state */
+        0x4c00012c, /* isync: user mode */
+        0x7d2903a6, /* mtctr r9 */
+        0x4e800421, /* bctrl: warm user-mode translation */
+        0x9060400c, /* stw r3,0x400c(0): old user translation */
+        0x3cc03860, /* lis r6,0x3860 */
+        0x60c62222, /* ori r6,r6,0x2222 */
+        0x90c90000, /* stw r6,0(r9): replace instruction */
+        0x7c00486c, /* dcbst 0,r9 */
+        0x7c0004ac, /* sync */
+        0x7c004fac, /* icbi 0,r9 */
+        0x4c00012c, /* isync: user mode */
+        0x7d2903a6, /* mtctr r9 */
+        0x4e800421, /* bctrl */
+        0x90604004, /* stw r3,0x4004(0): new translation */
+        0x3900005a, /* li r8,0x5a */
+        0x91004008, /* stw r8,0x4008(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[16];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-isync-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    qts = qtest_initf("-M mac99 -cpu %s -nodefaults -accel tcg -bios '%s'",
+                     cpu, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 8) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 8), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0x1111);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x2222);
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0x1111);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const SPR0Test spr0_7400_low = { "7400", 0 };
@@ -930,6 +1011,10 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-isync", "7400",
+                            test_mac99_74xx_isync);
+        qtest_add_data_func("mac99/tcg/7410-isync", "7410",
+                            test_mac99_74xx_isync);
         qtest_add_data_func("mac99/tcg/7400-rfi-ile", "7400",
                             test_mac99_74xx_rfi_ile);
         qtest_add_data_func("mac99/tcg/7410-rfi-ile", "7410",
