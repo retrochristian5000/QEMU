@@ -952,6 +952,136 @@ static void test_mac99_74xx_isync(gconstpointer opaque)
     unlink(path);
 }
 
+/* Exercise real TCG MMIO, not host-side QTest register writes. */
+static void test_sawtooth_eieio(gconstpointer opaque)
+{
+    const char *via = opaque;
+    static const uint32_t code[] = {
+        0x38a01040, /* li r5,0x1040 */
+        0x7ca00124, /* mtmsr r5 */
+        0x4c00012c, /* isync */
+        0x3d20f280, /* lis r9,0xf280 */
+        0x3d40f2c0, /* lis r10,0xf2c0 */
+        0x3d60f2c0, /* lis r11,0xf2c0 */
+        0x616b0004, /* ori r11,r11,0x4 */
+        0x3cc00000, /* lis r6,0x0 */
+        0x60c62000, /* ori r6,r6,0x2000 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x7ce0542c, /* lwbrx r7,0,r10 */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x7c0006ac, /* eieio */
+        0x3cc00000, /* lis r6,0x0 */
+        0x60c62018, /* ori r6,r6,0x2018 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x3cc00001, /* lis r6,0x1 */
+        0x60c60100, /* ori r6,r6,0x100 */
+        0x7cc0552c, /* stwbrx r6,0,r10 */
+        0x7c0006ac, /* eieio */
+        0x3cc00000, /* lis r6,0x0 */
+        0x60c62020, /* ori r6,r6,0x2020 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x3cc08000, /* lis r6,0x8000 */
+        0x60c68000, /* ori r6,r6,0x8000 */
+        0x7cc0552c, /* stwbrx r6,0,r10 */
+        0x7c0006ac, /* eieio */
+        0x3cc00000, /* lis r6,0x0 */
+        0x60c62000, /* ori r6,r6,0x2000 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x38c00006, /* li r6,0x6 */
+        0x7cc05f2c, /* sthbrx r6,0,r11 */
+        0x7c0006ac, /* eieio */
+        0x3cc00001, /* lis r6,0x1 */
+        0x60c63801, /* ori r6,r6,0x3801 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x7ce0542c, /* lwbrx r7,0,r10 */
+        0x90e04004, /* stw r7,0x4004(0) */
+        0x7c0006ac, /* eieio */
+        0x3cc00001, /* lis r6,0x1 */
+        0x60c63811, /* ori r6,r6,0x3811 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x3cc08000, /* lis r6,0x8000 */
+        0x7cc0552c, /* stwbrx r6,0,r10 */
+        0x7c0006ac, /* eieio */
+        0x7ce0542c, /* lwbrx r7,0,r10 */
+        0x90e04008, /* stw r7,0x4008(0) */
+        0x7c0006ac, /* eieio */
+        0x3cc00001, /* lis r6,0x1 */
+        0x60c63801, /* ori r6,r6,0x3801 */
+        0x7cc04d2c, /* stwbrx r6,0,r9 */
+        0x7c0006ac, /* eieio */
+        0x38c00006, /* li r6,0x6 */
+        0x7cc05f2c, /* sthbrx r6,0,r11 */
+        0x7c0006ac, /* eieio */
+        0x3d808001, /* lis r12,0x8001 */
+        0x618c6000, /* ori r12,r12,0x6000 */
+        0x38c00000, /* li r6,0x0 */
+        0x98cc0600, /* stb r6,0x600(r12) */
+        0x7c0006ac, /* eieio */
+        0x38c000a5, /* li r6,0xa5 */
+        0x98cc1e00, /* stb r6,0x1e00(r12) */
+        0x7c0006ac, /* eieio */
+        0x38c000ff, /* li r6,0xff */
+        0x98cc0600, /* stb r6,0x600(r12) */
+        0x7c0006ac, /* eieio */
+        0x88ec1e00, /* lbz r7,0x1e00(r12) */
+        0x90e0400c, /* stw r7,0x400c(0) */
+        0x38c0003c, /* li r6,0x3c */
+        0x98cc1e00, /* stb r6,0x1e00(r12) */
+        0x7c0006ac, /* eieio */
+        0x88ec1e00, /* lbz r7,0x1e00(r12) */
+        0x90e04010, /* stw r7,0x4010(0) */
+        0x7c0006ac, /* eieio */
+        0x3900005a, /* li r8,0x5a */
+        0x91004014, /* stw r8,0x4014(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[24];
+    int64_t deadline;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-sawtooth-eieio-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    qts = qtest_initf("-M powermac3_1,via=%s -cpu 7400 -nodefaults "
+                     "-accel tcg -bios '%s'", via, path);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        qtest_memread(qts, 0x4000, results, sizeof(results));
+        if (ldl_be_p(results + 20) == 0x5a) {
+            break;
+        }
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < deadline);
+
+    g_assert_cmphex(ldl_be_p(results + 20), ==, 0x5a);
+    g_assert_cmphex(ldl_be_p(results), ==, 0x00261011);
+    g_assert_cmphex(ldl_be_p(results + 4), ==, 0x0022106b);
+    g_assert_cmphex(ldl_be_p(results + 8) & ~0xfU, ==, 0x80000000);
+    g_assert_cmphex(ldl_be_p(results + 12), ==, 0xa5);
+    g_assert_cmphex(ldl_be_p(results + 16), ==, 0x3c);
+    qtest_quit(qts);
+    unlink(path);
+}
+
 int main(int argc, char **argv)
 {
     static const SPR0Test spr0_7400_low = { "7400", 0 };
@@ -1069,6 +1199,12 @@ int main(int argc, char **argv)
         qtest_add_data_func("mac99/firmware/elf-zero-fill-entry", &elf_zero_fill,
                             test_firmware_reset);
 #endif
+    }
+    if (qtest_has_machine("powermac3_1")) {
+        qtest_add_data_func("powermac3_1/tcg/eieio-pmu", "pmu",
+                            test_sawtooth_eieio);
+        qtest_add_data_func("powermac3_1/tcg/eieio-cuda", "cuda",
+                            test_sawtooth_eieio);
     }
 #ifndef _WIN32
     if (qtest_has_machine("powermac3_1")) {
