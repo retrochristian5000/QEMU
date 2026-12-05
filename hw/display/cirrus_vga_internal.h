@@ -72,6 +72,10 @@ typedef enum CirrusGD5446Revision {
 typedef struct CirrusVGAState {
     VGACommonState vga;
     CirrusDisplayTiming display_timing;
+    bool latch_display_start; /* Explicit experimental board option. */
+    uint32_t active_display_start;
+    uint32_t pending_display_start;
+    int64_t display_start_deadline; /* Zero when no flip is pending. */
     bitbang_i2c_interface ddc;
     uint8_t ddc_saved_state; /* Migration encoding of bitbang state. */
 
@@ -142,6 +146,16 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
                         int device_id, int bustype,
                         MemoryRegion *system_memory, MemoryRegion *system_io);
 
+static inline uint32_t cirrus_programmed_display_start(const CirrusVGAState *s)
+{
+    return (s->vga.cr[0x0c] << 8) | s->vga.cr[0x0d] |
+           ((s->vga.cr[0x1b] & 1) << 16) |
+           ((s->vga.cr[0x1b] & 0x0c) << 15) |
+           ((s->vga.cr[0x1d] & 0x80) << 12);
+}
+
+void cirrus_gd5446_sync_display_start(CirrusVGAState *s);
+void cirrus_gd5446_queue_display_start(CirrusVGAState *s, uint32_t address);
 void cirrus_gd5446_update_retrace_info(VGACommonState *vga);
 uint8_t cirrus_gd5446_retrace(VGACommonState *vga);
 unsigned cirrus_gd5446_display_line(const CirrusVGAState *s);

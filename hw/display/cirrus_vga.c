@@ -1276,11 +1276,12 @@ static void cirrus_get_params(VGACommonState *s1,
     line_offset <<= 3;
     params->line_offset = line_offset;
 
-    params->start_addr = (s->vga.cr[0x0c] << 8)
-        | s->vga.cr[0x0d]
-        | ((s->vga.cr[0x1b] & 0x01) << 16)
-        | ((s->vga.cr[0x1b] & 0x0c) << 15)
-        | ((s->vga.cr[0x1d] & 0x80) << 12);
+    if (s->latch_display_start) {
+        cirrus_gd5446_sync_display_start(s);
+        params->start_addr = s->active_display_start;
+    } else {
+        params->start_addr = cirrus_programmed_display_start(s);
+    }
 
     params->line_compare = s->vga.cr[0x18] |
         ((s->vga.cr[0x07] & 0x10) << 4) |
@@ -3404,7 +3405,18 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
         break;
     case 0x3b5:
     case 0x3d5:
-        cirrus_vga_write_cr(c, val);
+        if (c->latch_display_start) {
+            uint32_t old = cirrus_programmed_display_start(c);
+
+            cirrus_gd5446_sync_display_start(c);
+            cirrus_vga_write_cr(c, val);
+            if (old != cirrus_programmed_display_start(c)) {
+                cirrus_gd5446_queue_display_start(
+                    c, cirrus_programmed_display_start(c));
+            }
+        } else {
+            cirrus_vga_write_cr(c, val);
+        }
         break;
     case 0x3ba:
     case 0x3da:
@@ -3503,6 +3515,7 @@ static int cirrus_pre_load(void *opaque)
     CirrusVGAState *s = opaque;
 
     s->vga.dac_pixel_mask = 0xff;
+    s->display_start_deadline = 0;
     cirrus_ddc_reset(s);
     return 0;
 }
@@ -3573,6 +3586,39 @@ static const VMStateDescription vmstate_cirrus_ddc = {
     }
 };
 
+static bool cirrus_display_start_needed(void *opaque)
+{
+    CirrusVGAState *s = opaque;
+
+    return s->latch_display_start && s->display_start_deadline;
+}
+
+static int cirrus_display_start_post_load(void *opaque, int version_id)
+{
+    CirrusVGAState *s = opaque;
+
+    if (!s->latch_display_start || s->display_start_deadline <= 0 ||
+        s->active_display_start > 0xfffff ||
+        s->pending_display_start != cirrus_programmed_display_start(s)) {
+        return -EINVAL;
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_cirrus_display_start = {
+    .name = "cirrus_vga/display_start",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = cirrus_display_start_needed,
+    .post_load = cirrus_display_start_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(active_display_start, CirrusVGAState),
+        VMSTATE_UINT32(pending_display_start, CirrusVGAState),
+        VMSTATE_INT64(display_start_deadline, CirrusVGAState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static int cirrus_post_load(void *opaque, int version_id)
 {
     CirrusVGAState *s = opaque;
@@ -3598,7 +3644,15 @@ static int cirrus_post_load(void *opaque, int version_id)
     cirrus_update_bank_ptr(s, 1);
     cirrus_update_memory_access(s);
     if (s->vga.update_retrace_info == cirrus_gd5446_update_retrace_info) {
+        int64_t deadline = s->display_start_deadline;
+
+        s->display_start_deadline = 0;
         s->vga.update_retrace_info(&s->vga);
+        s->display_start_deadline = deadline;
+        cirrus_gd5446_sync_display_start(s);
+    }
+    if (!s->display_start_deadline) {
+        s->active_display_start = cirrus_programmed_display_start(s);
     }
     /* Derive compositor state from migrated registers. */
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
@@ -3651,6 +3705,7 @@ const VMStateDescription vmstate_cirrus_vga = {
     .subsections = (const VMStateDescription * const []) {
         &vmstate_cirrus_pixel_mask,
         &vmstate_cirrus_ddc,
+        &vmstate_cirrus_display_start,
         NULL
     }
 };
@@ -3683,6 +3738,9 @@ static void cirrus_reset(void *opaque)
     s->cirrus_srccounter = 0;
     s->cirrus_blt_host_skip = 0;
     vga_common_reset(&s->vga);
+    s->active_display_start = 0;
+    s->pending_display_start = 0;
+    s->display_start_deadline = 0;
     /* Reset derived state with the registers that define it. In particular,
      * entering packed-pixel mode before writing GR9/GRB must select bank 0,
      * not a stale bank from before reset. */
@@ -4027,6 +4085,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     if (!vga_common_init(&s->vga, OBJECT(dev), errp)) {
         return;
     }
+    if (s->latch_display_start && !d->precise_timing) {
+        error_setg(errp, "latch-display-start requires GD5446 precise timing");
+        return;
+    }
     if (d->precise_timing) {
         s->vga.retrace = cirrus_gd5446_retrace;
         s->vga.update_retrace_info = cirrus_gd5446_update_retrace_info;
@@ -4144,6 +4206,8 @@ static const Property pci_vga_cirrus_properties[] = {
                      cirrus_vga.strict_sr07_unchained, false),
     DEFINE_PROP_BOOL("precise-timing", PCICirrusVGAState,
                      precise_timing, false),
+    DEFINE_PROP_BOOL("latch-display-start", PCICirrusVGAState,
+                     cirrus_vga.latch_display_start, false),
 };
 
 static void cirrus_vga_class_init(ObjectClass *klass, const void *data)

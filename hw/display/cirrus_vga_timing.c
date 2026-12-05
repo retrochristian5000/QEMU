@@ -62,6 +62,9 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
     const uint8_t *cr = vga->cr;
     unsigned dots = (vga->sr[1] & 1) ? 8 : 9;
     unsigned divider = (vga->sr[1] & 8) ? 2 : 1;
+    CirrusDisplayTiming old = *t;
+
+    cirrus_gd5446_sync_display_start(s);
 
     /* TRM 8.37: double-clock indexed mode clocks the CRTC at VCLK/2. */
     if (cirrus_gd5446_double_clock_palette(s)) {
@@ -84,6 +87,56 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
     t->vblank_start = cr[0x15] | ((cr[7] & 8) << 5) |
                       ((cr[9] & 0x20) << 4);
     t->vblank_end = counter_end(t->vblank_start, cr[0x16], 255);
+
+    if (s->display_start_deadline &&
+        (old.character_hz != t->character_hz || old.htotal != t->htotal ||
+         old.vtotal != t->vtotal || old.vsync_start != t->vsync_start)) {
+        cirrus_gd5446_queue_display_start(s, s->pending_display_start);
+    }
+}
+
+/*
+ * IBM VGA/XGA Technical Reference (May 1992), p. 2-67: the CRTC
+ * samples the display start on the rising vertical retrace edge.
+ * No periodic timer is needed: synchronize before register changes
+ * and scanout. Use the same virtual clock as Input Status 1.
+ */
+void cirrus_gd5446_sync_display_start(CirrusVGAState *s)
+{
+    if (s->display_start_deadline &&
+        qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) >= s->display_start_deadline) {
+        s->active_display_start = s->pending_display_start;
+        s->display_start_deadline = 0;
+    }
+}
+
+void cirrus_gd5446_queue_display_start(CirrusVGAState *s, uint32_t address)
+{
+    const CirrusDisplayTiming *t = &s->display_timing;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t frame = (uint64_t)t->htotal * t->vtotal;
+    uint64_t edge = (uint64_t)t->htotal * t->vsync_start;
+    uint64_t phase, delta, fraction, delay;
+
+    if (address == s->active_display_start) {
+        s->display_start_deadline = 0;
+        return;
+    }
+    if (!t->character_hz || !frame || edge >= frame || now < 0) {
+        s->active_display_start = address;
+        s->display_start_deadline = 0;
+        return;
+    }
+
+    phase = muldiv64(now, t->character_hz, NANOSECONDS_PER_SECOND) % frame;
+    delta = edge > phase ? edge - phase : frame - phase + edge;
+    fraction = ((uint64_t)(now % NANOSECONDS_PER_SECOND) *
+                t->character_hz) % NANOSECONDS_PER_SECOND;
+    delay = (delta * NANOSECONDS_PER_SECOND - fraction +
+             t->character_hz - 1) / t->character_hz;
+    s->pending_display_start = address;
+    s->display_start_deadline = delay > (uint64_t)(INT64_MAX - now) ?
+                                INT64_MAX : now + (int64_t)delay;
 }
 
 /* Derive both the status port and GR16/17 from the same virtual clock. */
