@@ -189,7 +189,9 @@ callback ownership while idle. Exactly one low DMA channel (0, 1,
 9 (IRQ2), 5, 7 or 10. These are the shared SB16 documented register
 choices, not a verified exhaustive CT2230 revision-specific matrix.
 Invalid masks, occupied DMA channels, active or paused transfers,
-DMA identification, direct playback and pending IRQs reject changes.
+DMA identification, direct playback, outstanding timed DSP completions
+(command 80h) and pending IRQs reject changes. A timed completion must
+be acknowledged on the original IRQ before resource reassignment.
 DMA rebinding checks both destinations, verifies callback ownership
 and restores the old low channel if the second move fails. The
 guest programs DMA controller address/count/mode registers separately.
