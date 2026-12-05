@@ -48,7 +48,7 @@ typedef struct {
 } CHST;
 
 typedef enum {
-    mbr_blank, mbr_lba, mbr_chs,
+    mbr_blank, mbr_lba, mbr_chs, mbr_linux, mbr_invalid, mbr_protective,
     mbr_last
 } MBRcontents;
 
@@ -68,12 +68,18 @@ static const CHST hd_chst[backend_last][mbr_last] = {
     [backend_small] = {
         [mbr_blank] = { 60, 16, 63, 0 },
         [mbr_lba]   = { 60, 16, 63, 2 },
-        [mbr_chs]   = { 60, 16, 63, 0 }
+        [mbr_chs]   = { 60, 16, 63, 0 },
+        [mbr_linux] = { 60, 16, 63, 2 },
+        [mbr_invalid] = { 60, 16, 63, 0 },
+        [mbr_protective] = { 60, 16, 63, 0 }
     },
     [backend_large] = {
         [mbr_blank] = { 8322, 16, 63, 1 },
         [mbr_lba]   = { 8322, 16, 63, 1 },
-        [mbr_chs]   = { 8322, 16, 63, 0 }
+        [mbr_chs]   = { 8322, 16, 63, 0 },
+        [mbr_linux] = { 8322, 16, 63, 1 },
+        [mbr_invalid] = { 8322, 16, 63, 1 },
+        [mbr_protective] = { 8322, 16, 63, 1 }
     },
 };
 
@@ -206,7 +212,17 @@ static void setup_mbr(int img_idx, MBRcontents mbr)
     if (mbr != mbr_blank) {
         buf[0x1fe] = 0x55;
         buf[0x1ff] = 0xAA;
-        memcpy(buf + 0x1BE, mbr == mbr_lba ? part_lba : part_chs, 16);
+        memcpy(buf + 0x1BE, mbr == mbr_chs ? part_chs : part_lba, 16);
+        if (mbr == mbr_linux || mbr == mbr_invalid) {
+            buf[0x1be + 4] = 0x83; /* Linux native (ext2 or ReiserFS). */
+        }
+        if (mbr == mbr_invalid) {
+            /* A stale partition extends past the backing disk. */
+            stl_le_p(buf + 0x1be + 12, UINT32_MAX);
+        }
+        if (mbr == mbr_protective) {
+            buf[0x1be + 4] = 0xee;
+        }
     }
 
     fd = open(img_file_name[img_idx], O_WRONLY);
@@ -335,6 +351,21 @@ static void test_ide_device_mbr_lba(void)
 static void test_ide_device_mbr_chs(void)
 {
     test_ide_mbr(true, mbr_chs);
+}
+
+static void test_ide_device_mbr_linux(void)
+{
+    test_ide_mbr(true, mbr_linux);
+}
+
+static void test_ide_device_mbr_invalid(void)
+{
+    test_ide_mbr(true, mbr_invalid);
+}
+
+static void test_ide_device_mbr_protective(void)
+{
+    test_ide_mbr(true, mbr_protective);
 }
 
 static void test_ide_drive_user(const char *dev, bool trans)
@@ -1076,6 +1107,11 @@ int main(int argc, char **argv)
         qtest_add_func("hd-geo/ide/device/mbr/blank", test_ide_device_mbr_blank);
         qtest_add_func("hd-geo/ide/device/mbr/lba", test_ide_device_mbr_lba);
         qtest_add_func("hd-geo/ide/device/mbr/chs", test_ide_device_mbr_chs);
+        qtest_add_func("hd-geo/ide/device/mbr/linux", test_ide_device_mbr_linux);
+        qtest_add_func("hd-geo/ide/device/mbr/invalid",
+                       test_ide_device_mbr_invalid);
+        qtest_add_func("hd-geo/ide/device/mbr/protective",
+                       test_ide_device_mbr_protective);
         qtest_add_func("hd-geo/ide/device/user/chs", test_ide_device_user_chs);
         qtest_add_func("hd-geo/ide/device/user/chst", test_ide_device_user_chst);
     }

@@ -56,10 +56,10 @@ static int guess_disk_lchs(BlockBackend *blk,
                            int *pcylinders, int *pheads, int *psectors)
 {
     uint8_t buf[BDRV_SECTOR_SIZE];
-    int i, heads, sectors, cylinders;
+    int i, heads, sectors;
     struct partition *p;
-    uint32_t nr_sects;
-    uint64_t nb_sectors;
+    uint32_t start_sect, nr_sects;
+    uint64_t nb_sectors, cylinders;
 
     blk_get_geometry(blk, &nb_sectors);
 
@@ -72,7 +72,18 @@ static int guess_disk_lchs(BlockBackend *blk,
     }
     for (i = 0; i < 4; i++) {
         p = ((struct partition *)(buf + 0x1be)) + i;
+        start_sect = le32_to_cpu(p->start_sect);
         nr_sects = le32_to_cpu(p->nr_sects);
+
+        /*
+         * Ignore empty, protective GPT, and out-of-media entries. Their
+         * CHS fields cannot establish reliable legacy disk geometry.
+         * Subtraction avoids wrapping the 32-bit partition end LBA.
+         */
+        if (!p->sys_ind || p->sys_ind == 0xee || !start_sect ||
+            start_sect >= nb_sectors || nr_sects > nb_sectors - start_sect) {
+            continue;
+        }
         if (nr_sects && p->end_head) {
             /* We make the assumption that the partition terminates on
                a cylinder boundary */
@@ -88,7 +99,7 @@ static int guess_disk_lchs(BlockBackend *blk,
             *pheads = heads;
             *psectors = sectors;
             *pcylinders = cylinders;
-            trace_hd_geometry_lchs_guess(blk, cylinders, heads, sectors);
+            trace_hd_geometry_lchs_guess(blk, *pcylinders, heads, sectors);
             return 0;
         }
     }
@@ -98,8 +109,7 @@ static int guess_disk_lchs(BlockBackend *blk,
 static void guess_chs_for_size(BlockBackend *blk,
                 uint32_t *pcyls, uint32_t *pheads, uint32_t *psecs)
 {
-    uint64_t nb_sectors;
-    int cylinders;
+    uint64_t nb_sectors, cylinders;
 
     blk_get_geometry(blk, &nb_sectors);
 
