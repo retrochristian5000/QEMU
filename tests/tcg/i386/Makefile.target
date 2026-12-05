@@ -32,6 +32,12 @@ run-test-i386-adcox: QEMU_OPTS += -cpu max
 run-test-i386-fisttp: QEMU_OPTS += -cpu max
 run-test-i386-fisttp-ud: QEMU_OPTS += -cpu pentium
 
+# Shared fixed integer vectors for the standalone libx86emu reference.
+test-i386-x86emu-integer: CFLAGS += -march=i486 -ffreestanding -fno-pie -fno-stack-protector
+test-i386-x86emu-integer: LDFLAGS += -nostdlib
+test-i386-x86emu-integer: x86emu-vectors.h
+run-test-i386-x86emu-integer: QEMU_OPTS += -cpu 486
+
 # Test 486 integer instructions without a modern guest libc.
 test-i386-i486: CFLAGS += -march=i486 -ffreestanding -fno-pie -fno-stack-protector
 test-i386-i486: LDFLAGS += -nostdlib
