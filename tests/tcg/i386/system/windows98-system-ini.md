@@ -85,3 +85,28 @@ buffers. Standalone C predicate checks passed under UBSan; complete
 firmware build and DOS/Windows boot tests remain outstanding.
 
 Firmware commit: 13ed17c6b6a5cb7286e38ee9ba162af4da28e839
+
+## SeaBIOS ATA and memory-service follow-up
+
+The pinned X86-Firmware tree already validates INT 15h/87h descriptor
+moves and reports contiguous legacy memory through AH=88h and E801h.
+Those services, A20 and E820 are relevant to HIMEM/EMM386, but no
+new memory-service defect was established in this pass.
+
+The firmware update validates the supported 16-byte INT 13h EDD disk
+address packet prefix before reading the request fields. It rejects
+undersized, reserved-byte and segment-wrapping packets, checks the
+entire non-seek sector range, and rejects the unadvertised flat-buffer
+sentinel for transfers. ATA command setup failures report zero sectors;
+DMA failures without reliable completion counts also report zero.
+Successful transfers and the existing PIO partial-progress path retain
+their count semantics. This affects firmware-mediated disk access, not
+the Windows protected-mode IDE driver directly.
+
+Firmware host regressions (from roms/seabios):
+    python3 scripts/test-int13-packet.py
+    python3 scripts/test-ata-command-count.py
+
+These are mock-backed source-level tests, not full ROM/guest tests.
+No Windows or DOS disk image was accessed. Full GNU firmware build and
+Windows 98/EMM386 boot verification remain outstanding.
