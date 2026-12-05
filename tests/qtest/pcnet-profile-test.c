@@ -423,6 +423,42 @@ static void test_csr124(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_pci_board_identity(gconstpointer opaque)
+{
+    bool configured = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device am79c971-pci,addr=4,romfile=,%s",
+                                 configured ?
+                                 "subsystem-vendor-id=0x1234,subsystem-id=0x5678" :
+                                 "subsystem-vendor-id=0,subsystem-id=0");
+    uint16_t svid = configured ? 0x1234 : 0;
+    uint16_t sid = configured ? 0x5678 : 0;
+    uint32_t ids = ((uint32_t)sid << 16) | svid;
+
+    g_assert_cmphex(config_read(qts, 0), ==, 0x20001022);
+    g_assert_cmphex(config_read(qts, 0x08), ==, 0x02000021);
+    g_assert_cmphex(config_read(qts, 0x2c), ==, ids);
+    config_write(qts, 0x2c, UINT32_MAX);
+    g_assert_cmphex(config_read(qts, 0x2c), ==, ids);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(bcr_read(qts, 23), ==, svid);
+    g_assert_cmphex(bcr_read(qts, 24), ==, sid);
+    bcr_write(qts, 23, 0xffff);
+    bcr_write(qts, 24, 0xffff);
+    g_assert_cmphex(bcr_read(qts, 23), ==, svid);
+    g_assert_cmphex(bcr_read(qts, 24), ==, sid);
+    g_assert_cmphex(config_read(qts, 0x2c), ==, ids);
+
+    /* Software reset must not alter EEPROM-provisioned board identity. */
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(bcr_read(qts, 23), ==, svid);
+    g_assert_cmphex(bcr_read(qts, 24), ==, sid);
+    g_assert_cmphex(config_read(qts, 0x2c), ==, ids);
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
@@ -460,5 +496,9 @@ int main(int argc, char **argv)
                         test_csr124);
     qtest_add_data_func("/pcnet/profile/am79c971-csr124", GUINT_TO_POINTER(2),
                         test_csr124);
+    qtest_add_data_func("/pcnet/profile/am79c971-board-default",
+                        GINT_TO_POINTER(0), test_pci_board_identity);
+    qtest_add_data_func("/pcnet/profile/am79c971-board-configured",
+                        GINT_TO_POINTER(1), test_pci_board_identity);
     return g_test_run();
 }
