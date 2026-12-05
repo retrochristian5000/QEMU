@@ -23,6 +23,8 @@
 #define BCR_EECAS    19
 #define BCR_SWS      20
 #define BCR_PLAT     22
+#define BCR_SVID     23
+#define BCR_SID      24
 #define BCR_MIICAS   32
 #define BCR_MIIADDR  33
 #define BCR_MIIMDR   34
