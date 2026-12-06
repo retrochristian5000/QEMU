@@ -24,6 +24,60 @@ The original AMD PCI vendor namespace is 1022h. CPU vendor strings
 such as AuthenticAMD are separate from PCI identities. Existing
 AMD CPU, PCnet and IOMMU models remain unchanged.
 
+Intel x86 ancestry and AMD extensions
+------------------------------------
+
+The 1982 Intel/AMD technology exchange agreement and its 1984
+amendment covered second sourcing of Intel x86 products. AMD released
+the Am386 in March 1991. Subsequent AMD implementations retain the
+software-visible x86 instruction set without necessarily sharing Intel
+microarchitecture, timing or undocumented behavior. K5 and K6 are
+independent processor designs; K6 also has NexGen ancestry. The ATI
+acquisition is not an instruction-set generation boundary.
+
+Track instruction provenance independently of CPU vendor:
+
+* Intel-originated common x86: 8086 integer instructions, 286 protected
+  mode, 386 32-bit operations, x87, MMX and SSE generations. Actual
+  availability is determined per CPU model, not manufacturer alone.
+* AMD-originated extensions: legacy SYSCALL/SYSRET, original 3DNow!,
+  enhanced 3DNow!, AMD64 and SVM. These are distinct feature and
+  execution-mode gates. Opteron introduced AMD64 in April 2003;
+  later Intel 64 implementations share much of this ISA.
+* Model-specific behavior: CPUID signatures and leaves, MSRs,
+  exception ordering, reserved encodings, x87 corner cases and
+  documented errata. Do not infer these from ISA ancestry.
+
+For TCG, retain common translation and SoftFloat paths when the
+architectural behavior is identical. Select a different behavior
+only with evidence from the affected model and a regression test.
+Use CPUID feature bits, execution mode and architectural control
+registers where the specification requires them, and vendor/family/
+model discrimination only for documented differences. Do not use
+the 2006 acquisition date, host CPU vendor or compiler target as an
+opcode gate.
+
+The existing K6-2 and K6-III profiles and their CPUID/x87 tests
+provide a starting point. Original and enhanced 3DNow! already
+have distinct feature checks in both TCG decoder/emitter tracks.
+A complete pre-2006 AMD opcode inventory, silicon errata audit and
+cross-vendor execution test matrix remain future work.
+
+References:
+
+* `Advanced Micro Devices, Inc. v. Intel Corp., 9 Cal.4th 362
+  (1994) <https://caselaw.findlaw.com/court/ca-supreme-court/1774101.html>`_,
+  technology exchange and Am386 history.
+* `AMD-K6 Processor Data Sheet
+  <https://device.report/m/9c8fd8f3fa53954f8de1c69258befb340d25b6a658397b971287ecb3e4123ac9>`_,
+  x86 compatibility and legacy SYSCALL/SYSRET.
+* `AMD 2003 annual report (filed March 9, 2004)
+  <https://ir.amd.com/financial-information/sec-filings/content/0001193125-04-037179/d10k.htm>`_,
+  Opteron and AMD64 introduction.
+* `GCC x86 options
+  <https://gcc.gnu.org/onlinedocs/gcc-13.1.0/gcc/x86-Options.html>`_,
+  processor feature groupings.
+
 Acquired technology
 -------------------
 
