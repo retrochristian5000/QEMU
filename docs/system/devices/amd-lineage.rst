@@ -78,6 +78,30 @@ References:
   <https://gcc.gnu.org/onlinedocs/gcc-13.1.0/gcc/x86-Options.html>`_,
   processor feature groupings.
 
+Legacy accumulator semantics
+----------------------------
+
+AMD's K6-2E data sheet, publication 22529B/0, section 3.1,
+figure 7 and table 3, identifies AX as EAX bits 15:0,
+AH as bits 15:8 and AL as bits 7:0. The generic and original-x86
+TCG translators already use partial-register deposits for byte and
+word writes. No distinct AMD register storage is needed for these
+architecturally shared semantics.
+
+The accumulator regression in
+``tests/tcg/i386/system/amd-accumulator.S`` checks byte/word MOV,
+AL/AH exchange, CBW/CWDE/CWD, byte and word MUL/DIV, SAHF/LAHF,
+DAA and XLAT. It verifies preservation of unaffected register bits
+and the documented results of implicit accumulator operations.
+The system targets select both Enhanced Am486DX4 profiles, both
+K6 profiles and the Intel 486 comparison profile. This is coverage
+of defined instruction results, not a claim of vendor-specific
+differences or cycle accuracy. I/O, exception paths, real-mode
+execution and AMD64 RAX semantics require separate coverage.
+
+Reference: `AMD-K6-2E Processor Data Sheet, 22529B/0, January 2000,
+page 24 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/22529.pdf#page=42>`_.
+
 AMD-756 ISA bridge foundation
 -----------------------------
 
