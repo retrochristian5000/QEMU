@@ -482,6 +482,71 @@ static void test_device_help_cli(void)
     }
 }
 
+static void test_cga_selector(void)
+{
+    g_autofree char *binary = g_strdup(qtest_qemu_binary("QTEST_QEMU_BINARY"));
+    static const struct {
+        const char *options[5];
+        const char *diagnostic;
+    } invalid[] = {
+        { { "-cga", "ibm", NULL }, "unsupported CGA model" },
+        { { "-cga", "compat", "-vga", "std", NULL },
+          "-cga and -vga are mutually exclusive" },
+        { { "-vga", "std", "-cga", "compat", NULL },
+          "-cga and -vga are mutually exclusive" },
+    };
+    char *help_args[] = { binary, "-cga", "help", NULL };
+    g_autofree char *help = NULL;
+    g_autoptr(GError) err = NULL;
+    int status;
+
+    if (!g_str_equal(qtest_get_arch(), "i386") &&
+        !g_str_equal(qtest_get_arch(), "x86_64")) {
+        g_test_skip("CGA selector is x86 only");
+        return;
+    }
+
+    g_assert_true(g_spawn_sync(NULL, help_args, NULL, G_SPAWN_SEARCH_PATH,
+                               NULL, NULL, &help, NULL, &status, &err));
+    g_assert_no_error(err);
+    g_assert_true(g_spawn_check_wait_status(status, &err));
+    g_assert_no_error(err);
+    g_assert_nonnull(strstr(help, "compat"));
+    g_assert_nonnull(strstr(help, "none"));
+    g_assert_nonnull(strstr(help, "Native IBM CGA is not yet implemented"));
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(invalid); i++) {
+        char *args[6] = { binary };
+        g_autofree char *diagnostic = NULL;
+
+        for (unsigned int j = 0; invalid[i].options[j]; j++) {
+            args[j + 1] = (char *)invalid[i].options[j];
+        }
+        g_assert_true(g_spawn_sync(NULL, args, NULL, G_SPAWN_SEARCH_PATH,
+                                   NULL, NULL, NULL, &diagnostic,
+                                   &status, &err));
+        g_assert_no_error(err);
+        g_assert_false(g_spawn_check_wait_status(status, &err));
+        g_clear_error(&err);
+        g_assert_nonnull(strstr(diagnostic, invalid[i].diagnostic));
+    }
+
+    if (qtest_has_machine("pc") && qtest_has_device("VGA")) {
+        QTestState *qts = qtest_init("-M pc -nodefaults -cga compat");
+        g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+        g_assert_nonnull(strstr(tree, "dev: VGA,"));
+        qtest_quit(qts);
+
+        qts = qtest_init("-M pc -nodefaults -cga none");
+        g_clear_pointer(&tree, g_free);
+        tree = qtest_hmp(qts, "info qtree");
+        g_assert_null(strstr(tree, "dev: VGA,"));
+        g_assert_null(strstr(tree, "dev: gd5446-pci,"));
+        qtest_quit(qts);
+    }
+}
+
 static void test_generic_device_types(void)
 {
     static const struct {
@@ -1514,6 +1579,7 @@ int main(int argc, char **argv)
     qtest_add_func("device/introspect/storage-descriptions",
                    test_storage_controller_descriptions);
     qtest_add_func("device/introspect/cli-help", test_device_help_cli);
+    qtest_add_func("device/introspect/cga-selector", test_cga_selector);
     qtest_add_func("device/introspect/generic-types",
                    test_generic_device_types);
     qtest_add_func("device/introspect/netdev-binding", test_netdev_binding);
