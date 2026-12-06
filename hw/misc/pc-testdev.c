@@ -41,6 +41,7 @@
 #include "hw/isa/isa.h"
 #include "exec/cpu-common.h"
 #include "system/physmem.h"
+#include "system/ioport.h"
 #include "qom/object.h"
 
 #define IOMEM_LEN    0x10000
@@ -50,6 +51,7 @@ struct PCTestdev {
 
     MemoryRegion ioport;
     MemoryRegion ioport_byte;
+    PortioList mixed_ports;
     MemoryRegion flush;
     MemoryRegion irq;
     MemoryRegion iomem;
@@ -116,6 +118,33 @@ static const MemoryRegionOps test_ioport_byte_ops = {
     .impl.min_access_size = 1,
     .impl.max_access_size = 1,
     .endianness = DEVICE_LITTLE_ENDIAN,
+};
+
+/* Two byte registers followed by a native word register. */
+static uint32_t test_mixed_readb(void *opaque, uint32_t addr)
+{
+    return test_ioport_read(opaque, addr, 1);
+}
+
+static uint32_t test_mixed_readw(void *opaque, uint32_t addr)
+{
+    return test_ioport_read(opaque, addr, 2);
+}
+
+static void test_mixed_writeb(void *opaque, uint32_t addr, uint32_t data)
+{
+    test_ioport_write(opaque, addr, data, 1);
+}
+
+static void test_mixed_writew(void *opaque, uint32_t addr, uint32_t data)
+{
+    test_ioport_write(opaque, addr, data, 2);
+}
+
+static const MemoryRegionPortio test_mixed_ports[] = {
+    { 0, 2, 1, .read = test_mixed_readb, .write = test_mixed_writeb },
+    { 2, 1, 2, .read = test_mixed_readw, .write = test_mixed_writew },
+    PORTIO_END_OF_LIST(),
 };
 
 static uint64_t test_flush_page_read(void *opaque, hwaddr addr, unsigned size)
@@ -192,6 +221,8 @@ static void testdev_realizefn(DeviceState *d, Error **errp)
     memory_region_add_subregion(io,  0xe4,       &dev->flush);
     memory_region_add_subregion(io,  0xe8,       &dev->ioport_byte);
     memory_region_add_subregion(io,  0x2000,     &dev->irq);
+    isa_register_portio_list(isa, &dev->mixed_ports, 0x2100,
+                             test_mixed_ports, dev, "pc-testdev-mixed");
     memory_region_add_subregion(mem, 0xff000000, &dev->iomem);
 }
 
