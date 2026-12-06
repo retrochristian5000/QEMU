@@ -2259,6 +2259,95 @@ static void test_dataport_aol_setup(void)
     object_unref(OBJECT(peer));
 }
 
+/*
+ * WorldNet-era Windows DUN used PPP. A local TCP peer checks transparent
+ * serial transport of an RFC 1662 LCP frame, not ISP authentication.
+ */
+static void test_dataport_worldnet_ppp(void)
+{
+    char host[] = "127.0.0.1";
+    char port[] = "0";
+    SocketAddress address = {
+        .type = SOCKET_ADDRESS_TYPE_INET,
+        .u.inet = { .host = host, .port = port },
+    };
+    QIOChannelSocket *listener = qio_channel_socket_new();
+    QIOChannel *peer;
+    SocketAddress *bound;
+    Error *err = NULL;
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr;
+    int lines = CHR_TIOCM_DTR | CHR_TIOCM_RTS;
+    int status;
+    int64_t deadline;
+    /* LCP Configure-Request, identifier 1, no options, escaped FCS frame. */
+    static const uint8_t frame[] = {
+        0x7e, 0xff, 0x7d, 0x23, 0xc0, 0x21, 0x7d, 0x21, 0x7d,
+        0x21, 0x7d, 0x20, 0x7d, 0x24, 0xd1, 0xb5, 0x7e,
+    };
+    uint8_t received[sizeof(frame)];
+    size_t count = 0;
+
+    if (qio_channel_socket_listen_sync(listener, &address, 1, &err) < 0) {
+        g_test_skip(error_get_pretty(err));
+        error_free(err);
+        object_unref(OBJECT(listener));
+        return;
+    }
+    bound = qio_channel_socket_get_local_address(listener, &error_abort);
+    chr = modem_new_with_port("modem-worldnet-ppp", "att-paradyne-3740",
+                              bound->u.inet.port);
+    qapi_free_SocketAddress(bound);
+    modem_frontend_init(&fe, &out, chr);
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    assert_response_contains(modem_command(&fe, &out, "ATE0&C1&D2\\Q3\r"),
+                             "\r\nOK\r\n");
+    modem_command(&fe, &out, "ATD0\r");
+    modem_test_wait_output(&out, "CONNECT");
+    peer = QIO_CHANNEL(qio_channel_socket_accept(listener, &error_abort));
+    g_assert_true(qio_channel_set_blocking(peer, false, &error_abort));
+    object_unref(OBJECT(listener));
+
+    out.len = 0;
+    out.buf[0] = '\0';
+    g_assert_cmpint(qemu_chr_fe_write(&fe, frame, sizeof(frame)), ==,
+                    sizeof(frame));
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (count < sizeof(received) && g_get_monotonic_time() < deadline) {
+        ssize_t ret = qio_channel_read(peer, received + count,
+                                       sizeof(received) - count, &error_abort);
+        if (ret == QIO_CHANNEL_ERR_BLOCK) {
+            main_loop_wait(true);
+            g_usleep(1000);
+        } else {
+            g_assert_cmpint(ret, >, 0);
+            count += ret;
+        }
+    }
+    g_assert_cmpmem(received, count, frame, sizeof(frame));
+
+    g_assert_cmpint(qio_channel_write(peer, (const char *)frame,
+                                     sizeof(frame), &error_abort), ==,
+                    sizeof(frame));
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (out.len < sizeof(frame) && g_get_monotonic_time() < deadline) {
+        main_loop_wait(true);
+        g_usleep(1000);
+    }
+    g_assert_cmpmem(out.buf, out.len, frame, sizeof(frame));
+
+    lines &= ~CHR_TIOCM_DTR;
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
+                                     &lines), ==, 0);
+    g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_GET_TIOCM,
+                                     &status), ==, 0);
+    g_assert_false(status & CHR_TIOCM_CAR);
+    modem_frontend_cleanup(&fe, chr);
+    object_unref(OBJECT(peer));
+}
+
 static void test_dataport_xon_xoff_transport(gconstpointer opaque)
 {
     int mode = GPOINTER_TO_INT(opaque);
@@ -2621,6 +2710,8 @@ int main(int argc, char **argv)
                          "att-paradyne-3740", test_dataport_lapm_frame_config);
     g_test_add_func("/modem/paradyne/aol-setup-3740",
                     test_dataport_aol_setup);
+    g_test_add_func("/modem/paradyne/worldnet-ppp-3740",
+                    test_dataport_worldnet_ppp);
     g_test_add_data_func("/modem/paradyne/aol-flow-control-3711",
                          "att-paradyne-dataport-3711",
                          test_dataport_aol_flow_control);
