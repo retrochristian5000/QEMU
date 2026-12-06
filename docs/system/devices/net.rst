@@ -848,6 +848,38 @@ dialing or live ISP access is required by this fixture.
 
 https://www.rfc-editor.org/rfc/rfc1661
 
+Satellite broadband regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+HughesNet uses geostationary satellites. RFC 2488 (January 1999)
+describes the resulting propagation delay and its effects on TCP.
+A GEO ground-to-ground path takes approximately 240 to 280 ms in
+one direction before additional network delays. HughesNet Fusion
+combines satellite and terrestrial wireless paths and should not
+be treated as equivalent to a satellite-only path.
+
+https://www.hughesnet.com/about-hughesnet-satellite-internet/how-satellite-internet-works
+https://www.hughesnet.com/fusion
+https://www.rfc-editor.org/rfc/rfc2488
+
+The QTest group ``/netfilter/satellite/`` exercises 250, 300 and
+500 ms periodic release intervals using virtual time and local
+socket transport. Each case sends two synthetic Ethernet frames,
+checks for no output before the rearmed timer expires, and compares
+the released length-prefixed frames byte for byte and in order.
+
+An optional isolated PCnet packet-batching fixture is::
+
+    -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off -device pcnet,netdev=net0
+    -object filter-buffer,id=sat-buffer,netdev=net0,queue=all,interval=300000
+
+The interval is in microseconds. Periodic release is not a fixed
+one-way propagation delay or a guaranteed round-trip time. The
+fixtures do not reproduce satellite modulation, congestion,
+packet loss, TCP acceleration, proprietary firmware or live ISP
+traffic. The guest's Ethernet carrier remains independent of
+satellite WAN availability.
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
