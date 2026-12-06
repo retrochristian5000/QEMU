@@ -906,6 +906,40 @@ static void test_piix_bmdma_access_width(void)
     ide_test_quit(qts);
 }
 
+/* READ VERIFY is non-data and must respect the virtual disk capacity. */
+static void test_verify_range(void)
+{
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    const uint32_t last = TEST_IMAGE_SIZE / 512 - 1;
+
+    qts = ide_test_start("-snapshot -drive file=%s,if=ide,format=raw",
+                         tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+
+    for (unsigned count = 1; count <= 2; count++) {
+        uint8_t status;
+
+        qpci_io_writeb(dev, ide_bar, reg_device, LBA | (last >> 24));
+        qpci_io_writeb(dev, ide_bar, reg_nsectors, count);
+        qpci_io_writeb(dev, ide_bar, reg_lba_low, last);
+        qpci_io_writeb(dev, ide_bar, reg_lba_middle, last >> 8);
+        qpci_io_writeb(dev, ide_bar, reg_lba_high, last >> 16);
+        qpci_io_writeb(dev, ide_bar, reg_command, 0x40);
+        status = qpci_io_readb(dev, ide_bar, reg_status);
+        assert_bit_clear(status, BSY | DRQ | DF);
+        if (count == 1) {
+            assert_bit_clear(status, ERR);
+        } else {
+            assert_bit_set(status, ERR);
+        }
+    }
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_identify(void)
 {
     QTestState *qts;
@@ -3021,6 +3055,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/read_native", test_specify);
 
     qtest_add_func("/ide/identify", test_identify);
+    qtest_add_func("/ide/verify-range", test_verify_range);
     if (qtest_has_machine("pc") && qtest_has_device("ide-ssd")) {
         qtest_add_data_func("/ide/ssd/trim", GINT_TO_POINTER(1), test_ata_ssd);
         qtest_add_data_func("/ide/ssd/no-trim", GINT_TO_POINTER(0), test_ata_ssd);
