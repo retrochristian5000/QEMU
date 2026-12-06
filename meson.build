@@ -866,6 +866,33 @@ if not get_option('slirp').auto() or have_system
   endif
 endif
 
+slirp_network_framework = not_found
+if host_os == 'darwin' and slirp.found()
+  network_framework = dependency('appleframeworks', modules: 'Network',
+                                 required: false)
+  if network_framework.found() and cc.links('''
+      #include <Network/Network.h>
+      #include <dispatch/dispatch.h>
+      int main(void) {
+        nw_path_monitor_t monitor = nw_path_monitor_create();
+        dispatch_queue_t queue = dispatch_queue_create("qemu.probe",
+                                                       DISPATCH_QUEUE_SERIAL);
+        nw_path_monitor_set_queue(monitor, queue);
+        nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {});
+        nw_path_monitor_set_cancel_handler(monitor, ^{});
+        nw_path_monitor_start(monitor);
+        nw_path_monitor_cancel(monitor);
+        nw_release(monitor);
+        dispatch_release(queue);
+        return 0;
+      }
+    ''', args: ['-fblocks', '-Werror=unguarded-availability'],
+    dependencies: network_framework, name: 'Network.framework path monitor')
+    slirp_network_framework = declare_dependency(
+      dependencies: network_framework, compile_args: ['-fblocks'])
+  endif
+endif
+
 enable_passt = get_option('passt') \
   .require(host_os == 'linux', error_message: 'passt is supported only on Linux') \
   .require(gio.found(), error_message: 'passt requires gio') \
@@ -2107,6 +2134,7 @@ endif
 config_host_data.set('CONFIG_PIXMAN', pixman.found())
 config_host_data.set('CONFIG_PASST', enable_passt)
 config_host_data.set('CONFIG_SLIRP', slirp.found())
+config_host_data.set('CONFIG_SLIRP_NETWORK_FRAMEWORK', slirp_network_framework.found())
 config_host_data.set('CONFIG_SNAPPY', snappy.found())
 config_host_data.set('CONFIG_SOLARIS', host_os == 'sunos')
 if have_tcg
