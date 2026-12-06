@@ -9862,6 +9862,12 @@ void x86_cpu_expand_features(X86CPU *cpu, Error **errp)
         }
     }
 
+    /* TCG does not implement the LMCE control interface. */
+    if (cpu->enable_lmce && (tcg_enabled() || qtest_enabled())) {
+        error_setg(errp, "TCG does not support LMCE");
+        return;
+    }
+
     /* TODO: Now xcc->max_features doesn't overwrite features
      * set using QOM properties, and we can convert
      * plus_features & minus_features to global properties
