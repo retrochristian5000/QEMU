@@ -1371,6 +1371,42 @@ static void test_generic_dma_conflict(gconstpointer data)
     g_test_trap_assert_stderr("*sb16: generic ISA DMA channels*unavailable*");
 }
 
+static void test_generic_io_conflict(gconstpointer data)
+{
+    unsigned int base = GPOINTER_TO_UINT(data);
+
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_initf(
+            "-M pc -nodefaults -audiodev none,id=snd "
+            "-audiodev none,id=snd2 "
+            "-device sb16-generic,audiodev=snd,gameport=off "
+            "-device sb16-generic,audiodev=snd2,gameport=off,"
+            "iobase=0x%x,irq=7,dma=3,dma16=7", base);
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*sb16*ISA I/O range*overlaps*");
+}
+
+static void test_generic_io_bounds(gconstpointer data)
+{
+    unsigned int base = GPOINTER_TO_UINT(data);
+
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_initf(
+            "-M pc -nodefaults -audiodev none,id=snd "
+            "-device sb16-generic,audiodev=snd,gameport=off,iobase=0x%x",
+            base);
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*sb16*invalid ISA I/O*");
+}
+
 static void test_generic_invalid_slot(void)
 {
     if (g_test_subprocess()) {
@@ -1649,6 +1685,14 @@ int main(int argc, char **argv)
                             GINT_TO_POINTER(1), test_generic_dma_conflict);
         qtest_add_func("/sb16-generic/invalid-irq", test_generic_invalid_irq);
         qtest_add_func("/sb16-generic/invalid-slot", test_generic_invalid_slot);
+        qtest_add_data_func("/sb16-generic/io-conflict/same-base",
+                            GUINT_TO_POINTER(0x220), test_generic_io_conflict);
+        qtest_add_data_func("/sb16-generic/io-conflict/partial",
+                            GUINT_TO_POINTER(0x222), test_generic_io_conflict);
+        qtest_add_data_func("/sb16-generic/io-bounds/truncated-base",
+                            GUINT_TO_POINTER(0x10220), test_generic_io_bounds);
+        qtest_add_data_func("/sb16-generic/io-bounds/end-overflow",
+                            GUINT_TO_POINTER(0xfff1), test_generic_io_bounds);
         qtest_add_data_func("/sb16-generic/machine-reset", "sb16-generic",
                             test_sb16_machine_reset);
         qtest_add_data_func("/sb16-generic/no-emu8000", "sb16-generic",
