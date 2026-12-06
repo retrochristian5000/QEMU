@@ -272,6 +272,31 @@ static void test_usernet_ipv4_masks(void)
         "{'execute':'netdev_del','arguments':{'id':'mask-test'}}");
 }
 
+static void test_usernet_backend_lifecycle(void)
+{
+    QTestState *qts = qtest_init("-machine none -nodefaults");
+
+    for (unsigned int i = 0; i < 2; i++) {
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'path-a'}}");
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'path-b'}}");
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'path-restricted','restrict':true}}");
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_del','arguments':{'id':'path-a'}}");
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_del','arguments':{'id':'path-b'}}");
+        qtest_qmp_assert_success(qts,
+            "{'execute':'netdev_del','arguments':{'id':'path-restricted'}}");
+    }
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     int ret;
@@ -280,6 +305,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/netfilter/addremove_one", add_one_netfilter);
     qtest_add_func("/usernet/ipv4-masks", test_usernet_ipv4_masks);
+    qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
                    test_buffer_interval_lifecycle);
     qtest_add_func("/netfilter/remove_netdev_one",
