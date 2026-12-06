@@ -182,6 +182,51 @@ static void aux_cmd(QTestState *s, uint8_t cmd)
     g_assert_cmphex(read_aux(s), ==, 0xfa);
 }
 
+/* Interface gating must not strand a byte already in the output buffer. */
+static void test_irq1_interface(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults "
+                              "-global i8042.kbd-throttle=off "
+                              "-global i8042.extended-state=on");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x03);
+
+    qtest_outb(s, KBD_CMD, 0xd2);
+    qtest_outb(s, KBD_DATA, 0x1e);
+    g_assert_true(qtest_get_irq(s, 1));
+    g_assert_false(qtest_get_irq(s, 12));
+
+    qtest_outb(s, KBD_CMD, 0xad);
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, OBF);
+
+    qtest_outb(s, KBD_CMD, 0xae);
+    g_assert_true(qtest_get_irq(s, 1));
+    g_assert_cmphex(read_kbd(s), ==, 0x1e);
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+
+    /* A keyboard command also reenables the interface. */
+    qtest_outb(s, KBD_CMD, 0xd2);
+    qtest_outb(s, KBD_DATA, 0x9e);
+    qtest_outb(s, KBD_CMD, 0x60);
+    qtest_outb(s, KBD_DATA, 0x13);
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & (OBF | AUX), ==, OBF);
+
+    qtest_outb(s, KBD_DATA, 0xee);
+    g_assert_true(qtest_get_irq(s, 1));
+    g_assert_cmphex(read_kbd(s), ==, 0x9e);
+    g_assert_true(qtest_get_irq(s, 1));
+    g_assert_cmphex(read_kbd(s), ==, 0xee);
+    g_assert_false(qtest_get_irq(s, 1));
+    g_assert_false(qtest_get_irq(s, 12));
+    g_assert_cmphex(qtest_inb(s, KBD_CMD) & OBF, ==, 0);
+    qtest_quit(s);
+}
+
 static void test_irq12(void)
 {
     QTestState *s = qtest_init("-M pc -nodefaults "
@@ -427,6 +472,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/i8042/restart", test_restart);
     qtest_add_func("/i8042/irq12", test_irq12);
+    qtest_add_func("/i8042/irq1-interface", test_irq1_interface);
     qtest_add_func("/i8042/altboot-reset", test_altboot_reset);
     qtest_add_func("/i8042/keyboard-identification",
                    test_keyboard_identification);
