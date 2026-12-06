@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 tsc-msr-pentium tsc-msr-max rep-io pcnet-ins a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 tsc-msr-pentium tsc-msr-max rep-io pcnet-ins a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -69,6 +69,12 @@ amd-3dnow: $(I386_SYSTEM_SRC)/amd-3dnow.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_O
 
 amd-3dnow-base: $(I386_SYSTEM_SRC)/amd-3dnow.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_EXT=0 $< -o $@ $(LDFLAGS)
+
+am486dx4-cpuid: $(I386_SYSTEM_SRC)/am486-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_SIGNATURE=0x484 $< -o $@ $(LDFLAGS)
+
+am486dx4-wb-cpuid: $(I386_SYSTEM_SRC)/am486-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_SIGNATURE=0x494 $< -o $@ $(LDFLAGS)
 
 amd-k6-2-cpuid: $(I386_SYSTEM_SRC)/amd-k6-cpuid.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DEXPECT_SIGNATURE=0x580 -DEXPECT_XLEVEL=0x80000005 $< -o $@ $(LDFLAGS)
@@ -122,6 +128,8 @@ run-vme-cpuid-off: QEMU_OPTS := -cpu max,vme=off $(QEMU_OPTS)
 run-amd-sse4a: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-amd-3dnow: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-amd-3dnow-base: QEMU_OPTS := -cpu max,3dnowext=off $(QEMU_OPTS)
+run-am486dx4-cpuid: QEMU_OPTS := -cpu am486dx4 $(QEMU_OPTS)
+run-am486dx4-wb-cpuid: QEMU_OPTS := -cpu am486dx4-wb $(QEMU_OPTS)
 run-amd-k6-2-cpuid: QEMU_OPTS := -cpu k6-2 $(QEMU_OPTS)
 run-amd-k6-iii-cpuid: QEMU_OPTS := -cpu k6-iii $(QEMU_OPTS)
 run-amd-k6-2-x87: QEMU_OPTS := -cpu k6-2 $(QEMU_OPTS)
