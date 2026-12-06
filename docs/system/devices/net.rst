@@ -848,6 +848,29 @@ dialing or live ISP access is required by this fixture.
 
 https://www.rfc-editor.org/rfc/rfc1661
 
+Historical MSN dial-up regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Microsoft KB192088 identifies MSN version 2.52 on the Windows 98
+CD-ROM and its installer WIN98/OLS/MSN/MSNSETUP/MSNSTART.EXE.
+KB153473 lists modem-specific connection workarounds, including
+the &Q6&K3 command sequence for certain Rockwell 14.4 kbit/s modems.
+KB168307 documents a separate incorrect modem driver problem.
+
+https://jeffpar.github.io/kbarchive/kb/192/Q192088/
+https://jeffpar.github.io/kbarchive/kb/153/Q153473/
+https://jeffpar.github.io/kbarchive/kb/168/Q168307/
+
+The unit test ``/modem/msn/rockwell-init`` exercises the existing
+Rockwell V.32bis command profile using the documented sequence.
+It verifies operating mode and flow control readback, saved
+configuration recall, and the disconnected-line dial response.
+The profile is a command-family fixture, not an exact firmware
+match for the modem revisions listed by Microsoft. It does not
+execute MSN, negotiate a carrier or PPP session, or contact a
+real ISP. Keep it separate from the WorldNet PPP transport and
+AOL client-inspired fixtures.
+
 Satellite broadband regression profile
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
