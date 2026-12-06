@@ -558,6 +558,16 @@ static int net_slirp_init(NetClientState *peer, const char *model,
         error_setg(errp, "DNS doesn't belong to network");
         return -1;
     }
+    /* DHCP must advertise a usable unicast IPv4 DNS endpoint. */
+    if (ipv4 &&
+        (dns.s_addr == htonl(INADDR_ANY) ||
+         dns.s_addr == htonl(INADDR_BROADCAST) ||
+         IN_MULTICAST(ntohl(dns.s_addr)) ||
+         dns.s_addr == net.s_addr ||
+         dns.s_addr == (net.s_addr | ~mask.s_addr))) {
+        error_setg(errp, "DNS must be a unicast host address");
+        return -1;
+    }
     if (dns.s_addr == host.s_addr) {
         error_setg(errp, "DNS must be different from host");
         return -1;
