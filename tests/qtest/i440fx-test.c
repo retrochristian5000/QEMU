@@ -2022,6 +2022,48 @@ static void test_i440fx_dram_types_invalid(gconstpointer opaque)
     g_test_trap_assert_stderr("*i440FX: invalid DRAM row types*");
 }
 
+static void test_i440fx_dram_chip(gconstpointer opaque)
+{
+    const char *chip = opaque;
+    bool edo = !strcmp(chip, "mt4c4m4e8") || !strcmp(chip, "mt4c4m4e9");
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 64M "
+                                 "-global i440FX.dram-chip=%s", chip);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+
+    g_assert_nonnull(dev);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        /* Sixteen x4 chips make a 32 MiB row, not a 64 MiB row. */
+        g_assert_cmphex(qpci_config_readb(dev, 0x60), ==, 4);
+        for (unsigned i = 1; i < 8; i++) {
+            g_assert_cmphex(qpci_config_readb(dev, 0x60 + i), ==, 8);
+        }
+        g_assert_cmphex(qpci_config_readb(dev, 0x55) |
+                        (qpci_config_readb(dev, 0x56) << 8), ==,
+                        edo ? 0xfff5 : 0xfff0);
+        qpci_config_writeb(dev, 0x55, 0);
+        qtest_system_reset(qts);
+    }
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
+static void test_i440fx_dram_chip_invalid(gconstpointer opaque)
+{
+    const char *args = opaque;
+
+    if (g_test_subprocess()) {
+        QTestState *qts = qtest_initf("-M pc -nodefaults %s", args);
+        qtest_quit(qts);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*i440FX: invalid DRAM chip profile*");
+}
+
 static void test_i440fx_dramc(gconstpointer opaque)
 {
     bool fast_bus = GPOINTER_TO_INT(opaque);
@@ -3310,6 +3352,27 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/dram/136MiB", GUINT_TO_POINTER(136),
                         test_i440fx_dram_config);
     qtest_add_func("i440fx/dram/compat", test_i440fx_dram_compat);
+    qtest_add_data_func("i440fx/dram/chip/b1", "mt4c4m4b1",
+                        test_i440fx_dram_chip);
+    qtest_add_data_func("i440fx/dram/chip/a1", "mt4c4m4a1",
+                        test_i440fx_dram_chip);
+    qtest_add_data_func("i440fx/dram/chip/e8", "mt4c4m4e8",
+                        test_i440fx_dram_chip);
+    qtest_add_data_func("i440fx/dram/chip/e9", "mt4c4m4e9",
+                        test_i440fx_dram_chip);
+    qtest_add_data_func("i440fx/dram/chip/partial-row",
+                        "-m 48M -global i440FX.dram-chip=mt4c4m4e8",
+                        test_i440fx_dram_chip_invalid);
+    qtest_add_data_func("i440fx/dram/chip/too-many-rows",
+                        "-m 288M -global i440FX.dram-chip=mt4c4m4e8",
+                        test_i440fx_dram_chip_invalid);
+    qtest_add_data_func("i440fx/dram/chip/unknown",
+                        "-m 64M -global i440FX.dram-chip=unknown",
+                        test_i440fx_dram_chip_invalid);
+    qtest_add_data_func("i440fx/dram/chip/conflicting-override",
+                        "-m 64M -global i440FX.dram-chip=mt4c4m4e8 "
+                        "-global i440FX.dram-row-types=1",
+                        test_i440fx_dram_chip_invalid);
     qtest_add_data_func("i440fx/dram/types/fpm", GUINT_TO_POINTER(0),
                         test_i440fx_dram_types);
     qtest_add_data_func("i440fx/dram/types/edo", GUINT_TO_POINTER(0x15),
