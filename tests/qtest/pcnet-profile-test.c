@@ -749,13 +749,15 @@ static void test_pppoe_frame(gconstpointer opaque)
     unsigned scenario = GPOINTER_TO_UINT(opaque);
     const char *model = scenario & 4 ? "am79c971-pci" : "am79c970a-pci";
     unsigned kind = scenario & 3;
+    bool control = scenario & 8;
+    bool broadcast = !control && !kind;
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=", model);
     const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
     const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
     const uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 };
     uint8_t frame[1514] = { 0 }, received[1518];
-    unsigned len = kind ? 1512 + kind : 60;
+    unsigned len = control || !kind ? 60 : 1512 + kind;
     unsigned ip_len = len - 22;
     unsigned ppp_len = ip_len + 2;
     uint32_t sum = 0;
@@ -764,9 +766,29 @@ static void test_pppoe_frame(gconstpointer opaque)
     frame[6] = 2;
     frame[11] = 3;
     frame[12] = 0x88;
-    frame[13] = kind ? 0x64 : 0x63;
+    frame[13] = control || !kind ? 0x63 : 0x64;
     frame[14] = 0x11;
-    if (!kind) {
+    if (control) {
+        /* RFC 2516 unicast discovery and termination messages. */
+        static const uint8_t codes[] = { 0x07, 0x19, 0x65, 0xa7 };
+
+        frame[15] = codes[kind];
+        if (kind >= 2) {
+            frame[17] = 1;
+        }
+        if (kind != 3) {
+            frame[19] = 4;
+            frame[20] = 0x01;
+            frame[21] = 0x01; /* Empty Service-Name tag. */
+        }
+        if (kind == 0) {
+            frame[19] = 12;
+            frame[24] = 0x01;
+            frame[25] = 0x02; /* AC-Name tag. */
+            frame[27] = 4;
+            memcpy(frame + 28, "test", 4);
+        }
+    } else if (!kind) {
         /* PADI with a zero-length Service-Name tag and Ethernet padding. */
         memset(frame, 0xff, 6);
         frame[15] = 0x09;
@@ -828,7 +850,7 @@ static void test_pppoe_frame(gconstpointer opaque)
 
     g_assert_cmphex(qtest_readw(qts, tx + 6) & 0xc000, ==, 0);
     g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc370, ==,
-                    0x0300 | (kind ? 0x40 : 0x10));
+                    0x0300 | (broadcast ? 0x10 : 0x40));
     g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xfff, ==, len + 4);
     qtest_memread(qts, rxbuf, received, len);
     g_assert_cmpmem(received, len, frame, len);
@@ -1887,6 +1909,22 @@ int main(int argc, char **argv)
     qtest_add_data_func("/pcnet/pppoe/fast-session-1491", GUINT_TO_POINTER(5),
                         test_pppoe_frame);
     qtest_add_data_func("/pcnet/pppoe/fast-session-1492", GUINT_TO_POINTER(6),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-pado", GUINT_TO_POINTER(8),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-padr", GUINT_TO_POINTER(9),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-pads", GUINT_TO_POINTER(10),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-padt", GUINT_TO_POINTER(11),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-pado", GUINT_TO_POINTER(12),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-padr", GUINT_TO_POINTER(13),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-pads", GUINT_TO_POINTER(14),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-padt", GUINT_TO_POINTER(15),
                         test_pppoe_frame);
     qtest_add_data_func("/pcnet/profile/legacy-rx-chain", GUINT_TO_POINTER(0),
                         test_rx_descriptor_chain);
