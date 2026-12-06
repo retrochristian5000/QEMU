@@ -1035,6 +1035,63 @@ static void read_ata_identify(QPCIDevice *dev, QPCIBar bar, uint16_t *id)
     assert_bit_clear(qpci_io_readb(dev, bar, reg_status), BSY | DRQ | ERR);
 }
 
+static void test_identify_chs_translation(void)
+{
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    uint16_t id[256];
+    const uint32_t sectors = TEST_IMAGE_SIZE / 512;
+
+    qts = ide_test_start("-snapshot -drive file=%s,if=ide,format=raw",
+                         tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qpci_io_writeb(dev, ide_bar, reg_device, 0xa0);
+    read_ata_identify(dev, ide_bar, id);
+
+    g_assert_cmpuint(id[1], ==, 130);
+    g_assert_cmpuint(id[3], ==, 16);
+    g_assert_cmpuint(id[6], ==, 63);
+    g_assert_cmpuint(id[54], ==, 130);
+    g_assert_cmpuint(id[55], ==, 16);
+    g_assert_cmpuint(id[56], ==, 63);
+
+    /* Select eight heads and 32 sectors per track after IDENTIFY. */
+    qpci_io_writeb(dev, ide_bar, reg_device, 0xa7);
+    qpci_io_writeb(dev, ide_bar, reg_nsectors, 32);
+    qpci_io_writeb(dev, ide_bar, reg_command, CMD_INIT_DP);
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), BSY | ERR);
+    read_ata_identify(dev, ide_bar, id);
+
+    assert_bit_set(id[53], 1);
+    g_assert_cmpuint(id[1], ==, 130);
+    g_assert_cmpuint(id[3], ==, 16);
+    g_assert_cmpuint(id[6], ==, 63);
+    g_assert_cmpuint(id[54], ==, sectors / 256);
+    g_assert_cmpuint(id[55], ==, 8);
+    g_assert_cmpuint(id[56], ==, 32);
+    g_assert_cmpuint((uint32_t)id[57] | ((uint32_t)id[58] << 16),
+                     ==, (sectors / 256) * 256);
+    g_assert_cmpuint((uint32_t)id[60] | ((uint32_t)id[61] << 16),
+                     ==, sectors);
+
+    /* Restore the default geometry without changing disk capacity. */
+    qpci_io_writeb(dev, ide_bar, reg_device, 0xaf);
+    qpci_io_writeb(dev, ide_bar, reg_nsectors, 63);
+    qpci_io_writeb(dev, ide_bar, reg_command, CMD_INIT_DP);
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), BSY | ERR);
+    read_ata_identify(dev, ide_bar, id);
+    assert_bit_set(id[53], 1);
+    g_assert_cmpuint(id[54], ==, 130);
+    g_assert_cmpuint(id[55], ==, 16);
+    g_assert_cmpuint(id[56], ==, 63);
+    g_assert_cmpuint((uint32_t)id[57] | ((uint32_t)id[58] << 16),
+                     ==, sectors);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 /* Exercise the legacy drive attachment path, not explicit -device. */
 static void test_pc_legacy_hd_model(gconstpointer opaque)
 {
@@ -3053,6 +3110,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("/ide/read_native", test_specify);
+    qtest_add_func("/ide/identify-chs-translation", test_identify_chs_translation);
 
     qtest_add_func("/ide/identify", test_identify);
     qtest_add_func("/ide/verify-range", test_verify_range);
