@@ -344,6 +344,29 @@ When using the ``'-netdev user,hostfwd=...'`` option, TCP, UDP or UNIX
 connections can be redirected from the host to the guest. It allows for
 example to redirect X11, telnet or SSH connections.
 
+Using native shared networking on macOS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When built with vmnet support, QEMU can use Apple's vmnet.framework
+shared networking instead of the libslirp user-mode backend. The
+guest NIC model does not need to change. For example, on a PC with
+an RTL8139 driver installed::
+
+    -netdev vmnet-shared,id=net0 -device rtl8139,netdev=net0
+
+The equivalent libslirp configuration uses ``-netdev user,id=net0``.
+Use one backend per NIC, not both. The vmnet backend provides native
+shared networking and address assignment; it does not use libslirp's
+virtual gateway, DNS addresses, forwarding rules or proxy settings.
+Configure the guest to obtain its network settings again after changing
+backends.
+
+The vmnet backend requires the framework and appropriate macOS
+authorization. Do not automatically switch backends after an error:
+their network isolation and service configuration can differ. See
+Apple's vmnet documentation at https://developer.apple.com/documentation/vmnet
+for framework requirements.
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
