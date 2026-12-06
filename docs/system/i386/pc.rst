@@ -98,6 +98,60 @@ References:
 * PC/104 Specification v2.5, appendix C:
   https://infosys.beckhoff.com/content/1033/cx1020_cx1030_hw/Resources/pdf/1489551243__en-US.pdf
 
+Legacy printer capture and host printing
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The opt-in ``isa-printer`` profile uses the existing ISA standard
+parallel port (SPP), not the USB identity of a physical printer.
+It requires a byte-stream chardev and rejects hardware parallel-port
+backends. It does not interpret page description languages, implement
+IEEE 1284 device identification or provide a bidirectional scanner.
+
+For a Windows 9x or DOS application with a PostScript printer driver,
+select LPT1 and capture a complete job to a new host file::
+
+    -parallel none -chardev file,id=print0,path=job.ps \
+    -device isa-printer,index=0,chardev=print0
+
+The default is port 378h, IRQ7. Close the guest job and stop QEMU
+before processing the capture; the byte stream does not delimit jobs.
+Use a unique capture file for each session. For a host printer
+configured on macOS (or another CUPS host), convert the completed
+PostScript file to PDF using an up-to-date Ghostscript installation::
+
+    gs -dSAFER -dBATCH -dNOPAUSE -sDEVICE=pdfwrite \
+       -sOutputFile=job.pdf -f job.ps
+
+Preview the PDF before explicitly submitting it to the selected
+host print queue::
+
+    lpstat -p
+    lp -d QUEUE_NAME job.pdf
+
+The HP OfficeJet Pro 8120 series advertises HP PCL3 GUI, USB 2.0,
+Ethernet, Wi-Fi and AirPrint. Configure its host queue using the
+supported host driver or AirPrint; do not assume native PCL5 or
+PostScript support. A PCL5/PCL XL guest driver requires a separate
+compatible interpreter such as GhostPCL, not the PostScript command
+above. Do not send unconverted legacy printer bytes to the HP.
+
+This is a capture-first bridge, not physical USB passthrough or an
+exact HP firmware emulation. No printing is automatically performed,
+and guest status does not report actual ink, paper or host spooler
+state. Existing SPP handshake and chardev limitations remain,
+including synchronous writes. A file backend avoids waiting on a
+network printer in the guest's I/O path. Do not migrate a live
+capture without separately coordinating the host output file.
+
+References:
+
+* HP OfficeJet Pro 8120 series specifications:
+  https://support.hp.com/us-en/product/product-specs/hp-officejet-pro-8120-all-in-one-printer-series/2101387997
+* Ghostscript usage:
+  https://ghostscript.readthedocs.io/en/latest/Use.html
+* CUPS printing:
+  https://www.cups.org/doc/options.html
+
 Machine alias policy
 ^^^^^^^^^^^^^^^^^^^^
 

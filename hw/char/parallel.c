@@ -494,6 +494,8 @@ static int parallel_can_receive(void *opaque)
      return 1;
 }
 
+#define TYPE_ISA_PRINTER "isa-printer"
+
 static void parallel_isa_realizefn(DeviceState *dev, Error **errp)
 {
     static int index;
@@ -502,9 +504,17 @@ static void parallel_isa_realizefn(DeviceState *dev, Error **errp)
     ParallelState *s = &isa->state;
     int base;
     uint8_t dummy;
+    bool spool = object_dynamic_cast(OBJECT(dev), TYPE_ISA_PRINTER) != NULL;
 
     if (!qemu_chr_fe_backend_connected(&s->chr)) {
         error_setg(errp, "Can't create parallel device, empty char device");
+        return;
+    }
+
+    if (spool && qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_PP_READ_STATUS,
+                                  &dummy) == 0) {
+        error_setg(errp, "isa-printer requires a byte-stream backend, "
+                   "not a physical parallel port");
         return;
     }
 
@@ -527,7 +537,8 @@ static void parallel_isa_realizefn(DeviceState *dev, Error **errp)
 
     qemu_chr_fe_set_handlers(&s->chr, parallel_can_receive, NULL,
                              NULL, NULL, s, NULL, true);
-    if (qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_PP_READ_STATUS, &dummy) == 0) {
+    if (!spool &&
+        qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_PP_READ_STATUS, &dummy) == 0) {
         s->hw_driver = 1;
         s->status = dummy;
     }
@@ -634,9 +645,23 @@ static const TypeInfo parallel_isa_info = {
     },
 };
 
+static void printer_isa_class_init(ObjectClass *klass, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(klass);
+
+    dc->desc = "Legacy ISA printer byte-stream capture (SPP)";
+}
+
+static const TypeInfo printer_isa_info = {
+    .name = TYPE_ISA_PRINTER,
+    .parent = TYPE_ISA_PARALLEL,
+    .class_init = printer_isa_class_init,
+};
+
 static void parallel_register_types(void)
 {
     type_register_static(&parallel_isa_info);
+    type_register_static(&printer_isa_info);
 }
 
 type_init(parallel_register_types)
