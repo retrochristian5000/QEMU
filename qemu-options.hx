@@ -830,11 +830,14 @@ DEF("k", HAS_ARG, QEMU_OPTION_k,
     QEMU_ARCH_ALL)
 SRST
 ``-k language``
-    Use keyboard layout language (for example ``fr`` for French). This
-    option is only needed where it is not easy to get raw PC keycodes
-    (e.g. on Macs, with some X11 servers or with a VNC or curses
-    display). You don't normally need to use it on PC/Linux or
-    PC/Windows hosts.
+    Use keyboard layout language (for example ``fr`` for French)
+    for display frontends that translate key symbols to PC keycodes.
+    VNC uses the explicit layout even when a client supplies extended
+    key events; curses uses it for terminal key translation. The native
+    Cocoa display uses physical macOS keycodes, not this layout file.
+    This option does not select the guest OS keyboard layout, DOS KEYB
+    configuration, BIOS keyboard table or code page. You do not normally
+    need it with a frontend that provides physical keycodes.
 
     The available layouts are:
 

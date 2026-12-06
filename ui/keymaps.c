@@ -25,6 +25,7 @@
 #include "qemu/osdep.h"
 #include "qemu/datadir.h"
 #include "keymaps.h"
+#include "keymap-policy.h"
 #include "trace.h"
 #include "qemu/ctype.h"
 #include "qemu/error-report.h"
@@ -256,7 +257,7 @@ int keysym2scancode(kbd_layout_t *k, int keysym,
          */
         for (i = 0; i < keysym2code->count; i++) {
             unsigned int lnx = qemu_input_key_number_to_linux
-                (keysym2code->keycodes[i]);
+                (keymap_physical_code(keysym2code->keycodes[i]));
             if (kbd && qkbd_state_key_get(kbd, lnx)) {
                 return keysym2code->keycodes[i];
             }
@@ -267,10 +268,7 @@ int keysym2scancode(kbd_layout_t *k, int keysym,
 
 int keycode_is_keypad(kbd_layout_t *k, int keycode)
 {
-    if (keycode >= 0x47 && keycode <= 0x53) {
-        return true;
-    }
-    return false;
+    return keymap_numlock_sensitive(keycode);
 }
 
 int keysym_is_numlock(kbd_layout_t *k, int keysym)
