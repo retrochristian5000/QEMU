@@ -43,6 +43,7 @@ struct PCII440FXState {
     bool strict_fixed_dram_hole;
     bool strict_dram_config;
     uint16_t dram_row_types;
+    char *dram_chip;
     bool host_bus_66mhz;
     bool strict_error_reporting;
     qemu_irq serr_out;
