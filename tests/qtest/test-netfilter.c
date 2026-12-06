@@ -418,6 +418,76 @@ static void test_usernet_cellular_gateway(void)
         "{'execute':'netdev_del','arguments':{'id':'cellular-test'}}");
 }
 
+/*
+ * Spectrum-inspired residential LANs. Keep the two /24 networks distinct
+ * even when their address prefixes are similar. DNS and leases are fixtures.
+ */
+static void test_usernet_cable_gateway(void)
+{
+    static const struct {
+        const char *net;
+        const char *host;
+        const char *dns;
+        const char *start;
+        const char *diagnostic;
+    } cases[] = {
+        { "192.168.0.0/24", "192.168.0.1", "192.168.0.3",
+          "192.168.0.100", NULL },
+        { "192.168.1.0/24", "192.168.1.1", "192.168.1.3",
+          "192.168.1.100", NULL },
+        { "192.168.0.0/255.255.255.0", "192.168.0.1", "192.168.0.3",
+          "192.168.0.100", NULL },
+        { "192.168.0.0/24", "192.168.1.1", "192.168.0.3",
+          "192.168.0.100", "Host doesn't belong to network" },
+        { "192.168.0.0/24", "192.168.0.1", "192.168.1.3",
+          "192.168.0.100", "DNS doesn't belong to network" },
+        { "192.168.1.0/24", "192.168.1.1", "192.168.1.3",
+          "192.168.0.100", "DHCP doesn't belong to network" },
+    };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QDict *reply = qtest_qmp(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'cable-test','restrict':true,"
+            "'ipv4':true,'ipv6':false,'net':%s,"
+            "'host':%s,'dns':%s,'dhcpstart':%s}}",
+            cases[i].net, cases[i].host, cases[i].dns, cases[i].start);
+
+        if (cases[i].diagnostic) {
+            QDict *error = qdict_get_qdict(reply, "error");
+
+            g_assert_nonnull(error);
+            g_assert_nonnull(strstr(qdict_get_str(error, "desc"),
+                                    cases[i].diagnostic));
+        } else {
+            g_assert_true(qdict_haskey(reply, "return"));
+            qtest_qmp_assert_success(global_qtest,
+                "{'execute':'netdev_del','arguments':{'id':'cable-test'}}");
+        }
+        qobject_unref(reply);
+    }
+
+    /* Independent backends must survive deletion of the other LAN. */
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'cable-a','restrict':true,"
+        "'net':'192.168.0.0/24','host':'192.168.0.1'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'cable-b','restrict':true,"
+        "'net':'192.168.1.0/24','host':'192.168.1.1'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'cable-a'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'cable-a','restrict':true,"
+        "'net':'192.168.0.0/24','host':'192.168.0.1'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'cable-b'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'cable-a'}}");
+}
+
 static void test_usernet_backend_lifecycle(void)
 {
     QTestState *qts = qtest_init("-machine none -nodefaults");
@@ -490,6 +560,7 @@ int main(int argc, char **argv)
     qtest_add_func("/usernet/residential-gateway",
                    test_usernet_residential_gateway);
     qtest_add_func("/usernet/cellular-gateway", test_usernet_cellular_gateway);
+    qtest_add_func("/usernet/cable-gateway", test_usernet_cable_gateway);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
