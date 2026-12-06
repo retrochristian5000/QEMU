@@ -3994,6 +3994,10 @@ void qemu_init(int argc, char **argv)
         /* The CPU feature parser runs once. Reject ambiguous overrides
          * rather than relying on the legacy +/- feature precedence. */
         g_auto(GStrv) parts = g_strsplit(model, ",", -1);
+        if (!parts[0] || !parts[0][0]) {
+            error_report("-cpu option cannot be empty");
+            exit(1);
+        }
         for (unsigned int i = 1; parts[i]; i++) {
             if (!strcmp(parts[i], "fpu") || !strcmp(parts[i], "+fpu") ||
                 !strcmp(parts[i], "-fpu") ||
