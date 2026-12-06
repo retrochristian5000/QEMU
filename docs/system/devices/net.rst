@@ -309,6 +309,27 @@ sessions or cipher negotiations, and enable no legacy cryptography.
 References: `RFC 2246 <https://www.rfc-editor.org/rfc/rfc2246.html>`_,
 `RFC 9325 <https://www.rfc-editor.org/rfc/rfc9325.html>`_.
 
+x86 TCG port input and MMIO
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The x86 INS translator previously performed a zero store to the
+destination before reading the port. This could issue an extra MMIO
+register write, or modify RAM before the actual input. Both x86
+translator variants now probe the destination write access (including
+a crossed page) without writing data before the port read. This
+retains the emulator's pre-I/O fault checking; it is not a claim
+that all physical x86 processors have identical exception ordering.
+
+The i386 system TCG test ``pcnet-ins`` maps the named PCnet board's
+I/O and MMIO BARs and transfers an APROM word to CSR4 via INSW.
+An unintended zero write would close the PCI II EN124 first-write
+latch before the intended value arrives. The test also checks
+forward and backward REP INSW, zero count and register updates.
+No network peer or guest Windows driver is required.
+
+Reference: `Intel 80386 Programmer's Reference Manual, INS
+<https://pdos.lcs.mit.edu/6.828/2016/readings/i386/INS.htm>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

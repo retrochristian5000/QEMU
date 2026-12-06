@@ -22,6 +22,7 @@
 #include "cpu.h"
 #include "exec/helper-proto.h"
 #include "accel/tcg/cpu-ldst.h"
+#include "accel/tcg/probe.h"
 #include "accel/tcg/cpu-loop.h"
 #include "system/address-spaces.h"
 #include "system/memory.h"
@@ -31,6 +32,23 @@
 #include "tcg/insn-start-words.h"
 #include "tcg/helper-tcg.h"
 #include "hw/i386/apic.h"
+
+/*
+ * Check the INS destination before consuming port data, without
+ * issuing a dummy store to RAM or MMIO. Probe both pages if needed.
+ */
+void helper_ins_probe(CPUX86State *env, target_ulong addr,
+                      uint32_t size, uint32_t mmu_idx)
+{
+    unsigned first = MIN(size, TARGET_PAGE_SIZE -
+                               (addr & ~TARGET_PAGE_MASK));
+
+    probe_write(env, addr, first, mmu_idx, GETPC());
+    if (first < size) {
+        probe_write(env, (target_ulong)(addr + first), size - first,
+                    mmu_idx, GETPC());
+    }
+}
 
 void helper_outb(CPUX86State *env, uint32_t port, uint32_t data)
 {

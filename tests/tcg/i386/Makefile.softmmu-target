@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base tsc-msr-pentium tsc-msr-max rep-io pcnet-ins a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -79,6 +79,9 @@ tsc-msr-max: $(I386_SYSTEM_SRC)/tsc-msr.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_O
 rep-io: $(I386_SYSTEM_SRC)/rep-io.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+pcnet-ins: $(I386_SYSTEM_SRC)/pcnet-ins.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 a20-tlb: $(I386_SYSTEM_SRC)/a20-tlb.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
@@ -113,6 +116,8 @@ run-amd-3dnow-base: QEMU_OPTS := -cpu max,3dnowext=off $(QEMU_OPTS)
 run-tsc-msr-pentium: QEMU_OPTS := -cpu pentium_mmx,tsc-frequency=200000000 -icount shift=0,sleep=off $(QEMU_OPTS)
 run-tsc-msr-max: QEMU_OPTS := -cpu max,vendor=AuthenticAMD,tsc-frequency=200000000 -icount shift=0,sleep=off $(QEMU_OPTS)
 run-rep-io: QEMU_OPTS := -cpu pentium_mmx,apic=off -drive if=ide,index=0,format=raw,file.driver=null-co,file.size=16777216 $(QEMU_OPTS)
+
+run-pcnet-ins: QEMU_OPTS := -M pc -cpu pentium_mmx -nodefaults -device pcnet,addr=4,romfile=,mac=02:80:00:12:34:56 $(QEMU_OPTS)
 
 run-a20-tlb: QEMU_OPTS := -cpu pentium_mmx -M pc -m 32M $(QEMU_OPTS)
 

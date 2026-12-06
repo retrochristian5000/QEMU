@@ -1280,10 +1280,11 @@ static void gen_ins(DisasContext *s, MemOp ot, TCGv dshift)
     TCGv_i32 port = tcg_temp_new_i32();
 
     gen_string_movl_A0_EDI(s);
-    /* Note: we must do this dummy write first to be restartable in
-       case of page fault. */
-    tcg_gen_movi_tl(s->T0, 0);
-    gen_op_st_v(s, ot, s->T0, s->A0);
+#ifndef CONFIG_USER_ONLY
+    /* Preserve the pre-I/O fault check without an extra memory store. */
+    gen_helper_ins_probe(tcg_env, s->A0, tcg_constant_i32(1 << ot),
+                         tcg_constant_i32(s->mem_index));
+#endif
     tcg_gen_trunc_tl_i32(port, cpu_regs[R_EDX]);
     tcg_gen_andi_i32(port, port, 0xffff);
     gen_helper_in_func(ot, s->T0, port);
