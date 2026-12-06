@@ -78,7 +78,7 @@ ssize_t vmnet_receive_common(NetClientState *nc,
 
     if (size > s->max_packet_size) {
         warn_report("vmnet: packet is too big, %zu > %" PRIu64,
-            packet.vm_pkt_size,
+            size,
             s->max_packet_size);
         return -1;
     }
@@ -217,8 +217,12 @@ static void vmnet_send_bh(void *opaque)
 
     /* Read packets from vmnet interface */
     if (vmnet_read_packets(s) > 0) {
-        /* Send them to QEMU */
+        /* Send them to QEMU. Drain further batches even if no new
+         * packets-available event arrives. Yield between batches. */
         vmnet_write_packets_to_qemu(s);
+        if (s->packets_send_current_pos == s->packets_send_end_pos) {
+            qemu_bh_schedule(s->send_bh);
+        }
     }
 }
 
@@ -231,14 +235,21 @@ static void vmnet_send_completed(NetClientState *nc, ssize_t len)
 {
     VmnetState *s = DO_UPCAST(VmnetState, nc, nc);
 
-    /* Callback is invoked eq queued packet is sent */
+    /* Queue purge reports zero: discard the batch without submitting
+     * more packets, particularly while the interface is being stopped. */
+    if (len == 0) {
+        s->packets_send_current_pos = s->packets_send_end_pos;
+        return;
+    }
+
+    /* The queued packet has completed. */
     ++s->packets_send_current_pos;
 
     /* Complete sending packets left in VmnetState buffers */
     vmnet_write_packets_to_qemu(s);
 
-    /* And read new ones from vmnet if VmnetState buffer is ready */
-    if (s->packets_send_current_pos < s->packets_send_end_pos) {
+    /* Read another batch only when the current buffer is drained. */
+    if (s->packets_send_current_pos == s->packets_send_end_pos) {
         qemu_bh_schedule(s->send_bh);
     }
 }
