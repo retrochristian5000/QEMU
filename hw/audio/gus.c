@@ -32,6 +32,7 @@
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "gusemu.h"
+#include "gus-playback.h"
 #include "qemu/error-report.h"
 #include "qom/object.h"
 
@@ -78,76 +79,50 @@ static void gus_writeb(void *opaque, uint32_t nport, uint32_t val)
     gus_write (&s->emu, nport, 1, val);
 }
 
-static int write_audio (GUSState *s, int samples)
+static size_t gus_backend_write(void *opaque, void *buf, size_t bytes)
 {
-    int net = 0;
-    int pos = s->pos;
+    GUSState *s = opaque;
 
-    while (samples) {
-        int nbytes, wbytes, wsampl;
+    return audio_be_write(s->audio_be, s->voice, buf, bytes);
+}
 
-        nbytes = samples << s->shift;
-        wbytes = audio_be_write(
-            s->audio_be,
-            s->voice,
-            s->mixbuf + (pos << (s->shift - 1)),
-            nbytes
-            );
+static int write_audio(GUSState *s, int samples)
+{
+    return gus_playback_write(s->mixbuf, s->samples, &s->pos, samples,
+                              gus_backend_write, s);
+}
 
-        if (wbytes) {
-            wsampl = wbytes >> s->shift;
+static void GUS_callback(void *opaque, int free)
+{
+    GUSState *s = opaque;
+    int samples = free >> s->shift;
+    int written, net = 0;
 
-            samples -= wsampl;
-            pos = (pos + wsampl) % s->samples;
+    if (samples <= 0) {
+        return;
+    }
 
-            net += wsampl;
-        }
-        else {
-            break;
+    if (s->left) {
+        written = write_audio(s, MIN(samples, s->left));
+        s->left -= written;
+        samples -= written;
+        net += written;
+        if (s->left) {
+            goto out;
         }
     }
 
-    return net;
-}
-
-static void GUS_callback (void *opaque, int free)
-{
-    int samples, to_play, net = 0;
-    GUSState *s = opaque;
-
-    samples = free >> s->shift;
-    to_play = MIN (samples, s->left);
-
-    while (to_play) {
-        int written = write_audio (s, to_play);
-
-        if (!written) {
-            goto reset;
-        }
-
-        s->left -= written;
-        to_play -= written;
-        samples -= written;
+    samples = MIN(samples, s->samples);
+    if (samples) {
+        s->pos = 0;
+        gus_mixvoices(&s->emu, s->freq, samples, s->mixbuf);
+        written = write_audio(s, samples);
+        s->left = samples - written;
         net += written;
     }
 
-    samples = MIN (samples, s->samples);
-    if (samples) {
-        gus_mixvoices (&s->emu, s->freq, samples, s->mixbuf);
-
-        while (samples) {
-            int written = write_audio (s, samples);
-            if (!written) {
-                break;
-            }
-            samples -= written;
-            net += written;
-        }
-    }
-    s->left = samples;
-
- reset:
-    gus_irqgen (&s->emu, (uint64_t)net * 1000000 / s->freq);
+out:
+    gus_irqgen(&s->emu, (uint64_t)net * 1000000 / s->freq);
 }
 
 int GUS_irqrequest (GUSEmuState *emu, int hwirq, int n)
