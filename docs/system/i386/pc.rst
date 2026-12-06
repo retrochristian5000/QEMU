@@ -152,6 +152,44 @@ References:
 * CUPS printing:
   https://www.cups.org/doc/options.html
 
+LPT to a host USB printer
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Use the same ``isa-printer`` capture device for a physical USB
+printer such as the Brother MFC-290C. The guest sees LPT1; the
+host owns the USB device and its supported print driver. Do not
+attach that same USB device to the guest using ``usb-host``.
+
+After stopping QEMU and closing the capture, inspect the queue::
+
+    lpstat -v
+    python3 scripts/lpt-usb.py job.ps --queue QUEUE_NAME --language postscript
+
+The helper requires an explicitly selected local CUPS queue whose
+device URI begins with ``usb://``. This is intentionally conservative:
+other USB-related backend schemes and remote queues are not accepted.
+It checks the capture header, but does not validate the whole job
+during inspection. To convert and submit a physical print job::
+
+    python3 scripts/lpt-usb.py job.ps --queue QUEUE_NAME \
+        --language postscript --submit
+
+Use a trusted completed capture, an up-to-date Ghostscript and a
+working host queue that accepts PDF. Alternatively, preview a PDF
+converted separately and use ``--language pdf``. The helper does not
+use raw printing, autodetect printer languages, automatically retry,
+or transmit fax commands. A successful submission means CUPS accepted
+the job, not that the printer finished printing. The MFC-290C's
+current macOS driver availability must be verified independently.
+No guest USB driver is required for this LPT bridge.
+
+Run the mocked host helper tests without physical printing::
+
+    python3 scripts/test-lpt-usb.py
+
+References: https://www.cups.org/doc/man-lpstat.html and
+https://www.cups.org/doc/admin.html .
+
 Machine alias policy
 ^^^^^^^^^^^^^^^^^^^^
 
