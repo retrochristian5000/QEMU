@@ -104,6 +104,39 @@ static void modem_frontend_cleanup(CharFrontend *fe, Chardev *chr)
     object_unparent(OBJECT(chr));
 }
 
+/*
+ * Microsoft KB153473 lists &Q6&K3 for Rockwell 14.4 V1.403/1.510.
+ * Test the command family, not a claim of exact OEM firmware identity.
+ */
+static void test_msn_rockwell_init(void)
+{
+    ModemOutput out = { 0 };
+    CharFrontend fe = { 0 };
+    Chardev *chr = modem_new("modem-msn-rockwell", "rockwell-v32bis");
+
+    modem_frontend_init(&fe, &out, chr);
+    assert_response_contains(modem_command(&fe, &out, "AT&Q5&K0\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&Q6&K3\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"), "&Q6 ");
+    assert_response_contains(modem_command(&fe, &out, "ATS39?\r"),
+                             "\r\n003\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&W1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&Q5&K0\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "ATZ1\r"),
+                             "\r\nOK\r\n");
+    assert_response_contains(modem_command(&fe, &out, "AT&V\r"), "&Q6 ");
+    assert_response_contains(modem_command(&fe, &out, "ATS39?\r"),
+                             "\r\n003\r\n");
+    /* Command settings alone cannot establish a disconnected carrier. */
+    assert_response_contains(modem_command(&fe, &out, "ATX4D0\r"),
+                             "\r\nNO DIALTONE\r\n");
+    modem_frontend_cleanup(&fe, chr);
+}
+
 static void test_rockwell_rc288dpi_flow(void)
 {
     ModemOutput out = { 0 };
@@ -2773,6 +2806,7 @@ int main(int argc, char **argv)
                     test_paradyne_3740_unimodem_probe);
     g_test_add_func("/modem/paradyne/3740-legacy-name",
                     test_paradyne_3740_legacy_name);
+    g_test_add_func("/modem/msn/rockwell-init", test_msn_rockwell_init);
     g_test_add_func("/modem/rockwell/rc288dpi-flow",
                     test_rockwell_rc288dpi_flow);
     g_test_add_func("/modem/rockwell/rc288dpi-s40",
