@@ -1849,6 +1849,18 @@ static bool mmu_lookup(CPUState *cpu, vaddr addr, MemOpIdx oi,
          * would be arbitrary.  Refuse it until there's a use.
          */
         tcg_debug_assert((flags & TLB_BSWAP) == 0);
+
+        /*
+         * A split store must not update RAM before discovering that
+         * its MMIO half requires the instruction to be replayed in
+         * an I/O-capable TB.  Check both translations before either
+         * half transfers data, keeping the normal fault and watchpoint
+         * checks above in their original order.
+         */
+        if (unlikely(flags & TLB_MMIO) && !cpu->neg.can_do_io) {
+            cpu->mem_io_pc = ra;
+            cpu_io_recompile(cpu, ra);
+        }
     }
 
     if (unlikely(flags & TLB_DISCARD_WRITE) && type == MMU_DATA_STORE &&
