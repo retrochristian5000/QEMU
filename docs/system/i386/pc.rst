@@ -2215,6 +2215,11 @@ Sempron processors and AMD 785G (RS880/SB710). These are distinct
 platforms: an AMD CPU on an NVIDIA chipset, as in the OptiPlex 740,
 does not imply AMD southbridge compatibility.
 
+ATI announced SB600 in May 2006, before the AMD acquisition became
+effective on October 25, 2006. The original chipset lineage and the
+PCI vendor ID must be retained independently of later ownership.
+See :doc:`../devices/amd-lineage` and :doc:`../devices/ati-lineage`.
+
 The SB600 SMBus function is at 00:14.0 (PCI 1002:4385). AMD publication
 46157, sections 5.1 and 5.2, describes its 16-byte I/O range, BAR at
 10h and alternate configuration address at 90h, host enable at D2h
