@@ -42,6 +42,7 @@
 #include "system/replay.h"
 #include "system/runstate.h"
 #include "ide-internal.h"
+#include "ide-cache-state.h"
 #include "trace.h"
 
 const char *IDE_DMA_CMD_lookup[IDE_DMA__COUNT] = {
@@ -2102,7 +2103,9 @@ static int ide_drive_post_load(void *opaque, int version_id)
     IDEState *s = opaque;
 
     if (s->blk && s->identify_set) {
-        blk_set_enable_write_cache(s->blk, !!(s->identify_data[85] & (1 << 5)));
+        blk_set_enable_write_cache(s->blk,
+                                   ide_identify_write_cache_enabled(
+                                       s->identify_data));
     }
     return 0;
 }

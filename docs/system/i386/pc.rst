@@ -2376,3 +2376,25 @@ References:
   <https://i.dell.com/sites/content/business/solutions/engineering-docs/es/Documents/optiplex-740-technical-guidebook_la.pdf>`_
 * `AMD SB600 BIOS Developer's Guide, publication 46157
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/programmer-references/46157_sb600_bdg_pub_3_00.pdf>`_
+
+DOS disk caching and SMARTDrive
+------------------------------
+
+Microsoft SMARTDrive 4.x/5.x is a guest DOS block-device cache; it is
+not an ATA SMART service or the QEMU host block cache. Its cache and
+optional double-buffering driver depend on correct guest XMS, BIOS
+and controller behavior. See Microsoft KB Q82203 and the DOS 6.22
+SMARTDRV help for version-specific behavior:
+
+* https://jeffpar.github.io/kbarchive/kb/082/Q82203/
+* https://www.infania.net/misc/dos622help/smartdrv.html
+
+IDE state restoration decodes write-cache enable from ATA IDENTIFY
+word 85 bit 5 (byte 170), rather than byte 85. This does not change the
+migration stream or the guest's SMARTDrive configuration. It does not
+flush dirty guest RAM or make a running DOS cache safe to discard.
+For diagnosis on a disposable guest or snapshot overlay, compare a
+fresh boot without SMARTDrive, then SMARTDRV /X (read caching only),
+then the normal cache configuration. SMARTDRV /C flushes the DOS cache;
+it is not a substitute for an orderly guest shutdown and safe host
+storage settings. Do not use cache=unsafe to diagnose durability.

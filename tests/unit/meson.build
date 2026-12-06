@@ -61,6 +61,7 @@ tests = {
   'check-qom-proplist': [qom],
   'test-qemu-opts': [],
   'test-keymap-policy': [],
+  'test-ide-cache-state': [],
   'test-keyval': [testqapi],
   'test-logging': [],
   'test-qapi-util': [],
