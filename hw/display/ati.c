@@ -1185,6 +1185,8 @@ static void ati_vga_reset(DeviceState *dev)
     ATIVGAState *s = ATI_VGA(dev);
 
     timer_del(&s->vblank_timer);
+    s->regs.gen_int_cntl = 0;
+    s->regs.gen_int_status = 0;
     ati_vga_update_irq(s);
 
     /* reset vga */
