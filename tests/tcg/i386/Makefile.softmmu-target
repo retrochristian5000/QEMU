@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 tsc-msr-pentium tsc-msr-max rep-io pcnet-ins a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 tsc-msr-pentium tsc-msr-max rep-io pcnet-ins a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -115,11 +115,15 @@ emm386-pageframe-e000: $(I386_SYSTEM_SRC)/emm386-pageframe.S $(LINK_SCRIPT) $(CR
 iret-legacy: $(I386_SYSTEM_SRC)/iret-legacy.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+apm-cpu-idle: $(I386_SYSTEM_SRC)/apm-cpu-idle.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
 QEMU_OPTS+=-device isa-debugcon,chardev=output -device isa-debug-exit,iobase=0xf4,iosize=0x4 -kernel
 
+run-apm-cpu-idle: QEMU_OPTS := -M pc -cpu pentium_mmx,apic=off -smp 1 $(QEMU_OPTS)
 run-stack-address-wrap: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-interrupt-gates: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-software-interrupts: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
