@@ -39,6 +39,7 @@
 #include "qemu/error-report.h"
 #include "qemu/sockets.h"
 #include <libslirp.h>
+#include "slirp-poll.h"
 #include "chardev/char-fe.h"
 #include "system/system.h"
 #include "qemu/cutils.h"
@@ -304,29 +305,6 @@ static const SlirpCb slirp_cb = {
     .notify = net_slirp_notify,
 };
 
-static int slirp_poll_to_gio(int events)
-{
-    int ret = 0;
-
-    if (events & SLIRP_POLL_IN) {
-        ret |= G_IO_IN;
-    }
-    if (events & SLIRP_POLL_OUT) {
-        ret |= G_IO_OUT;
-    }
-    if (events & SLIRP_POLL_PRI) {
-        ret |= G_IO_PRI;
-    }
-    if (events & SLIRP_POLL_ERR) {
-        ret |= G_IO_ERR;
-    }
-    if (events & SLIRP_POLL_HUP) {
-        ret |= G_IO_HUP;
-    }
-
-    return ret;
-}
-
 static int net_slirp_add_poll(slirp_os_socket fd, int events, void *opaque)
 {
     GArray *pollfds = opaque;
@@ -337,29 +315,6 @@ static int net_slirp_add_poll(slirp_os_socket fd, int events, void *opaque)
     int idx = pollfds->len;
     g_array_append_val(pollfds, pfd);
     return idx;
-}
-
-static int slirp_gio_to_poll(int events)
-{
-    int ret = 0;
-
-    if (events & G_IO_IN) {
-        ret |= SLIRP_POLL_IN;
-    }
-    if (events & G_IO_OUT) {
-        ret |= SLIRP_POLL_OUT;
-    }
-    if (events & G_IO_PRI) {
-        ret |= SLIRP_POLL_PRI;
-    }
-    if (events & G_IO_ERR) {
-        ret |= SLIRP_POLL_ERR;
-    }
-    if (events & G_IO_HUP) {
-        ret |= SLIRP_POLL_HUP;
-    }
-
-    return ret;
 }
 
 static int net_slirp_get_revents(int idx, void *opaque)
