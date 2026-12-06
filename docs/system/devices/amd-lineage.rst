@@ -78,6 +78,40 @@ References:
   <https://gcc.gnu.org/onlinedocs/gcc-13.1.0/gcc/x86-Options.html>`_,
   processor feature groupings.
 
+AMD-756 ISA bridge foundation
+-----------------------------
+
+The AMD-756 peripheral bus controller (AMD-750 chipset) has a
+PCI-to-ISA function with vendor/device ID 1022:7408. It incorporates
+8259-compatible interrupt controllers, 8237-compatible DMA controllers
+and an 8254-compatible timer. Its IDE, power management and USB
+functions are distinct PCI functions.
+
+The helper in ``hw/isa/amd756-isa.h`` decodes the programmable bus clock
+and Type F DMA channel selections. Publication 22548B/0, August 1999,
+section 5 clock descriptions and table 8 identify clock control at
+function 0 offset 42h. With bit 3 clear, PCLK/4 is forced; with bit 3
+set, bits 2:0 select PCLK divided by 3, 2, 4, 6, 5, 10, 12, or OSC/2.
+The register summary labels 42h reserved, conflicting with the clock
+description. The helper follows the latter for calculation only;
+PCI configuration exposure requires revision-specific confirmation.
+
+Table 13, section 5.10.6, identifies Type F DMA control at offset 45h.
+Bits 0:6 select channels 0, 1, 2, 3, 5, 6 and 7 respectively; bit 7
+enables the line buffer. Channel 4 is the cascade, not a data channel.
+The unit test checks all 256 control byte values.
+
+These helpers are not a registered PCI bridge, DMA engine or timing
+model. They do not change Intel PIIX, VIA or generic ISA behavior.
+Future integration must implement PCI-to-ISA decode, interrupt
+routing, DMA arbitration, ROM decode, reset and migration. The
+Am79C960 and Am79C961 ISA Ethernet controllers need distinct bus
+interfaces rather than PCI PCnet identities.
+
+Reference: `AMD-756 Peripheral Bus Controller Data Sheet, 22548B/0
+<https://static6.arrow.com/aropdfconversion/294ec654c099401a5ad996d19b423e729247ea63/22548.pdf>`_,
+tables 8, 13 and 42.
+
 Acquired technology
 -------------------
 
