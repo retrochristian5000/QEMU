@@ -1351,6 +1351,26 @@ static void test_ct1740_dma_conflict(gconstpointer data)
     g_test_trap_assert_stderr("*sb16: CT1740 ISA DMA channels*unavailable*");
 }
 
+static void test_generic_dma_conflict(gconstpointer data)
+{
+    bool high = GPOINTER_TO_INT(data);
+
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_initf(
+            "-M pc -nodefaults -audiodev none,id=snd "
+            "-audiodev none,id=snd2 "
+            "-device sb16-generic,audiodev=snd,gameport=off "
+            "-device sb16-generic,audiodev=snd2,gameport=off,"
+            "iobase=0x240,irq=7,dma=%u,dma16=%u",
+            high ? 3 : 1, high ? 5 : 7);
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*sb16: generic ISA DMA channels*unavailable*");
+}
+
 static void test_generic_invalid_slot(void)
 {
     if (g_test_subprocess()) {
@@ -1623,6 +1643,10 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-generic")) {
         qtest_add_func("/sb16-generic/isa-resources", test_generic_isa_resources);
+        qtest_add_data_func("/sb16-generic/dma-conflict/low",
+                            GINT_TO_POINTER(0), test_generic_dma_conflict);
+        qtest_add_data_func("/sb16-generic/dma-conflict/high",
+                            GINT_TO_POINTER(1), test_generic_dma_conflict);
         qtest_add_func("/sb16-generic/invalid-irq", test_generic_invalid_irq);
         qtest_add_func("/sb16-generic/invalid-slot", test_generic_invalid_slot);
         qtest_add_data_func("/sb16-generic/machine-reset", "sb16-generic",
