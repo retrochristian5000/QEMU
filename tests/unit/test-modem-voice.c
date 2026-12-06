@@ -2169,8 +2169,9 @@ static void test_dataport_macppp_init(gconstpointer opaque)
  * User-observed AOL 4.0 setup, not the older PCX/RPI initialization.
  * TCP is only a data transport: fallback bytes must not be consumed.
  */
-static void test_dataport_aol_setup(void)
+static void test_dataport_aol_setup(gconstpointer opaque)
 {
+    const char *dial = opaque;
     char host[] = "127.0.0.1";
     char port[] = "0";
     SocketAddress address = {
@@ -2215,7 +2216,8 @@ static void test_dataport_aol_setup(void)
                              "\r\nOK\r\n");
     g_assert_cmpint(qemu_chr_fe_ioctl(&fe, CHR_IOCTL_SERIAL_SET_TIOCM,
                                      &lines), ==, 0);
-    modem_command(&fe, &out, "ATD0\r");
+    /* Dial text selects the configured loopback transport, not a PSTN call. */
+    modem_command(&fe, &out, dial);
     modem_test_wait_output(&out, "CONNECT");
     peer = QIO_CHANNEL(qio_channel_socket_accept(listener, &error_abort));
     object_unref(OBJECT(listener));
@@ -2708,8 +2710,12 @@ int main(int argc, char **argv)
                          test_dataport_lapm_frame_config);
     g_test_add_data_func("/modem/paradyne/lapm-frame-3740",
                          "att-paradyne-3740", test_dataport_lapm_frame_config);
-    g_test_add_func("/modem/paradyne/aol-setup-3740",
-                    test_dataport_aol_setup);
+    g_test_add_data_func("/modem/paradyne/aol-setup-3740",
+                         "ATD0\r", test_dataport_aol_setup);
+    g_test_add_data_func("/modem/paradyne/aol-canada-3740",
+                         "ATDT1-416-555-0100\r", test_dataport_aol_setup);
+    g_test_add_data_func("/modem/paradyne/aol-uk-3740",
+                         "ATDT01632-960000\r", test_dataport_aol_setup);
     g_test_add_func("/modem/paradyne/worldnet-ppp-3740",
                     test_dataport_worldnet_ppp);
     g_test_add_data_func("/modem/paradyne/aol-flow-control-3711",
