@@ -297,6 +297,41 @@ static void test_usernet_backend_lifecycle(void)
     qtest_quit(qts);
 }
 
+static void test_usernet_proxy_scheme(void)
+{
+    static const struct {
+        const char *uri;
+        const char *diagnostic;
+    } cases[] = {
+        { "https://testuser:testsecret@127.0.0.1:443",
+          "HTTPS proxy transport is not supported" },
+        { "HTTPS://testuser:testsecret@127.0.0.1:443",
+          "HTTPS proxy transport is not supported" },
+        { "ftp://testuser:testsecret@127.0.0.1:21",
+          "Unsupported usernet proxy scheme" },
+    };
+
+    /* Validation happens before backend creation or any connection. */
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QDict *reply = qtest_qmp_assert_failure_ref(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'proxy-test','proxy':%s}}", cases[i].uri);
+        const char *desc = qdict_get_str(qdict_get_qdict(reply, "error"),
+                                        "desc");
+
+        g_assert_nonnull(strstr(desc, cases[i].diagnostic));
+        g_assert_null(strstr(desc, "testuser"));
+        g_assert_null(strstr(desc, "testsecret"));
+        qobject_unref(reply);
+    }
+
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'proxy-test','restrict':true}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'proxy-test'}}");
+}
+
 int main(int argc, char **argv)
 {
     int ret;
@@ -306,6 +341,7 @@ int main(int argc, char **argv)
     qtest_add_func("/netfilter/addremove_one", add_one_netfilter);
     qtest_add_func("/usernet/ipv4-masks", test_usernet_ipv4_masks);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
+    qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
                    test_buffer_interval_lifecycle);
     qtest_add_func("/netfilter/remove_netdev_one",
