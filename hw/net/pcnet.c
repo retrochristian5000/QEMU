@@ -1099,6 +1099,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             struct pcnet_RMD rmd;
             int pktcount = 0;
             bool overflow = false;
+            bool dma_failed = false;
 
             if (!s->looptest) {
                 /* Reserve FCS space and keep MCNT representable. */
@@ -1159,8 +1160,14 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 hwaddr nrda;
                 struct pcnet_RMD next;
 
-                s->phys_mem_write(s->dma_opaque, PHYSADDR(s, rmd.rbadr),
-                                  src, count, CSR_BSWP(s));
+                if (!s->phys_mem_write(s->dma_opaque,
+                                       PHYSADDR(s, rmd.rbadr),
+                                       src, count, CSR_BSWP(s))) {
+                    dma_failed = true;
+                    s->csr[0] |= 0x0800; /* MERR */
+                    pktcount++;
+                    break;
+                }
                 src += count;
                 remaining -= count;
                 pktcount++;
@@ -1184,7 +1191,8 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 rmd = next;
             }
 
-            if (remaining == 0 && !overflow && size <= RMDM_MCNT_MASK) {
+            if (!dma_failed && !remaining && !overflow &&
+                size <= RMDM_MCNT_MASK) {
                 SET_FIELD(&rmd.msg_length, RMDM, MCNT, size);
                 SET_FIELD(&rmd.status, RMDS, ENP, 1);
                 SET_FIELD(&rmd.status, RMDS, PAM, !CSR_PROM(s) && is_padr);
@@ -1198,7 +1206,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 /* Never advertise a truncated frame as complete. */
                 SET_FIELD(&rmd.msg_length, RMDM, MCNT, 0);
                 SET_FIELD(&rmd.status, RMDS, ENP, 0);
-                SET_FIELD(&rmd.status, RMDS, OFLO, 1);
+                SET_FIELD(&rmd.status, RMDS, OFLO, !dma_failed);
                 SET_FIELD(&rmd.status, RMDS, BUFF, 1);
                 SET_FIELD(&rmd.status, RMDS, ERR, 1);
             }
@@ -1297,8 +1305,16 @@ txagain:
             goto txdone;
         }
 
-        s->phys_mem_read(s->dma_opaque, PHYSADDR(s, tmd.tbadr),
-                         s->buffer + s->xmit_pos, bcnt, CSR_BSWP(s));
+        if (!s->phys_mem_read(s->dma_opaque, PHYSADDR(s, tmd.tbadr),
+                              s->buffer + s->xmit_pos, bcnt, CSR_BSWP(s))) {
+            /* Do not deliver a partial DMA read to the network. */
+            SET_FIELD(&tmd.misc, TMDM, BUFF, 1);
+            SET_FIELD(&tmd.status, TMDS, ERR, 1);
+            s->csr[0] |= 0x0800; /* MERR */
+            s->csr[0] &= ~0x0008;
+            s->xmit_pos = -1;
+            goto txdone;
+        }
         s->xmit_pos += bcnt;
 
         if (!GET_FIELD(tmd.status, TMDS, ENP)) {

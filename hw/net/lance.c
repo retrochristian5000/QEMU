@@ -110,6 +110,21 @@ static const VMStateDescription vmstate_lance = {
     }
 };
 
+/* The legacy LEDMA interface does not return transaction status. */
+static bool lance_dma_read(void *opaque, hwaddr addr, uint8_t *buf,
+                           int len, int do_bswap)
+{
+    ledma_memory_read(opaque, addr, buf, len, do_bswap);
+    return true;
+}
+
+static bool lance_dma_write(void *opaque, hwaddr addr, uint8_t *buf,
+                            int len, int do_bswap)
+{
+    ledma_memory_write(opaque, addr, buf, len, do_bswap);
+    return true;
+}
+
 static void lance_realize(DeviceState *dev, Error **errp)
 {
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
@@ -125,8 +140,8 @@ static void lance_realize(DeviceState *dev, Error **errp)
 
     sysbus_init_irq(sbd, &s->irq);
 
-    s->phys_mem_read = ledma_memory_read;
-    s->phys_mem_write = ledma_memory_write;
+    s->phys_mem_read = lance_dma_read;
+    s->phys_mem_write = lance_dma_write;
     pcnet_common_init(dev, s, &net_lance_info);
 }
 

@@ -582,6 +582,81 @@ static void test_frame_overflow(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* Failed payload DMA must not complete a frame successfully. */
+static void test_payload_dma_error(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    bool tx_error = scenario & 4;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=",
+                                 models[scenario & 3]);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    /* Outside installed RAM and the configured PCI BARs. */
+    const uint32_t unmapped = 0x40000000;
+    static const char script[] = "function sample() { return 42; }\r\n";
+    uint8_t frame[97] = { 0 }, received[128], sentinel[128];
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, 2);
+    qtest_memwrite(qts, init, (uint8_t[28]) { 0x44, 0x80 }, 28);
+    qtest_writel(qts, init + 20, rx);
+    qtest_writel(qts, init + 24, tx);
+
+    memset(frame, 0xff, 6);
+    frame[12] = 8;
+    memcpy(frame + 54, script, sizeof(script) - 1);
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    qtest_memwrite(qts, rxbuf, sentinel, sizeof(sentinel));
+
+    qtest_memwrite(qts, rx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, rx, tx_error ? rxbuf : unmapped);
+    qtest_writew(qts, rx + 4, (uint16_t)-128);
+    qtest_writew(qts, rx + 6, 0x8000);
+    qtest_memwrite(qts, tx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, tx, tx_error ? unmapped : txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writew(qts, tx + 6, 0x8300);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(csr_read(qts, 0) & 0x0800, ==, 0x0800);
+    if (tx_error) {
+        g_assert_cmphex(qtest_readw(qts, tx + 6) & 0xc000, ==, 0x4000);
+        g_assert_cmphex(qtest_readl(qts, tx + 8) & 0x80000000U,
+                        ==, 0x80000000U);
+        g_assert_cmphex(qtest_readw(qts, rx + 6), ==, 0x8000);
+    } else {
+        g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc700, ==, 0x4600);
+        g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xfff, ==, 0);
+    }
+    qtest_memread(qts, rxbuf, received, sizeof(received));
+    g_assert_cmpmem(received, sizeof(received), sentinel, sizeof(sentinel));
+
+    /* Correct the DMA addresses and retry without a controller reset. */
+    csr_write(qts, 0, 0x0e00);
+    qtest_writel(qts, rx, rxbuf);
+    qtest_writel(qts, rx + 8, 0);
+    qtest_writew(qts, rx + 6, 0x8000);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writel(qts, tx + 8, 0);
+    qtest_writew(qts, tx + 6, 0x8300);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(csr_read(qts, 0) & 0x0e00, ==, 0x0600);
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc300, ==, 0x0300);
+    g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xfff, ==, sizeof(frame) + 4);
+    qtest_memread(qts, rxbuf, received, sizeof(frame));
+    g_assert_cmpmem(received, sizeof(frame), frame, sizeof(frame));
+    qtest_quit(qts);
+}
+
 /* Exercise DMA layout and completion in the two 32-bit PCnet styles. */
 static void test_dma_32bit(gconstpointer opaque)
 {
@@ -833,6 +908,18 @@ int main(int argc, char **argv)
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
                         test_csr80);
+    qtest_add_data_func("/pcnet/dma-error/legacy-rx", GUINT_TO_POINTER(0),
+                        test_payload_dma_error);
+    qtest_add_data_func("/pcnet/dma-error/pci2-rx", GUINT_TO_POINTER(1),
+                        test_payload_dma_error);
+    qtest_add_data_func("/pcnet/dma-error/fast-rx", GUINT_TO_POINTER(2),
+                        test_payload_dma_error);
+    qtest_add_data_func("/pcnet/dma-error/legacy-tx", GUINT_TO_POINTER(4),
+                        test_payload_dma_error);
+    qtest_add_data_func("/pcnet/dma-error/pci2-tx", GUINT_TO_POINTER(5),
+                        test_payload_dma_error);
+    qtest_add_data_func("/pcnet/dma-error/fast-tx", GUINT_TO_POINTER(6),
+                        test_payload_dma_error);
     qtest_add_data_func("/pcnet/overflow/legacy-rx", GUINT_TO_POINTER(0),
                         test_frame_overflow);
     qtest_add_data_func("/pcnet/overflow/pci2-rx", GUINT_TO_POINTER(1),

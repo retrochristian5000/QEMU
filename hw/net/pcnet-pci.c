@@ -170,16 +170,21 @@ static const MemoryRegionOps pcnet_mmio_ops = {
     .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
-static void pci_physical_memory_write(void *dma_opaque, hwaddr addr,
+static bool pci_physical_memory_write(void *dma_opaque, hwaddr addr,
                                       uint8_t *buf, int len, int do_bswap)
 {
-    pci_dma_write(dma_opaque, addr, buf, len);
+    return pci_dma_write(dma_opaque, addr, buf, len) == MEMTX_OK;
 }
 
-static void pci_physical_memory_read(void *dma_opaque, hwaddr addr,
+static bool pci_physical_memory_read(void *dma_opaque, hwaddr addr,
                                      uint8_t *buf, int len, int do_bswap)
 {
-    pci_dma_read(dma_opaque, addr, buf, len);
+    if (pci_dma_read(dma_opaque, addr, buf, len) != MEMTX_OK) {
+        /* Discard any partial read, including stale descriptor fields. */
+        memset(buf, 0, len);
+        return false;
+    }
+    return true;
 }
 
 static void pci_pcnet_uninit(PCIDevice *dev)
