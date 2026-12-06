@@ -243,6 +243,47 @@ static void test_poll_lifecycle(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * Exercise a DOS NDIS-style stop/restart without a guest driver binary.
+ * Only the documented CSR0/CSR15 state transitions are asserted.
+ */
+static void test_dos_stop_restart(gconstpointer opaque)
+{
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 4);
+
+    /* Enable both engines, then stop before changing the mode. */
+    csr_write(qts, 15, 0);
+    csr_write(qts, 0, 2);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 0x0032);
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 4);
+
+    /* A subsequent start with DTX set must not resurrect TXON. */
+    csr_write(qts, 15, 2);
+    csr_write(qts, 0, 2);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 0x0022);
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 4);
+
+    /* DRX and DTX together must leave both engines disabled. */
+    csr_write(qts, 15, 3);
+    csr_write(qts, 0, 2);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 2);
+    csr_write(qts, 0, 4);
+    csr_write(qts, 15, 0);
+    csr_write(qts, 0, 2);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 0x0032);
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 4);
+    qtest_quit(qts);
+}
+
 static void test_ring_conversion(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -1089,6 +1130,12 @@ int main(int argc, char **argv)
                         test_pcnet_eeprom);
     qtest_add_data_func("/pcnet/eeprom/kt2", "pcnet-pci-ii-kt2",
                         test_pcnet_eeprom);
+    qtest_add_data_func("/pcnet/dos/stop-restart", "pcnet",
+                        test_dos_stop_restart);
+    qtest_add_data_func("/pcnet/dos/kt2-stop-restart", "pcnet-pci-ii-kt2",
+                        test_dos_stop_restart);
+    qtest_add_data_func("/pcnet/dos/pci2-stop-restart", "am79c970a-pci",
+                        test_dos_stop_restart);
     qtest_add_data_func("/pcnet/profile/tx-poll-tint", GINT_TO_POINTER(0),
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),

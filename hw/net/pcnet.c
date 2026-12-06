@@ -889,8 +889,13 @@ static void pcnet_stop(PCNetState *s)
 #ifdef PCNET_DEBUG
     printf("pcnet_stop\n");
 #endif
-    s->csr[0] &= ~0xffeb;
-    s->csr[0] |= 0x0014;
+    if (s->am79c970a) {
+        /* STOP clears INIT, STRT, TXON and RXON (AMD 19436, CSR0). */
+        s->csr[0] = 0x0004;
+    } else {
+        s->csr[0] &= ~0xffeb;
+        s->csr[0] |= 0x0014;
+    }
     s->csr[4] &= ~0x02c2;
     s->csr[5] &= ~0x0011;
     if (s->am79c970a || s->am79c971) {

@@ -139,6 +139,37 @@ registers migration state, but cross-version migration is unverified.
 See `AMD Am79C970A data sheet, publication 19436, Table 11 and BCR19
 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+DOS network client compatibility
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Microsoft Network Client 3.0 for MS-DOS uses an NDIS 2 real-mode
+adapter driver. AMD's PCnet driver is PCNTND.DOS (DriverName=PCNTND$).
+NET.EXE starts the network client; it does not directly implement
+the PCnet hardware interface. NETBIND.COM and NET.EXE can exercise
+protocol binding, depending on the client configuration.
+
+The Am79C970A profiles clear TXON and RXON on CSR0 STOP, as
+specified in AMD publication 19436 (CSR0). The DOS-oriented qtest
+checks STOP, STRT, CSR15 DTX/DRX and software reset without requiring
+a proprietary guest binary. It does not prove NDIS binding or SMB
+interoperability. The generic profile retains its legacy behavior.
+
+For a guest test with an installed and licensed DOS network client,
+use an isolated test network, check driver load and NET START,
+then test IP configuration and a read-only share on an explicitly
+configured legacy-compatible test server. Do not expose legacy SMB
+to an untrusted network. Compare the same guest setup with
+``pcnet`` and ``pcnet-generic`` to isolate model differences.
+
+References:
+
+* `AMD PCnet Family Network Driver Installation Guide
+  <https://manualzilla.com/doc/5697941/pcnet%E2%84%A2-family---janich-and-klass>`_.
+* `Microsoft KB Q128800, additional NDIS2 drivers for Network Client 3.0
+  <https://www.infania.net/misc/kbarchive/kb/128/Q128800/index.html>`_.
+* `AMD Am79C970A data sheet, publication 19436
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 
