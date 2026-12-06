@@ -47,6 +47,20 @@ QEMU uses YM3812 emulation by Tatsuyuki Satoh.
 QEMU uses GUS emulation (GUSEMU32 http://www.deinmeister.de/gusemu/) by
 Tibor \"TS\" Schütz.
 
+The AMD InterWave Am78C201 (ISA Plug and Play) and Am78C202 (non-PnP)
+extend the GF1-compatible architecture with native 32-voice synthesis
+at 44.1 kHz, up to 16 MiB each of sample DRAM and ROM, and a stereo
+codec with separate playback and capture paths. These are not
+implemented by the current GF1 device. Do not advertise InterWave
+identity or register compatibility for ``-device gus``.
+
+The GF1 playback path retains its position across short host writes.
+This is shared synthesis groundwork, not a native InterWave controller.
+Native voice timing, local memory banking, codec registers, ISA PnP
+resources, DMA and IRQ routing need separate implementation. See AMD
+publication 18472, revision B, September 1995,
+`Am78C201/202 datasheet <https://www.dosdays.co.uk/media/amd/InterWave%20Am78C201.pdf>`_.
+
 Note that, by default, GUS shares IRQ(7) with parallel ports and so QEMU
 must be told to not have parallel ports to have working GUS.
 
