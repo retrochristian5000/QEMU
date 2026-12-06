@@ -9,6 +9,7 @@
 
 #include "system/memory.h"
 #include "hw/core/irq.h"
+#include "hw/nvram/eeprom93xx.h"
 
 /* BUS CONFIGURATION REGISTERS */
 #define BCR_MSRDA    0
@@ -43,6 +44,7 @@ struct PCNetState_st {
     bool csr124_locked; /* PCI II: EN124 cannot be reopened before reset. */
     bool am79c971;
     bool external_phy;
+    eeprom_t *eeprom; /* Named PCI II board only. */
     uint16_t mii_control;
     uint16_t mii_addr;
     uint16_t phy_control[2];
@@ -70,6 +72,7 @@ struct PCNetState_st {
 };
 
 void pcnet_h_reset(void *opaque);
+void pcnet_eeprom_init(DeviceState *dev, PCNetState *s);
 void pcnet_ioport_writew(void *opaque, uint32_t addr, uint32_t val);
 uint32_t pcnet_ioport_readw(void *opaque, uint32_t addr);
 void pcnet_ioport_writel(void *opaque, uint32_t addr, uint32_t val);

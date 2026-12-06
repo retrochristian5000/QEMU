@@ -104,6 +104,14 @@ struct qemu_ether_header {
 #define CSR4_MFCOM       0x0100
 #define CSR4_EN124       0x8000
 #define CSR124_RPA       0x0008
+#define BCR19_PVALID     0x8000
+#define BCR19_PREAD      0x4000
+#define BCR19_EEDET      0x2000
+#define BCR19_EEN        0x0010
+#define BCR19_ECS        0x0004
+#define BCR19_ESK        0x0002
+#define BCR19_EDI        0x0001
+#define BCR19_PORT_MASK  0x0017
 #define BCR9_FDEN        0x0001
 #define BCR9_FDRPAD      0x0004
 #define CSR_RCVALGN(S)   (((S)->am79c970a || (S)->am79c971) && \
@@ -1773,6 +1781,95 @@ static void pcnet_fast_mii_write(PCNetState *s, uint16_t val)
     }
 }
 
+/* AMD 19436 Rev E, Table 11: EEPROM word-to-BCR mapping. */
+static const struct {
+    uint8_t word;
+    uint8_t reg;
+    uint16_t reset;
+} pcnet_eeprom_bcrs[] = {
+    { 8, BCR_LNKST, 0x00c0 },
+    { 9, BCR_LED1,  0x0084 },
+    { 10, BCR_BSBC, 0x9001 },
+    { 11, BCR_MC,   0x0002 },
+    { 12, BCR_LED2, 0x0088 },
+    { 13, BCR_LED3, 0x0090 },
+    { 14, BCR_FDC,  0x0000 },
+    { 16, BCR_PLAT, 0xff06 },
+};
+
+static uint8_t pcnet_eeprom_sum(const uint16_t *words)
+{
+    unsigned sum = 0;
+
+    for (unsigned i = 0; i < 18; i++) {
+        sum += (words[i] & 0xff) + (words[i] >> 8);
+    }
+    return sum;
+}
+
+void pcnet_eeprom_init(DeviceState *dev, PCNetState *s)
+{
+    uint16_t *words;
+
+    /* 93C46 x16 is a supported AMD design; no factory dump is assumed. */
+    s->eeprom = eeprom93xx_new(dev, 64);
+    words = eeprom93xx_data(s->eeprom);
+    for (unsigned i = 0; i < 8; i++) {
+        words[i] = s->prom[2 * i] | (s->prom[2 * i + 1] << 8);
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(pcnet_eeprom_bcrs); i++) {
+        words[pcnet_eeprom_bcrs[i].word] = pcnet_eeprom_bcrs[i].reset;
+    }
+    words[15] = 0;
+    words[17] = 0;
+    words[15] = (uint16_t)(0xff - pcnet_eeprom_sum(words)) << 8;
+    for (unsigned i = 18; i < 64; i++) {
+        words[i] = 0xffff;
+    }
+}
+
+static void pcnet_eeprom_reload(PCNetState *s)
+{
+    const uint16_t *words = eeprom93xx_data(s->eeprom);
+    bool valid = pcnet_eeprom_sum(words) == 0xff;
+
+    /* Complete synchronously; PCI retry and EEPROM timing are not modeled. */
+    s->bcr[BCR_EECAS] &= ~(BCR19_PREAD | BCR19_PVALID);
+    if (valid) {
+        s->bcr[BCR_EECAS] |= BCR19_PVALID;
+        for (unsigned i = 0; i < 8; i++) {
+            s->prom[2 * i] = words[i];
+            s->prom[2 * i + 1] = words[i] >> 8;
+        }
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(pcnet_eeprom_bcrs); i++) {
+        s->bcr[pcnet_eeprom_bcrs[i].reg] =
+            valid ? words[pcnet_eeprom_bcrs[i].word] :
+                    pcnet_eeprom_bcrs[i].reset;
+    }
+}
+
+static void pcnet_eeprom_port_write(PCNetState *s, uint16_t val)
+{
+    bool enabled = val & BCR19_EEN;
+
+    if (!(CSR_STOP(s) || CSR_SPND(s))) {
+        return;
+    }
+
+    s->bcr[BCR_EECAS] =
+        (s->bcr[BCR_EECAS] & (BCR19_EEDET | BCR19_PVALID)) |
+        (val & BCR19_PORT_MASK);
+    if (val & BCR19_PREAD) {
+        eeprom93xx_write(s->eeprom, 0, 0, 0);
+        pcnet_eeprom_reload(s);
+    } else {
+        eeprom93xx_write(s->eeprom, enabled && (val & BCR19_ECS),
+                         enabled && (val & BCR19_ESK),
+                         enabled && (val & BCR19_EDI));
+    }
+}
+
 static void pcnet_bcr_writew(PCNetState *s, uint32_t rap, uint32_t val)
 {
     rap &= 127;
@@ -1792,6 +1889,10 @@ static void pcnet_bcr_writew(PCNetState *s, uint32_t rap, uint32_t val)
             pcnet_fast_mii_write(s, val);
             return;
         }
+    }
+    if (rap == BCR_EECAS && s->eeprom) {
+        pcnet_eeprom_port_write(s, val);
+        return;
     }
     switch (rap) {
     case BCR_SWS:
@@ -1858,6 +1959,9 @@ uint32_t pcnet_bcr_readw(PCNetState *s, uint32_t rap)
             return 0x1022;
         }
     }
+    if (rap == BCR_EECAS && s->eeprom) {
+        return (s->bcr[rap] & ~BCR19_EDI) | eeprom93xx_read(s->eeprom);
+    }
     switch (rap) {
     case BCR_LNKST:
     case BCR_LED1:
@@ -1892,6 +1996,12 @@ void pcnet_h_reset(void *opaque)
     s->bcr[BCR_EECAS] = 0x0002;
     s->bcr[BCR_SWS  ] = 0x0200;
     s->bcr[BCR_PLAT ] = 0xff06;
+
+    if (s->eeprom) {
+        eeprom93xx_write(s->eeprom, 0, 0, 0);
+        s->bcr[BCR_EECAS] = BCR19_EEDET | BCR19_ESK;
+        pcnet_eeprom_reload(s);
+    }
 
     if (s->am79c971) {
         s->mii_control = 0;

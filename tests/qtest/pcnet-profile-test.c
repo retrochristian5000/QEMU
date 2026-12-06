@@ -348,6 +348,100 @@ static uint16_t bcr_read(QTestState *qts, unsigned reg)
     return qtest_inw(qts, PCNET_IO + 0x16);
 }
 
+/* BCR19: EEN=0x10, CS=4, SK=2, DI/DO=1. */
+static void pcnet_eeprom_shift(QTestState *qts, unsigned value, unsigned bits)
+{
+    for (unsigned i = bits; i > 0; i--) {
+        uint16_t pins = 0x14 | ((value >> (i - 1)) & 1);
+
+        bcr_write(qts, 19, pins);
+        bcr_write(qts, 19, pins | 2);
+    }
+}
+
+static void pcnet_eeprom_command(QTestState *qts, unsigned command)
+{
+    bcr_write(qts, 19, 0x10);
+    bcr_write(qts, 19, 0x14);
+    pcnet_eeprom_shift(qts, command, 9);
+}
+
+static uint16_t pcnet_eeprom_word(QTestState *qts, unsigned addr)
+{
+    uint16_t word = 0;
+
+    pcnet_eeprom_command(qts, 0x180 | addr);
+    g_assert_cmphex(bcr_read(qts, 19) & 1, ==, 0);
+    for (unsigned i = 0; i < 16; i++) {
+        bcr_write(qts, 19, 0x14);
+        bcr_write(qts, 19, 0x16);
+        word = (word << 1) | (bcr_read(qts, 19) & 1);
+    }
+    bcr_write(qts, 19, 0x10);
+    return word;
+}
+
+static void test_pcnet_eeprom(gconstpointer opaque)
+{
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                "-device %s,addr=4,romfile=,"
+                                "mac=52:54:00:12:34:56", model);
+    unsigned sum = 0;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(bcr_read(qts, 19) & 0xe000, ==, 0xa000);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 0), ==, 0x5452);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 1), ==, 0x1200);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 2), ==, 0x5634);
+    for (unsigned i = 0; i < 18; i++) {
+        uint16_t word = pcnet_eeprom_word(qts, i);
+
+        sum += (word & 0xff) + (word >> 8);
+    }
+    g_assert_cmphex(sum & 0xff, ==, 0xff);
+
+    /* APROM writes affect the shadow, not the serial EEPROM. */
+    bcr_write(qts, 2, 0x0102);
+    qtest_outb(qts, PCNET_IO, 0x60);
+    g_assert_cmphex(qtest_inb(qts, PCNET_IO), ==, 0x60);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 0), ==, 0x5452);
+    bcr_write(qts, 19, 0x4000);
+    g_assert_cmphex(bcr_read(qts, 19) & 0xe000, ==, 0xa000);
+    g_assert_cmphex(qtest_inb(qts, PCNET_IO), ==, 0x52);
+
+    /* A software reset preserves EEPROM contents and validity. */
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(bcr_read(qts, 19) & 0xe000, ==, 0xa000);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 0), ==, 0x5452);
+
+    /* Write a spare erased word using the existing Microwire engine. */
+    pcnet_eeprom_command(qts, 0x130);
+    bcr_write(qts, 19, 0x10);
+    pcnet_eeprom_command(qts, 0x152);
+    pcnet_eeprom_shift(qts, 0x1234, 16);
+    bcr_write(qts, 19, 0x10);
+    g_assert_cmphex(pcnet_eeprom_word(qts, 18), ==, 0x1234);
+
+    /* A bad configuration checksum invalidates PVALID, not APROM. */
+    pcnet_eeprom_command(qts, 0x1c0);
+    bcr_write(qts, 19, 0x10);
+    bcr_write(qts, 19, 0x4000);
+    g_assert_cmphex(bcr_read(qts, 19) & 0xe000, ==, 0x2000);
+    g_assert_cmphex(qtest_inb(qts, PCNET_IO), ==, 0x52);
+
+    pcnet_eeprom_command(qts, 0x140);
+    pcnet_eeprom_shift(qts, 0x5452, 16);
+    bcr_write(qts, 19, 0x10);
+    pcnet_eeprom_command(qts, 0x100);
+    bcr_write(qts, 19, 0x10);
+    bcr_write(qts, 19, 0x4000);
+    g_assert_cmphex(bcr_read(qts, 19) & 0xe000, ==, 0xa000);
+    qtest_quit(qts);
+}
+
+
 static uint16_t phy_read(QTestState *qts, unsigned phy, unsigned reg)
 {
     bcr_write(qts, 33, (phy << 5) | reg);
@@ -991,6 +1085,10 @@ int main(int argc, char **argv)
                         "pcnet-pci-ii-kt2", test_pci_ii_kt2_aprom);
     qtest_add_data_func("/pcnet/profile/pcnet-aprom",
                         "pcnet", test_pci_ii_kt2_aprom);
+    qtest_add_data_func("/pcnet/eeprom/pcnet", "pcnet",
+                        test_pcnet_eeprom);
+    qtest_add_data_func("/pcnet/eeprom/kt2", "pcnet-pci-ii-kt2",
+                        test_pcnet_eeprom);
     qtest_add_data_func("/pcnet/profile/tx-poll-tint", GINT_TO_POINTER(0),
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),

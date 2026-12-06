@@ -196,6 +196,9 @@ static void pci_pcnet_uninit(PCIDevice *dev)
 
     qemu_free_irq(d->state.irq);
     timer_free(d->state.poll_timer);
+    if (d->state.eeprom) {
+        eeprom93xx_free(DEVICE(dev), d->state.eeprom);
+    }
     qemu_del_nic(d->state.nic);
 }
 
@@ -263,6 +266,9 @@ static void pci_pcnet_realize(PCIDevice *pci_dev, Error **errp)
     s->dma_opaque = DEVICE(pci_dev);
 
     pcnet_common_init(DEVICE(pci_dev), s, &net_pci_pcnet_info);
+    if (object_dynamic_cast(OBJECT(d), TYPE_PCNET_PCI_II_KT2)) {
+        pcnet_eeprom_init(DEVICE(pci_dev), s);
+    }
 }
 
 static void pci_reset(DeviceState *dev)
@@ -342,8 +348,7 @@ static const TypeInfo am79c970a_info = {
 /*
  * AMD PCnet-PCI II-KT/2 evaluation board, publication 22103 Rev A.
  * https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/22103.pdf
- * Inherit the Am79C970A core; physical media and serial EEPROM are
- * not separately modeled.
+ * Inherit the Am79C970A core; physical media are not separately modeled.
  */
 static void pcnet_pci_ii_kt2_class_init(ObjectClass *klass, const void *data)
 {

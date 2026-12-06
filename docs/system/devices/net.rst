@@ -120,8 +120,24 @@ Existing configurations using ``-device pcnet`` or
 if the old register and polling semantics are required. Migration
 and saved-state restore across the profile change are not guaranteed.
 The PCnet device names do not change the host network backend.
-Physical media and serial EEPROM behavior of the reference board
-are not separately modeled.
+Physical media of the reference board are not separately modeled.
+
+The named board uses a 64-word, 16-bit Microwire EEPROM model
+(93C46-compatible, an emulator configuration choice). The initial
+image is synthesized from the configured MAC and controller defaults,
+not a dump of the original board. The 18-word configuration area
+uses the AMD Table 11 byte checksum; address PROM accesses target
+shadow registers. BCR19 provides serial access, validity and detection
+status, and an immediate PREAD reload. Hardware reset reloads the
+configuration; software reset preserves EEPROM state. The generic
+and bare controller profiles retain their previous behavior.
+
+Serial operation timings, PCI retries during PREAD, exact factory
+configuration, EEPROM persistence across QEMU process restarts and
+PCI configuration aliases are not modeled. The shared EEPROM helper
+registers migration state, but cross-version migration is unverified.
+See `AMD Am79C970A data sheet, publication 19436, Table 11 and BCR19
+<https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
