@@ -660,6 +660,84 @@ static void test_rx_descriptor_chain(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * NetBEUI-shaped 802.3/LLC frames through the DOS descriptor format.
+ * The destination is the NetBIOS group, not broadcast or PROM mode.
+ */
+static void test_netbeui_frame(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    bool strip = scenario & 1;
+    bool accept = !(scenario & 2);
+    bool ethernet_ii = scenario & 4;
+    bool boundary = scenario & 8;
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device pcnet,addr=4,romfile=");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    uint8_t frame[60] = { 3, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 1,
+                          0, 43, 0xf0, 0xf0, 0x03 };
+    uint8_t received[80], sentinel[80];
+    unsigned length = boundary ? 60 : 57;
+    unsigned expected = strip && !ethernet_ii && !boundary ? 57 : 64;
+
+    if (ethernet_ii) {
+        frame[12] = 0x08;
+        frame[13] = 0x00;
+    } else if (boundary) {
+        frame[13] = 46;
+    }
+    for (unsigned i = 17; i < length; i++) {
+        frame[i] = i;
+    }
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    /* LOOP and INTL; no promiscuous reception. */
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0 }, 24);
+    /* Reflected Ethernet CRC for 03:00:00:00:00:01 gives hash 47. */
+    qtest_writew(qts, init + 12, accept ? 0x8000 : 0);
+    qtest_writel(qts, init + 16, rx);
+    qtest_writel(qts, init + 20, tx);
+
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    qtest_memwrite(qts, rxbuf, sentinel, sizeof(sentinel));
+    qtest_writel(qts, rx, rxbuf | 0x80000000U);
+    qtest_writew(qts, rx + 4, (uint16_t)-sizeof(received));
+    qtest_writew(qts, rx + 6, 0);
+    qtest_memwrite(qts, txbuf, frame, length);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-length);
+    qtest_writew(qts, tx + 6, 0);
+
+    csr_write(qts, 4, 0x0915 | (strip ? 0x0400 : 0));
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writel(qts, tx, txbuf | 0x83000000U);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0);
+    qtest_memread(qts, rxbuf, received, sizeof(received));
+    if (accept) {
+        g_assert_cmphex(qtest_readl(qts, rx) & 0xc3000000, ==, 0x03000000);
+        g_assert_cmpuint(qtest_readw(qts, rx + 6) & 0xfff, ==, expected);
+        g_assert_cmpmem(received, length, frame, length);
+        if (expected == 64) {
+            g_assert_cmpmem(received + length, 60 - length,
+                            frame + length, 60 - length);
+        }
+        g_assert_cmpmem(received + expected, sizeof(received) - expected,
+                        sentinel + expected, sizeof(sentinel) - expected);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0400, ==, 0x0400);
+    } else {
+        g_assert_cmphex(qtest_readl(qts, rx), ==, rxbuf | 0x80000000U);
+        g_assert_cmpmem(received, sizeof(received), sentinel, sizeof(sentinel));
+        g_assert_cmphex(csr_read(qts, 0) & 0x0400, ==, 0);
+    }
+    qtest_quit(qts);
+}
+
 /* Opaque binary payload, odd frame length, and a sparse receive ring. */
 static void test_binary_payload(gconstpointer opaque)
 {
@@ -1192,6 +1270,16 @@ int main(int argc, char **argv)
                         test_frame_overflow);
     qtest_add_data_func("/pcnet/overflow/fast-tx", GUINT_TO_POINTER(6),
                         test_frame_overflow);
+    qtest_add_data_func("/pcnet/netbeui/padded", GUINT_TO_POINTER(0),
+                        test_netbeui_frame);
+    qtest_add_data_func("/pcnet/netbeui/stripped", GUINT_TO_POINTER(1),
+                        test_netbeui_frame);
+    qtest_add_data_func("/pcnet/netbeui/filtered", GUINT_TO_POINTER(3),
+                        test_netbeui_frame);
+    qtest_add_data_func("/pcnet/netbeui/ethernet-ii", GUINT_TO_POINTER(5),
+                        test_netbeui_frame);
+    qtest_add_data_func("/pcnet/netbeui/length-46", GUINT_TO_POINTER(9),
+                        test_netbeui_frame);
     qtest_add_data_func("/pcnet/payload/legacy", GUINT_TO_POINTER(0),
                         test_binary_payload);
     qtest_add_data_func("/pcnet/payload/pci2", GUINT_TO_POINTER(1),

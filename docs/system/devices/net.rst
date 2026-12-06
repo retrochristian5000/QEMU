@@ -170,6 +170,41 @@ References:
 * `AMD Am79C970A data sheet, publication 19436
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+IEEE 802.3 LLC and NetBEUI framing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Microsoft NetBIOS Frames (NBF), also called NetBEUI, uses IEEE 802.2
+LLC over a local Ethernet segment. PCnet transports these bytes
+without interpreting the upper-layer protocol. The IEEE 802.3 length
+field counts LLC data, not Ethernet padding or FCS.
+
+The Am79C970A profiles implement CSR4 APAD_XMT (bit 11) for short
+transmissions using the generated-FCS path. Padding consists of zero
+octets and does not change the length field. ASTRP_RCV (bit 10)
+strips padding and FCS from complete received frames with a length
+field below 46; the receive descriptor count reflects the delivered
+bytes. Ethernet II and length fields of 46 or more are not stripped.
+The explicit guest-supplied FCS diagnostic path and physical CRC
+timing remain incomplete.
+
+The DOS-style descriptor qtests use the NetBIOS multicast address
+03:00:00:00:00:01 and LLC SAP F0 with promiscuous mode disabled.
+They cover the programmed hash filter, short-frame padding and
+stripping, the length-46 boundary and an Ethernet II control case.
+These are synthetic framing checks, not a complete NBF session.
+
+Use a private Ethernet segment (for example, paired socket backends)
+for guest-to-guest NBF testing. An IP-oriented user-mode NAT backend
+is not a transparent NetBEUI bridge. Generic PCnet behavior remains
+unchanged.
+
+References:
+
+* `AMD Am79C970A data sheet, publication 19436, Automatic Pad Stripping
+  and CSR4 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+* `Microsoft RFC 2097, NetBIOS Frames Control Protocol
+  <https://www.rfc-editor.org/rfc/rfc2097.html>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

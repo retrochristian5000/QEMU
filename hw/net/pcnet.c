@@ -73,7 +73,8 @@ struct qemu_ether_header {
 #define CSR_BSWP(S)      !!(((S)->csr[3])&0x0004)
 #define CSR_LAPPEN(S)    !!(((S)->csr[3])&0x0020)
 #define CSR_DXSUFLO(S)   !!(((S)->csr[3])&0x0040)
-#define CSR_ASTRP_RCV(S) !!(((S)->csr[4])&0x0800)
+#define CSR_ASTRP_RCV(S) !!(((S)->csr[4])&0x0400)
+#define CSR_APAD_XMT(S)  !!(((S)->csr[4])&0x0800)
 #define CSR_DPOLL(S)     !!(((S)->csr[4])&0x1000)
 #define CSR_SPND(S)      !!(((S)->csr[5])&0x0001)
 #define CSR_LTINTEN(S)   !!(((S)->csr[5])&0x4000)
@@ -1151,6 +1152,21 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 crc_err = (*(uint32_t *)p != htonl(fcs));
             }
 
+            /*
+             * AMD 19436: short IEEE 802.3 length fields select pad
+             * and FCS stripping. Ethernet II types are unaffected.
+             */
+            if (s->am79c970a && CSR_ASTRP_RCV(s) && !overflow &&
+                size >= MIN_BUF_SIZE + 4 &&
+                (!s->looptest || s->looptest == PCNET_LOOPTEST_CRC ||
+                 !CSR_DXMTFCS(s))) {
+                unsigned length = ((unsigned)src[12] << 8) | src[13];
+
+                if (length < 46) {
+                    size = 14 + length;
+                }
+            }
+
 #ifdef PCNET_DEBUG_MATCH
             PRINT_PKTHDR(buf);
 #endif
@@ -1340,11 +1356,24 @@ txagain:
 #ifdef PCNET_DEBUG
         printf("pcnet_transmit size=%d\n", s->xmit_pos);
 #endif
+        if (BCR_SWSTYLE(s) == 1) {
+            add_crc = !GET_FIELD(tmd.status, TMDS, NOFCS);
+        }
+        /*
+         * AMD 19436: pad short transmissions with zero octets without
+         * changing the embedded 802.3 length. Leave the explicit
+         * guest-supplied FCS path to separate diagnostic handling.
+         */
+        if (s->am79c970a && CSR_APAD_XMT(s) &&
+            (!CSR_DXMTFCS(s) || add_crc) && s->xmit_pos < MIN_BUF_SIZE) {
+            memset(s->buffer + s->xmit_pos, 0, MIN_BUF_SIZE - s->xmit_pos);
+            s->xmit_pos = MIN_BUF_SIZE;
+            add_crc = 1;
+        }
+
         /* AMD 19436 Rev E, CSR4: TXSTRT is bit 3; bit 2 masks it. */
         s->csr[4] |= 0x0008;
         if (CSR_LOOP(s)) {
-            if (BCR_SWSTYLE(s) == 1)
-                add_crc = !GET_FIELD(tmd.status, TMDS, NOFCS);
             s->looptest = add_crc ? PCNET_LOOPTEST_CRC : PCNET_LOOPTEST_NOCRC;
             qemu_receive_packet(qemu_get_queue(s->nic), s->buffer, s->xmit_pos);
             s->looptest = 0;
