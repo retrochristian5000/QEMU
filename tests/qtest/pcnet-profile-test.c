@@ -295,6 +295,79 @@ static void test_csr122(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_rx_descriptor_chain(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=", models[profile]);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    enum { RING_SIZE = 4, BUF_SIZE = 384 };
+    uint8_t frame[1514], received[BUF_SIZE];
+    const size_t sizes[] = { 60, sizeof(frame) };
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0x80 }, 24);
+    qtest_writel(qts, init + 16, rx | (2U << 29));
+    qtest_writel(qts, init + 20, tx);
+
+    for (unsigned int i = 0; i < sizeof(frame); i++) {
+        frame[i] = i;
+    }
+    memset(frame, 0xff, 6);
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+    qtest_writew(qts, tx + 6, 0);
+
+    for (unsigned int pass = 0; pass < ARRAY_SIZE(sizes); pass++) {
+        size_t size = sizes[pass];
+        unsigned int start = pass ? 1 : 0;
+        unsigned int used = (size + 4 + BUF_SIZE - 1) / BUF_SIZE;
+
+        for (unsigned int i = 0; i < RING_SIZE; i++) {
+            qtest_writel(qts, rx + i * 8,
+                         (rxbuf + i * BUF_SIZE) | 0x80000000);
+            qtest_writew(qts, rx + i * 8 + 4, (uint16_t)-BUF_SIZE);
+            qtest_writew(qts, rx + i * 8 + 6, 0);
+        }
+
+        if (!pass) {
+            csr_write(qts, 1, init & 0xffff);
+            csr_write(qts, 2, init >> 16);
+            csr_write(qts, 0, 3);
+        }
+        qtest_writew(qts, tx + 4, (uint16_t)-size);
+        qtest_writel(qts, tx, txbuf | 0x83000000);
+        csr_write(qts, 0, 8);
+
+        for (unsigned int i = 0; i < used; i++) {
+            unsigned int slot = (start + i) % RING_SIZE;
+            uint32_t desc = rx + slot * 8;
+            size_t offset = i * BUF_SIZE;
+            size_t payload = MIN(size - offset, BUF_SIZE);
+            uint32_t flags = (i == 0 ? 0x02000000 : 0) |
+                             (i == used - 1 ? 0x01000000 : 0);
+
+            g_assert_cmphex(qtest_readl(qts, desc) & 0xc3000000, ==, flags);
+            qtest_memread(qts, rxbuf + slot * BUF_SIZE, received, payload);
+            g_assert_cmpmem(received, payload, frame + offset, payload);
+            if (i == used - 1) {
+                g_assert_cmphex(qtest_readw(qts, desc + 6) & 0xfff,
+                                ==, size + 4);
+            }
+        }
+        g_assert_cmphex(csr_read(qts, 0) & 0x0400, ==, 0x0400);
+        csr_write(qts, 0, 0x0400);
+    }
+
+    qtest_quit(qts);
+}
+
 static void test_csr112(gconstpointer opaque)
 {
     bool fast = GPOINTER_TO_INT(opaque);
@@ -480,6 +553,12 @@ int main(int argc, char **argv)
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
                         test_csr80);
+    qtest_add_data_func("/pcnet/profile/legacy-rx-chain", GUINT_TO_POINTER(0),
+                        test_rx_descriptor_chain);
+    qtest_add_data_func("/pcnet/profile/am79c970a-rx-chain", GUINT_TO_POINTER(1),
+                        test_rx_descriptor_chain);
+    qtest_add_data_func("/pcnet/profile/am79c971-rx-chain", GUINT_TO_POINTER(2),
+                        test_rx_descriptor_chain);
     qtest_add_data_func("/pcnet/profile/legacy-csr122", GUINT_TO_POINTER(0),
                         test_csr122);
     qtest_add_data_func("/pcnet/profile/am79c970a-csr122", GUINT_TO_POINTER(1),
