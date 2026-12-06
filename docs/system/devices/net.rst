@@ -730,6 +730,43 @@ It does not reproduce DOCSIS signaling, modem provisioning,
 proprietary firmware or live ISP traffic. Modem WAN outages and
 guest Ethernet carrier changes are distinct conditions.
 
+Historical AOL LAN access regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+America Online supported access over an existing TCP/IP connection
+in addition to its modem-based service. Archived Microsoft Knowledge
+Base articles 306478 and 230233 describe AOL LAN access and Internet
+Connection Sharing (ICS), respectively. Article 238135 documents the
+Windows 98 Second Edition ICS gateway and DNS configuration.
+
+https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/306478
+https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/230233
+https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/238135
+
+Use a synthetic, isolated IPv4 network for the Ethernet access case::
+
+    -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off,net=192.168.0.0/24,host=192.168.0.1,dns=192.168.0.3,dhcpstart=192.168.0.16 -device pcnet,netdev=net0
+
+The DNS address and DHCP pool are synthetic. Unlike ICS, this
+libslirp configuration requires distinct gateway and DNS addresses.
+For an optional packet-batching fixture, append::
+
+    -object filter-buffer,id=aol-buffer,netdev=net0,queue=all,interval=100000
+
+The interval is in microseconds and controls periodic queue releases;
+it does not simulate a fixed propagation delay or modem bitrate.
+The QTest case ``/usernet/legacy-aol`` checks the address constraint,
+backend recreation and buffer configuration at 100, 250 and 500 ms.
+It does not transmit packets, run the AOL client or contact AOL servers.
+
+Actual serial modem access is a separate test path. Standard PPP
+(RFC 1661) can be used for independent dial-up interoperability
+tests; it should not be assumed to reproduce AOL's historical
+proprietary access protocols. No service authentication, telephone
+dialing or live ISP access is required by this fixture.
+
+https://www.rfc-editor.org/rfc/rfc1661
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
