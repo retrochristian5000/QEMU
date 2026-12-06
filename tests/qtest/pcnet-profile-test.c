@@ -897,6 +897,77 @@ static void test_binary_payload(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * Historical record-shaped bytes are opaque to the NIC. Split the
+ * five-byte record header across both TX and RX descriptor chains.
+ */
+static void test_legacy_tls_payload(gconstpointer opaque)
+{
+    unsigned version = GPOINTER_TO_UINT(opaque);
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device pcnet,addr=4,romfile=");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    enum { TX_SPLIT = 55, RX_SPLIT = 57, STRIDE = 128 };
+    uint8_t frame[97], received[101], tail[STRIDE];
+    const uint8_t fcs[][4] = {
+        { 0x7b, 0xd0, 0x36, 0xd4 },
+        { 0xda, 0x40, 0x21, 0x3c },
+    };
+
+    for (unsigned i = 0; i < sizeof(frame); i++) {
+        frame[i] = (uint8_t)(i * 53);
+    }
+    memset(frame, 0xff, 6);
+    frame[12] = 8;
+    frame[13] = 0;
+    memcpy(frame + 54, (uint8_t[]) { 0x17, 3, version, 0, 38 }, 5);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0x80 }, 24);
+    qtest_writel(qts, init + 16, rx | (1U << 29));
+    qtest_writel(qts, init + 20, tx | (1U << 29));
+    qtest_memwrite(qts, txbuf, frame, TX_SPLIT);
+    qtest_memwrite(qts, txbuf + STRIDE, frame + TX_SPLIT,
+                   sizeof(frame) - TX_SPLIT);
+    memset(tail, 0xa5, sizeof(tail));
+    for (unsigned i = 0; i < 2; i++) {
+        qtest_memwrite(qts, rxbuf + i * STRIDE, tail, sizeof(tail));
+        qtest_writel(qts, rx + i * 8, (rxbuf + i * STRIDE) | 0x80000000U);
+        qtest_writew(qts, rx + i * 8 + 4, (uint16_t)-RX_SPLIT);
+        qtest_writew(qts, rx + i * 8 + 6, 0);
+    }
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-TX_SPLIT);
+    qtest_writew(qts, tx + 6, 0);
+    qtest_writel(qts, tx + 8, txbuf + STRIDE);
+    qtest_writew(qts, tx + 12, (uint16_t)-(sizeof(frame) - TX_SPLIT));
+    qtest_writew(qts, tx + 14, 0);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writel(qts, tx + 8, (txbuf + STRIDE) | 0x81000000U);
+    qtest_writel(qts, tx, txbuf | 0x82000000U);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0);
+    g_assert_cmphex(qtest_readl(qts, tx + 8) & 0xc0000000, ==, 0);
+    g_assert_cmphex(qtest_readl(qts, rx) & 0xc3000000, ==, 0x02000000);
+    g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xc3000000, ==, 0x01000000);
+    g_assert_cmpuint(qtest_readw(qts, rx + 14) & 0xfff, ==, sizeof(received));
+    qtest_memread(qts, rxbuf, received, RX_SPLIT);
+    qtest_memread(qts, rxbuf + STRIDE, received + RX_SPLIT,
+                  sizeof(received) - RX_SPLIT);
+    g_assert_cmpmem(received, sizeof(frame), frame, sizeof(frame));
+    g_assert_cmpmem(received + sizeof(frame), 4, fcs[version], 4);
+    qtest_memread(qts, rxbuf + STRIDE + sizeof(received) - RX_SPLIT,
+                  tail, 1);
+    g_assert_cmphex(tail[0], ==, 0xa5);
+    g_assert_cmphex(csr_read(qts, 0) & 0x1600, ==, 0x0600);
+    qtest_quit(qts);
+}
+
 /* An overflow must not be reported as a successful packet transfer. */
 static void test_frame_overflow(gconstpointer opaque)
 {
@@ -1514,6 +1585,10 @@ int main(int argc, char **argv)
                         test_netbeui_frame);
     qtest_add_data_func("/pcnet/netbeui/length-46", GUINT_TO_POINTER(9),
                         test_netbeui_frame);
+    qtest_add_data_func("/pcnet/payload/ssl3-record", GUINT_TO_POINTER(0),
+                        test_legacy_tls_payload);
+    qtest_add_data_func("/pcnet/payload/tls10-record", GUINT_TO_POINTER(1),
+                        test_legacy_tls_payload);
     qtest_add_data_func("/pcnet/payload/legacy", GUINT_TO_POINTER(0),
                         test_binary_payload);
     qtest_add_data_func("/pcnet/payload/pci2", GUINT_TO_POINTER(1),

@@ -1045,6 +1045,16 @@ static int pcnet_tdte_poll(PCNetState *s)
 #define PCNET_FCS_SIZE 4
 #define CSR0_BABL 0x4000
 
+/* Ethernet FCS is the complemented reflected CRC, least byte first. */
+static void pcnet_store_fcs(uint8_t *frame, size_t len)
+{
+    uint32_t fcs = ~net_crc32_le(frame, len);
+
+    for (unsigned i = 0; i < PCNET_FCS_SIZE; i++) {
+        frame[len + i] = fcs >> (8 * i);
+    }
+}
+
 static bool pcnet_reject_runt(PCNetState *s, size_t size)
 {
     uint16_t fdc = s->bcr[BCR_FDC];
@@ -1151,22 +1161,26 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                     size = limit;
                 }
                 memcpy(src, buf, size);
-                /* no need to compute the CRC */
-                src[size] = 0;
-                src[size + 1] = 0;
-                src[size + 2] = 0;
-                src[size + 3] = 0;
-                size += 4;
+                if (s->am79c970a) {
+                    pcnet_store_fcs(src, size);
+                } else {
+                    memset(src + size, 0, PCNET_FCS_SIZE);
+                }
+                size += PCNET_FCS_SIZE;
             } else if (s->looptest == PCNET_LOOPTEST_CRC ||
                        !CSR_DXMTFCS(s) || size < MIN_BUF_SIZE+4) {
-                uint32_t fcs = ~0;
-                uint8_t *p = src;
+                if (s->am79c970a) {
+                    pcnet_store_fcs(src, size);
+                } else {
+                    uint32_t fcs = ~0;
+                    uint8_t *p = src;
 
-                while (p != &src[size])
-                    CRC(fcs, *p++);
-                fcs = htonl(fcs);
-                memcpy(p, &fcs, sizeof(fcs));
-                size += 4;
+                    while (p != &src[size])
+                        CRC(fcs, *p++);
+                    fcs = htonl(fcs);
+                    memcpy(p, &fcs, sizeof(fcs));
+                }
+                size += PCNET_FCS_SIZE;
             } else {
                 uint32_t fcs = ~0;
                 uint8_t *p = src;

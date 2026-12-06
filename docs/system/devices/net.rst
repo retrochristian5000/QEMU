@@ -285,6 +285,30 @@ Reference: `AMD Am79C970A data sheet, publication 19436, CSR0 BABL
 and CSR15 DXMTFCS
 <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+Legacy SSL/TLS payload integrity
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Internet Explorer's historical 40-bit export cipher capability is
+a property of the guest SSL/TLS provider, not the Ethernet NIC.
+RFC 2246 documents the historical export suites; RFC 9325 prohibits
+their negotiation in modern TLS. Neither the PCnet controller nor
+the ordinary user-network TCP forwarding path should reinterpret
+cipher suites or change encrypted payload bytes.
+
+The Am79C970A profiles generate the complemented reflected Ethernet
+CRC in little-endian byte order when synthesizing an FCS for host
+receive or generated-FCS loopback. Other profiles retain previous
+behavior. This does not validate an original wire FCS removed by a
+backend, and guest-supplied diagnostic FCS handling remains incomplete.
+
+The qtests use deterministic SSL 3.0 and TLS 1.0 record-shaped byte
+fixtures split across transmit and receive descriptors, comparing
+the exact bytes, FCS and receive count. These are not valid TCP
+sessions or cipher negotiations, and enable no legacy cryptography.
+
+References: `RFC 2246 <https://www.rfc-editor.org/rfc/rfc2246.html>`_,
+`RFC 9325 <https://www.rfc-editor.org/rfc/rfc9325.html>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 
