@@ -703,6 +703,38 @@ https://www.rfc-editor.org/rfc/rfc1662
 Keep this historical serial test separate from the modern AT&T Fiber
 Ethernet regression profile.
 
+Historical AT&T DSL regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Traditional AT&T DSL supported PPP over Ethernet (PPPoE), including
+software clients such as Enternet 300. Later AT&T DSL variants did not
+necessarily use PPPoE. See the provider's public documentation:
+
+https://www.att.com/support/article/internet/KM1044640/
+https://www.att.com/support/smallbusiness/article/smb-internet/KM1195460/
+https://www.att.com/support/smallbusiness/article/internet/KM1195656/
+
+RFC 2516 defines PPPoE discovery (EtherType 0x8863) and session
+(EtherType 0x8864) frames. A standard 1500-byte Ethernet payload
+allows a 1492-byte PPP IP packet after encapsulation. RFC 4638
+describes optional negotiation of larger payloads.
+
+https://www.rfc-editor.org/rfc/rfc2516
+https://www.rfc-editor.org/rfc/rfc4638
+
+The ``/pcnet/pppoe/`` QTest group exercises broadcast PADI discovery
+and unicast PPP session frames carrying 1491- and 1492-byte IPv4
+packets on the Am79C970A and Am79C971 models. It checks receive
+descriptor status, frame length and payload preservation with
+receive padding stripping enabled. The tests use internal loopback,
+synthetic addresses and no external traffic.
+
+This fixture does not emulate a DSL modem, PPPoE access concentrator,
+authentication, WAN path MTU discovery or the provider's network.
+A routed DSL gateway can terminate PPPoE outside the guest; its LAN
+then uses ordinary Ethernet/IP. Keep the DSL fixture distinct from
+the WorldNet serial PPP and Fiber Ethernet profiles.
+
 Cellular residential gateway regression profile
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
