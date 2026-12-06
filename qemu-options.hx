@@ -2655,6 +2655,21 @@ SRST
         pick the first available. (Since 2.9)
 ERST
 
+DEF("cga", HAS_ARG, QEMU_OPTION_cga,
+    "-cga model      select CGA compatibility ('-cga help' for list)\n",
+    QEMU_ARCH_I386)
+SRST
+``-cga model``
+    Select the primary display through the CGA interface on x86.
+    ``compat`` selects standard VGA with legacy CGA-compatible modes;
+    it does not emulate an original CGA card or its electrical timing.
+    ``none`` disables automatic primary video creation.
+    ``help`` lists the available selections. Native IBM CGA is not
+    yet implemented. Do not combine this selector with ``-vga``.
+    Do not attach a second legacy display with ``-device`` when
+    selecting ``compat``.
+ERST
+
 DEF("vga", HAS_ARG, QEMU_OPTION_vga,
     "-vga [std|cirrus|gd5446-pci|vmware|qxl|xenfb|tcx|cg3|virtio|none]\n"
     "                select video card type\n", QEMU_ARCH_ALL)
