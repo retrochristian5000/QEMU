@@ -1060,13 +1060,14 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             int rcvrc = CSR_RCVRC(s)-1,i;
             hwaddr nrda;
             for (i = CSR_RCVRL(s)-1; i > 0; i--, rcvrc--) {
-                if (rcvrc <= 1)
+                if (rcvrc < 1) {
                     rcvrc = CSR_RCVRL(s);
-                nrda = s->rdra +
-                    (CSR_RCVRL(s) - rcvrc) *
-                    (BCR_SSIZE32(s) ? 16 : 8 );
-                RMDLOAD(&rmd, nrda);
-                if (GET_FIELD(rmd.status, RMDS, OWN)) {
+                }
+                nrda = pcnet_rdra_addr(s, rcvrc);
+                RMDLOAD(&rmd, PHYSADDR(s, nrda));
+                if (GET_FIELD(rmd.status, RMDS, OWN) &&
+                    GET_FIELD(rmd.buf_length, RMDL, ONES) == 15 &&
+                    GET_FIELD(rmd.msg_length, RMDM, ZEROS) == 0) {
 #ifdef PCNET_DEBUG_RMD
                     printf("pcnet - scan buffer: RCVRC=%d PREV_RCVRC=%d\n",
                                 rcvrc, CSR_RCVRC(s));
@@ -1091,7 +1092,9 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             }
         } else {
             uint8_t aligned_frame[sizeof(s->buffer) + 2];
-            uint8_t *src = s->buffer;
+            /* Host RX must not overwrite an in-progress TX frame. */
+            uint8_t rx_frame[sizeof(s->buffer)];
+            uint8_t *src = s->looptest ? s->buffer : rx_frame;
             hwaddr crda = CSR_CRDA(s);
             struct pcnet_RMD rmd;
             int pktcount = 0;
@@ -1117,7 +1120,8 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
 
                 while (p != &src[size])
                     CRC(fcs, *p++);
-                *(uint32_t *)p = htonl(fcs);
+                fcs = htonl(fcs);
+                memcpy(p, &fcs, sizeof(fcs));
                 size += 4;
             } else {
                 uint32_t fcs = ~0;
