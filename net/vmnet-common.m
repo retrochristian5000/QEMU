@@ -99,10 +99,12 @@ ssize_t vmnet_receive_common(NetClientState *nc,
         return -1;
     }
 
-    if (pkt_cnt) {
+    if (pkt_cnt == 1) {
         return size;
     }
-    return 0;
+
+    /* vmnet has no TX-ready callback to restart a blocked QEMU queue. */
+    return -1;
 }
 
 
