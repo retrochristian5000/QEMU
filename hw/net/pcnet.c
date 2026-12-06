@@ -246,7 +246,8 @@ struct pcnet_RMD {
 
 #define SET_FIELD(regp, name, field, value)             \
   (*(regp) = (*(regp) & ~(name ## _ ## field ## _MASK)) \
-             | ((value) << name ## _ ## field ## _SH))
+             | (((uint32_t)(value) << name ## _ ## field ## _SH) \
+                & name ## _ ## field ## _MASK))
 
 #define GET_FIELD(reg, name, field)                     \
   (((reg) & name ## _ ## field ## _MASK) >> name ## _ ## field ## _SH)
@@ -318,7 +319,7 @@ static inline void pcnet_tmd_load(PCNetState *s, struct pcnet_TMD *tmd,
         tmd->tbadr = le32_to_cpu(xda.tbadr) & 0xffffff;
         tmd->length = le16_to_cpu(xda.length);
         tmd->status = (le32_to_cpu(xda.tbadr) >> 16) & 0xff00;
-        tmd->misc = le16_to_cpu(xda.status) << 16;
+        tmd->misc = (uint32_t)le16_to_cpu(xda.status) << 16;
         tmd->res = 0;
     } else {
         s->phys_mem_read(s->dma_opaque, addr, (void *)tmd, sizeof(*tmd), 0);
@@ -345,7 +346,7 @@ static inline void pcnet_tmd_store(PCNetState *s, const struct pcnet_TMD *tmd,
             int16_t status;
         } xda;
         xda.tbadr = cpu_to_le32((tmd->tbadr & 0xffffff) |
-                                ((tmd->status & 0xff00) << 16));
+                                ((uint32_t)(tmd->status & 0xff00) << 16));
         xda.length = cpu_to_le16(tmd->length);
         xda.status = cpu_to_le16(tmd->misc >> 16);
         s->phys_mem_write(s->dma_opaque, addr, (void *)&xda, sizeof(xda), 0);
@@ -411,7 +412,7 @@ static inline void pcnet_rmd_store(PCNetState *s, struct pcnet_RMD *rmd,
             int16_t msg_length;
         } rda;
         rda.rbadr = cpu_to_le32((rmd->rbadr & 0xffffff) |
-                                ((rmd->status & 0xff00) << 16));
+                                ((uint32_t)(rmd->status & 0xff00) << 16));
         rda.buf_length = cpu_to_le16(rmd->buf_length);
         rda.msg_length = cpu_to_le16(rmd->msg_length);
         s->phys_mem_write(s->dma_opaque, addr, (void *)&rda, sizeof(rda), 0);
@@ -659,7 +660,7 @@ static inline hwaddr pcnet_rdra_addr(PCNetState *s, int idx)
     while (idx < 1) {
         idx += CSR_RCVRL(s);
     }
-    return s->rdra + ((CSR_RCVRL(s) - idx) * (BCR_SWSTYLE(s) ? 16 : 8));
+    return s->rdra + ((CSR_RCVRL(s) - idx) * (BCR_SSIZE32(s) ? 16 : 8));
 }
 
 static inline int64_t pcnet_get_next_poll_time(PCNetState *s, int64_t current_time)
@@ -888,7 +889,10 @@ static void pcnet_stop(PCNetState *s)
 
 static void pcnet_rdte_poll(PCNetState *s)
 {
+    /* Rebuild all cached receive descriptor addresses on every poll. */
+    s->csr[26] = s->csr[27] = 0;
     s->csr[28] = s->csr[29] = 0;
+    s->csr[36] = s->csr[37] = 0;
     if (s->rdra) {
         int bad = 0;
 #if 1
@@ -898,15 +902,15 @@ static void pcnet_rdte_poll(PCNetState *s)
 #else
         hwaddr crda = s->rdra +
             (CSR_RCVRL(s) - CSR_RCVRC(s)) *
-            (BCR_SWSTYLE(s) ? 16 : 8 );
+            (BCR_SSIZE32(s) ? 16 : 8 );
         int nrdc = CSR_RCVRC(s)<=1 ? CSR_RCVRL(s) : CSR_RCVRC(s)-1;
         hwaddr nrda = s->rdra +
             (CSR_RCVRL(s) - nrdc) *
-            (BCR_SWSTYLE(s) ? 16 : 8 );
+            (BCR_SSIZE32(s) ? 16 : 8 );
         int nnrc = nrdc<=1 ? CSR_RCVRL(s) : nrdc-1;
         hwaddr nnrd = s->rdra +
             (CSR_RCVRL(s) - nnrc) *
-            (BCR_SWSTYLE(s) ? 16 : 8 );
+            (BCR_SSIZE32(s) ? 16 : 8 );
 #endif
 
         CHECK_RMD(crda, bad);
@@ -965,7 +969,7 @@ static int pcnet_tdte_poll(PCNetState *s)
     if (s->tdra) {
         hwaddr cxda = s->tdra +
             (CSR_XMTRL(s) - CSR_XMTRC(s)) *
-            (BCR_SWSTYLE(s) ? 16 : 8);
+            (BCR_SSIZE32(s) ? 16 : 8);
         int bad = 0;
         CHECK_TMD(cxda, bad);
         if (!bad) {
@@ -1059,7 +1063,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                     rcvrc = CSR_RCVRL(s);
                 nrda = s->rdra +
                     (CSR_RCVRL(s) - rcvrc) *
-                    (BCR_SWSTYLE(s) ? 16 : 8 );
+                    (BCR_SSIZE32(s) ? 16 : 8 );
                 RMDLOAD(&rmd, nrda);
                 if (GET_FIELD(rmd.status, RMDS, OWN)) {
 #ifdef PCNET_DEBUG_RMD
