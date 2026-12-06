@@ -468,7 +468,7 @@ static int net_slirp_init(NetClientState *peer, const char *model,
     SlirpState *s;
     char buf[20];
     uint32_t addr;
-    int shift;
+    long shift;
     char *end;
     struct slirp_config_str *config;
 
@@ -523,9 +523,9 @@ static int net_slirp_init(NetClientState *peer, const char *model,
                 mask.s_addr = htonl(0xffff0000); /* class B */
             } else if ((addr & 0xffff0000) == 0xc0a80000) {
                 mask.s_addr = htonl(0xffff0000); /* priv. 192.168.0.0/16 */
-            } else if ((addr & 0xffff0000) == 0xc6120000) {
+            } else if ((addr & 0xfffe0000) == 0xc6120000) {
                 mask.s_addr = htonl(0xfffe0000); /* tests 198.18.0.0/15 */
-            } else if ((addr & 0xe0000000) == 0xe0000000) {
+            } else if ((addr & 0xe0000000) == 0xc0000000) {
                 mask.s_addr = htonl(0xffffff00); /* class C */
             } else {
                 mask.s_addr = htonl(0xfffffff0); /* multicast/reserved */
@@ -535,20 +535,28 @@ static int net_slirp_init(NetClientState *peer, const char *model,
                 error_setg(errp, "Failed to parse netmask");
                 return -1;
             }
+            errno = 0;
             shift = strtol(vnetwork, &end, 10);
-            if (*end != '\0') {
+            if (end == vnetwork || *end != '\0') {
                 if (!inet_aton(vnetwork, &mask)) {
                     error_setg(errp,
                                "Failed to parse netmask (trailing chars)");
                     return -1;
                 }
-            } else if (shift < 4 || shift > 32) {
+            } else if (errno == ERANGE || shift < 4 || shift > 32) {
                 error_setg(errp,
                            "Invalid netmask provided (must be in range 4-32)");
                 return -1;
             } else {
-                mask.s_addr = htonl(0xffffffff << (32 - shift));
+                mask.s_addr = htonl(UINT32_MAX << (32 - shift));
             }
+        }
+        /* A netmask must consist of contiguous high-order one bits. */
+        uint32_t hostmask = ~ntohl(mask.s_addr);
+
+        if (hostmask & (hostmask + 1u)) {
+            error_setg(errp, "Invalid netmask provided (non-contiguous bits)");
+            return -1;
         }
         net.s_addr &= mask.s_addr;
         host.s_addr = net.s_addr | (htonl(0x0202) & ~mask.s_addr);
