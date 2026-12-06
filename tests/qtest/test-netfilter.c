@@ -366,6 +366,58 @@ static void test_usernet_residential_gateway(void)
     }
 }
 
+/*
+ * T-Mobile KVD21-inspired LAN with synthetic libslirp DNS and DHCP.
+ * Exercise IPv4-only and dual-stack guests without external traffic.
+ */
+static void test_usernet_cellular_gateway(void)
+{
+    static const struct {
+        const char *start;
+        const char *dns;
+        const char *diagnostic;
+    } cases[] = {
+        { "192.168.12.100", "192.168.12.3", NULL },
+        { "192.168.12.239", "192.168.12.3", NULL },
+        { "192.168.12.1", "192.168.12.3", "DHCP pool must not overlap" },
+        { "192.168.12.240", "192.168.12.3", "DHCP pool must fit" },
+        { "192.168.12.100", "192.168.12.115", "DHCP pool must not overlap" },
+        { "192.168.12.100", "192.168.12.255", "DNS must be a unicast" },
+    };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QDict *reply = qtest_qmp(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'cellular-test','restrict':true,"
+            "'ipv4':true,'ipv6':false,'net':'192.168.12.0/24',"
+            "'host':'192.168.12.1','dns':%s,'dhcpstart':%s}}",
+            cases[i].dns, cases[i].start);
+
+        if (cases[i].diagnostic) {
+            QDict *error = qdict_get_qdict(reply, "error");
+
+            g_assert_nonnull(error);
+            g_assert_nonnull(strstr(qdict_get_str(error, "desc"),
+                                    cases[i].diagnostic));
+        } else {
+            g_assert_true(qdict_haskey(reply, "return"));
+            qtest_qmp_assert_success(global_qtest,
+                "{'execute':'netdev_del','arguments':{'id':'cellular-test'}}");
+        }
+        qobject_unref(reply);
+    }
+
+    /* Reuse the identifier with both address families enabled. */
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'cellular-test','restrict':true,"
+        "'ipv4':true,'ipv6':true,'net':'192.168.12.0/24',"
+        "'host':'192.168.12.1','dns':'192.168.12.3',"
+        "'dhcpstart':'192.168.12.100'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'cellular-test'}}");
+}
+
 static void test_usernet_backend_lifecycle(void)
 {
     QTestState *qts = qtest_init("-machine none -nodefaults");
@@ -437,6 +489,7 @@ int main(int argc, char **argv)
     qtest_add_func("/usernet/ipv4-pool", test_usernet_ipv4_pool);
     qtest_add_func("/usernet/residential-gateway",
                    test_usernet_residential_gateway);
+    qtest_add_func("/usernet/cellular-gateway", test_usernet_cellular_gateway);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
