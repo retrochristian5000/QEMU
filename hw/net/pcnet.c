@@ -1098,13 +1098,15 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             hwaddr crda = CSR_CRDA(s);
             struct pcnet_RMD rmd;
             int pktcount = 0;
+            bool overflow = false;
 
             if (!s->looptest) {
-                if (size > 4092) {
-#ifdef PCNET_DEBUG_RMD
-                    fprintf(stderr, "pcnet: truncates rx packet.\n");
-#endif
-                    size = 4092;
+                /* Reserve FCS space and keep MCNT representable. */
+                size_t limit = MIN(sizeof(rx_frame) - 4, RMDM_MCNT_MASK - 4);
+
+                if (size > limit) {
+                    overflow = true;
+                    size = limit;
                 }
                 memcpy(src, buf, size);
                 /* no need to compute the CRC */
@@ -1182,7 +1184,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 rmd = next;
             }
 
-            if (remaining == 0) {
+            if (remaining == 0 && !overflow && size <= RMDM_MCNT_MASK) {
                 SET_FIELD(&rmd.msg_length, RMDM, MCNT, size);
                 SET_FIELD(&rmd.status, RMDS, ENP, 1);
                 SET_FIELD(&rmd.status, RMDS, PAM, !CSR_PROM(s) && is_padr);
@@ -1193,6 +1195,9 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                     SET_FIELD(&rmd.status, RMDS, ERR, 1);
                 }
             } else {
+                /* Never advertise a truncated frame as complete. */
+                SET_FIELD(&rmd.msg_length, RMDM, MCNT, 0);
+                SET_FIELD(&rmd.status, RMDS, ENP, 0);
                 SET_FIELD(&rmd.status, RMDS, OFLO, 1);
                 SET_FIELD(&rmd.status, RMDS, BUFF, 1);
                 SET_FIELD(&rmd.status, RMDS, ERR, 1);
@@ -1282,11 +1287,12 @@ txagain:
 
         bcnt = 4096 - GET_FIELD(tmd.length, TMDL, BCNT);
 
-        /* if multi-tmd packet outsizes s->buffer then skip it silently.
-         * Note: this is not what real hw does.
-         * Last four bytes of s->buffer are used to store CRC FCS code.
-         */
+        /* Reserve FCS space. Report staging overflow as a buffer error
+         * rather than silently completing a discarded frame. */
         if (s->xmit_pos + bcnt > sizeof(s->buffer) - 4) {
+            SET_FIELD(&tmd.misc, TMDM, BUFF, 1);
+            SET_FIELD(&tmd.status, TMDS, ERR, 1);
+            s->csr[0] &= ~0x0008; /* Clear transmit demand. */
             s->xmit_pos = -1;
             goto txdone;
         }
