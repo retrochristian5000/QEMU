@@ -33,10 +33,12 @@ static uint16_t csr_read(QTestState *qts, unsigned reg)
 
 static void test_am79c970a(gconstpointer opaque)
 {
-    bool explicit = GPOINTER_TO_INT(opaque);
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    bool explicit = profile != 0;
+    const char *models[] = { "pcnet", "am79c970a-pci", "pcnet-pci-ii-kt2" };
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,id=nic0,addr=4,romfile=",
-                                 explicit ? "am79c970a-pci" : "pcnet");
+                                 models[profile]);
     QDict *reply = qtest_qmp(qts, "{'execute':'qom-get',"
                                 "'arguments':{'path':'/machine/peripheral/nic0',"
                                 "'property':'busnr'}}");
@@ -79,6 +81,38 @@ static void test_am79c970a(gconstpointer opaque)
         qtest_clock_step(qts, 300);
         g_assert_cmpuint(csr_read(qts, 46), ==, 20);
         csr_write(qts, 0, 4);
+    }
+    qtest_quit(qts);
+}
+
+static void test_pci_ii_kt2_aprom(void)
+{
+    const uint8_t mac[] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
+    QTestState *qts = qtest_init("-M pc -nodefaults "
+                               "-device pcnet-pci-ii-kt2,addr=4,romfile=,"
+                               "mac=52:54:00:12:34:56");
+    uint8_t prom[16];
+    uint16_t sum = 0;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+
+    for (unsigned i = 0; i < sizeof(prom); i++) {
+        prom[i] = qtest_inb(qts, PCNET_IO + i);
+        if (i != 12 && i != 13) {
+            sum += prom[i];
+        }
+    }
+    g_assert_cmpmem(prom, sizeof(mac), mac, sizeof(mac));
+    g_assert_cmphex(prom[9], ==, 0x11);
+    g_assert_cmphex(prom[14], ==, 0x57);
+    g_assert_cmphex(prom[15], ==, 0x57);
+    g_assert_cmphex(prom[12] | (prom[13] << 8), ==, sum);
+
+    qtest_inw(qts, PCNET_IO + 0x14);
+    for (unsigned i = 0; i < 3; i++) {
+        g_assert_cmphex(csr_read(qts, 12 + i), ==,
+                        mac[2 * i] | (mac[2 * i + 1] << 8));
     }
     qtest_quit(qts);
 }
@@ -942,10 +976,14 @@ int main(int argc, char **argv)
                         test_am79c971);
     qtest_add_data_func("/pcnet/profile/am79c971-internal", GINT_TO_POINTER(0),
                         test_am79c971);
-    qtest_add_data_func("/pcnet/profile/legacy", GINT_TO_POINTER(0),
+    qtest_add_data_func("/pcnet/profile/legacy", GUINT_TO_POINTER(0),
                         test_am79c970a);
-    qtest_add_data_func("/pcnet/profile/am79c970a", GINT_TO_POINTER(1),
+    qtest_add_data_func("/pcnet/profile/am79c970a", GUINT_TO_POINTER(1),
                         test_am79c970a);
+    qtest_add_data_func("/pcnet/profile/pci-ii-kt2", GUINT_TO_POINTER(2),
+                        test_am79c970a);
+    qtest_add_func("/pcnet/profile/pci-ii-kt2-aprom",
+                   test_pci_ii_kt2_aprom);
     qtest_add_data_func("/pcnet/profile/tx-poll-tint", GINT_TO_POINTER(0),
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),
