@@ -395,13 +395,18 @@ static SaveVMHandlers savevm_slirp_state = {
     .load_state = net_slirp_state_load,
 };
 
+static bool net_slirp_proxy_has_scheme(const char *proxy, const char *scheme)
+{
+    return g_ascii_strncasecmp(proxy, scheme, strlen(scheme)) == 0;
+}
+
 static bool net_slirp_proxy_uri_supported(const char *proxy)
 {
-    return g_str_has_prefix(proxy, "http://") ||
-           g_str_has_prefix(proxy, "socks4://") ||
-           g_str_has_prefix(proxy, "socks4a://") ||
-           g_str_has_prefix(proxy, "socks5://") ||
-           g_str_has_prefix(proxy, "socks5h://");
+    return net_slirp_proxy_has_scheme(proxy, "http://") ||
+           net_slirp_proxy_has_scheme(proxy, "socks4://") ||
+           net_slirp_proxy_has_scheme(proxy, "socks4a://") ||
+           net_slirp_proxy_has_scheme(proxy, "socks5://") ||
+           net_slirp_proxy_has_scheme(proxy, "socks5h://");
 }
 
 static int net_slirp_init(NetClientState *peer, const char *model,
@@ -459,10 +464,16 @@ static int net_slirp_init(NetClientState *peer, const char *model,
         return -1;
     }
 
+    if (proxy && net_slirp_proxy_has_scheme(proxy, "https://")) {
+        error_setg(errp, "HTTPS proxy transport is not supported by usernet; "
+                   "guest HTTPS over a supported TCP tunnel is distinct");
+        return -1;
+    }
+
     if (proxy && !net_slirp_proxy_uri_supported(proxy)) {
-        error_setg(errp,
-                   "Unsupported usernet proxy URI '%s'; expected http, "
-                   "socks4, socks4a, socks5 or socks5h", proxy);
+        /* Proxy URIs may contain credentials. Do not echo the URI. */
+        error_setg(errp, "Unsupported usernet proxy scheme; expected http, "
+                   "socks4, socks4a, socks5 or socks5h");
         return -1;
     }
 
