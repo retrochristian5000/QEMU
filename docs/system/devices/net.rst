@@ -615,6 +615,18 @@ settings, reconnect TCP sessions, or bypass proxy and forwarding policy.
 Restricted user networking does not acquire the monitor. Builds without
 the required API retain the existing socket polling behavior.
 
+On supported macOS builds, enable the host path trace with::
+
+    -trace enable=slirp_host_path_update
+
+The event records the Network.framework path status and whether the
+path supports IPv4 and IPv6. A satisfied path does not prove Internet
+or DNS reachability. A WAN outage should not by itself be interpreted
+as loss of the guest's virtual Ethernet carrier. See Apple's
+Network.framework path-monitor documentation:
+
+https://developer.apple.com/documentation/network/nwpathmonitor
+
 Using native shared networking on macOS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
