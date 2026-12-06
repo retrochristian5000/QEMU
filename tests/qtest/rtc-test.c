@@ -696,6 +696,43 @@ static void rtc_write_reg(QTestState *s, uint8_t reg, uint8_t val)
     qtest_outb(s, 0x71, val);
 }
 
+/* Cross AM/PM boundaries without a long virtual-time advance. */
+static void test_alarm_hour_boundary(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -rtc clock=vm");
+
+    for (unsigned int binary = 0; binary < 2; binary++) {
+        for (unsigned int pm = 0; pm < 2; pm++) {
+            uint8_t hour = binary ? 11 : 0x11;
+            uint8_t alarm = binary ? 12 : 0x12;
+            uint8_t mode = binary ? REG_B_DM : 0;
+
+            rtc_write_reg(s, RTC_REG_A, 0x76);
+            rtc_write_reg(s, RTC_REG_B, mode | REG_B_AIE);
+            rtc_write_reg(s, RTC_HOURS, hour | (pm ? 0x80 : 0));
+            rtc_write_reg(s, RTC_MINUTES, binary ? 59 : 0x59);
+            rtc_write_reg(s, RTC_SECONDS, binary ? 58 : 0x58);
+            rtc_write_reg(s, RTC_HOURS_ALARM, alarm | (pm ? 0 : 0x80));
+            rtc_write_reg(s, RTC_MINUTES_ALARM, 0);
+            rtc_write_reg(s, RTC_SECONDS_ALARM, 0);
+            rtc_read_reg(s, RTC_REG_C);
+            rtc_write_reg(s, RTC_REG_A, 0x26);
+
+            qtest_clock_step(s, 500000000LL);
+            g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) & REG_C_AF, ==, 0);
+            qtest_clock_step(s, NANOSECONDS_PER_SECOND);
+            g_assert_cmphex(rtc_read_reg(s, RTC_HOURS), ==,
+                            alarm | (pm ? 0 : 0x80));
+            g_assert_cmphex(rtc_read_reg(s, RTC_MINUTES), ==, 0);
+            g_assert_cmphex(rtc_read_reg(s, RTC_SECONDS), ==, 0);
+            g_assert_cmphex(rtc_read_reg(s, RTC_REG_C) &
+                            (REG_C_AF | REG_C_IRQF), ==,
+                            REG_C_AF | REG_C_IRQF);
+        }
+    }
+    qtest_quit(s);
+}
+
 static void test_periodic_flag(gconstpointer opaque)
 {
     bool strict = GPOINTER_TO_INT(opaque);
@@ -923,6 +960,7 @@ int main(int argc, char **argv)
     qtest_add_func("/rtc/check-time/dec", dec_check_time);
     qtest_add_func("/rtc/alarm/interrupt", alarm_time);
     qtest_add_func("/rtc/alarm/am-pm", am_pm_alarm);
+    qtest_add_func("/rtc/alarm/hour-boundary", test_alarm_hour_boundary);
     qtest_add_func("/rtc/basic/dec-24h", basic_24h_dec);
     qtest_add_func("/rtc/basic/bcd-24h", basic_24h_bcd);
     qtest_add_func("/rtc/basic/dec-12h", basic_12h_dec);
