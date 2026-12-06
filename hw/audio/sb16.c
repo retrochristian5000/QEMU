@@ -2603,19 +2603,24 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
                    s->legacy_board ? sb16_legacy_model(OBJECT(dev)) : "generic");
         return;
     }
-    if (s->legacy_board) {
-        if (!sb16_legacy_validate(OBJECT(dev), s->port, s->irq, s->dma,
-                                  s->hdma, s->ver, s->mpu_iobase, errp)) {
-            return;
-        }
+    if (s->legacy_board &&
+        !sb16_legacy_validate(OBJECT(dev), s->port, s->irq, s->dma,
+                              s->hdma, s->ver, s->mpu_iobase, errp)) {
+        return;
+    }
 
-        /* Check only the DSP/mixer ports actually implemented today. */
-        for (const MemoryRegionPortio *pio = sb16_ioport_list;
-             pio->size; pio++) {
-            if (!isa_ioport_range_available(isadev, s->port + pio->offset,
-                                            pio->len + pio->size - 1, errp)) {
-                return;
-            }
+    /* Check before narrowing the base to the ISA registration API's u16. */
+    if (s->port > UINT16_MAX) {
+        error_setg(errp, "sb16: invalid ISA I/O base 0x%x", s->port);
+        return;
+    }
+
+    /* Validate only the implemented DSP/mixer ranges, including generic. */
+    for (const MemoryRegionPortio *pio = sb16_ioport_list;
+         pio->size; pio++) {
+        if (!isa_ioport_range_available(isadev, s->port + pio->offset,
+                                        pio->len + pio->size - 1, errp)) {
+            return;
         }
     }
 
