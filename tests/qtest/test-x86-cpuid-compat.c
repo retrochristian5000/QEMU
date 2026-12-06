@@ -204,6 +204,39 @@ static void test_vme_feature(const void *data)
     qtest_end();
 }
 
+typedef struct McaTestArgs {
+    const char *model;
+    const char *options;
+    uint32_t expected;
+} McaTestArgs;
+
+#define MCA_CPUID_MCE (1U << 7)
+#define MCA_CPUID_MCA (1U << 14)
+#define MCA_CPUID_MASK (MCA_CPUID_MCE | MCA_CPUID_MCA)
+
+static void test_mca_features(const void *data)
+{
+    const McaTestArgs *args = data;
+    g_autofree char *cmdline =
+        g_strdup_printf("-cpu %s%s", args->model, args->options);
+    g_autofree char *path = NULL;
+    QList *present, *filtered;
+
+    qtest_start(cmdline);
+    path = get_cpu0_qom_path();
+    present = qobject_to(QList, qom_get(path, "feature-words"));
+    filtered = qobject_to(QList, qom_get(path, "filtered-features"));
+
+    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") &
+                    MCA_CPUID_MASK, ==, args->expected);
+    g_assert_cmphex(get_feature_word(filtered, 1, 0, "EDX") &
+                    MCA_CPUID_MASK, ==, 0);
+
+    qobject_unref(present);
+    qobject_unref(filtered);
+    qtest_end();
+}
+
 static void test_plus_minus_subprocess(void)
 {
     char *path;
@@ -644,6 +677,26 @@ int main(int argc, char **argv)
                 "/x86/cpuid/%s/vme-%s", args->model,
                 args->enabled ? "enabled" : "disabled");
             qtest_add_data_func(name, args, test_vme_feature);
+        }
+    }
+
+    static const McaTestArgs mca_tests[] = {
+        { "486", "", 0 },
+        { "pentium", "", MCA_CPUID_MCE },
+        { "pentium_mmx", "", MCA_CPUID_MCE },
+        { "pentium2", "", MCA_CPUID_MASK },
+        { "pentium3", "", MCA_CPUID_MASK },
+        { "max", "", MCA_CPUID_MASK },
+        { "max", ",mca=off,mce=off", 0 },
+    };
+    for (unsigned int i = 0; i < ARRAY_SIZE(mca_tests); i++) {
+        const McaTestArgs *args = &mca_tests[i];
+
+        if (qtest_has_cpu_model(args->model)) {
+            g_autofree char *name = g_strdup_printf(
+                "/x86/cpuid/%s/mca-%s", args->model,
+                args->options[0] ? "disabled" : "default");
+            qtest_add_data_func(name, args, test_mca_features);
         }
     }
 
