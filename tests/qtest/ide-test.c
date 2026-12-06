@@ -2920,6 +2920,79 @@ static void test_piix3_timing_registers(void)
     qtest_quit(qts);
 }
 
+/*
+ * A DWORD-aligned PRDT may start at a nonzero page offset. PIIX3
+ * must not fetch a descriptor that crosses the documented boundary.
+ */
+static void test_piix3_prdt_boundary(void)
+{
+    static const struct {
+        unsigned offset;
+        unsigned entries;
+        uint8_t expected;
+    } cases[] = {
+        { 0xff8, 1, BM_STS_INTR },
+        { 0xffc, 1, 0 },
+        { 0xff0, 2, BM_STS_INTR },
+        { 0xff8, 2, 0 },
+        { 0xff8, 1, BM_STS_INTR },
+    };
+    QTestState *qts = ide_test_start(
+        "-nodefaults -drive if=ide,format=raw,file.driver=null-co,"
+        "file.size=16777216,file.read-zeroes=on");
+    QPCIBar bm, ide;
+    QPCIDevice *dev = get_pci_device(qts, &bm, &ide);
+    uint64_t table_alloc = guest_alloc(&guest_malloc, 3 * 4096);
+    uint64_t data_alloc = guest_alloc(&guest_malloc, 65536 + 512);
+    uint64_t page = (table_alloc + 4095) & ~UINT64_C(4095);
+    uint64_t data = (data_alloc + 65535) & ~UINT64_C(65535);
+    uint8_t initial[512], actual[512], zero[512] = { 0 };
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    memset(initial, 0xa5, sizeof(initial));
+    for (unsigned i = 0; i < G_N_ELEMENTS(cases); i++) {
+        uint64_t table = page + cases[i].offset;
+        unsigned entries = cases[i].entries;
+        PrdtEntry prdt[2] = {
+            { cpu_to_le32(data),
+              cpu_to_le32(entries == 1 ? 512 | PRDT_EOT : 256) },
+            { cpu_to_le32(data + 256), cpu_to_le32(256 | PRDT_EOT) },
+        };
+        int64_t deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+        uint8_t status;
+
+        qtest_memwrite(qts, table, prdt, entries * sizeof(prdt[0]));
+        qtest_memwrite(qts, data, initial, sizeof(initial));
+        qpci_io_writeb(dev, bm, bmreg_cmd, 0);
+        qpci_io_writeb(dev, bm, bmreg_status, BM_STS_INTR | BM_STS_ERROR);
+        qpci_io_writel(dev, bm, bmreg_prdt, table);
+        qpci_io_writeb(dev, ide, reg_device, LBA);
+        qpci_io_writeb(dev, ide, reg_nsectors, 1);
+        qpci_io_writeb(dev, ide, reg_lba_low, 0);
+        qpci_io_writeb(dev, ide, reg_lba_middle, 0);
+        qpci_io_writeb(dev, ide, reg_lba_high, 0);
+        qpci_io_writeb(dev, ide, reg_command, CMD_READ_DMA);
+        qpci_io_writeb(dev, bm, bmreg_cmd, BM_CMD_START | BM_CMD_WRITE);
+        do {
+            status = qpci_io_readb(dev, bm, bmreg_status);
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+        } while ((status & (BM_STS_ACTIVE | BM_STS_INTR)) == BM_STS_ACTIVE);
+
+        g_assert_cmphex(status, ==, cases[i].expected);
+        g_assert_cmpint(qtest_get_irq(qts, IDE_PRIMARY_IRQ), ==,
+                        !!(status & BM_STS_INTR));
+        qtest_inb(qts, IDE_BASE + reg_status);
+        qpci_io_writeb(dev, bm, bmreg_cmd, 0);
+        qtest_memread(qts, data, actual, sizeof(actual));
+        g_assert_cmpmem(actual, sizeof(actual),
+                        cases[i].expected ? zero : initial, sizeof(actual));
+    }
+    guest_free(&guest_malloc, data_alloc);
+    guest_free(&guest_malloc, table_alloc);
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_piix4_long_prdt(void)
 {
     enum { ENTRIES = 513, SECTORS = 129, BYTES = SECTORS * 512 };
@@ -3203,6 +3276,7 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/hda-controller-identity",
                        test_pc_hda_controller_identity);
         qtest_add_func("/ide/piix3/bmiba", test_piix3_bmiba);
+        qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
     }

@@ -214,13 +214,18 @@ static void bmdma_start_dma(const IDEDMA *dma, IDEState *s,
 }
 
 /*
- * PIIX4 specification update: the DWORD-aligned PRDT must not cross a
- * 64 KiB boundary. Keep the existing 4 KiB limit for other controllers.
+ * Intel 82371SB section 2.7.3 specifies a 4 KiB PRDT boundary.
+ * The PIIX4 specification update permits a 64 KiB table boundary.
+ * Both are boundaries, not just maximum byte counts. Keep the
+ * existing length limit for other PCI IDE controllers.
  */
 static uint32_t bmdma_prdt_limit(const BMDMAState *bm)
 {
     if (object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX4_IDE)) {
         return PIIX4_PRDT_BOUNDARY - (bm->addr & (PIIX4_PRDT_BOUNDARY - 1));
+    }
+    if (object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX3_IDE)) {
+        return BMDMA_PAGE_SIZE - (bm->addr & (BMDMA_PAGE_SIZE - 1));
     }
 
     return BMDMA_PAGE_SIZE;
