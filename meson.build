@@ -878,7 +878,11 @@ if host_os == 'darwin' and slirp.found()
         dispatch_queue_t queue = dispatch_queue_create("qemu.probe",
                                                        DISPATCH_QUEUE_SERIAL);
         nw_path_monitor_set_queue(monitor, queue);
-        nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {});
+        nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
+          (void)nw_path_get_status(path);
+          (void)nw_path_has_ipv4(path);
+          (void)nw_path_has_ipv6(path);
+        });
         nw_path_monitor_set_cancel_handler(monitor, ^{});
         nw_path_monitor_start(monitor);
         nw_path_monitor_cancel(monitor);
