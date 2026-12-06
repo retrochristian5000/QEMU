@@ -2488,14 +2488,6 @@ static void do_fstenv(X86Access *ac, target_ulong ptr, int data32)
     }
 }
 
-void helper_fstenv(CPUX86State *env, target_ulong ptr, int data32)
-{
-    X86Access ac;
-
-    access_prepare(&ac, env, ptr, 14 << data32, MMU_DATA_STORE, GETPC());
-    do_fstenv(&ac, ptr, data32);
-}
-
 static void cpu_set_fpus(CPUX86State *env, uint16_t fpus)
 {
     env->fpstt = (fpus >> 11) & 7;
@@ -2510,6 +2502,18 @@ static void cpu_set_fpus(CPUX86State *env, uint16_t fpus)
         cpu_clear_ignne();
     }
 #endif
+}
+
+void helper_fstenv(CPUX86State *env, target_ulong ptr, int data32)
+{
+    X86Access ac;
+
+    access_prepare(&ac, env, ptr, 14 << data32, MMU_DATA_STORE, GETPC());
+    do_fstenv(&ac, ptr, data32);
+
+    /* Mask exceptions only after saving the original environment. */
+    cpu_set_fpuc(env, env->fpuc | FPUC_EM);
+    cpu_set_fpus(env, helper_fnstsw(env) & ~(FPUS_SE | FPUS_B));
 }
 
 static void do_fldenv(X86Access *ac, target_ulong ptr, int data32)
