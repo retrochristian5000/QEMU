@@ -1184,12 +1184,19 @@ SRST
     properties depend on the driver. To get help on possible drivers and
     properties, use ``-device help`` and ``-device driver,help``.
 
+    On x86, select the initial CPU model with ``-cpu`` and processor
+    count and topology with ``-smp``. CPU models are omitted from the
+    general device help catalog. Explicit CPU devices remain available
+    for vacant CPU slots on machines that support them; use the QMP
+    ``query-hotpluggable-cpus`` command to discover valid slots and types.
+    The monitor's ``info qdm`` retains the full device inventory.
+
     On macOS builds with Cocoa, ``-device help,window=on`` opens a
     resizable, scrollable, read-only catalog with text selection,
     copying and Find. Closing it exits QEMU without starting a guest.
     Builds without Cocoa, or daemonized invocations, print the same
     catalog in the terminal instead. Plain ``-device help`` and monitor
-    help remain text-only; scripts can continue to use them unchanged.
+    help remain text-only.
 
     Some drivers are:
 
