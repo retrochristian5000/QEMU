@@ -740,6 +740,101 @@ static void test_dhcp_address_match(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * DSL-era PPPoE is ordinary Ethernet to PCnet. Preserve discovery
+ * and session frames, including the standard 1492-byte IP MTU.
+ */
+static void test_pppoe_frame(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    const char *model = scenario & 4 ? "am79c971-pci" : "am79c970a-pci";
+    unsigned kind = scenario & 3;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=", model);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    const uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 };
+    uint8_t frame[1514] = { 0 }, received[1518];
+    unsigned len = kind ? 1512 + kind : 60;
+    unsigned ip_len = len - 22;
+    unsigned ppp_len = ip_len + 2;
+    uint32_t sum = 0;
+
+    memcpy(frame, mac, sizeof(mac));
+    frame[6] = 2;
+    frame[11] = 3;
+    frame[12] = 0x88;
+    frame[13] = kind ? 0x64 : 0x63;
+    frame[14] = 0x11;
+    if (!kind) {
+        /* PADI with a zero-length Service-Name tag and Ethernet padding. */
+        memset(frame, 0xff, 6);
+        frame[15] = 0x09;
+        frame[19] = 4;
+        frame[20] = 0x01;
+        frame[21] = 0x01;
+    } else {
+        /* PPP session carrying an IPv4 UDP datagram with no UDP checksum. */
+        frame[17] = 1;
+        frame[18] = ppp_len >> 8;
+        frame[19] = ppp_len;
+        frame[21] = 0x21;
+        frame[22] = 0x45;
+        frame[24] = ip_len >> 8;
+        frame[25] = ip_len;
+        frame[30] = 64;
+        frame[31] = 17;
+        memcpy(frame + 34, (uint8_t[]) { 192, 0, 2, 1 }, 4);
+        memcpy(frame + 38, (uint8_t[]) { 192, 0, 2, 2 }, 4);
+        for (unsigned i = 22; i < 42; i += 2) {
+            sum += (frame[i] << 8) | frame[i + 1];
+        }
+        sum = (sum & 0xffff) + (sum >> 16);
+        sum = (sum & 0xffff) + (sum >> 16);
+        frame[32] = (~sum >> 8) & 0xff;
+        frame[33] = ~sum & 0xff;
+        frame[42] = 0x12;
+        frame[43] = 0x34;
+        frame[44] = 0x12;
+        frame[45] = 0x35;
+        frame[46] = (ip_len - 20) >> 8;
+        frame[47] = ip_len - 20;
+        for (unsigned i = 50; i < len; i++) {
+            frame[i] = i & 0xff;
+        }
+    }
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, 2);
+    qtest_memwrite(qts, init, (uint8_t[28]) { 0x44, 0 }, 28);
+    qtest_memwrite(qts, init + 4, mac, sizeof(mac));
+    qtest_writel(qts, init + 20, rx);
+    qtest_writel(qts, init + 24, tx);
+    qtest_memwrite(qts, txbuf, frame, len);
+    qtest_memwrite(qts, rx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, rx, rxbuf);
+    qtest_writew(qts, rx + 4, (uint16_t)-sizeof(received));
+    qtest_writew(qts, rx + 6, 0x8000);
+    qtest_memwrite(qts, tx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-len);
+    csr_write(qts, 4, 0x0915 | 0x0400);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writew(qts, tx + 6, 0x8300);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readw(qts, tx + 6) & 0xc000, ==, 0);
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc370, ==,
+                    0x0300 | (kind ? 0x40 : 0x10));
+    g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xfff, ==, len + 4);
+    qtest_memread(qts, rxbuf, received, len);
+    g_assert_cmpmem(received, len, frame, len);
+    qtest_quit(qts);
+}
+
 static void test_rx_descriptor_chain(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -1781,6 +1876,18 @@ int main(int argc, char **argv)
                         test_dhcp_address_match);
     qtest_add_data_func("/pcnet/dhcp/fast-broadcast", GUINT_TO_POINTER(7),
                         test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/pppoe/pci2-discovery", GUINT_TO_POINTER(0),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-session-1491", GUINT_TO_POINTER(1),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/pci2-session-1492", GUINT_TO_POINTER(2),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-discovery", GUINT_TO_POINTER(4),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-session-1491", GUINT_TO_POINTER(5),
+                        test_pppoe_frame);
+    qtest_add_data_func("/pcnet/pppoe/fast-session-1492", GUINT_TO_POINTER(6),
+                        test_pppoe_frame);
     qtest_add_data_func("/pcnet/profile/legacy-rx-chain", GUINT_TO_POINTER(0),
                         test_rx_descriptor_chain);
     qtest_add_data_func("/pcnet/profile/am79c970a-rx-chain", GUINT_TO_POINTER(1),
