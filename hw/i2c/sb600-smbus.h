@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* AMD publication 46157, sections 5.1 and 5.2. */
+/* ATI SB600; AMD publication 46157, sections 5.1 and 5.2. */
 #define SB600_SMBUS_BAR 0x10
 #define SB600_SMBUS_BAR_ALIAS 0x90
 #define SB600_SMBUS_HOST_CFG 0xd2
