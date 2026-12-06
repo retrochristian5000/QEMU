@@ -73,22 +73,35 @@ ssize_t vmnet_receive_common(NetClientState *nc,
     VmnetState *s = DO_UPCAST(VmnetState, nc, nc);
     struct vmpktdesc packet;
     struct iovec iov;
+    uint8_t min_pkt[ETH_ZLEN];
+    size_t pktsz = size;
+    size_t min_pktsz = sizeof(min_pkt);
     int pkt_cnt;
     vmnet_return_t if_status;
 
-    if (size > s->max_packet_size) {
+    if (size < ETH_HLEN) {
+        return -1;
+    }
+
+    /* Pad short Ethernet frames, including ARP, before vmnet_write(). */
+    if (eth_pad_short_frame(min_pkt, &min_pktsz, buf, size)) {
+        buf = min_pkt;
+        pktsz = min_pktsz;
+    }
+
+    if (pktsz > s->max_packet_size) {
         warn_report("vmnet: packet is too big, %zu > %" PRIu64,
-            size,
+            pktsz,
             s->max_packet_size);
         return -1;
     }
 
     iov.iov_base = (char *) buf;
-    iov.iov_len = size;
+    iov.iov_len = pktsz;
 
     packet.vm_pkt_iovcnt = 1;
     packet.vm_flags = 0;
-    packet.vm_pkt_size = size;
+    packet.vm_pkt_size = pktsz;
     packet.vm_pkt_iov = &iov;
     pkt_cnt = 1;
 
