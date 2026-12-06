@@ -25,6 +25,44 @@ real_blob:
     movw %ax, %ds
     movw %ax, %es
     movw %ax, %ss
+
+    /* USE16 code with a 16-bit stack: preserve the high half of ESP. */
+    movl $0x12348000, %esp
+    pushw $0x1357
+    cmpl $0x12347ffe, %esp
+    jne fail
+    popw %bx
+    cmpw $0x1357, %bx
+    jne fail
+    cmpl $0x12348000, %esp
+    jne fail
+
+    /* The operand override changes the transfer size, not stack width. */
+    pushl $0x89abcdef
+    cmpl $0x12347ffc, %esp
+    jne fail
+    popl %ebx
+    cmpl $0x89abcdef, %ebx
+    jne fail
+    cmpl $0x12348000, %esp
+    jne fail
+
+    /* USE16 code with a 32-bit stack: update the whole ESP. */
+    movw $0x10, %ax
+    movw %ax, %ss
+    movl $0x18000, %esp
+    pushw $0x2468
+    cmpl $0x17ffe, %esp
+    jne fail
+    popw %bx
+    cmpw $0x2468, %bx
+    jne fail
+    cmpl $0x18000, %esp
+    jne fail
+
+    /* Restore the original test's 16-bit stack descriptor. */
+    movw $0x20, %ax
+    movw %ax, %ss
     movl %cr0, %eax
     andl $~1, %eax
     movl %eax, %cr0
