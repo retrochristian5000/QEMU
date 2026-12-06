@@ -674,6 +674,35 @@ The QTest case ``/usernet/residential-gateway`` checks configuration
 acceptance and rejection at the upper subnet boundary. It does not
 exercise a live DHCP exchange.
 
+Historical AT&T WorldNet regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+AT&T WorldNet Service was included in the Windows 98 Online Services
+(OLS) components. The archived Microsoft CD-ROM directory listing
+(KB188428 and KB188438) identifies the OLS directory and ATTSETUP.EXE
+in WIN98_59.CAB. KB189112 identifies the optional WorldNet component.
+KB185386 describes WorldNet configuration using Windows Dial-Up
+Networking and PPP.
+
+https://mskb.pkisolutions.com/kb/188428
+https://helparchive.huntertur.net/document/106771
+https://helparchive.huntertur.net/document/106196
+https://helparchive.huntertur.net/document/99643
+
+The modem unit test ``/modem/paradyne/worldnet-ppp-3740`` uses the
+existing DataPort Express 3740 model and a local TCP byte transport.
+It checks bidirectional transmission of a synthetic asynchronous PPP
+LCP Configure-Request frame (RFC 1661 and RFC 1662) and DTR hangup.
+The fixture does not establish a PPP session, reproduce WorldNet
+authentication or contact any real dial-up service. The modem model
+is a test choice, not a requirement of WorldNet.
+
+https://www.rfc-editor.org/rfc/rfc1661
+https://www.rfc-editor.org/rfc/rfc1662
+
+Keep this historical serial test separate from the modern AT&T Fiber
+Ethernet regression profile.
+
 Cellular residential gateway regression profile
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
