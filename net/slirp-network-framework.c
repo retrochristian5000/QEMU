@@ -2,6 +2,7 @@
 #include "qemu/osdep.h"
 #include "qemu/main-loop.h"
 #include "slirp-network-framework.h"
+#include "trace.h"
 #include <Network/Network.h>
 #include <dispatch/dispatch.h>
 
@@ -29,6 +30,9 @@ bool slirp_network_framework_acquire(void)
     nw_path_monitor_set_queue(monitor, queue);
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
         /* Do not access SLIRP state or guest devices on the dispatch queue. */
+        trace_slirp_host_path_update(nw_path_get_status(path),
+                                     nw_path_has_ipv4(path),
+                                     nw_path_has_ipv6(path));
         qemu_notify_event();
     });
     nw_path_monitor_set_cancel_handler(monitor, ^{
