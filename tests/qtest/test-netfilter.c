@@ -488,6 +488,68 @@ static void test_usernet_cable_gateway(void)
         "{'execute':'netdev_del','arguments':{'id':'cable-a'}}");
 }
 
+/*
+ * AOL LAN TCP/IP access through a Windows 98 SE ICS-inspired network.
+ * The split DNS address is a libslirp requirement, not an AOL setting.
+ */
+static void test_usernet_legacy_aol(void)
+{
+    const char *path = "/objects/aol-buffer";
+    const unsigned int intervals[] = { 100000, 250000, 500000 };
+    QDict *reply;
+
+    /* ICS can use the gateway for DNS; libslirp requires distinct IPs. */
+    reply = qtest_qmp_assert_failure_ref(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'aol-test','restrict':true,"
+        "'ipv4':true,'ipv6':false,'net':'192.168.0.0/24',"
+        "'host':'192.168.0.1','dns':'192.168.0.1',"
+        "'dhcpstart':'192.168.0.2'}}");
+    g_assert_nonnull(strstr(qdict_get_str(qdict_get_qdict(reply, "error"),
+                                         "desc"),
+                            "DNS must be different from host"));
+    qobject_unref(reply);
+
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'aol-test','restrict':true,"
+        "'ipv4':true,'ipv6':false,'net':'192.168.0.0/24',"
+        "'host':'192.168.0.1','dns':'192.168.0.3',"
+        "'dhcpstart':'192.168.0.16'}}");
+
+    /* Exercise long buffering intervals without dialing or sending traffic. */
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'object-add','arguments':{"
+        "'qom-type':'filter-buffer','id':'aol-buffer',"
+        "'netdev':'aol-test','queue':'all','interval':100000,"
+        "'status':'off'}}");
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(intervals); i++) {
+        qtest_qmp_assert_success(global_qtest,
+            "{'execute':'qom-set','arguments':{"
+            "'path':%s,'property':'interval','value':%u}}",
+            path, intervals[i]);
+        qtest_qmp_assert_success(global_qtest,
+            "{'execute':'qom-set','arguments':{"
+            "'path':%s,'property':'status','value':'on'}}", path);
+
+        reply = qtest_qmp(global_qtest,
+            "{'execute':'qom-get','arguments':{"
+            "'path':%s,'property':'interval'}}", path);
+        g_assert_cmpuint(qdict_get_int(reply, "return"), ==, intervals[i]);
+        qobject_unref(reply);
+
+        qtest_qmp_assert_success(global_qtest,
+            "{'execute':'qom-set','arguments':{"
+            "'path':%s,'property':'status','value':'off'}}", path);
+    }
+
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'object-del','arguments':{'id':'aol-buffer'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'aol-test'}}");
+}
+
 static void test_usernet_backend_lifecycle(void)
 {
     QTestState *qts = qtest_init("-machine none -nodefaults");
@@ -561,6 +623,7 @@ int main(int argc, char **argv)
                    test_usernet_residential_gateway);
     qtest_add_func("/usernet/cellular-gateway", test_usernet_cellular_gateway);
     qtest_add_func("/usernet/cable-gateway", test_usernet_cable_gateway);
+    qtest_add_func("/usernet/legacy-aol", test_usernet_legacy_aol);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
