@@ -364,9 +364,12 @@ static void kbd_write_command(void *opaque, hwaddr addr,
         break;
     case KBD_CCMD_KBD_DISABLE:
         s->mode |= KBD_MODE_DISABLE_KBD;
+        kbd_update_irq_lines(s);
         break;
     case KBD_CCMD_KBD_ENABLE:
         s->mode &= ~KBD_MODE_DISABLE_KBD;
+        /* An already-full output buffer may need a new IRQ1 edge. */
+        kbd_update_irq_lines(s);
         kbd_safe_update_irq(s);
         break;
     case KBD_CCMD_READ_INPORT:
@@ -432,6 +435,7 @@ static void kbd_write_data(void *opaque, hwaddr addr,
         ps2_write_keyboard(&s->ps2kbd, val);
         /* sending data to the keyboard reenables PS/2 communication */
         s->mode &= ~KBD_MODE_DISABLE_KBD;
+        kbd_update_irq_lines(s);
         kbd_safe_update_irq(s);
         break;
     case KBD_CCMD_WRITE_MODE:
