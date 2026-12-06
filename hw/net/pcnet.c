@@ -1099,10 +1099,18 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
         return size_;
     }
 
-    if (CSR_PROM(s)
-        || (is_padr=padr_match(s, buf, size))
-        || (is_bcast=padr_bcast(s, buf, size))
-        || (is_ladr=ladr_match(s, buf, size))) {
+    /*
+     * AMD 19436 / 20550, Receive Address Match: PROM admits unmatched
+     * frames but does not suppress normal address classification.
+     */
+    if (size >= ETH_ALEN &&
+        (!CSR_PROM(s) || s->am79c970a || s->am79c971)) {
+        is_padr = padr_match(s, buf, size);
+        is_bcast = !is_padr && padr_bcast(s, buf, size);
+        is_ladr = !is_padr && !is_bcast && ladr_match(s, buf, size);
+    }
+
+    if (CSR_PROM(s) || is_padr || is_bcast || is_ladr) {
 
         pcnet_rdte_poll(s);
 
@@ -1274,9 +1282,9 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 size <= RMDM_MCNT_MASK) {
                 SET_FIELD(&rmd.msg_length, RMDM, MCNT, size);
                 SET_FIELD(&rmd.status, RMDS, ENP, 1);
-                SET_FIELD(&rmd.status, RMDS, PAM, !CSR_PROM(s) && is_padr);
-                SET_FIELD(&rmd.status, RMDS, LFAM, !CSR_PROM(s) && is_ladr);
-                SET_FIELD(&rmd.status, RMDS, BAM, !CSR_PROM(s) && is_bcast);
+                SET_FIELD(&rmd.status, RMDS, PAM, is_padr);
+                SET_FIELD(&rmd.status, RMDS, LFAM, is_ladr);
+                SET_FIELD(&rmd.status, RMDS, BAM, is_bcast);
                 if (crc_err) {
                     SET_FIELD(&rmd.status, RMDS, CRC, 1);
                     SET_FIELD(&rmd.status, RMDS, ERR, 1);
