@@ -98,10 +98,38 @@ static void ide_identify_historical(IDEState *s, uint16_t *p)
     }
 }
 
+/* Refresh current translation independently of cached drive capabilities. */
+static void ide_identify_chs(IDEState *s, uint16_t *p)
+{
+    uint64_t track = (uint64_t)s->heads * s->sectors;
+    uint32_t cylinders = 0;
+    uint32_t capacity = 0;
+    uint16_t valid = le16_to_cpu(p[53]) & ~1;
+
+    if (track) {
+        uint64_t limit = MIN(s->nb_sectors, INT64_C(16514064));
+
+        cylinders = MIN(limit / track, UINT16_MAX);
+        if (s->heads == s->drive_heads && s->sectors == s->drive_sectors) {
+            cylinders = MIN(cylinders, s->cylinders);
+        }
+        if (cylinders) {
+            valid |= 1;
+            capacity = cylinders * track;
+        }
+    }
+
+    ide_put_le16(p + 53, valid);
+    ide_put_le16(p + 54, cylinders);
+    ide_put_le16(p + 55, cylinders ? s->heads : 0);
+    ide_put_le16(p + 56, cylinders ? s->sectors : 0);
+    ide_put_le16(p + 57, capacity);
+    ide_put_le16(p + 58, capacity >> 16);
+}
+
 void ide_identify(IDEState *s)
 {
     uint16_t *p;
-    unsigned int oldsize;
     IDEDevice *dev = s->unit ? s->bus->slave : s->bus->master;
 
     p = (uint16_t *)s->identify_data;
@@ -112,10 +140,10 @@ void ide_identify(IDEState *s)
 
     ide_put_le16(p + 0, 0x0040);
     ide_put_le16(p + 1, s->cylinders);
-    ide_put_le16(p + 3, s->heads);
-    ide_put_le16(p + 4, 512 * s->sectors); /* XXX: retired, remove ? */
+    ide_put_le16(p + 3, s->drive_heads);
+    ide_put_le16(p + 4, 512 * s->drive_sectors); /* XXX: retired, remove ? */
     ide_put_le16(p + 5, 512); /* XXX: retired, remove ? */
-    ide_put_le16(p + 6, s->sectors);
+    ide_put_le16(p + 6, s->drive_sectors);
     ide_padstr((char *)(p + 10), s->drive_serial_str, 20); /* serial number */
     ide_put_le16(p + 20, 3); /* XXX: retired, remove ? */
     ide_put_le16(p + 21, 512); /* cache size in sectors */
@@ -130,12 +158,6 @@ void ide_identify(IDEState *s)
     ide_put_le16(p + 51, 0x200); /* PIO transfer cycle */
     ide_put_le16(p + 52, 0x200); /* DMA transfer cycle */
     ide_put_le16(p + 53, 1 | (1 << 1) | (1 << 2)); /* words 54-58,64-70,88 are valid */
-    ide_put_le16(p + 54, s->cylinders);
-    ide_put_le16(p + 55, s->heads);
-    ide_put_le16(p + 56, s->sectors);
-    oldsize = s->cylinders * s->heads * s->sectors;
-    ide_put_le16(p + 57, oldsize);
-    ide_put_le16(p + 58, oldsize >> 16);
     /* *(p + 60) := nb_sectors       -- see ide_identify_size */
     /* *(p + 61) := nb_sectors >> 16 -- see ide_identify_size */
     ide_put_le16(p + 62, 0x07); /* single word dma0-2 supported */
@@ -208,9 +230,14 @@ void ide_identify(IDEState *s)
     s->identify_set = 1;
 
 fill_buffer:
+    /* Default geometry remains stable even after a translation change. */
+    ide_put_le16(p + 3, s->drive_heads);
+    ide_put_le16(p + 4, 512 * s->drive_sectors);
+    ide_put_le16(p + 6, s->drive_sectors);
     /* Word 59 is live state, not a static drive capability. */
     ide_put_le16(p + 59, 0x100 | s->mult_sectors);
     ide_identify_historical(s, p);
+    ide_identify_chs(s, p);
     memcpy(s->io_buffer, p, sizeof(s->identify_data));
 }
 
