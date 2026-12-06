@@ -352,6 +352,15 @@ the existing local routing behavior. An HTTP proxy must support CONNECT
 tunnels; QEMU does not interpret the guest's HTTP response as a separate
 HTTP client. UDP and ICMP are unaffected by this TCP proxy setting.
 
+Guest HTTPS remains an end-to-end TLS session between the guest client
+and the destination. An ``http://`` proxy can carry HTTPS traffic via
+CONNECT; an ``https://`` proxy is different because the connection to
+the proxy itself is protected by TLS. The current socket handoff cannot
+preserve that outer TLS layer, so HTTPS proxy URIs are rejected rather
+than downgraded to plaintext. Guest certificate validation, supported
+TLS versions and cipher suites remain the guest client's responsibility.
+The host's TLS implementation does not upgrade legacy guest browsers.
+
 On macOS, builds with the required Network.framework path-monitor API
 also observe host network changes while unrestricted user networking is
 active. A shared monitor wakes the QEMU main loop to repoll sockets.
