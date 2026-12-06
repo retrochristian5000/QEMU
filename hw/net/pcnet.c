@@ -685,6 +685,10 @@ static void pcnet_s_reset(PCNetState *s)
 {
     trace_pcnet_s_reset(s);
 
+    timer_del(s->poll_timer);
+    s->timer = 0;
+    s->xmit_pos = -1;
+    s->looptest = 0;
     s->rdra = 0;
     s->tdra = 0;
     s->rap = 0;
@@ -713,9 +717,6 @@ static void pcnet_s_reset(PCNetState *s)
     s->csr[89]  = s->am79c971 ? 0x1262 : 0x0262;
     s->csr[94]  = 0x0000;
     s->csr[100] = s->am79c970a ? 0x0600 : 0x0200;
-    if (s->am79c970a) {
-        s->timer = 0;
-    }
     s->csr[103] = 0x0105;
     s->csr[112] = 0x0000;
     s->csr[114] = 0x0000;
@@ -1583,7 +1584,14 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
     default:
         return;
     }
+    uint16_t old = s->csr[rap];
     s->csr[rap] = val;
+
+    /* Reevaluate polling after the control bit changes, not before. */
+    if ((rap == 4 && ((old ^ val) & 0x1000)) ||
+        (rap == 5 && ((old ^ val) & 0x0001))) {
+        pcnet_poll_timer(s);
+    }
 }
 
 static uint32_t pcnet_csr_readw(PCNetState *s, uint32_t rap)
@@ -1875,7 +1883,10 @@ uint32_t pcnet_ioport_readw(void *opaque, uint32_t addr)
 {
     PCNetState *s = opaque;
     uint32_t val = -1;
-    pcnet_poll_timer(s);
+    /* A reset read must not first process an expired descriptor poll. */
+    if (BCR_DWIO(s) || (addr & 0x0f) != 0x04) {
+        pcnet_poll_timer(s);
+    }
     if (!BCR_DWIO(s)) {
         switch (addr & 0x0f) {
         case 0x00: /* RDP */
@@ -1933,7 +1944,9 @@ uint32_t pcnet_ioport_readl(void *opaque, uint32_t addr)
 {
     PCNetState *s = opaque;
     uint32_t val = -1;
-    pcnet_poll_timer(s);
+    if (!BCR_DWIO(s) || (addr & 0x0f) != 0x08) {
+        pcnet_poll_timer(s);
+    }
     if (BCR_DWIO(s)) {
         switch (addr & 0x0f) {
         case 0x00: /* RDP */
