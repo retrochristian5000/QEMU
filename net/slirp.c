@@ -40,6 +40,9 @@
 #include "qemu/sockets.h"
 #include <libslirp.h>
 #include "slirp-poll.h"
+#ifdef CONFIG_SLIRP_NETWORK_FRAMEWORK
+#include "slirp-network-framework.h"
+#endif
 #include "chardev/char-fe.h"
 #include "system/system.h"
 #include "qemu/cutils.h"
@@ -93,6 +96,9 @@ typedef struct SlirpState {
     QTAILQ_ENTRY(SlirpState) entry;
     Slirp *slirp;
     Notifier poll_notifier;
+#ifdef CONFIG_SLIRP_NETWORK_FRAMEWORK
+    bool path_monitor_acquired;
+#endif
     Notifier exit_notifier;
 #if defined(CONFIG_SMBD_COMMAND)
     gchar *smb_dir;
@@ -159,6 +165,11 @@ static void net_slirp_cleanup(NetClientState *nc)
 {
     SlirpState *s = DO_UPCAST(SlirpState, nc, nc);
 
+#ifdef CONFIG_SLIRP_NETWORK_FRAMEWORK
+    if (s->path_monitor_acquired) {
+        slirp_network_framework_release();
+    }
+#endif
     g_slist_free_full(s->fwd, slirp_free_fwd);
     main_loop_poll_remove_notifier(&s->poll_notifier);
     unregister_savevm(NULL, "slirp", s->slirp);
@@ -697,6 +708,11 @@ static int net_slirp_init(NetClientState *peer, const char *model,
     }
 #endif
 
+#ifdef CONFIG_SLIRP_NETWORK_FRAMEWORK
+    if (!restricted) {
+        s->path_monitor_acquired = slirp_network_framework_acquire();
+    }
+#endif
     s->exit_notifier.notify = slirp_smb_exit;
     qemu_add_exit_notifier(&s->exit_notifier);
     return 0;
