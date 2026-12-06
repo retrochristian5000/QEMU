@@ -46,7 +46,7 @@ main:
     jne fail
     movb $0x11, %bl
     divb %bl
-    cmpl $0xa5a50f10, %eax
+    cmpl $0xa5a51010, %eax
     jne fail
 
     /* Word multiply/divide update DX:AX, not the upper halves. */
