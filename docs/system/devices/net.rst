@@ -344,6 +344,14 @@ When using the ``'-netdev user,hostfwd=...'`` option, TCP, UDP or UNIX
 connections can be redirected from the host to the guest. It allows for
 example to redirect X11, telnet or SSH connections.
 
+When using the fork's proxy-enabled bundled libslirp, an explicit
+``proxy=`` setting controls outbound TCP connections selected for proxying.
+Host ``NO_PROXY`` and ``no_proxy`` environment variables do not override
+that selection. Destinations on the guest-visible virtual subnet retain
+the existing local routing behavior. An HTTP proxy must support CONNECT
+tunnels; QEMU does not interpret the guest's HTTP response as a separate
+HTTP client. UDP and ICMP are unaffected by this TCP proxy setting.
+
 On macOS, builds with the required Network.framework path-monitor API
 also observe host network changes while unrestricted user networking is
 active. A shared monitor wakes the QEMU main loop to repoll sockets.
