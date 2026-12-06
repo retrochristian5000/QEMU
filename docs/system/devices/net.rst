@@ -205,6 +205,27 @@ References:
 * `Microsoft RFC 2097, NetBIOS Frames Control Protocol
   <https://www.rfc-editor.org/rfc/rfc2097.html>`_.
 
+PCI interrupt sharing on PCnet
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Windows 95 OSR2 and Windows 98 display an IRQ Holder for PCI
+Steering for an IRQ reserved for PCI mode. The holder is not a
+separate interrupt source (Microsoft KB Q182604). Several PCI
+devices may share a level-triggered IRQ.
+
+For the Am79C970A profiles, CSR4 UINT (bit 6) remains an interrupt
+cause until acknowledged with a write-one-to-clear or reset/STOP.
+CSR0 IENA masks delivery without discarding this pending status.
+CSR0 INTR continues to report the pending cause.
+
+The PCnet qtests exercise four NICs sharing IRQ10 through distinct
+PIIX PIRQs and through one shared PIRQ. They check repeated route
+writes, moving an active route to IRQ11 and back, acknowledgment of
+individual peers, and interrupt masking and reenabling. They do not
+execute Windows drivers or validate the BIOS routing table.
+See AMD publication 19436, CSR0 and CSR4, and
+`Microsoft KB Q182604 <https://helparchive.huntertur.net/document/105286>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

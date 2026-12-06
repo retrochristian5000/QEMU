@@ -776,6 +776,12 @@ static void pcnet_update_irq(PCNetState *s)
         trace_pcnet_user_int(s);
     }
 
+    /* PCI II UINT is a pending status bit, not a pulse (AMD 19436). */
+    if (s->am79c970a && (s->csr[4] & 0x0040)) {
+        s->csr[0] |= 0x0080;
+        isr = CSR_INEA(s);
+    }
+
 #if 1
     if (((s->csr[5]>>1) & s->csr[5]) & 0x0500)
 #else

@@ -284,6 +284,89 @@ static void test_dos_stop_restart(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void shared_csr_write(QTestState *qts, unsigned io,
+                             unsigned reg, uint16_t val)
+{
+    qtest_outw(qts, io + 0x12, reg);
+    qtest_outw(qts, io + 0x10, val);
+}
+
+static uint16_t shared_csr_read(QTestState *qts, unsigned io, unsigned reg)
+{
+    qtest_outw(qts, io + 0x12, reg);
+    return qtest_inw(qts, io + 0x10);
+}
+
+static void test_pcnet_irq10_shared(gconstpointer opaque)
+{
+    bool same_pirq = GPOINTER_TO_INT(opaque);
+    unsigned slots[4] = { 4, 5, 6, 7 };
+    GString *args = g_string_new("-M pc -nodefaults");
+    QTestState *qts;
+
+    for (unsigned i = 0; i < 4; i++) {
+        if (same_pirq) {
+            slots[i] = 4 + 4 * i;
+        }
+        g_string_append_printf(args, " -device pcnet,addr=%x,romfile=",
+                               slots[i]);
+    }
+    qts = qtest_init(args->str);
+    g_string_free(args, true);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    /* IRQ10 and IRQ11 use level-triggered PCI signaling. */
+    qtest_outb(qts, 0x4d1, qtest_inb(qts, 0x4d1) | 0x0c);
+    qtest_outl(qts, 0xcf8, 0x80000860);
+    qtest_outl(qts, 0xcfc, 0x0a0a0a0a);
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned cfg = 0x80000000U | (slots[i] << 11);
+        unsigned io = PCNET_IO + 0x20 * i;
+
+        qtest_outl(qts, 0xcf8, cfg | 0x10);
+        qtest_outl(qts, 0xcfc, io | 1);
+        qtest_outl(qts, 0xcf8, cfg | 4);
+        qtest_outl(qts, 0xcfc, 1);
+        shared_csr_write(qts, io, 0, 0x0040);
+        shared_csr_write(qts, io, 4, 0x0195);
+        g_assert_true(qtest_get_irq(qts, 10));
+        g_assert_cmphex(shared_csr_read(qts, io, 4) & 0xc0, ==, 0x40);
+        g_assert_cmphex(shared_csr_read(qts, io, 0) & 0xc0, ==, 0xc0);
+        g_assert_true(qtest_get_irq(qts, 10));
+    }
+
+    /* Rewriting routing must not drop pending requests. Slot 4 uses PIRQD. */
+    qtest_outl(qts, 0xcf8, 0x80000860);
+    qtest_outl(qts, 0xcfc, 0x0a0a0a0a);
+    g_assert_true(qtest_get_irq(qts, 10));
+    qtest_outl(qts, 0xcfc, 0x0b0a0a0a);
+    g_assert_true(qtest_get_irq(qts, 11));
+    g_assert_cmpint(qtest_get_irq(qts, 10), ==, !same_pirq);
+    qtest_outl(qts, 0xcfc, 0x0a0a0a0a);
+    g_assert_false(qtest_get_irq(qts, 11));
+    g_assert_true(qtest_get_irq(qts, 10));
+
+    /* Acknowledge three peers. PCnet at slot 4 must still hold IRQ10. */
+    for (unsigned i = 1; i < 4; i++) {
+        unsigned io = PCNET_IO + 0x20 * i;
+
+        shared_csr_write(qts, io, 4, 0x0155);
+        g_assert_cmphex(shared_csr_read(qts, io, 4) & 0x40, ==, 0);
+        g_assert_true(qtest_get_irq(qts, 10));
+    }
+
+    /* Masking is not acknowledgement; enabling restores the level. */
+    shared_csr_write(qts, PCNET_IO, 0, 0);
+    g_assert_false(qtest_get_irq(qts, 10));
+    g_assert_cmphex(shared_csr_read(qts, PCNET_IO, 4) & 0x40, ==, 0x40);
+    shared_csr_write(qts, PCNET_IO, 0, 0x0040);
+    g_assert_true(qtest_get_irq(qts, 10));
+    shared_csr_write(qts, PCNET_IO, 4, 0x0155);
+    g_assert_false(qtest_get_irq(qts, 10));
+    g_assert_cmphex(shared_csr_read(qts, PCNET_IO, 0) & 0x80, ==, 0);
+    qtest_quit(qts);
+}
+
 static void test_ring_conversion(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -1208,6 +1291,10 @@ int main(int argc, char **argv)
                         test_pcnet_eeprom);
     qtest_add_data_func("/pcnet/eeprom/kt2", "pcnet-pci-ii-kt2",
                         test_pcnet_eeprom);
+    qtest_add_data_func("/pcnet/irq/shared-irq10", GINT_TO_POINTER(0),
+                        test_pcnet_irq10_shared);
+    qtest_add_data_func("/pcnet/irq/shared-pirq", GINT_TO_POINTER(1),
+                        test_pcnet_irq10_shared);
     qtest_add_data_func("/pcnet/dos/stop-restart", "pcnet",
                         test_dos_stop_restart);
     qtest_add_data_func("/pcnet/dos/kt2-stop-restart", "pcnet-pci-ii-kt2",
