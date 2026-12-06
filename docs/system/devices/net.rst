@@ -735,6 +735,37 @@ A routed DSL gateway can terminate PPPoE outside the guest; its LAN
 then uses ordinary Ethernet/IP. Keep the DSL fixture distinct from
 the WorldNet serial PPP and Fiber Ethernet profiles.
 
+BellSouth FastAccess (AT&T historical DSL track)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+AT&T acquired BellSouth Corporation on December 29, 2006. Retain
+BellSouth as a historical provider reference within the AT&T track,
+rather than treating its earlier services as AT&T-branded deployments.
+
+https://investors.att.com/stockholder-services/cost-basis-guide/worksheet/bellsouth-corporation
+
+The 3Com HomeConnect 3CP3617B installation manual documents BellSouth
+FastAccess PPPoA and bridged PPPoE choices on Windows 95, 98, Me and
+2000. D-Link's DSL-520B support table lists BellSouth VPI 8, VCI 35
+and PPPoE LLC.
+
+https://www.manualslib.com/manual/204310/3com-3cp3617b.html
+https://legacy.us.dlink.com/pages/article.aspx?id=cd1eda9fabf5416eb069853a23ef2b5e
+
+The existing AT&T DSL QTest group ``/pcnet/pppoe/`` additionally
+covers unicast PADO, PADR, PADS and PADT frames on Am79C970A and
+Am79C971. Synthetic RFC 2516 frames exercise receive address match,
+descriptor completion, frame length and byte preservation, including
+session IDs and discovery tags. These are independent loopback cases,
+not a live discovery exchange or access concentrator.
+
+PPPoA uses ATM AAL5 (RFC 2364), not Ethernet framing. ATM virtual
+circuit parameters belong to the DSL modem/access layer, not PCnet.
+The Ethernet tests do not implement PPPoA, DSL signaling or BellSouth
+authentication.
+
+https://www.rfc-editor.org/rfc/rfc2364
+
 Cellular residential gateway regression profile
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
