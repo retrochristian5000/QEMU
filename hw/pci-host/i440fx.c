@@ -205,16 +205,54 @@ static bool i440fx_strict_dram_config(PCII440FXState *s)
     return s->strict_dram_config && i440fx_is_native(PCI_DEVICE(s));
 }
 
+/* Micron 4 Meg x 4 FPM (B1/A1) and EDO (E8/E9) datasheets.
+ * The 2K and 4K refresh variants have distinct address geometries. */
+static const struct {
+    const char *name;
+    uint8_t row_bits, col_bits, dq_bits, type;
+} i440fx_dram_chips[] = {
+    { "mt4c4m4b1", 11, 11, 4, 0 },
+    { "mt4c4m4a1", 12, 10, 4, 0 },
+    { "mt4c4m4e8", 11, 11, 4, 1 },
+    { "mt4c4m4e9", 12, 10, 4, 1 },
+};
+
 /*
  * Intel 290549-001, sections 3.2.15-17 and 3.2.19.
  * DRT selects FPM, EDO, BEDO or empty independently for each row.
  * Expose configured row types only when installed RAM is representable.
  * DRB stays fixed until programmable row decoding is implemented.
  */
-static bool i440fx_dram_layout(uint64_t ram, uint16_t row_types,
+static bool i440fx_dram_layout(PCII440FXState *s, uint64_t ram,
                               uint8_t *drb, uint16_t *drt)
 {
     unsigned boundary = 0;
+    uint64_t chip_row = 0;
+    unsigned chip_type = 0;
+    uint16_t row_types = s->dram_row_types;
+
+    if (s->dram_chip) {
+        if (row_types) {
+            return false;
+        }
+        for (unsigned i = 0; i < ARRAY_SIZE(i440fx_dram_chips); i++) {
+            if (!strcmp(s->dram_chip, i440fx_dram_chips[i].name)) {
+                unsigned bits = i440fx_dram_chips[i].row_bits +
+                                i440fx_dram_chips[i].col_bits;
+                unsigned dq = i440fx_dram_chips[i].dq_bits;
+                uint64_t chip_bytes = (1ULL << bits) * dq / 8;
+
+                /* One fully populated 64-bit data row, excluding ECC. */
+                chip_row = chip_bytes * (64 / dq);
+                chip_type = i440fx_dram_chips[i].type;
+                break;
+            }
+        }
+        if (!chip_row || ram % chip_row ||
+            ram / chip_row > I440FX_DRB_COUNT) {
+            return false;
+        }
+    }
 
     if (!ram || ram > GiB || ram % (8 * MiB)) {
         return false;
@@ -222,12 +260,15 @@ static bool i440fx_dram_layout(uint64_t ram, uint16_t row_types,
 
     *drt = 0;
     for (unsigned i = 0; i < I440FX_DRB_COUNT; i++) {
-        uint64_t row = 128 * MiB;
+        uint64_t row = chip_row ? chip_row : 128 * MiB;
 
-        while (row > ram && row > 8 * MiB) {
-            row /= 2;
+        if (!chip_row) {
+            while (row > ram && row > 8 * MiB) {
+                row /= 2;
+            }
         }
-        unsigned type = (row_types >> (2 * i)) & 3;
+        unsigned type = chip_row && ram ? chip_type :
+                        (row_types >> (2 * i)) & 3;
 
         if (ram) {
             if (type == 3) {
@@ -297,8 +338,8 @@ static void i440fx_reset_dram_config(PCIDevice *dev)
     dev->config[I440FX_DRAMC] = I440FX_DRAMC_DRR_NORMAL;
     dev->config[I440FX_DRAMT] = 0x10;
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
-    if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
-                           s->dram_row_types, drb, &drt)) {
+    if (i440fx_dram_layout(s, MACHINE(qdev_get_machine())->ram_size,
+                           drb, &drt)) {
         memcpy(dev->config + I440FX_DRB, drb, sizeof(drb));
         pci_set_word(dev->config + I440FX_DRT, drt);
     } else {
@@ -446,15 +487,20 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
 {
     PCII440FXState *s = I440FX_PCI_DEVICE(dev);
 
-    if (s->dram_row_types) {
+    if (s->dram_row_types || s->dram_chip) {
         uint8_t drb[I440FX_DRB_COUNT];
         uint16_t drt;
 
         if (!i440fx_strict_dram_config(s) ||
-            !i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
-                                s->dram_row_types, drb, &drt)) {
-            error_setg(errp, "i440FX: invalid DRAM row types for installed RAM "
-                       "or chipset profile");
+            !i440fx_dram_layout(s, MACHINE(qdev_get_machine())->ram_size,
+                                drb, &drt)) {
+            if (s->dram_chip) {
+                error_setg(errp, "i440FX: invalid DRAM chip profile or RAM "
+                           "capacity (requires strict FX and no row override)");
+            } else {
+                error_setg(errp, "i440FX: invalid DRAM row types for installed RAM "
+                           "or chipset profile");
+            }
             return;
         }
     }
@@ -488,8 +534,8 @@ static void i440fx_realize(PCIDevice *dev, Error **errp)
         dev->wmask[I440FX_PMCCFG_HI] = I440FX_PMCCFG_HI_RW;
         dev->wmask[I440FX_DRAMC] = I440FX_DRAMC_MASK;
         dev->wmask[I440FX_DRAMT] = 0x7f;
-        if (i440fx_dram_layout(MACHINE(qdev_get_machine())->ram_size,
-                              s->dram_row_types, drb, &drt)) {
+        if (i440fx_dram_layout(s, MACHINE(qdev_get_machine())->ram_size,
+                              drb, &drt)) {
             memset(dev->wmask + I440FX_DRB, 0, I440FX_DRB_COUNT);
         }
         i440fx_reset_dram_config(dev);
@@ -1010,6 +1056,7 @@ static const Property i440fx_device_props[] = {
     /* Two bits per populated row: FPM=0, EDO=1, BEDO=2. Empty rows
      * must be left zero here; the layout supplies their DRT encoding. */
     DEFINE_PROP_UINT16("dram-row-types", PCII440FXState, dram_row_types, 0),
+    DEFINE_PROP_STRING("dram-chip", PCII440FXState, dram_chip),
     DEFINE_PROP_BOOL("host-bus-66mhz", PCII440FXState,
                      host_bus_66mhz, true),
     DEFINE_PROP_BOOL("strict-error-reporting", PCII440FXState,
