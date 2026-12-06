@@ -72,6 +72,41 @@ The hypervisor feature remains available, and the TSC rate is not changed
 by this revision. These changes do not implement a physical cache or
 cycle-accurate processor timing.
 
+Enhanced AMD Am486DX4 profiles
+------------------------------
+
+The original Am486 without CPUID is not the same as the Enhanced
+Am486. Two independent family-4 profiles describe the Enhanced
+Am486DX4-100 in its documented reset-strapped cache configurations:
+
+* ``-cpu am486dx4``: write-through identity, signature 00000484h.
+* ``-cpu am486dx4-wb``: write-back identity, signature 00000494h.
+
+Both return AuthenticAMD and maximum standard leaf 1. Leaf 1 reports
+EBX and ECX as zero and EDX as 00000001h (x87 FPU). The model-local
+CPUID policy returns four zero registers for EAX greater than 1,
+rather than using the generic unsupported-leaf fallback. The default
+hypervisor and TCG identification leaves are disabled. CPU reset
+uses the existing signature-to-EDX path. Neither model changes the
+legacy Intel ``486`` definition.
+
+The cache names identify the reported configuration, not a simulated
+physical write-through or write-back cache. Clock multipliers, actual
+cache size and test registers, SMM details, and pre-CPUID Am486
+processors require separate validation. These are not cycle-accurate
+100 MHz CPU models. The general isapc CPU allowlist recognizes both,
+but the separate OPTi and Weitek configurations retain their existing
+restrictions. Use TCG with one vCPU; do not switch CPU models when
+restoring saved states.
+
+Reference: AMD publication 20736B/0, March 1997, section 9, tables 21
+and 22, page 55:
+https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/20736.pdf .
+Table 21 and the earlier AMD BIOS Development Guide (19720, section 4)
+establish the DX4 model values, rather than the adjacent DX5-oriented
+model description. Tests check identity, unsupported leaves, EFLAGS.ID,
+and basic x87 arithmetic, not physical cache or clock timing.
+
 AMD K6 profiles
 ---------------
 
