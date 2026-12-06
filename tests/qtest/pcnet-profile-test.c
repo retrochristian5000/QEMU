@@ -146,6 +146,66 @@ static void test_am79c970a_tx_poll(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* No register reads may rescue a stalled descriptor timer in this test. */
+static void test_poll_lifecycle(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    const char *model = scenario & 4 ? "am79c970a-pci" : "pcnet";
+    unsigned action = scenario & 3;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=", model);
+    const uint32_t init = 0x100000, ring = 0x101000, packet = 0x102000;
+    const int64_t period = 65536 * 30;
+    uint8_t frame[60] = { 0 };
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 1 }, 24);
+    qtest_writel(qts, init + 20, ring);
+    memset(frame, 0xff, 6);
+    frame[6] = 2;
+    frame[12] = 8;
+    qtest_memwrite(qts, packet, frame, sizeof(frame));
+    qtest_writel(qts, ring, packet);
+    qtest_writew(qts, ring + 4, (uint16_t)-sizeof(frame));
+    qtest_writew(qts, ring + 6, 0);
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 46, 0);
+    csr_write(qts, 47, 0);
+    csr_write(qts, 0, 3);
+
+    if (action == 0) {
+        csr_write(qts, 5, 1);       /* Suspend. */
+    } else if (action == 1) {
+        csr_write(qts, 4, 0x1115);  /* Disable polling. */
+    }
+
+    qtest_writel(qts, ring, packet | 0x83000000);
+    if (action == 2) {
+        qtest_inw(qts, PCNET_IO + 0x14); /* Software reset. */
+        qtest_clock_step(qts, 2 * period);
+        g_assert_cmphex(qtest_readl(qts, ring), ==, packet | 0x83000000);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0037, ==, 4);
+    } else {
+        qtest_clock_step(qts, 2 * period);
+        g_assert_cmphex(qtest_readl(qts, ring), ==, packet | 0x83000000);
+
+        if (action == 0) {
+            csr_write(qts, 5, 0);
+        } else {
+            csr_write(qts, 4, 0x0115);
+        }
+
+        qtest_clock_step(qts, 2 * period);
+        g_assert_cmphex(qtest_readl(qts, ring) & 0xc0000000, ==, 0);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0200, ==, 0x0200);
+    }
+
+    qtest_quit(qts);
+}
+
 static void test_csr80(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -601,6 +661,18 @@ int main(int argc, char **argv)
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),
                         test_am79c970a_tx_poll);
+    qtest_add_data_func("/pcnet/lifecycle/legacy-suspend", GUINT_TO_POINTER(0),
+                        test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/lifecycle/legacy-dpoll", GUINT_TO_POINTER(1),
+                        test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/lifecycle/legacy-reset", GUINT_TO_POINTER(2),
+                        test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/lifecycle/pci2-suspend", GUINT_TO_POINTER(4),
+                        test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/lifecycle/pci2-dpoll", GUINT_TO_POINTER(5),
+                        test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/lifecycle/pci2-reset", GUINT_TO_POINTER(6),
+                        test_poll_lifecycle);
     qtest_add_data_func("/pcnet/profile/legacy-csr80", GUINT_TO_POINTER(0),
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c970a-csr80", GUINT_TO_POINTER(1),
