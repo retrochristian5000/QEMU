@@ -2203,3 +2203,41 @@ References:
 
 * https://mail-archive.com/linuxers%40ilug-bom.org/msg04036.html
 * https://lore-kernel.gnuweeb.org/qemu-devel/20261018050643.9288-6-christian@quante.one/T/
+
+
+Dell AMD and ATI platform research
+---------------------------------
+
+Dell's Inspiron 1501 owner manual (chapter 14, page 131) identifies
+AMD Turion or Sempron processors and the ATI RS485M/SB600 chipset.
+The OptiPlex 580 setup guide identifies Phenom II, Athlon II or
+Sempron processors and AMD 785G (RS880/SB710). These are distinct
+platforms: an AMD CPU on an NVIDIA chipset, as in the OptiPlex 740,
+does not imply AMD southbridge compatibility.
+
+The SB600 SMBus function is at 00:14.0 (PCI 1002:4385). AMD publication
+46157, sections 5.1 and 5.2, describes its 16-byte I/O range, BAR at
+10h and alternate configuration address at 90h, host enable at D2h
+bit 0, and clock divider at I/O offset 0Eh. The default divider A0h
+gives 103125 Hz for a 66 MHz A-Link clock. Divider FFh gives 64705 Hz
+when rounded down to integer Hz.
+
+The helper in ``hw/i2c/sb600-smbus.h`` implements BAR encoding,
+valid enabled I/O base checking, and integer clock calculation.
+It rejects zero dividers and out-of-range or unassigned port bases
+as software policy. It does not implement configuration-space alias
+writes, PCI resource allocation, bus transactions, interrupt routing,
+or any registered SB600 device. The existing Intel SMBus controller
+is not an SB600 identity. SB710 needs separate validation. No Dell
+machine type or firmware image is supplied by this work.
+
+References:
+
+* `Dell Inspiron 1501 owner's manual
+  <https://dl.dell.com/manuals/all-products/esuprt_laptop/esuprt_inspiron_laptop/inspiron-1501_owner%27s%20manual_en-us.pdf>`_
+* `Dell OptiPlex 580 setup guide
+  <https://downloads.dell.com/manuals/all-products/esuprt_desktop/esuprt_optiplex_desktop/optiplex-580_setup%20guide_en-us.pdf>`_
+* `Dell OptiPlex 740 technical guide
+  <https://i.dell.com/sites/content/business/solutions/engineering-docs/es/Documents/optiplex-740-technical-guidebook_la.pdf>`_
+* `AMD SB600 BIOS Developer's Guide, publication 46157
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/programmer-references/46157_sb600_bdg_pub_3_00.pdf>`_
