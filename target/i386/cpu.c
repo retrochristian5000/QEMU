@@ -3803,6 +3803,59 @@ static const X86CPUDefinition builtin_x86_defs[] = {
         .model_id = "",
         .cache_info = &legacy_intel_cpuid2_cache_info,
     },
+    /* AMD 20736B/0, section 9, table 21: Enhanced DX4-100. */
+    {
+        .name = "am486dx4",
+        .level = 1,
+        .vendor = CPUID_VENDOR_AMD,
+        .family = 4,
+        .model = 8,
+        .stepping = 4,
+        .features[FEAT_1_EDX] = CPUID_FP87,
+        .xlevel = 0,
+        .model_id = "",
+        .cache_info = &legacy_intel_cpuid2_cache_info,
+        .canonical_version = 1,
+        .versions = (X86CPUVersionDefinition[]) {
+            {
+                .version = 1,
+                .props = (PropValue[]) {
+                    { "x-p5-cpuid1-reserved-ebx", "on" },
+                    { "x-am486-cpuid-zero-unknown", "on" },
+                    { "hypervisor", "off" },
+                    { "tcg-cpuid", "off" },
+                    { /* end of list */ }
+                },
+            },
+            { /* end of list */ }
+        },
+    },
+    {
+        .name = "am486dx4-wb",
+        .level = 1,
+        .vendor = CPUID_VENDOR_AMD,
+        .family = 4,
+        .model = 9,
+        .stepping = 4,
+        .features[FEAT_1_EDX] = CPUID_FP87,
+        .xlevel = 0,
+        .model_id = "",
+        .cache_info = &legacy_intel_cpuid2_cache_info,
+        .canonical_version = 1,
+        .versions = (X86CPUVersionDefinition[]) {
+            {
+                .version = 1,
+                .props = (PropValue[]) {
+                    { "x-p5-cpuid1-reserved-ebx", "on" },
+                    { "x-am486-cpuid-zero-unknown", "on" },
+                    { "hypervisor", "off" },
+                    { "tcg-cpuid", "off" },
+                    { /* end of list */ }
+                },
+            },
+            { /* end of list */ }
+        },
+    },
     {
         .name = "pentium",
         .level = 1,
@@ -8820,6 +8873,12 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
 
     threads_per_pkg = x86_threads_per_pkg(topo_info);
 
+    /* Enhanced Am486: unsupported CPUID functions return null registers. */
+    if (cpu->am486_cpuid_zero_unknown && index > 1) {
+        *eax = *ebx = *ecx = *edx = 0;
+        return;
+    }
+
     /* Calculate & apply limits for different index ranges */
     if (index >= 0xC0000000) {
         limit = env->cpuid_xlevel2;
@@ -11046,6 +11105,8 @@ static const Property x86_cpu_properties[] = {
     DEFINE_PROP_BOOL("x-vendor-cpuid-only-v2", X86CPU, vendor_cpuid_only_v2, true),
     DEFINE_PROP_BOOL("x-p5-cpuid1-reserved-ebx", X86CPU,
                      p5_cpuid1_reserved_ebx, false),
+    DEFINE_PROP_BOOL("x-am486-cpuid-zero-unknown", X86CPU,
+                     am486_cpuid_zero_unknown, false),
     DEFINE_PROP_BOOL("x-amd-topoext-features-only", X86CPU, amd_topoext_features_only, true),
     DEFINE_PROP_BOOL("lmce", X86CPU, enable_lmce, false),
     DEFINE_PROP_BOOL("l3-cache", X86CPU, enable_l3_cache, true),
