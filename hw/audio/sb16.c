@@ -2644,19 +2644,24 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
         return;
     }
 
-    if (s->legacy_board) {
-        IsaDmaClass *low = ISADMA_GET_CLASS(s->isa_dma);
-        IsaDmaClass *high = ISADMA_GET_CLASS(s->isa_hdma);
+    /*
+     * Check ownership before registering either callback. Generic boards
+     * must not replace an existing device's DMA handler either.
+     */
+    IsaDmaClass *low = ISADMA_GET_CLASS(s->isa_dma);
+    IsaDmaClass *high = ISADMA_GET_CLASS(s->isa_hdma);
 
-        if (!low->channel_available ||
-            !low->channel_available(s->isa_dma, s->dma) ||
-            !high->channel_available ||
-            !high->channel_available(s->isa_hdma, s->hdma)) {
-            error_setg(errp, "sb16: %s ISA DMA channels %u/%u are "
-                       "unavailable (wrong width or already assigned)",
-                       sb16_legacy_model(OBJECT(dev)), s->dma, s->hdma);
-            return;
-        }
+    if ((s->legacy_board &&
+         (!low->channel_available || !high->channel_available)) ||
+        (low->channel_available &&
+         !low->channel_available(s->isa_dma, s->dma)) ||
+        (high->channel_available &&
+         !high->channel_available(s->isa_hdma, s->hdma))) {
+        error_setg(errp, "sb16: %s ISA DMA channels %u/%u are "
+                   "unavailable (wrong width or already assigned)",
+                   s->legacy_board ? sb16_legacy_model(OBJECT(dev)) : "generic",
+                   s->dma, s->hdma);
+        return;
     }
     s->pic = isa_bus_get_irq(bus, s->irq);
     if (!s->pic) {
