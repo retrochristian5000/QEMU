@@ -1168,7 +1168,8 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 }
                 size += PCNET_FCS_SIZE;
             } else if (s->looptest == PCNET_LOOPTEST_CRC ||
-                       !CSR_DXMTFCS(s) || size < MIN_BUF_SIZE+4) {
+                       !CSR_DXMTFCS(s) ||
+                       (!s->am79c970a && size < MIN_BUF_SIZE + 4)) {
                 if (s->am79c970a) {
                     pcnet_store_fcs(src, size);
                 } else {
@@ -1181,6 +1182,14 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                     memcpy(p, &fcs, sizeof(fcs));
                 }
                 size += PCNET_FCS_SIZE;
+            } else if (s->am79c970a) {
+                /*
+                 * The guest supplied the FCS as part of the frame.
+                 * A complete Ethernet frame with a valid FCS has
+                 * this reflected CRC residue before complementation.
+                 */
+                crc_err = size < PCNET_FCS_SIZE ||
+                          net_crc32_le(src, size) != 0xdebb20e3U;
             } else {
                 uint32_t fcs = ~0;
                 uint8_t *p = src;

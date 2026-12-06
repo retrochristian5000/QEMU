@@ -330,6 +330,28 @@ No network peer or guest Windows driver is required.
 Reference: `Intel 80386 Programmer's Reference Manual, INS
 <https://pdos.lcs.mit.edu/6.828/2016/readings/i386/INS.htm>`_.
 
+GIF payload and loopback FCS integrity
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+GIF89a is a binary stream; its data sub-blocks and trailer must
+survive Ethernet transport unchanged. The Am79C970A loopback path
+with DXMTFCS set and ADD_FCS clear now checks the supplied FCS
+using the reflected CRC residue of the entire frame. It no longer
+reads beyond the supplied frame or appends another FCS merely
+because the supplied frame is short. The generic and FAST paths
+retain their previous behavior.
+
+Three qtests carry a complete 43-byte GIF89a fixture in a synthetic
+Ethernet payload split across two receive descriptors. They compare
+every byte, the descriptor count, the receive status and an adjacent
+sentinel byte for generated, valid supplied and invalid supplied FCS.
+These are NIC loopback tests, not HTTP downloads or GIF decoder tests.
+
+References: `GIF89a specification
+<https://giflib.sourceforge.net/gifstandard/GIF89a.html>`_
+and `AMD Am79C970A data sheet, CSR15 DXMTFCS
+<https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

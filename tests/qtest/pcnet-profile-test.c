@@ -968,6 +968,80 @@ static void test_legacy_tls_payload(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* Complete 1x1 GIF89a fixture; the NIC must treat it as opaque data. */
+static void test_gif_payload(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    bool supplied = scenario != 0;
+    bool corrupt = scenario == 2;
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device pcnet,addr=4,romfile=");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    static const uint8_t gif[] = {
+        0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00,
+        0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x21,
+        0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
+        0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44,
+        0x01, 0x00, 0x3b,
+    };
+    static const uint8_t fcs[] = {
+        0x66, 0x26, 0xc6, 0x81
+    };
+    enum { PREFIX = 54, SPLIT = 57, STRIDE = 128 };
+    uint8_t frame[PREFIX + sizeof(gif) + sizeof(fcs)] = { 0 };
+    uint8_t received[sizeof(frame)], tail[STRIDE];
+    unsigned tx_len = sizeof(frame) - (supplied ? 0 : sizeof(fcs));
+
+    memset(frame, 0xff, 6);
+    frame[6] = 2;
+    frame[12] = 8;
+    memcpy(frame + PREFIX, gif, sizeof(gif));
+    memcpy(frame + PREFIX + sizeof(gif), fcs, sizeof(fcs));
+    if (corrupt) {
+        frame[sizeof(frame) - 1] ^= 1;
+    }
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    qtest_memwrite(qts, init, (uint8_t[24]) {
+        0x44 | (supplied ? 8 : 0), 0x80
+    }, 24);
+    qtest_writel(qts, init + 16, rx | (1U << 29));
+    qtest_writel(qts, init + 20, tx);
+    qtest_memwrite(qts, txbuf, frame, tx_len);
+    memset(tail, 0xa5, sizeof(tail));
+    for (unsigned i = 0; i < 2; i++) {
+        qtest_memwrite(qts, rxbuf + i * STRIDE, tail, sizeof(tail));
+        qtest_writel(qts, rx + i * 8, (rxbuf + i * STRIDE) | 0x80000000U);
+        qtest_writew(qts, rx + i * 8 + 4, (uint16_t)-SPLIT);
+        qtest_writew(qts, rx + i * 8 + 6, 0);
+    }
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-tx_len);
+    qtest_writew(qts, tx + 6, 0);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writel(qts, tx, txbuf | 0x83000000U);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0);
+    g_assert_cmphex(qtest_readl(qts, rx) & 0xcb000000, ==, 0x02000000);
+    g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xcb000000, ==,
+                    corrupt ? 0x49000000 : 0x01000000);
+    g_assert_cmpuint(qtest_readw(qts, rx + 14) & 0xfff, ==, sizeof(frame));
+    qtest_memread(qts, rxbuf, received, SPLIT);
+    qtest_memread(qts, rxbuf + STRIDE, received + SPLIT,
+                  sizeof(received) - SPLIT);
+    g_assert_cmpmem(received, sizeof(received), frame, sizeof(frame));
+    qtest_memread(qts, rxbuf + STRIDE + sizeof(received) - SPLIT,
+                  tail, 1);
+    g_assert_cmphex(tail[0], ==, 0xa5);
+    g_assert_cmphex(csr_read(qts, 0) & 0x1600, ==, 0x0600);
+    qtest_quit(qts);
+}
+
 /* An overflow must not be reported as a successful packet transfer. */
 static void test_frame_overflow(gconstpointer opaque)
 {
@@ -1585,6 +1659,12 @@ int main(int argc, char **argv)
                         test_netbeui_frame);
     qtest_add_data_func("/pcnet/netbeui/length-46", GUINT_TO_POINTER(9),
                         test_netbeui_frame);
+    qtest_add_data_func("/pcnet/payload/gif-generated-fcs",
+                        GUINT_TO_POINTER(0), test_gif_payload);
+    qtest_add_data_func("/pcnet/payload/gif-supplied-fcs",
+                        GUINT_TO_POINTER(1), test_gif_payload);
+    qtest_add_data_func("/pcnet/payload/gif-bad-fcs",
+                        GUINT_TO_POINTER(2), test_gif_payload);
     qtest_add_data_func("/pcnet/payload/ssl3-record", GUINT_TO_POINTER(0),
                         test_legacy_tls_payload);
     qtest_add_data_func("/pcnet/payload/tls10-record", GUINT_TO_POINTER(1),
