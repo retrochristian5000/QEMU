@@ -703,6 +703,33 @@ avoid overlapping the physical LAN. Observe host path changes with
 ``-trace enable=slirp_host_path_update`` on supported macOS builds.
 Do not expose a legacy guest directly to the WAN.
 
+Cable residential gateway regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Spectrum documents separate modem and router installation, residential
+192.168.0.x and 192.168.1.x addressing, and DNS configuration:
+
+https://www.spectrum.net/support/internet/self-installation-spectrum-internet-wifi/
+https://www.spectrum.net/support/internet/connect-to-wifi-network
+https://www.spectrum.net/support/internet/wifi-router-troubleshooting-0
+https://www.spectrum.net/support/internet/advanced-wifi-advanced-settings
+
+The following isolated PCnet configuration uses a synthetic cable
+residential LAN with an explicit subnet mask::
+
+    -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off,net=192.168.0.0/24,host=192.168.0.1,dns=192.168.0.3,dhcpstart=192.168.0.100 -device pcnet,netdev=net0
+
+A second fixture uses 192.168.1.0/24 with corresponding host, DNS and
+DHCP addresses. These addresses and pool limits are test choices,
+not universal Spectrum settings.
+
+The QTest case ``/usernet/cable-gateway`` checks both subnets, dotted
+and CIDR masks, rejection of off-subnet gateway, DNS and DHCP
+addresses in restricted mode, and concurrent backend lifecycle.
+It does not reproduce DOCSIS signaling, modem provisioning,
+proprietary firmware or live ISP traffic. Modem WAN outages and
+guest Ethernet carrier changes are distinct conditions.
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
