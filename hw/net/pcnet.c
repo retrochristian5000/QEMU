@@ -1131,16 +1131,6 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             /*if (!CSR_LAPPEN(s))*/
                 SET_FIELD(&rmd.status, RMDS, STP, 1);
 
-#define PCNET_RECV_STORE() do {                                 \
-    int count = MIN(4096 - GET_FIELD(rmd.buf_length, RMDL, BCNT),remaining); \
-    hwaddr rbadr = PHYSADDR(s, rmd.rbadr);          \
-    s->phys_mem_write(s->dma_opaque, rbadr, src, count, CSR_BSWP(s)); \
-    src += count; remaining -= count;                           \
-    SET_FIELD(&rmd.status, RMDS, OWN, 0);                       \
-    RMDSTORE(&rmd, PHYSADDR(s,crda));                           \
-    pktcount++;                                                 \
-} while (0)
-
             remaining = size;
             if (CSR_RCVALGN(s)) {
                 /* DMA alignment bytes are not part of the frame or MCNT. */
@@ -1149,32 +1139,40 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 src = aligned_frame;
                 remaining += 2;
             }
-            PCNET_RECV_STORE();
-            if ((remaining > 0) && CSR_NRDA(s)) {
-                hwaddr nrda = CSR_NRDA(s);
-#ifdef PCNET_DEBUG_RMD
-                PRINT_RMD(&rmd);
-#endif
-                RMDLOAD(&rmd, PHYSADDR(s,nrda));
-                if (GET_FIELD(rmd.status, RMDS, OWN)) {
-                    crda = nrda;
-                    PCNET_RECV_STORE();
-#ifdef PCNET_DEBUG_RMD
-                    PRINT_RMD(&rmd);
-#endif
-                    if ((remaining > 0) && (nrda=CSR_NNRD(s))) {
-                        RMDLOAD(&rmd, PHYSADDR(s,nrda));
-                        if (GET_FIELD(rmd.status, RMDS, OWN)) {
-                            crda = nrda;
-                            PCNET_RECV_STORE();
-                        }
-                    }
+
+            /* Follow the receive ring for at most one complete rotation. */
+            for (;;) {
+                int count = MIN(4096 - GET_FIELD(rmd.buf_length, RMDL, BCNT),
+                                remaining);
+                int next_rc;
+                hwaddr nrda;
+                struct pcnet_RMD next;
+
+                s->phys_mem_write(s->dma_opaque, PHYSADDR(s, rmd.rbadr),
+                                  src, count, CSR_BSWP(s));
+                src += count;
+                remaining -= count;
+                pktcount++;
+
+                if (!remaining || pktcount >= CSR_RCVRL(s)) {
+                    break;
                 }
+
+                next_rc = CSR_RCVRC(s) - pktcount;
+                nrda = pcnet_rdra_addr(s, next_rc);
+                RMDLOAD(&next, PHYSADDR(s, nrda));
+                if (!GET_FIELD(next.status, RMDS, OWN) ||
+                    GET_FIELD(next.buf_length, RMDL, ONES) != 15 ||
+                    GET_FIELD(next.msg_length, RMDM, ZEROS) != 0) {
+                    break;
+                }
+
+                SET_FIELD(&rmd.status, RMDS, OWN, 0);
+                RMDSTORE(&rmd, PHYSADDR(s, crda));
+                crda = nrda;
+                rmd = next;
             }
 
-#undef PCNET_RECV_STORE
-
-            RMDLOAD(&rmd, PHYSADDR(s,crda));
             if (remaining == 0) {
                 SET_FIELD(&rmd.msg_length, RMDM, MCNT, size);
                 SET_FIELD(&rmd.status, RMDS, ENP, 1);
@@ -1190,6 +1188,7 @@ ssize_t pcnet_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
                 SET_FIELD(&rmd.status, RMDS, BUFF, 1);
                 SET_FIELD(&rmd.status, RMDS, ERR, 1);
             }
+            SET_FIELD(&rmd.status, RMDS, OWN, 0);
             RMDSTORE(&rmd, PHYSADDR(s,crda));
             s->csr[0] |= 0x0400;
 
