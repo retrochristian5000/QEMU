@@ -270,6 +270,10 @@ if samplerate.found()
   ]}
 endif
 
+if slirp.found()
+  tests += {'test-slirp-poll': [slirp]}
+endif
+
 test_env = environment()
 test_env.set('G_TEST_SRCDIR', meson.current_source_dir())
 test_env.set('G_TEST_BUILDDIR', meson.current_build_dir())
