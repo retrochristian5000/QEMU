@@ -140,11 +140,61 @@ static void test_topo_bits(void)
                      3 * 6 * 3 + 5 * 3 + 2), ==, (3 << 5) | (5 << 2) | 2);
 }
 
+static void test_smt_roundtrip(void)
+{
+    static const struct {
+        unsigned threads;
+        unsigned width;
+    } cases[] = {
+        { 1, 0 },
+        { 2, 1 },
+        { 3, 2 },
+        { 4, 2 },
+    };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(cases); i++) {
+        X86CPUTopoInfo topo = {
+            .dies_per_pkg = 1,
+            .modules_per_die = 1,
+            .cores_per_module = 3,
+            .threads_per_core = cases[i].threads,
+        };
+
+        g_assert_cmpuint(apicid_smt_width(&topo), ==, cases[i].width);
+        g_assert_cmpuint(apicid_pkg_offset(&topo), ==, cases[i].width + 2);
+        g_assert_cmpuint(x86_cores_per_pkg(&topo), ==, 3);
+        g_assert_cmpuint(x86_threads_per_pkg(&topo), ==, 3 * cases[i].threads);
+
+        for (unsigned pkg = 0; pkg < 2; pkg++) {
+            for (unsigned core = 0; core < 3; core++) {
+                for (unsigned thread = 0; thread < cases[i].threads; thread++) {
+                    X86CPUTopoIDs ids;
+                    unsigned idx = (pkg * 3 + core) * cases[i].threads + thread;
+                    apic_id_t expected = (pkg << (cases[i].width + 2)) |
+                                         (core << cases[i].width) | thread;
+                    apic_id_t actual = x86_apicid_from_cpu_idx(&topo, idx);
+
+                    g_assert_cmpuint(actual, ==, expected);
+                    x86_topo_ids_from_apicid(actual, &topo, &ids);
+                    g_assert_cmpuint(ids.pkg_id, ==, pkg);
+                    g_assert_cmpuint(ids.die_id, ==, 0);
+                    g_assert_cmpuint(ids.module_id, ==, 0);
+                    g_assert_cmpuint(ids.core_id, ==, core);
+                    g_assert_cmpuint(ids.smt_id, ==, thread);
+                    g_assert_cmpuint(x86_apicid_from_topo_ids(&topo, &ids),
+                                     ==, expected);
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
 
     g_test_add_func("/cpuid/topology/basic", test_topo_bits);
+    g_test_add_func("/cpuid/topology/smt-roundtrip", test_smt_roundtrip);
 
     g_test_run();
 
