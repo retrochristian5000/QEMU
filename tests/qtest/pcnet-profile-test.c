@@ -504,6 +504,84 @@ static void test_binary_payload(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* An overflow must not be reported as a successful packet transfer. */
+static void test_frame_overflow(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    bool tx_overflow = scenario & 4;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=",
+                                 models[scenario & 3]);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    uint8_t frame[4093], received[128], sentinel[128];
+    unsigned int size = tx_overflow ? sizeof(frame) : 97;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    qtest_memwrite(qts, init, (uint8_t[24]) { 0x44, 0x80 }, 24);
+    qtest_writel(qts, init + 16, rx);
+    qtest_writel(qts, init + 20, tx);
+
+    for (unsigned int i = 0; i < sizeof(frame); i++) {
+        frame[i] = (uint8_t)(i * 53);
+    }
+    memset(frame, 0xff, 6);
+    frame[12] = 8;
+    frame[13] = 0;
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    qtest_memwrite(qts, rxbuf, sentinel, sizeof(sentinel));
+    qtest_writel(qts, rx, rxbuf | 0x80000000U);
+    qtest_writew(qts, rx + 4, (uint16_t)-(tx_overflow ? 128 : 64));
+    qtest_writew(qts, rx + 6, 0);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-size);
+    qtest_writew(qts, tx + 6, 0);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writel(qts, tx, txbuf | 0x83000000U);
+    csr_write(qts, 0, 8);
+
+    if (tx_overflow) {
+        g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0x40000000);
+        g_assert_cmphex(qtest_readw(qts, tx + 6) & 0x8000, ==, 0x8000);
+        g_assert_cmphex(qtest_readl(qts, rx), ==, rxbuf | 0x80000000U);
+        qtest_memread(qts, rxbuf, received, sizeof(received));
+        g_assert_cmpmem(received, sizeof(received), sentinel, sizeof(sentinel));
+        g_assert_cmphex(csr_read(qts, 0) & 0x0600, ==, 0x0200);
+    } else {
+        /* ERR, OFLO, BUFF and STP; no ENP or OWN. */
+        g_assert_cmphex(qtest_readl(qts, rx) & 0xff000000, ==, 0x56000000);
+        g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xfff, ==, 0);
+        qtest_memread(qts, rxbuf, received, sizeof(received));
+        g_assert_cmpmem(received, 64, frame, 64);
+        g_assert_cmpmem(received + 64, 64, sentinel, 64);
+        g_assert_cmphex(csr_read(qts, 0) & 0x0600, ==, 0x0600);
+    }
+
+    /* Reuse the rings for a valid frame without resetting the device. */
+    csr_write(qts, 0, 0x0600);
+    qtest_writel(qts, rx, rxbuf | 0x80000000U);
+    qtest_writew(qts, rx + 4, (uint16_t)-128);
+    qtest_writew(qts, rx + 6, 0);
+    qtest_writew(qts, tx + 4, (uint16_t)-97);
+    qtest_writew(qts, tx + 6, 0);
+    qtest_writel(qts, tx, txbuf | 0x83000000U);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0);
+    g_assert_cmphex(qtest_readl(qts, rx) & 0xc3000000, ==, 0x03000000);
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xfff, ==, 101);
+    qtest_memread(qts, rxbuf, received, 97);
+    g_assert_cmpmem(received, 97, frame, 97);
+    g_assert_cmphex(csr_read(qts, 0) & 0x0634, ==, 0x0630);
+    qtest_quit(qts);
+}
+
 /* Exercise DMA layout and completion in the two 32-bit PCnet styles. */
 static void test_dma_32bit(gconstpointer opaque)
 {
@@ -755,6 +833,18 @@ int main(int argc, char **argv)
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
                         test_csr80);
+    qtest_add_data_func("/pcnet/overflow/legacy-rx", GUINT_TO_POINTER(0),
+                        test_frame_overflow);
+    qtest_add_data_func("/pcnet/overflow/pci2-rx", GUINT_TO_POINTER(1),
+                        test_frame_overflow);
+    qtest_add_data_func("/pcnet/overflow/fast-rx", GUINT_TO_POINTER(2),
+                        test_frame_overflow);
+    qtest_add_data_func("/pcnet/overflow/legacy-tx", GUINT_TO_POINTER(4),
+                        test_frame_overflow);
+    qtest_add_data_func("/pcnet/overflow/pci2-tx", GUINT_TO_POINTER(5),
+                        test_frame_overflow);
+    qtest_add_data_func("/pcnet/overflow/fast-tx", GUINT_TO_POINTER(6),
+                        test_frame_overflow);
     qtest_add_data_func("/pcnet/payload/legacy", GUINT_TO_POINTER(0),
                         test_binary_payload);
     qtest_add_data_func("/pcnet/payload/pci2", GUINT_TO_POINTER(1),
