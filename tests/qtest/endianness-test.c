@@ -275,6 +275,27 @@ static void test_endianness_combine(gconstpointer data)
     qtest_quit(qts);
 }
 
+static void test_endianness_mixed(gconstpointer data)
+{
+    const TestCase *test = data;
+    QTestState *qts = qtest_initf("-M %s -device pc-testdev", test->machine);
+
+    /* Native word access must reach the word callback, not byte fallback. */
+    isa_outl(qts, test, 0xe0, 0);
+    isa_outw(qts, test, 0x2102, 0x89ab);
+    g_assert_cmphex(isa_inw(qts, test, 0x2102), ==, 0x89ab);
+    g_assert_cmphex(isa_inl(qts, test, 0xe0), ==, 0x89ab0000);
+
+    /* Adjacent byte callbacks receive the low byte first. */
+    isa_outw(qts, test, 0x2100, 0x1234);
+    g_assert_cmphex(isa_inb(qts, test, 0x2100), ==, 0x34);
+    g_assert_cmphex(isa_inb(qts, test, 0x2101), ==, 0x12);
+    g_assert_cmphex(isa_inw(qts, test, 0x2100), ==, 0x1234);
+    g_assert_cmphex(isa_inl(qts, test, 0xe0), ==, 0x89ab1234);
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     const char *arch = qtest_get_arch();
@@ -304,6 +325,13 @@ int main(int argc, char **argv)
                                test_cases[i].machine);
         qtest_add_data_func(path, &test_cases[i], test_endianness_combine);
         g_free(path);
+
+        if (test_cases[i].isa_base == -1) {
+            path = g_strdup_printf("endianness/mixed/%s",
+                                   test_cases[i].machine);
+            qtest_add_data_func(path, &test_cases[i], test_endianness_mixed);
+            g_free(path);
+        }
     }
 
     return g_test_run();
