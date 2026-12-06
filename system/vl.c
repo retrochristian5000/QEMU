@@ -192,6 +192,7 @@ static BlockdevOptionsQueue bdo_queue = QSIMPLEQ_HEAD_INITIALIZER(bdo_queue);
 static bool nographic = false;
 static int mem_prealloc; /* force preallocation of physical target memory */
 static const char *vga_model = NULL;
+static const char *cga_model;
 static DisplayOptions dpy;
 static int num_serial_hds;
 static Chardev **serial_hds;
@@ -1412,6 +1413,14 @@ static void qemu_disable_default_devices(void)
     default_driver_check_json();
     qemu_opts_foreach(qemu_find_opts("device"),
                       default_driver_check, NULL, NULL);
+    if (cga_model) {
+        if (!strcmp(cga_model, "compat") && !default_vga) {
+            error_report("-cga compat conflicts with an explicit video device");
+            exit(1);
+        }
+        vga_model = !strcmp(cga_model, "compat") ? "std" : "none";
+        default_vga = 0;
+    }
     qemu_opts_foreach(qemu_find_opts("global"),
                       default_driver_check, NULL, NULL);
 
@@ -2721,6 +2730,25 @@ static void qemu_process_early_options(void)
 
 static void qemu_process_help_options(void)
 {
+    if (cga_model) {
+        if (is_help_option(cga_model)) {
+            printf("Available CGA selections:\n"
+                   "  compat  standard VGA with CGA-compatible modes\n"
+                   "  none    no automatic primary video adapter\n"
+                   "Native IBM CGA is not yet implemented.\n");
+            exit(0);
+        }
+        if (vga_model) {
+            error_report("-cga and -vga are mutually exclusive");
+            exit(1);
+        }
+        if (strcmp(cga_model, "compat") && strcmp(cga_model, "none")) {
+            error_report("unsupported CGA model '%s' (use -cga help)",
+                         cga_model);
+            exit(1);
+        }
+    }
+
     if (fpu_option) {
         if (is_help_option(fpu_option)) {
             printf("Available x86 FPU selections:\n"
@@ -2912,9 +2940,10 @@ static bool qemu_machine_creation_done(Error **errp)
 
     if (!vga_interface_created && !default_vga &&
         vga_interface_type != VGA_NONE) {
-        warn_report("A -vga option was passed but this machine "
+        warn_report("A %s option was passed but this machine "
                     "type does not use that option; "
-                    "No VGA device has been created");
+                    "No VGA device has been created",
+                    cga_model ? "-cga" : "-vga");
     }
     return true;
 }
@@ -3295,6 +3324,9 @@ void qemu_init(int argc, char **argv)
                 break;
             case QEMU_OPTION_k:
                 keyboard_layout = optarg;
+                break;
+            case QEMU_OPTION_cga:
+                cga_model = optarg;
                 break;
             case QEMU_OPTION_vga:
                 vga_model = optarg;
