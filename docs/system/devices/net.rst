@@ -674,6 +674,35 @@ The QTest case ``/usernet/residential-gateway`` checks configuration
 acceptance and rejection at the upper subnet boundary. It does not
 exercise a live DHCP exchange.
 
+Cellular residential gateway regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+T-Mobile's Arcadyan KVD21 and Nokia 5G21 gateways use the management
+address 192.168.12.1. T-Mobile Home Internet also documents dynamic
+addressing and limitations on gateway DNS, bridge mode and port forwarding:
+
+https://www.t-mobile.com/support/home-internet/arcadyan-gateway/
+https://www.t-mobile.com/support/home-internet/nokia-gateway.html
+https://www.t-mobile.com/support/home-internet/connect
+
+Use an isolated, synthetic IPv4 LAN to exercise the lower-address
+gateway boundary with PCnet::
+
+    -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off,net=192.168.12.0/24,host=192.168.12.1,dns=192.168.12.3,dhcpstart=192.168.12.100 -device pcnet,netdev=net0
+
+The /24 subnet, DNS endpoint and 16-address DHCP pool are test
+configuration choices, not claims about every T-Mobile gateway.
+The QTest case ``/usernet/cellular-gateway`` covers valid pools,
+gateway and DNS collisions, broadcast boundaries, and backend
+recreation with IPv6 enabled. It does not simulate the cellular
+radio, carrier NAT, address changes, or live WAN connectivity.
+
+For a separate live test on an authorized host connection, use the
+normal unrestricted user backend with its default virtual subnet to
+avoid overlapping the physical LAN. Observe host path changes with
+``-trace enable=slirp_host_path_update`` on supported macOS builds.
+Do not expose a legacy guest directly to the WAN.
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
