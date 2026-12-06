@@ -344,6 +344,14 @@ When using the ``'-netdev user,hostfwd=...'`` option, TCP, UDP or UNIX
 connections can be redirected from the host to the guest. It allows for
 example to redirect X11, telnet or SSH connections.
 
+On macOS, builds with the required Network.framework path-monitor API
+also observe host network changes while unrestricted user networking is
+active. A shared monitor wakes the QEMU main loop to repoll sockets.
+It does not replace libslirp's transport stack, change guest DNS or DHCP
+settings, reconnect TCP sessions, or bypass proxy and forwarding policy.
+Restricted user networking does not acquire the monitor. Builds without
+the required API retain the existing socket polling behavior.
+
 Using native shared networking on macOS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
