@@ -72,6 +72,35 @@ The hypervisor feature remains available, and the TSC rate is not changed
 by this revision. These changes do not implement a physical cache or
 cycle-accurate processor timing.
 
+AMD K6 profiles
+---------------
+
+The fork provides two independent family-5 AMD CPU identification
+profiles for TCG, pinned internally to their initial definitions:
+
+* ``-cpu k6-2``: model 8, stepping 0; CPUID signature 00000580h.
+* ``-cpu k6-iii``: model 9, stepping 1; CPUID signature 00000591h.
+
+Both request MMX and original 3DNow!, not enhanced 3DNow!, SSE, PAE
+or long mode. Standard leaf 1 has reserved EBX and ECX by default.
+The extended signature uses family 6; extended leaf 0 has reserved
+vendor registers. Leaf 80000005h reports the 32 KiB instruction and
+data caches and the historical 4 KiB TLB fields. The K6-III additionally
+reports 256 KiB of on-chip L2 in leaf 80000006h; the K6-2 does not
+advertise that leaf.
+
+The reference is AMD publication 23913A/0 (November 2000), appendix B,
+table 39:
+https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/application-notes/23913a.pdf .
+
+These are CPUID profiles, not full Socket 7 platform or silicon models.
+The shared TCG implementation supplies available instructions; K6-specific
+MSRs, memory typing, internal cache topology and timing, unsupported-leaf
+behavior and firmware compatibility still require separate validation.
+Accelerators may filter requested features. Use a single vCPU and TCG
+for the initial compatibility tests, and do not switch CPU profiles
+while restoring a saved state.
+
 Virtual interrupt flags under TCG
 ---------------------------------
 
