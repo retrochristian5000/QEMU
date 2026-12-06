@@ -101,6 +101,37 @@ Accelerators may filter requested features. Use a single vCPU and TCG
 for the initial compatibility tests, and do not switch CPU profiles
 while restoring a saved state.
 
+AMD K6 x87 arithmetic and environment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+AMD publication 22529B/0, figures 13-16, specifies three supported
+significand precisions (24, 53 and 64 bits) and four rounding modes.
+The precision-control encoding 01b is reserved, and the infinity bit
+is retained for 80287 compatibility. The K6 profiles continue to use
+the shared TCG/SoftFloat x87 implementation, not a separate numerical
+format.
+
+FNSTENV saves the original control and status words before masking
+all six x87 exceptions in the live control word. The shared TCG
+helper now masks them and clears the live exception summary and busy
+bits while preserving the individual exception flags and stack top.
+FNSAVE remains a separate instruction that saves and reinitializes
+the x87 state. The two K6 system test targets exercise all rounding
+modes, precision boundaries and 14-byte/28-byte environment saves.
+They do not establish cycle accuracy or AMD-specific transcendental
+results. No CPU feature bits or migration fields are changed.
+
+The Am9511 and Am9512 arithmetic processors are not x87 instruction
+implementations and need independent device models.
+
+References:
+
+* `AMD-K6-2E Processor Data Sheet, 22529B/0, January 2000
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/22529.pdf>`_
+* `AMD64 Architecture Programmer's Manual, Volume 5, 26569,
+  FSTENV/FNSTENV
+  <https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/26569.pdf>`_
+
 Virtual interrupt flags under TCG
 ---------------------------------
 
