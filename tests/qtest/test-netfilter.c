@@ -223,6 +223,55 @@ static void test_buffer_interval_lifecycle(void)
         "{'execute':'object-del','arguments':{'id':'qtest-buffer'}}");
 }
 
+static void test_usernet_ipv4_masks(void)
+{
+    static const struct {
+        const char *net;
+        const char *host;
+    } valid[] = {
+        { "203.0.113.0", "203.0.113.100" },
+        { "198.19.0.0", "198.18.0.2" },
+        { "10.42.0.0/24", "10.42.0.2" },
+        { "10.42.0.0/255.255.255.0", "10.42.0.2" },
+    };
+    static const char *const invalid[] = {
+        "10.42.0.0/255.0.255.0",
+        "10.42.0.0/4294967320",
+        "10.42.0.0/999999999999999999999999",
+        "10.42.0.0/",
+    };
+
+    /* Only configure isolated backends; no guest or external traffic. */
+    for (unsigned int i = 0; i < ARRAY_SIZE(valid); i++) {
+        qtest_qmp_assert_success(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'mask-test','restrict':true,"
+            "'net':%s,'host':%s}}", valid[i].net, valid[i].host);
+        qtest_qmp_assert_success(global_qtest,
+            "{'execute':'netdev_del','arguments':{'id':'mask-test'}}");
+    }
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(invalid); i++) {
+        QDict *reply = qtest_qmp_assert_failure_ref(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'mask-test','restrict':true,'net':%s}}",
+            invalid[i]);
+        const char *desc = qdict_get_str(qdict_get_qdict(reply, "error"),
+                                        "desc");
+
+        g_assert_nonnull(strstr(desc, "netmask"));
+        qobject_unref(reply);
+    }
+
+    /* Failed configurations must leave the identifier reusable. */
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_add','arguments':{"
+        "'type':'user','id':'mask-test','restrict':true,"
+        "'net':'10.42.0.0/24'}}");
+    qtest_qmp_assert_success(global_qtest,
+        "{'execute':'netdev_del','arguments':{'id':'mask-test'}}");
+}
+
 int main(int argc, char **argv)
 {
     int ret;
@@ -230,6 +279,7 @@ int main(int argc, char **argv)
 
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/netfilter/addremove_one", add_one_netfilter);
+    qtest_add_func("/usernet/ipv4-masks", test_usernet_ipv4_masks);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
                    test_buffer_interval_lifecycle);
     qtest_add_func("/netfilter/remove_netdev_one",
