@@ -35,7 +35,9 @@ static void test_am79c970a(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
     bool explicit = profile != 0;
-    const char *models[] = { "pcnet", "am79c970a-pci", "pcnet-pci-ii-kt2" };
+    const char *models[] = {
+        "pcnet-generic", "am79c970a-pci", "pcnet-pci-ii-kt2", "pcnet",
+    };
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,id=nic0,addr=4,romfile=",
                                  models[profile]);
@@ -85,12 +87,13 @@ static void test_am79c970a(gconstpointer opaque)
     qtest_quit(qts);
 }
 
-static void test_pci_ii_kt2_aprom(void)
+static void test_pci_ii_kt2_aprom(gconstpointer opaque)
 {
+    const char *model = opaque;
     const uint8_t mac[] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
-    QTestState *qts = qtest_init("-M pc -nodefaults "
-                               "-device pcnet-pci-ii-kt2,addr=4,romfile=,"
-                               "mac=52:54:00:12:34:56");
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                "-device %s,addr=4,romfile=,"
+                                "mac=52:54:00:12:34:56", model);
     uint8_t prom[16];
     uint16_t sum = 0;
 
@@ -184,7 +187,7 @@ static void test_am79c970a_tx_poll(gconstpointer opaque)
 static void test_poll_lifecycle(gconstpointer opaque)
 {
     unsigned scenario = GPOINTER_TO_UINT(opaque);
-    const char *model = scenario & 4 ? "am79c970a-pci" : "pcnet";
+    const char *model = scenario & 4 ? "am79c970a-pci" : "pcnet-generic";
     unsigned action = scenario & 3;
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=", model);
@@ -243,7 +246,7 @@ static void test_poll_lifecycle(gconstpointer opaque)
 static void test_ring_conversion(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,addr=4,romfile=", models[profile]);
 
@@ -274,7 +277,7 @@ static void test_bus_timing_registers(gconstpointer opaque)
     bool explicit = GPOINTER_TO_INT(opaque);
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,addr=4,romfile=",
-                                 explicit ? "am79c970a-pci" : "pcnet");
+                                 explicit ? "am79c970a-pci" : "pcnet-generic");
     uint16_t timeout_default = explicit ? 0x0600 : 0x0200;
 
     config_write(qts, 0x10, PCNET_IO | 1);
@@ -303,7 +306,7 @@ static void test_bus_timing_registers(gconstpointer opaque)
 static void test_csr80(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     const uint16_t expected[] = { 0x1410, 0x245a, 0x2410 };
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,addr=4,romfile=",
@@ -393,7 +396,7 @@ static void test_am79c971(gconstpointer opaque)
 static void test_csr122(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=", models[profile]);
     const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
@@ -452,7 +455,7 @@ static void test_csr122(gconstpointer opaque)
 static void test_rx_descriptor_chain(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=", models[profile]);
     const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
@@ -526,7 +529,7 @@ static void test_rx_descriptor_chain(gconstpointer opaque)
 static void test_binary_payload(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=", models[profile]);
     const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
@@ -602,7 +605,7 @@ static void test_binary_payload(gconstpointer opaque)
 static void test_frame_overflow(gconstpointer opaque)
 {
     unsigned scenario = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     bool tx_overflow = scenario & 4;
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=",
@@ -680,7 +683,7 @@ static void test_frame_overflow(gconstpointer opaque)
 static void test_payload_dma_error(gconstpointer opaque)
 {
     unsigned scenario = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     bool tx_error = scenario & 4;
     QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
                                  "-device %s,addr=4,romfile=",
@@ -756,7 +759,7 @@ static void test_dma_32bit(gconstpointer opaque)
 {
     unsigned style = GPOINTER_TO_UINT(opaque);
     QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
-                                "-device pcnet,addr=4,romfile=");
+                                "-device pcnet-generic,addr=4,romfile=");
     const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
     const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
     const unsigned addr_off = style == 3 ? 8 : 0;
@@ -881,7 +884,7 @@ static void test_csr112(gconstpointer opaque)
 static void test_csr124(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
-    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    const char *models[] = { "pcnet-generic", "am79c970a-pci", "am79c971-pci" };
     QTestState *qts = qtest_initf("-M pc -nodefaults "
                                  "-device %s,addr=4,romfile=",
                                  models[profile]);
@@ -982,8 +985,12 @@ int main(int argc, char **argv)
                         test_am79c970a);
     qtest_add_data_func("/pcnet/profile/pci-ii-kt2", GUINT_TO_POINTER(2),
                         test_am79c970a);
-    qtest_add_func("/pcnet/profile/pci-ii-kt2-aprom",
-                   test_pci_ii_kt2_aprom);
+    qtest_add_data_func("/pcnet/profile/pcnet", GUINT_TO_POINTER(3),
+                        test_am79c970a);
+    qtest_add_data_func("/pcnet/profile/pci-ii-kt2-aprom",
+                        "pcnet-pci-ii-kt2", test_pci_ii_kt2_aprom);
+    qtest_add_data_func("/pcnet/profile/pcnet-aprom",
+                        "pcnet", test_pci_ii_kt2_aprom);
     qtest_add_data_func("/pcnet/profile/tx-poll-tint", GINT_TO_POINTER(0),
                         test_am79c970a_tx_poll);
     qtest_add_data_func("/pcnet/profile/tx-poll-txstrt", GINT_TO_POINTER(1),

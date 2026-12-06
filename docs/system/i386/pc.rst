@@ -983,7 +983,9 @@ sections 2.5.5.1 and 3.4.2.
 AMD PCnet Ethernet controllers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The existing ``pcnet`` PCI NIC remains the compatibility profile.
+The ``pcnet-generic`` PCI NIC preserves the previous generic behavior.
+The unqualified ``pcnet`` now selects the AMD PCnet-PCI II-KT/2
+reference adapter (also named ``pcnet-pci-ii-kt2``).
 ``am79c970a-pci`` selects the AMD Am79C970A PCnet-PCI II profile
 (AMD publication 19436, revision E, June 2000). Both expose PCI
 1022:2000 and CSR88/89 chip part number 2621h, a 32-byte I/O
@@ -999,9 +1001,10 @@ offsets 40h-FFh are reserved.
 The CSR100 timeout is currently register storage only; PCI bus
 arbitration and timeout error signaling are not cycle accurate.
 BCR22 aliases in PCI configuration space remain to be synchronized.
-The explicit model interprets the migrated timer timestamp differently
-from the compatibility profile: use the same device model at both
-migration endpoints. Do not substitute an ISA NIC merely because
+The hardware profiles interpret the migrated timer timestamp differently
+from the compatibility profile. Use matching profiles at both migration
+endpoints; migration or saved-state restore from older builds is untested.
+Select ``pcnet-generic`` to retain the previous ``pcnet`` semantics. Do not substitute an ISA NIC merely because
 Windows uses a shared PCI/ISA driver name. Am79C960, Am79C961,
 Am79C961A and Am79C970 require separate hardware implementations.
 

@@ -605,8 +605,8 @@ static MaltaFPGAState *malta_fpga_init(MemoryRegion *address_space,
 static void network_init(PCIBus *pci_bus)
 {
     /* The malta board has a PCNet card using PCI SLOT 11 */
-    pci_init_nic_in_slot(pci_bus, "pcnet", NULL, "0b");
-    pci_init_nic_devices(pci_bus, "pcnet");
+    pci_init_nic_in_slot(pci_bus, "pcnet-generic", NULL, "0b");
+    pci_init_nic_devices(pci_bus, "pcnet-generic");
 }
 
 static void bl_setup_gt64120_jump_kernel(void **p, uint64_t run_addr,

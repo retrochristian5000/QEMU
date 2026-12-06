@@ -87,8 +87,8 @@ Shared Ethernet controller silicon
 The AMD Am7990 LANCE and Am79C970A PCnet-PCI II are related but
 not interchangeable chips. The SPARC ``lance`` device uses the
 LANCE-compatible NCR92C990 core represented in the NCR89C100
-SBus I/O chip; ``pcnet`` and ``am79c970a-pci`` use the later
-PCnet register model. They share packet and descriptor code.
+SBus I/O chip; the PCI PCnet family uses the later register model.
+They share packet and descriptor code.
 
 The LANCE register address port has only two selector bits;
 bits 15-2 read as zero. Its wrapper limits the guest-visible
@@ -105,6 +105,23 @@ or additional PCnet chip variants.
 Reference: `SPARCclassic Engine OEM Technical Manual, Part Three:
 I/O Chipset, April 1993, page 4-16
 <https://www.bitsavers.org/pdf/sun/sparc/801-3137-10_SPARCclassic_Engine_OEM_Technical_Manual_Part_Three_IO_Chipset_Apr1993.pdf>`_.
+
+AMD PCnet-PCI II board and compatibility models
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The unqualified ``pcnet`` device selects the AMD PCnet-PCI II-KT/2
+reference adapter, also available as ``pcnet-pci-ii-kt2``.
+Both inherit the Am79C970A controller profile. Use
+``am79c970a-pci`` to select the controller without a named board,
+or ``pcnet-generic`` for the previous generic PCnet behavior.
+
+Existing configurations using ``-device pcnet`` or
+``-nic user,model=pcnet`` must select ``pcnet-generic`` explicitly
+if the old register and polling semantics are required. Migration
+and saved-state restore across the profile change are not guaranteed.
+The PCnet device names do not change the host network backend.
+Physical media and serial EEPROM behavior of the reference board
+are not separately modeled.
 
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
