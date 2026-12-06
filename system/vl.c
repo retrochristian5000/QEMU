@@ -32,6 +32,7 @@
 #include "exec/cpu-common.h"
 #include "exec/page-vary.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/cpu.h"
 #include "qapi/compat-policy.h"
 #include "qapi/error.h"
 #include "qobject/qdict.h"
@@ -171,6 +172,7 @@ typedef struct DeviceOption {
 } DeviceOption;
 
 static const char *cpu_option;
+static const char *fpu_option;
 static const char *mem_path;
 static const char *incoming;
 static const char *incoming_str[MIGRATION_CHANNEL_TYPE__MAX];
@@ -2719,6 +2721,21 @@ static void qemu_process_early_options(void)
 
 static void qemu_process_help_options(void)
 {
+    if (fpu_option) {
+        if (is_help_option(fpu_option)) {
+            printf("Available x86 FPU selections:\n"
+                   "  auto  retain CPU model defaults\n"
+                   "  x87   advertise x87 (fpu=on)\n"
+                   "  none  hide x87 feature (fpu=off)\n");
+            exit(0);
+        }
+        if (strcmp(fpu_option, "auto") && strcmp(fpu_option, "x87") &&
+            strcmp(fpu_option, "none")) {
+            error_report("unknown FPU model '%s' (use -fpu help)", fpu_option);
+            exit(1);
+        }
+    }
+
     /*
      * Check for -cpu help and -device help before we call select_machine(),
      * which will return an error if the architecture has no default machine
@@ -3045,6 +3062,9 @@ void qemu_init(int argc, char **argv)
             case QEMU_OPTION_cpu:
                 /* hw initialization will check this */
                 cpu_option = optarg;
+                break;
+            case QEMU_OPTION_fpu:
+                fpu_option = optarg;
                 break;
             case QEMU_OPTION_hda:
             case QEMU_OPTION_hdb:
@@ -3942,9 +3962,7 @@ void qemu_init(int argc, char **argv)
 
     /* parse features once if machine provides default cpu_type */
     current_machine->cpu_type = machine_default_cpu_type(current_machine);
-    if (cpu_option) {
-        current_machine->cpu_type = parse_cpu_option(cpu_option);
-    } else if (!strcmp(target_name(), "x86_64")) {
+    if (!cpu_option && !strcmp(target_name(), "x86_64")) {
         /*
          * A POSIX qemu-system-i386 -> qemu-system-x86_64 symlink shares the
          * system emulator without changing its compiled target architecture.
@@ -3956,8 +3974,39 @@ void qemu_init(int argc, char **argv)
         if (!strcmp(program, "qemu-system-i386") &&
             current_machine->cpu_type &&
             g_str_has_prefix(current_machine->cpu_type, "qemu64-")) {
-            current_machine->cpu_type = parse_cpu_option("qemu32");
+            cpu_option = "qemu32";
         }
+    }
+    if (fpu_option && strcmp(fpu_option, "auto")) {
+        g_autofree char *default_model = NULL;
+        g_autofree char *combined = NULL;
+        const char *model = cpu_option;
+
+        if (!model && current_machine->cpu_type) {
+            default_model = cpu_model_from_type(current_machine->cpu_type);
+            model = default_model;
+        }
+        if (!model) {
+            error_report("-fpu requires a CPU model");
+            exit(1);
+        }
+
+        /* The CPU feature parser runs once. Reject ambiguous overrides
+         * rather than relying on the legacy +/- feature precedence. */
+        g_auto(GStrv) parts = g_strsplit(model, ",", -1);
+        for (unsigned int i = 1; parts[i]; i++) {
+            if (!strcmp(parts[i], "fpu") || !strcmp(parts[i], "+fpu") ||
+                !strcmp(parts[i], "-fpu") ||
+                g_str_has_prefix(parts[i], "fpu=")) {
+                error_report("-fpu conflicts with explicit -cpu fpu feature");
+                exit(1);
+            }
+        }
+        combined = g_strdup_printf("%s,fpu=%s", model,
+                                   !strcmp(fpu_option, "x87") ? "on" : "off");
+        current_machine->cpu_type = parse_cpu_option(combined);
+    } else if (cpu_option) {
+        current_machine->cpu_type = parse_cpu_option(cpu_option);
     }
     /* NB: for machine none cpu_type could STILL be NULL here! */
 
