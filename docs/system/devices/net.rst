@@ -772,6 +772,26 @@ https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/306478
 https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/230233
 https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/238135
 
+Regional AOL clients are attested in Windows 98 build 1525 release
+notes (AOL30US.EXE, AOL30CA.EXE and AOL30UK.EXE). Microsoft KB235704
+also identifies the Windows 98 SE OLS/AOL directories AOL40US,
+AOLCA and AOLUK. AOL Canada's testimony to the CRTC on November 24,
+1998 confirms that it offered Canadian online and Internet services.
+
+https://www.betaarchive.com/wiki/index.php/Windows_98/4.10.1525/Release_Notes
+https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/235704
+https://crtc.gc.ca/eng/transcripts/1998/tb1124.htm
+
+The modem tests ``/modem/paradyne/aol-canada-3740`` and
+``/modem/paradyne/aol-uk-3740`` reuse the existing AOL 4.0 setup
+fixture with illustrative Canadian and British dial strings. The
+strings are not historical AOL access numbers. Calls use only the
+configured loopback TCP peer; the modem does not dial a telephone
+network or implement regional telephone routing. These cases check
+the same command, carrier and data behavior regardless of dial text.
+They do not execute the regional AOL installers or establish that
+their initialization sequences are identical.
+
 Use a synthetic, isolated IPv4 network for the Ethernet access case::
 
     -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off,net=192.168.0.0/24,host=192.168.0.1,dns=192.168.0.3,dhcpstart=192.168.0.16 -device pcnet,netdev=net0
