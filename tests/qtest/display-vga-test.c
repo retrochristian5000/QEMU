@@ -3223,6 +3223,56 @@ static void test_sierra_falcon64(gconstpointer data)
     qtest_quit(qts);
 }
 
+/* ATI BAR2 interrupt registers are shared by Rage 128 Pro and RV100. */
+static void ati_map_irq_registers(QTestState *qts)
+{
+    const uint32_t config = 0x80000000U | (5U << 11);
+
+    qtest_outl(qts, 0xcf8, config | PCI_BASE_ADDRESS_2);
+    qtest_outl(qts, 0xcfc, 0xe0000000);
+    qtest_outl(qts, 0xcf8, config | PCI_COMMAND);
+    qtest_outw(qts, 0xcfc, PCI_COMMAND_MEMORY);
+}
+
+static void test_ati_vblank_reset(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint64_t cntl = 0xe0000040;
+    const uint64_t status = 0xe0000044;
+    const uint32_t vblank = 1;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=05.0,romfile=", model);
+
+    ati_map_irq_registers(qts);
+    g_assert_cmphex(qtest_readl(qts, cntl), ==, 0);
+    g_assert_cmphex(qtest_readl(qts, status), ==, 0);
+
+    qtest_writel(qts, cntl, vblank);
+    qtest_clock_step(qts, 20000000);
+    g_assert_cmphex(qtest_readl(qts, status) & vblank, ==, vblank);
+    qtest_writel(qts, status, vblank);
+    g_assert_cmphex(qtest_readl(qts, status) & vblank, ==, 0);
+    qtest_clock_step(qts, 20000000);
+    g_assert_cmphex(qtest_readl(qts, status) & vblank, ==, vblank);
+
+    /* Reset with an enabled, pending interrupt and a scheduled timer. */
+    qtest_system_reset(qts);
+    ati_map_irq_registers(qts);
+    g_assert_cmphex(qtest_readl(qts, cntl), ==, 0);
+    g_assert_cmphex(qtest_readl(qts, status), ==, 0);
+    qtest_clock_step(qts, 100000000);
+    g_assert_cmphex(qtest_readl(qts, status), ==, 0);
+
+    /* Reinitialization must be able to arm and acknowledge VBlank. */
+    qtest_writel(qts, cntl, vblank);
+    qtest_clock_step(qts, 20000000);
+    g_assert_cmphex(qtest_readl(qts, status) & vblank, ==, vblank);
+    qtest_writel(qts, status, vblank);
+    g_assert_cmphex(qtest_readl(qts, status) & vblank, ==, 0);
+
+    qtest_quit(qts);
+}
+
 int main(int argc, char **argv)
 {
     static const char *devices[] = {
@@ -3605,6 +3655,22 @@ int main(int argc, char **argv)
             qtest_add_data_func(testpath, GUINT_TO_POINTER(vram_mb),
                                 test_sierra_falcon64);
             g_free(testpath);
+        }
+    }
+
+    if ((!strcmp(arch, "i386") || !strcmp(arch, "x86_64")) &&
+        qtest_has_machine("pc")) {
+        static const char *const ati_models[] = {
+            "ati-rage128p", "ati-rv100", "ati-vga",
+        };
+
+        for (unsigned i = 0; i < ARRAY_SIZE(ati_models); i++) {
+            if (qtest_has_device(ati_models[i])) {
+                g_autofree char *path = g_strdup_printf(
+                    "/display/pci/%s/vblank-reset", ati_models[i]);
+
+                qtest_add_data_func(path, ati_models[i], test_ati_vblank_reset);
+            }
         }
     }
 
