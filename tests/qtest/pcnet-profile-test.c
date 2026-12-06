@@ -368,6 +368,60 @@ static void test_rx_descriptor_chain(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* Exercise DMA layout and completion in the two 32-bit PCnet styles. */
+static void test_dma_32bit(gconstpointer opaque)
+{
+    unsigned style = GPOINTER_TO_UINT(opaque);
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                                "-device pcnet,addr=4,romfile=");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    const unsigned addr_off = style == 3 ? 8 : 0;
+    const unsigned result_off = style == 3 ? 0 : 8;
+    uint8_t frame[1514], received[sizeof(frame)];
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, style);
+    qtest_memwrite(qts, init, (uint8_t[28]) { 0x44, 0x80 }, 28);
+    qtest_writel(qts, init + 20, rx);
+    qtest_writel(qts, init + 24, tx);
+
+    for (unsigned int i = 0; i < sizeof(frame); i++) {
+        frame[i] = i;
+    }
+    memset(frame, 0xff, 6);
+    frame[12] = 0x08;
+    frame[13] = 0;
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+
+    qtest_memwrite(qts, rx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, rx + addr_off, rxbuf);
+    qtest_writew(qts, rx + 4, (uint16_t)-1536);
+    qtest_writew(qts, rx + 6, 0x8000);
+
+    qtest_memwrite(qts, tx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, tx + addr_off, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writew(qts, tx + 6, 0x8300);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readw(qts, tx + 6) & 0xc000, ==, 0);
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc300, ==, 0x0300);
+    g_assert_cmphex(qtest_readl(qts, rx + result_off) & 0xfff, ==,
+                    sizeof(frame) + 4);
+    g_assert_cmphex(qtest_readl(qts, rx + addr_off), ==, rxbuf);
+    g_assert_cmphex(qtest_readl(qts, tx + addr_off), ==, txbuf);
+    qtest_memread(qts, rxbuf, received, sizeof(received));
+    g_assert_cmpmem(received, sizeof(received), frame, sizeof(frame));
+    g_assert_cmphex(csr_read(qts, 0) & 0x0600, ==, 0x0600);
+    qtest_quit(qts);
+}
+
 static void test_csr112(gconstpointer opaque)
 {
     bool fast = GPOINTER_TO_INT(opaque);
@@ -553,6 +607,10 @@ int main(int argc, char **argv)
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c971-csr80", GUINT_TO_POINTER(2),
                         test_csr80);
+    qtest_add_data_func("/pcnet/dma/style2", GUINT_TO_POINTER(2),
+                        test_dma_32bit);
+    qtest_add_data_func("/pcnet/dma/style3", GUINT_TO_POINTER(3),
+                        test_dma_32bit);
     qtest_add_data_func("/pcnet/profile/legacy-rx-chain", GUINT_TO_POINTER(0),
                         test_rx_descriptor_chain);
     qtest_add_data_func("/pcnet/profile/am79c970a-rx-chain", GUINT_TO_POINTER(1),
