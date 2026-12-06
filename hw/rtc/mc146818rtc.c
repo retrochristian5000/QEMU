@@ -530,8 +530,15 @@ static void cmos_ioport_write(void *opaque, hwaddr addr,
         case RTC_DAY_OF_MONTH:
         case RTC_MONTH:
         case RTC_YEAR:
+            /*
+             * The update timer may be deferred while UF is latched.
+             * Refresh the running calendar before replacing one field,
+             * just as on a read. Do not touch a frozen SET/divider image.
+             */
+            if (rtc_running(s)) {
+                rtc_update_time(s);
+            }
             s->cmos_data[s->cmos_index] = data;
-            /* if in set mode, do not update the time */
             if (rtc_running(s)) {
                 rtc_set_time(s);
                 check_update_timer(s);

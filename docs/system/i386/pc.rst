@@ -980,6 +980,29 @@ NMI source controls/status, direct one-bit audio and other PIT audio
 modes remain unimplemented. See Intel 82371FB/82371SB (May 1996),
 sections 2.5.5.1 and 3.4.2.
 
+Guest calendar and certificate validity
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Guest SSL/TLS providers such as Windows Schannel depend on the
+guest's wall clock for certificate validity checks. The MC146818
+RTC now refreshes the running calendar before a guest writes an
+individual calendar register, preventing a deferred update timer
+from causing the other date/time fields to revert to stale values.
+SET mode and divider reset continue to allow frozen calendar writes.
+
+The RTC qtests exercise BCD and binary calendar writes across the
+1999/2000 boundary while the update-ended flag is left pending.
+This is a clock consistency correction, not a change to certificate
+validation, guest trust stores or supported SSL/TLS cipher suites.
+Do not backdate a guest merely to bypass certificate errors.
+
+References:
+
+* `RFC 5280, section 4.1.2.5, certificate validity
+  <https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.5>`_.
+* `Microsoft Schannel security package
+  <https://learn.microsoft.com/en-us/windows/win32/com/schannel>`_.
+
 AMD PCnet Ethernet controllers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

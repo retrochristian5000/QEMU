@@ -368,6 +368,51 @@ static void set_datetime(int mode, int h, int min, int s, int d, int m, int y)
         g_assert_cmpint(cmos_read(RTC_CENTURY), ==, (y >> 8)); \
     } while(0)
 
+/*
+ * An individual calendar write must preserve the current other fields
+ * even when the update timer is deferred with UF already latched.
+ */
+static void test_running_calendar_write(gconstpointer opaque)
+{
+    bool binary = GPOINTER_TO_INT(opaque);
+    int mode = REG_B_24H | (binary ? REG_B_DM : 0);
+    uint8_t alarm_sec = cmos_read(RTC_SECONDS_ALARM);
+    uint8_t alarm_min = cmos_read(RTC_MINUTES_ALARM);
+    uint8_t alarm_hour = cmos_read(RTC_HOURS_ALARM);
+
+    if (binary) {
+        set_datetime(mode, 23, 59, 58, 31, 12, 1999);
+    } else {
+        set_datetime(mode, 0x23, 0x59, 0x58, 0x31, 0x12, 0x1999);
+    }
+    /* Keep the next alarm far from midnight and clear prior flags. */
+    cmos_write(RTC_SECONDS_ALARM, 0);
+    cmos_write(RTC_MINUTES_ALARM, 0);
+    cmos_write(RTC_HOURS_ALARM, binary ? 12 : 0x12);
+    cmos_read(RTC_REG_C);
+    clock_step(NANOSECONDS_PER_SECOND);
+    /*
+     * Leave UF unread; no calendar read may refresh the cached fields.
+     * The running clock crosses midnight and the century boundary.
+     */
+    clock_step(5 * NANOSECONDS_PER_SECOND);
+    cmos_write(RTC_YEAR, 1);
+
+    if (binary) {
+        assert_time(0, 0, 4);
+        g_assert_cmpint(cmos_read(RTC_DAY_OF_MONTH), ==, 1);
+        g_assert_cmpint(cmos_read(RTC_MONTH), ==, 1);
+        g_assert_cmpint(cmos_read(RTC_YEAR), ==, 1);
+        g_assert_cmpint(cmos_read(RTC_CENTURY), ==, 20);
+    } else {
+        assert_datetime_bcd(0, 0, 4, 1, 1, 0x2001);
+    }
+    cmos_write(RTC_SECONDS_ALARM, alarm_sec);
+    cmos_write(RTC_MINUTES_ALARM, alarm_min);
+    cmos_write(RTC_HOURS_ALARM, alarm_hour);
+    cmos_read(RTC_REG_C);
+}
+
 static void basic_12h_bcd(void)
 {
     /* set BCD 12 hour mode */
@@ -967,6 +1012,10 @@ int main(int argc, char **argv)
     qtest_add_func("/rtc/basic/bcd-12h", basic_12h_bcd);
     qtest_add_func("/rtc/set-year/20xx", set_year_20xx);
     qtest_add_func("/rtc/set-year/1980", set_year_1980);
+    qtest_add_data_func("/rtc/calendar/running-write-bcd",
+                        GINT_TO_POINTER(0), test_running_calendar_write);
+    qtest_add_data_func("/rtc/calendar/running-write-binary",
+                        GINT_TO_POINTER(1), test_running_calendar_write);
     qtest_add_func("/rtc/update/register_b_set_flag", register_b_set_flag);
     qtest_add_func("/rtc/update/divider-reset", divider_reset);
     qtest_add_func("/rtc/update/uip-stuck", uip_stuck);
