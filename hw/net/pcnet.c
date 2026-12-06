@@ -713,6 +713,9 @@ static void pcnet_s_reset(PCNetState *s)
     s->csr[76]  = 1;
     s->csr[78]  = 1;
     s->csr[80]  = 0x1410;
+    if (!s->am79c971) {
+        s->csr[82] = 0;
+    }
     s->csr[88]  = s->am79c971 ? 0x3003 : 0x1003;
     s->csr[89]  = s->am79c971 ? 0x1262 : 0x0262;
     s->csr[94]  = 0x0000;
@@ -1550,10 +1553,30 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
             val = (val & 0x3f00) | (s->csr[80] & 0x00ff);
         }
         break;
-    case 100:
-        if (!s->am79c970a || !(CSR_STOP(s) || CSR_SPND(s))) {
+    case 82: /* DMABAT: bus activity timer (PCnet-PCI / PCI II). */
+        if (s->am79c971 ||
+            !(CSR_STOP(s) || (s->am79c970a && CSR_SPND(s)))) {
             return;
         }
+        /* Configuration readback only; PCI burst timing is not modeled. */
+        break;
+    case 92: /* RCON: encoded ring length to two's complement. */
+        if (!(CSR_STOP(s) ||
+              ((s->am79c970a || s->am79c971) && CSR_SPND(s)))) {
+            return;
+        }
+        /* Only initialization encodings supported by this controller. */
+        if ((val >> 12) > 9) {
+            return;
+        }
+        val = (uint16_t)(0u - (1u << (val >> 12)));
+        break;
+    case 100: /* MERRTO: bus timeout configuration. */
+        if (s->am79c971 ||
+            !(CSR_STOP(s) || (s->am79c970a && CSR_SPND(s)))) {
+            return;
+        }
+        /* Configuration readback only; no artificial bus latency. */
         break;
     case 122: /* Receive Frame Alignment Control */
         if (!(s->am79c970a || s->am79c971)) {

@@ -206,6 +206,66 @@ static void test_poll_lifecycle(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_ring_conversion(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    const char *models[] = { "pcnet", "am79c970a-pci", "am79c971-pci" };
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device %s,addr=4,romfile=", models[profile]);
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+
+    for (unsigned int exponent = 0; exponent <= 9; exponent++) {
+        csr_write(qts, 92, (exponent << 12) | 0x0555);
+        g_assert_cmphex(csr_read(qts, 92), ==,
+                        (uint16_t)(0u - (1u << exponent)));
+    }
+    csr_write(qts, 92, 0xf000);
+    g_assert_cmphex(csr_read(qts, 92), ==, 0xfe00);
+
+    /* STOP and software reset do not change the converted value. */
+    csr_write(qts, 15, 3);
+    csr_write(qts, 0, 2);
+    csr_write(qts, 92, 0x1000);
+    csr_write(qts, 0, 4);
+    g_assert_cmphex(csr_read(qts, 92), ==, 0xfe00);
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 92), ==, 0xfe00);
+    qtest_quit(qts);
+}
+
+static void test_bus_timing_registers(gconstpointer opaque)
+{
+    bool explicit = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults "
+                                 "-device %s,addr=4,romfile=",
+                                 explicit ? "am79c970a-pci" : "pcnet");
+    uint16_t timeout_default = explicit ? 0x0600 : 0x0200;
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 1);
+    g_assert_cmphex(csr_read(qts, 82), ==, 0);
+    g_assert_cmphex(csr_read(qts, 100), ==, timeout_default);
+    csr_write(qts, 82, 510);
+    csr_write(qts, 100, 256);
+    g_assert_cmpuint(csr_read(qts, 82), ==, 510);
+    g_assert_cmpuint(csr_read(qts, 100), ==, 256);
+
+    csr_write(qts, 15, 3);
+    csr_write(qts, 0, 2);
+    csr_write(qts, 82, 42);
+    csr_write(qts, 100, 42);
+    csr_write(qts, 0, 4);
+    g_assert_cmpuint(csr_read(qts, 82), ==, 510);
+    g_assert_cmpuint(csr_read(qts, 100), ==, 256);
+
+    qtest_inw(qts, PCNET_IO + 0x14);
+    g_assert_cmphex(csr_read(qts, 82), ==, 0);
+    g_assert_cmphex(csr_read(qts, 100), ==, timeout_default);
+    qtest_quit(qts);
+}
+
 static void test_csr80(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -902,6 +962,16 @@ int main(int argc, char **argv)
                         test_poll_lifecycle);
     qtest_add_data_func("/pcnet/lifecycle/pci2-reset", GUINT_TO_POINTER(6),
                         test_poll_lifecycle);
+    qtest_add_data_func("/pcnet/registers/legacy-rcon", GUINT_TO_POINTER(0),
+                        test_ring_conversion);
+    qtest_add_data_func("/pcnet/registers/pci2-rcon", GUINT_TO_POINTER(1),
+                        test_ring_conversion);
+    qtest_add_data_func("/pcnet/registers/fast-rcon", GUINT_TO_POINTER(2),
+                        test_ring_conversion);
+    qtest_add_data_func("/pcnet/registers/legacy-bus-timing", GINT_TO_POINTER(0),
+                        test_bus_timing_registers);
+    qtest_add_data_func("/pcnet/registers/pci2-bus-timing", GINT_TO_POINTER(1),
+                        test_bus_timing_registers);
     qtest_add_data_func("/pcnet/profile/legacy-csr80", GUINT_TO_POINTER(0),
                         test_csr80);
     qtest_add_data_func("/pcnet/profile/am79c970a-csr80", GUINT_TO_POINTER(1),
