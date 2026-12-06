@@ -457,6 +457,29 @@ static void test_device_help_cli(void)
     g_assert_true(g_spawn_check_wait_status(status, &err));
     g_assert_no_error(err);
     g_assert_cmpstr(plain, ==, explicit_text);
+
+    if (g_str_equal(qtest_get_arch(), "i386") ||
+        g_str_equal(qtest_get_arch(), "x86_64")) {
+        QTestState *qts = qtest_init(common_args);
+        QList *cpus = qom_list_types(qts, "cpu", false);
+        QListEntry *e;
+        g_autofree char *monitor_help = qtest_hmp(qts, "device_add help");
+        g_autofree char *inventory = qtest_hmp(qts, "info qdm");
+
+        g_assert_nonnull(strstr(plain, "CPU models: use -cpu help and -smp."));
+        g_assert_nonnull(strstr(monitor_help, "CPU models: use -cpu help"));
+        g_assert_nonnull(strstr(inventory, "CPU devices:"));
+        QLIST_FOREACH_ENTRY(cpus, e) {
+            QDict *cpu = qobject_to(QDict, qlist_entry_obj(e));
+            g_autofree char *needle =
+                g_strdup_printf("name \"%s\"", qdict_get_str(cpu, "name"));
+
+            g_assert_null(strstr(plain, needle));
+            g_assert_null(strstr(monitor_help, needle));
+        }
+        qobject_unref(cpus);
+        qtest_quit(qts);
+    }
 }
 
 static void test_generic_device_types(void)
