@@ -2954,7 +2954,11 @@ DEF("no-fd-bootchk", 0, QEMU_OPTION_no_fd_bootchk,
 SRST
 ``-no-fd-bootchk``
     Disable boot signature checking for floppy disks in BIOS. May be
-    needed to boot from old floppy disks.  Synonym of ``-m fd-bootchk=off``.
+    needed to boot from old floppy disks. Only the 55 AA boot-sector marker
+    check is disabled; disk read errors, hard disk signatures and floppy
+    write protection are unaffected. An unsigned floppy can still be selected
+    ahead of a hard disk according to the configured boot order.
+    Synonym of ``-machine fd-bootchk=off``.
 ERST
 
 DEF("acpitable", HAS_ARG, QEMU_OPTION_acpitable,
