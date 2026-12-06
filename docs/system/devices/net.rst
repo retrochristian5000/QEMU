@@ -255,6 +255,36 @@ References:
 * `AMD Am79C970A data sheet, publication 19436, initialization and CSR0
   <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
 
+Ethernet MTU and transmit babble
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The standard untagged Ethernet payload MTU is 1500 bytes; the
+14-byte Ethernet header and four-byte FCS make the frame 1518
+bytes. This is independent of PCnet's internal staging allocation
+and descriptor buffer sizes. The controller does not fragment
+IP packets or negotiate a path MTU.
+
+The Am79C970A profiles now latch CSR0 BABL when a non-loopback
+transmission exceeds 1518 bytes including any generated FCS.
+CSR3 BABLM masks interrupt delivery, not the pending status.
+The status is cleared by write-one-to-clear, STOP or reset.
+The emulator reports the condition at frame completion, without
+truncating the frame or changing descriptor completion semantics.
+This is not a cycle-accurate MAC timeout, VLAN capability claim,
+or a new receive-side maximum; internal loopback and the generic
+profile are unchanged. Backend frames remain FCS-free in the
+ordinary generated-FCS path.
+
+The MTU qtests cover 1514/1515-byte transmit buffers with generated
+FCS, 1518/1519-byte buffers with generation disabled, styles 0
+and 2, BABL masking, acknowledgement and a subsequent normal
+transmit. They test controller status rather than backend
+delivery or guest TCP/IP path MTU discovery.
+
+Reference: `AMD Am79C970A data sheet, publication 19436, CSR0 BABL
+and CSR15 DXMTFCS
+<https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

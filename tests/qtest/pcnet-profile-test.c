@@ -975,6 +975,93 @@ static void test_frame_overflow(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * Standard MTU and one-byte-over boundary.  Mask IDON and TINT
+ * to test BABL independently of normal transmit completion.
+ */
+static void test_pcnet_mtu_babble(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    bool wide = scenario & 1;
+    bool no_fcs = scenario & 2;
+    bool masked = scenario & 4;
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device pcnet,addr=4,romfile=");
+    const uint32_t init = 0x100000, tx = 0x101000, txbuf = 0x102000;
+    const unsigned limit = no_fcs ? 1518 : 1514;
+    uint8_t frame[1519] = { 0 };
+    uint8_t initblk[28] = { 1 }; /* DRX */
+    uint16_t irq_mask = 0x0300 | (masked ? 0x4000 : 0);
+
+    if (no_fcs) {
+        initblk[0] |= 8; /* DXMTFCS */
+    }
+    memset(frame, 0xff, 6);
+    frame[6] = 2;
+    frame[12] = 8;
+    for (unsigned i = 14; i < sizeof(frame); i++) {
+        frame[i] = i;
+    }
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    qtest_outl(qts, 0xcf8, 0x80000860);
+    qtest_outl(qts, 0xcfc, 0x0a0a0a0a);
+    qtest_outb(qts, 0x4d1, qtest_inb(qts, 0x4d1) | 4);
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, wide ? 2 : 0);
+    qtest_memwrite(qts, init, initblk, wide ? 28 : 24);
+    qtest_writel(qts, init + (wide ? 24 : 20), tx);
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    qtest_memwrite(qts, tx, (uint8_t[16]) { 0 }, 16);
+    csr_write(qts, 3, irq_mask);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 0x0043);
+    csr_write(qts, 0, 0x0140);
+    g_assert_false(qtest_get_irq(qts, 10));
+
+    /* Normal, oversized, then normal again on the same descriptor. */
+    for (unsigned pass = 0; pass < 3; pass++) {
+        bool oversized = pass == 1;
+        unsigned len = limit + oversized;
+
+        qtest_writew(qts, tx + 4, (uint16_t)-len);
+        if (wide) {
+            qtest_writel(qts, tx, txbuf);
+            qtest_writel(qts, tx + 8, 0);
+            qtest_writew(qts, tx + 6, 0x8300);
+        } else {
+            qtest_writew(qts, tx + 6, 0);
+            qtest_writel(qts, tx, txbuf | 0x83000000U);
+        }
+        csr_write(qts, 0, 0x0048);
+        if (wide) {
+            g_assert_cmphex(qtest_readw(qts, tx + 6) & 0xc000, ==, 0);
+        } else {
+            g_assert_cmphex(qtest_readl(qts, tx) & 0xc0000000, ==, 0);
+        }
+        g_assert_cmphex(csr_read(qts, 0) & 0xc200, ==,
+                        oversized ? 0xc200 : 0x0200);
+        g_assert_cmpint(qtest_get_irq(qts, 10), ==, oversized && !masked);
+
+        /* Clearing TINT alone must not acknowledge BABL. */
+        csr_write(qts, 0, 0x0240);
+        g_assert_cmphex(csr_read(qts, 0) & 0xc000, ==,
+                        oversized ? 0xc000 : 0);
+        if (oversized && masked) {
+            csr_write(qts, 3, irq_mask & ~0x4000);
+            g_assert_true(qtest_get_irq(qts, 10));
+            csr_write(qts, 3, irq_mask);
+            g_assert_false(qtest_get_irq(qts, 10));
+        }
+        csr_write(qts, 0, 0x4040);
+        g_assert_cmphex(csr_read(qts, 0) & 0xc000, ==, 0);
+        g_assert_false(qtest_get_irq(qts, 10));
+    }
+    qtest_quit(qts);
+}
+
 /* Failed payload DMA must not complete a frame successfully. */
 static void test_payload_dma_error(gconstpointer opaque)
 {
@@ -1433,6 +1520,14 @@ int main(int argc, char **argv)
                         test_binary_payload);
     qtest_add_data_func("/pcnet/payload/fast", GUINT_TO_POINTER(2),
                         test_binary_payload);
+    qtest_add_data_func("/pcnet/mtu/style0", GUINT_TO_POINTER(0),
+                        test_pcnet_mtu_babble);
+    qtest_add_data_func("/pcnet/mtu/style2", GUINT_TO_POINTER(1),
+                        test_pcnet_mtu_babble);
+    qtest_add_data_func("/pcnet/mtu/no-fcs", GUINT_TO_POINTER(2),
+                        test_pcnet_mtu_babble);
+    qtest_add_data_func("/pcnet/mtu/masked", GUINT_TO_POINTER(4),
+                        test_pcnet_mtu_babble);
     qtest_add_data_func("/pcnet/init/dma-error-style0", GUINT_TO_POINTER(0),
                         test_pcnet_init_dma_error);
     qtest_add_data_func("/pcnet/init/dma-error-style2", GUINT_TO_POINTER(1),

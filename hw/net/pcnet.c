@@ -1041,6 +1041,9 @@ static int pcnet_tdte_poll(PCNetState *s)
 }
 
 #define MIN_BUF_SIZE 60
+#define PCNET_MAX_WIRE_FRAME 1518
+#define PCNET_FCS_SIZE 4
+#define CSR0_BABL 0x4000
 
 static bool pcnet_reject_runt(PCNetState *s, size_t size)
 {
@@ -1390,6 +1393,23 @@ txagain:
             memset(s->buffer + s->xmit_pos, 0, MIN_BUF_SIZE - s->xmit_pos);
             s->xmit_pos = MIN_BUF_SIZE;
             add_crc = 1;
+        }
+
+        /*
+         * AMD 19436, CSR0: BABL is set from the 1519th transmitted
+         * byte, including any generated FCS but excluding preamble.
+         * Approximate the wire count at completion; do not truncate
+         * the frame or apply this to internal loopback diagnostics.
+         */
+        if (s->am79c970a && !CSR_LOOP(s)) {
+            unsigned wire_len = s->xmit_pos;
+
+            if (!CSR_DXMTFCS(s) || add_crc) {
+                wire_len += PCNET_FCS_SIZE;
+            }
+            if (wire_len > PCNET_MAX_WIRE_FRAME) {
+                s->csr[0] |= CSR0_BABL;
+            }
         }
 
         /* AMD 19436 Rev E, CSR4: TXSTRT is bit 3; bit 2 masks it. */
