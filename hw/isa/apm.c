@@ -84,6 +84,12 @@ static const MemoryRegionOps apm_ops = {
     },
 };
 
+void apm_reset(APMState *apm)
+{
+    apm->apmc = 0;
+    apm->apms = 0;
+}
+
 void apm_init(PCIDevice *dev, APMState *apm, apm_ctrl_changed_t callback,
               void *arg)
 {

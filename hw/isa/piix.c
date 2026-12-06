@@ -226,8 +226,7 @@ static void piix_reset(DeviceState *dev)
 
     d->pic_levels = 0;
     d->rcr = 0;
-    d->native_apm.apmc = 0;
-    d->native_apm.apms = 0;
+    apm_reset(&d->native_apm);
 }
 
 static int piix_post_load(void *opaque, int version_id)

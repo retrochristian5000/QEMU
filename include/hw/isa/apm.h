@@ -20,6 +20,8 @@ typedef struct APMState {
 void apm_init(PCIDevice *dev, APMState *s, apm_ctrl_changed_t callback,
               void *arg);
 
+void apm_reset(APMState *s);
+
 extern const VMStateDescription vmstate_apm;
 
 #endif /* APM_H */

@@ -114,6 +114,27 @@ static void test_440fx_pairing(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix4_apm_reset(void)
+{
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3,acpi=on "
+                               "-nodefaults -global PIIX3.native-apm=on");
+
+    g_assert_cmphex(chipset_id(s, 11), ==, 0x71138086);
+    for (unsigned i = 0; i < 2; i++) {
+        g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0xb3), ==, 0);
+        qtest_outb(s, 0xb3, 0xa5);
+        g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0);
+        qtest_outb(s, 0xb2, 0x5a);
+        g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0x5a);
+        g_assert_cmphex(qtest_inb(s, 0xb3), ==, 0xa5);
+        qtest_system_reset(s);
+    }
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, 0);
+    qtest_quit(s);
+}
+
 static void test_piix_pm_timer_rearm(void)
 {
     enum { PM_BASE = 0xb000, PM_STS = PM_BASE, PM_EN = PM_BASE + 2,
@@ -325,6 +346,7 @@ int main(int argc, char **argv)
     qtest_add_data_func("/piix/config/440fx-native", GINT_TO_POINTER(0),
                         test_440fx_pairing);
     if (qtest_has_device("PIIX4_PM")) {
+        qtest_add_func("/piix/config/apm-reset", test_piix4_apm_reset);
         qtest_add_func("/piix/config/pm-timer-rearm", test_piix_pm_timer_rearm);
         qtest_add_data_func("/piix/config/440fx-acpi-extension",
                             GINT_TO_POINTER(1), test_440fx_pairing);
