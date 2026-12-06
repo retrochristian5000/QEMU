@@ -638,6 +638,30 @@ their network isolation and service configuration can differ. See
 Apple's vmnet documentation at https://developer.apple.com/documentation/vmnet
 for framework requirements.
 
+Residential IPv4 gateway regression profile
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+AT&T documents the BGW320 fiber gateway at 192.168.1.254:
+
+https://www.att.com/support/article/internet/000092497/
+https://www.att.com/device-support/article/152239/
+
+To exercise a similar high-address gateway without accessing a physical
+router, use an isolated libslirp configuration with an existing PCnet NIC::
+
+    -netdev user,id=net0,restrict=on,ipv4=on,ipv6=off,net=192.168.1.0/24,host=192.168.1.254,dns=192.168.1.3,dhcpstart=192.168.1.64 -device pcnet,netdev=net0
+
+The DNS address is a virtual test endpoint, not an AT&T DNS address.
+Libslirp provides 16 DHCP addresses (.64 through .79 in this example).
+This configuration does not reproduce the gateway firmware, Wi-Fi
+transport, or external Internet access. The subnet is explicitly /24
+because a prefix omitted from a private IPv4 network can select a wider
+legacy default.
+
+The QTest case ``/usernet/residential-gateway`` checks configuration
+acceptance and rejection at the upper subnet boundary. It does not
+exercise a live DHCP exchange.
+
 Using passt as the user mode network stack
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
