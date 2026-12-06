@@ -1391,11 +1391,14 @@ static void gen_BLSR(DisasContext *s, X86DecodedInsn *decode)
 static void gen_BOUND(DisasContext *s, X86DecodedInsn *decode)
 {
     TCGv_i32 op = tcg_temp_new_i32();
+    int seg = s->override >= 0 ? s->override : decode->mem.def_seg;
+    TCGv_i32 segment = tcg_constant_i32(seg);
+
     tcg_gen_trunc_tl_i32(op, s->T0);
     if (decode->op[1].ot == MO_16) {
-        gen_helper_boundw(tcg_env, s->A0, op);
+        gen_helper_boundw(tcg_env, s->A0, op, segment);
     } else {
-        gen_helper_boundl(tcg_env, s->A0, op);
+        gen_helper_boundl(tcg_env, s->A0, op, segment);
     }
 }
 

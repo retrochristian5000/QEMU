@@ -434,6 +434,42 @@ def check_real_mode_bound_trace(qemu):
             print(f'real-mode BOUND trace: icount={icount}, frame passed')
 
 
+def check_real_mode_bound_segment(qemu):
+    """Check complete BOUND operand limit and real-mode fault priority."""
+    with tempfile.TemporaryDirectory(prefix='whp-bound-segment-') as tmp:
+        rom = Path(tmp) / 'probe.bin'
+        code = bytearray(65536)
+        # Generated from bound-segment.S with GNU as --32 and
+        # ld -m elf_i386 -Ttext 0 --oformat binary. Keep the ROM
+        # probe independent of host assembler availability.
+        probe = bytes.fromhex(
+            'fafc31c08ed88ed0bc0070c7061400d500c706160000f0c7063000d900c706320000f0c7'
+            '063400dd00c706360000f0b800108ed831c9c706fcfffeffc706feff0100b8ffff6206fc'
+            'ff85c90f85af00b80200b305be5a00bf5e006206fcffb30dbe6600bf6a006206fdffb30c'
+            'be7200bf7700366206fdffbdfdffbe8000bf8300624600b30dbe8b00bf8f003e62460066'
+            'c706f8fffeffffff66c706fcff0100000066b8ffffffff666206f8ffbeb200bfb7006662'
+            '06f9ff66ba00000100bec300bfc60067620283f907753381fc0070752db010eb2bb705eb'
+            '06b70ceb02b70d38df751b5589e581fdf86f7512397602750d817e0400f07506897e0241'
+            '5dcfb011e6f4f4ebfd')
+        code[:len(probe)] = probe
+        code[0xfff0:0xfff5] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(code)
+        for icount in (False, True):
+            command = [
+                str(qemu), '-machine', 'pc', '-accel', 'tcg,thread=single',
+                '-cpu', 'qemu32', '-m', '32M', '-nodefaults', '-display',
+                'none', '-serial', 'none', '-monitor', 'none', '-no-reboot',
+                '-bios', str(rom), '-device',
+                'isa-debug-exit,iobase=0xf4,iosize=4',
+            ]
+            if icount:
+                command += ['-icount', 'shift=0,sleep=off']
+            result = subprocess.run(command, timeout=15)
+            require(result.returncode == 33,
+                    f'BOUND segment probe icount={icount}: {result.returncode}')
+            print(f'real-mode BOUND segment limits: icount={icount} passed')
+
+
 def check_real_mode_iret_limit(qemu):
     """Check valid IRETD and atomic #GP on an out-of-limit return."""
     with tempfile.TemporaryDirectory(prefix='whp-iret-limit-') as tmp:
@@ -554,7 +590,9 @@ def main():
                         default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
     if args.bound_trace_only:
-        check_real_mode_bound_trace(args.qemu.resolve(strict=True))
+        qemu = args.qemu.resolve(strict=True)
+        check_real_mode_bound_trace(qemu)
+        check_real_mode_bound_segment(qemu)
         return
     if args.rom_read_only:
         check_sst020a_cpu_reads(args.qemu.resolve(strict=True))
@@ -582,6 +620,7 @@ def main():
     check_sst020a_cpu_reads(qemu)
     check_real_mode_interrupt_log(qemu)
     check_real_mode_bound_trace(qemu)
+    check_real_mode_bound_segment(qemu)
     check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,

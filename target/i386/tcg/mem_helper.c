@@ -27,10 +27,34 @@
 #include "tcg/tcg.h"
 #include "helper-tcg.h"
 
-void helper_boundw(CPUX86State *env, target_ulong a0, int v)
+/*
+ * In real mode, the complete bounds pair must fit in the selected
+ * segment before either memory read. The translator has already
+ * truncated the effective offset and added the cached segment base.
+ * Undo that addition modulo 2^32, before any A20 physical masking.
+ * Preserve cached large limits (unreal mode). Protected-mode segment
+ * validation is outside the scope of this check.
+ */
+static void bound_check_real_segment(CPUX86State *env, target_ulong addr,
+                                     int seg, unsigned int bytes,
+                                     uintptr_t ra)
+{
+    if (!(env->cr[0] & CR0_PE_MASK)) {
+        uint32_t offset = (uint32_t)addr - (uint32_t)env->segs[seg].base;
+        uint32_t limit = env->segs[seg].limit;
+
+        if (offset > limit || bytes - 1 > limit - offset) {
+            raise_exception_err_ra(env, seg == R_SS ? EXCP0C_STACK :
+                                   EXCP0D_GPF, 0, ra);
+        }
+    }
+}
+
+void helper_boundw(CPUX86State *env, target_ulong a0, int v, int seg)
 {
     int low, high;
 
+    bound_check_real_segment(env, a0, seg, 4, GETPC());
     low = cpu_ldsw_le_data_ra(env, a0, GETPC());
     high = cpu_ldsw_le_data_ra(env, a0 + 2, GETPC());
     v = (int16_t)v;
@@ -47,10 +71,11 @@ void helper_boundw(CPUX86State *env, target_ulong a0, int v)
     }
 }
 
-void helper_boundl(CPUX86State *env, target_ulong a0, int v)
+void helper_boundl(CPUX86State *env, target_ulong a0, int v, int seg)
 {
     int low, high;
 
+    bound_check_real_segment(env, a0, seg, 8, GETPC());
     low = cpu_ldl_le_data_ra(env, a0, GETPC());
     high = cpu_ldl_le_data_ra(env, a0 + 4, GETPC());
     if (v < low || v > high) {

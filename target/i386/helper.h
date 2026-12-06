@@ -68,8 +68,8 @@ DEF_HELPER_FLAGS_1(pause, TCG_CALL_NO_WG, noreturn, env)
 DEF_HELPER_FLAGS_3(raise_interrupt, TCG_CALL_NO_WG, noreturn, env, int, int)
 DEF_HELPER_FLAGS_2(raise_exception, TCG_CALL_NO_WG, noreturn, env, int)
 DEF_HELPER_FLAGS_1(icebp, TCG_CALL_NO_WG, noreturn, env)
-DEF_HELPER_3(boundw, void, env, tl, int)
-DEF_HELPER_3(boundl, void, env, tl, int)
+DEF_HELPER_4(boundw, void, env, tl, int, int)
+DEF_HELPER_4(boundl, void, env, tl, int, int)
 
 #ifndef CONFIG_USER_ONLY
 DEF_HELPER_1(rsm, void, env)
