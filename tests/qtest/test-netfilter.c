@@ -272,6 +272,58 @@ static void test_usernet_ipv4_masks(void)
         "{'execute':'netdev_del','arguments':{'id':'mask-test'}}");
 }
 
+static void test_usernet_ipv4_pool(void)
+{
+    static const struct {
+        const char *net;
+        const char *host;
+        const char *dns;
+        const char *start;
+        const char *diagnostic;
+    } cases[] = {
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.3", "10.42.0.15", NULL },
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.3", "10.42.0.239", NULL },
+        { "10.42.0.0/27", "10.42.0.2", "10.42.0.3", "10.42.0.15", NULL },
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.3", "10.42.0.240",
+          "DHCP pool must fit" },
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.3", "10.42.0.250",
+          "DHCP pool must fit" },
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.3", "10.42.0.0",
+          "DHCP pool must fit" },
+        { "10.42.0.0/28", "10.42.0.2", "10.42.0.3", "10.42.0.4",
+          "DHCP pool must fit" },
+        { "10.42.0.0/24", "10.42.0.20", "10.42.0.3", "10.42.0.15",
+          "DHCP pool must not overlap" },
+        { "10.42.0.0/24", "10.42.0.2", "10.42.0.30", "10.42.0.15",
+          "DHCP pool must not overlap" },
+        { "10.42.0.0/24", "10.42.0.255", "10.42.0.3", "10.42.0.15",
+          "Host must be a usable IPv4" },
+        { "10.42.0.0/24", "10.42.0.0", "10.42.0.3", "10.42.0.15",
+          "Host must be a usable IPv4" },
+    };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QDict *reply = qtest_qmp(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'pool-test','restrict':true,"
+            "'net':%s,'host':%s,'dns':%s,'dhcpstart':%s}}",
+            cases[i].net, cases[i].host, cases[i].dns, cases[i].start);
+
+        if (cases[i].diagnostic) {
+            QDict *error = qdict_get_qdict(reply, "error");
+
+            g_assert_nonnull(error);
+            g_assert_nonnull(strstr(qdict_get_str(error, "desc"),
+                                    cases[i].diagnostic));
+        } else {
+            g_assert_true(qdict_haskey(reply, "return"));
+            qtest_qmp_assert_success(global_qtest,
+                "{'execute':'netdev_del','arguments':{'id':'pool-test'}}");
+        }
+        qobject_unref(reply);
+    }
+}
+
 static void test_usernet_backend_lifecycle(void)
 {
     QTestState *qts = qtest_init("-machine none -nodefaults");
@@ -340,6 +392,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/netfilter/addremove_one", add_one_netfilter);
     qtest_add_func("/usernet/ipv4-masks", test_usernet_ipv4_masks);
+    qtest_add_func("/usernet/ipv4-pool", test_usernet_ipv4_pool);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
