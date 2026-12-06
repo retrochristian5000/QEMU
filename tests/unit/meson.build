@@ -38,6 +38,7 @@ tests = {
   'test-ct1741-dac': [meson.project_source_root() / 'hw/audio/ct1741-dsp.c'],
   'test-modem-v42bis': [meson.project_source_root() / 'chardev/modem-v42bis.c'],
   'test-ac97-codec': [meson.project_source_root() / 'hw/audio/ac97-codec.c'],
+  'test-gus-playback': [],
   'test-div128': [],
   'test-shift128': [],
   'test-mul64': [],
