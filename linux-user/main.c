@@ -764,7 +764,8 @@ int main(int argc, char **argv, char **envp)
     if (errno != 0) {
         execfd = open(exec_path, O_RDONLY);
         if (execfd < 0) {
-            printf("Error while loading %s: %s\n", exec_path, strerror(errno));
+            fprintf(stderr, "Error while loading %s: %s\n",
+                    exec_path, strerror(errno));
             exit(EXIT_FAILURE);
         }
     }
@@ -947,7 +948,8 @@ int main(int argc, char **argv, char **envp)
     ret = loader_exec(execfd, exec_path, target_argv, target_environ,
                       info, &bprm);
     if (ret != 0) {
-        printf("Error while loading %s: %s\n", exec_path, strerror(-ret));
+        fprintf(stderr, "Error while loading %s: %s\n",
+                exec_path, strerror(-ret));
         exit(EXIT_FAILURE);
     }
 
