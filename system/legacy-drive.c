@@ -53,6 +53,23 @@ void legacy_drive_record(QemuOpts *opts, int index, bool cdrom)
     g_array_append_val(legacy_drives, entry);
 }
 
+/*
+ * Called after machine properties are applied, before creating the board's
+ * storage devices. A disabled default controller is not a request to move
+ * legacy shortcuts to an optional controller.
+ */
+void legacy_drive_check_default_controller(bool enabled, const char *option,
+                                           const char *hint)
+{
+    if (enabled || controller_id || !legacy_drives || !legacy_drives->len) {
+        return;
+    }
+
+    error_report("legacy disk shortcuts require the default storage controller "
+                 "(%s=on); %s", option, hint);
+    exit(EXIT_FAILURE);
+}
+
 void legacy_drive_prepare(void)
 {
     if (!controller_id || !legacy_drives) {

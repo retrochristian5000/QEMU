@@ -49,6 +49,7 @@
 #include "hw/virtio/virtio-iommu.h"
 #include "hw/display/ramfb.h"
 #include "hw/ide/pci.h"
+#include "system/legacy-drive.h"
 #include "hw/ide/ahci-pci.h"
 #include "hw/intc/ioapic.h"
 #include "hw/southbridge/ich9.h"
@@ -151,6 +152,11 @@ static void pc_q35_init(MachineState *machine)
     uint64_t pci_hole64_size = 0;
 
     assert(pcmc->pci_enabled);
+
+    legacy_drive_check_default_controller(
+        pcms->sata_enabled, "sata",
+        "use -legacy-drive-controller ID for an explicitly selected adapter "
+        "or use -drive if=none and -device");
 
     /* Check whether RAM fits below 4G (leaving 1/2 GByte for IO memory
      * and 256 Mbytes for PCI Express Enhanced Configuration Access Mapping

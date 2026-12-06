@@ -3158,6 +3158,65 @@ static void test_legacy_drive_controller(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* Optional AHCI must never claim ordinary legacy PC drive shortcuts. */
+static void test_pc_storage_routing(gconstpointer opaque)
+{
+    bool sata = GPOINTER_TO_INT(opaque);
+    g_autofree char *disk = g_shell_quote(tmp_path[0]);
+    g_autofree char *cd = g_shell_quote(tmp_path[1]);
+    QTestState *qts = qtest_initf(
+        "-M pc,ide=on,sata=%s -nodefaults -snapshot -hda %s -cdrom %s",
+        sata ? "on" : "off", disk, cd);
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+    assert_single_legacy_drive_pair(tree, "ide-hd", "toshiba-xm-6202b");
+    g_assert_nonnull(strstr(tree, "dev: piix3-ide,"));
+    g_assert_cmpint(!!strstr(tree, "dev: ich9-ahci,"), ==, sata);
+    /* The two-unit PIIX buses, not pc-sata.N, own the legacy pair. */
+    g_assert_true(g_regex_match_simple(
+        "bus: ide\\.0\\s+type IDE\\s+dev: ide-hd,", tree, 0, 0));
+    g_assert_true(g_regex_match_simple(
+        "bus: ide\\.1\\s+type IDE\\s+dev: toshiba-xm-6202b,", tree, 0, 0));
+    qtest_quit(qts);
+}
+
+static void test_pc_storage_explicit_sata(void)
+{
+    g_autofree char *disk = g_shell_quote(tmp_path[0]);
+    g_autofree char *cd = g_shell_quote(tmp_path[1]);
+    QTestState *qts = qtest_initf(
+        "-M pc,ide=off,sata=on -nodefaults -snapshot -hda %s -cdrom %s "
+        "-legacy-drive-controller pc-sata", disk, cd);
+    g_autofree char *tree = qtest_hmp(qts, "info qtree");
+
+    assert_single_legacy_drive_pair(tree, "ide-hd", "ide-cd");
+    g_assert_null(strstr(tree, "dev: piix3-ide,"));
+    g_assert_true(g_regex_match_simple(
+        "bus: pc-sata\\.0\\s+type IDE\\s+dev: ide-hd,", tree, 0, 0));
+    g_assert_true(g_regex_match_simple(
+        "bus: pc-sata\\.2\\s+type IDE\\s+dev: ide-cd,", tree, 0, 0));
+    qtest_quit(qts);
+}
+
+static void test_pc_storage_disabled(gconstpointer opaque)
+{
+    bool q35 = GPOINTER_TO_INT(opaque);
+    if (g_test_subprocess()) {
+        g_autofree char *disk = g_shell_quote(tmp_path[0]);
+        QTestState *qts = qtest_initf(
+            "-M %s -nodefaults -snapshot -hda %s",
+            q35 ? "q35,sata=off" : "pc,ide=off,sata=off", disk);
+        qtest_quit(qts);
+        return;
+    }
+
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr(
+        q35 ? "*legacy disk shortcuts require* (sata=on)*"
+            : "*legacy disk shortcuts require* (ide=on)*");
+}
+
 static void test_pc_legacy_controller_models(gconstpointer opaque)
 {
     bool explicit_model = GPOINTER_TO_INT(opaque);
@@ -3173,7 +3232,7 @@ static void test_pc_legacy_controller_models(gconstpointer opaque)
     close(fd);
     g_autofree char *disk = g_shell_quote(path);
     QTestState *qts = qtest_initf(
-        "-M pc%s -nodefaults -snapshot -hda %s -cdrom %s "
+        "-M pc,ide=off%s -nodefaults -snapshot -hda %s -cdrom %s "
         "-device piix4-ide,id=alt -legacy-drive-controller alt",
         explicit_model ? ",ide-hd-model=seagate-st32140a,ide-cd-model=oti-910"
                        : "",
@@ -3273,12 +3332,26 @@ int main(int argc, char **argv)
                             GINT_TO_POINTER(1), test_pc_legacy_controller_models);
     }
     if (qtest_has_machine("pc") && qtest_has_device("piix3-ide")) {
+        qtest_add_data_func("/ide/storage/pc-pata", GINT_TO_POINTER(0),
+                            test_pc_storage_routing);
+        qtest_add_data_func("/ide/storage/pc-disabled", GINT_TO_POINTER(0),
+                            test_pc_storage_disabled);
+        if (qtest_has_device("ich9-ahci")) {
+            qtest_add_data_func("/ide/storage/pc-coexist", GINT_TO_POINTER(1),
+                                test_pc_storage_routing);
+            qtest_add_func("/ide/storage/pc-explicit-sata",
+                           test_pc_storage_explicit_sata);
+        }
         qtest_add_func("/ide/piix3/hda-controller-identity",
                        test_pc_hda_controller_identity);
         qtest_add_func("/ide/piix3/bmiba", test_piix3_bmiba);
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
+    }
+    if (qtest_has_machine("q35")) {
+        qtest_add_data_func("/ide/storage/q35-disabled", GINT_TO_POINTER(1),
+                            test_pc_storage_disabled);
     }
     qtest_add_func("/ide/piix/bmdma-bios-ack", test_piix_bmdma_bios_ack);
     qtest_add_func("/ide/piix/bmdma-access-width",

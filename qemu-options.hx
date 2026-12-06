@@ -1547,7 +1547,16 @@ SRST
 ``-legacy-drive-controller id``
     Route ``-hda`` through ``-hdd``, a positional disk image, and
     ``-cdrom`` to the realized IDE or SATA controller with this device ID.
-    Specify the controller using ``-device``. Hard disk slots retain their
+    Specify the controller using ``-device`` or use an ID assigned by the
+    machine. On the 440FX/440BX PC, ``ide=on`` enables the integrated
+    parallel ATA function; ``sata=on`` adds a separate AHCI adapter named
+    ``pc-sata`` and is off by default. With both enabled, ordinary
+    shortcuts remain on parallel ATA. With ``ide=off``, select an
+    alternate controller explicitly (for example,
+    ``-legacy-drive-controller pc-sata`` with ``sata=on``).
+    On Q35 the integrated AHCI controller remains the default.
+    Disabling a default controller does not implicitly reroute shortcuts.
+    Hard disk slots retain their
     numeric positions; CD-ROMs prefer slots 2 and 3, then other free slots
     among the first six. The implicit empty CD-ROM is suppressed.
     This option does not remove a built-in controller. PIIX3 and PIIX4

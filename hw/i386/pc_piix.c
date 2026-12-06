@@ -44,6 +44,7 @@
 #include "hw/usb/usb.h"
 #include "net/net.h"
 #include "hw/ide/pci.h"
+#include "system/legacy-drive.h"
 #include "hw/scsi/scsi.h"
 #include "hw/core/irq.h"
 #include "system/kvm.h"
@@ -193,6 +194,11 @@ static void pc_init1(MachineState *machine, const char *host_type,
     size_t i;
 
     assert(pcmc->pci_enabled);
+
+    legacy_drive_check_default_controller(
+        pcms->ide_enabled, "ide",
+        "use -legacy-drive-controller ID for an explicitly selected adapter "
+        "(pc-sata when sata=on), or use -drive if=none and -device");
 
     if (pcms->chipset_controllers &&
         !pc_chipset_controllers_supported(pcms)) {
