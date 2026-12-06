@@ -226,6 +226,35 @@ execute Windows drivers or validate the BIOS routing table.
 See AMD publication 19436, CSR0 and CSR4, and
 `Microsoft KB Q182604 <https://helparchive.huntertur.net/document/105286>`_.
 
+Windows TCP/IP and initialization DMA
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+VTCP.386 implements TCP/UDP transport above the Windows 9x NDIS
+adapter path. It is not an AMD hardware driver. Incompatible
+Windows for Workgroups TCP/IP binaries can also cause Windows
+95/98 TCP/IP failures (Microsoft KB Q140903).
+
+A PCnet initialization-block DMA failure now leaves the controller
+stopped, with MERR set and IDON clear. A combined INIT/STRT write
+does not start the engines after a failed fetch. The previous
+station address and ring configuration are not replaced by failed
+DMA data. Software may acknowledge MERR and retry INIT with a
+valid block. This applies to the shared core, including generic
+models, because failed DMA cannot supply valid configuration data.
+
+The tests exercise the named PCI II board in styles 0 and 2, with
+MERR masked and unmasked, and verify subsequent successful INIT.
+The failure mapping is an emulator approximation, not cycle-accurate
+PCI master-abort or parity-error handling. These qtests do not load
+VTCP.386 or verify the Windows TCP/IP stack.
+
+References:
+
+* `Microsoft KB Q140903
+  <https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/140903>`_.
+* `AMD Am79C970A data sheet, publication 19436, initialization and CSR0
+  <https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/19436.pdf>`_.
+
 AMD PCnet-FAST
 ~~~~~~~~~~~~~~
 

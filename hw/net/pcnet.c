@@ -800,7 +800,7 @@ static void pcnet_update_irq(PCNetState *s)
     s->isr = isr;
 }
 
-static void pcnet_init(PCNetState *s)
+static bool pcnet_init(PCNetState *s)
 {
     int rlen, tlen;
     uint16_t padr[3], ladrf[4], mode;
@@ -810,8 +810,10 @@ static void pcnet_init(PCNetState *s)
 
     if (BCR_SSIZE32(s)) {
         struct pcnet_initblk32 initblk;
-        s->phys_mem_read(s->dma_opaque, PHYSADDR(s,CSR_IADR(s)),
-                (uint8_t *)&initblk, sizeof(initblk), 0);
+        if (!s->phys_mem_read(s->dma_opaque, PHYSADDR(s, CSR_IADR(s)),
+                              (uint8_t *)&initblk, sizeof(initblk), 0)) {
+            goto dma_error;
+        }
         mode = le16_to_cpu(initblk.mode);
         rlen = initblk.rlen >> 4;
         tlen = initblk.tlen >> 4;
@@ -826,8 +828,10 @@ static void pcnet_init(PCNetState *s)
         tdra = le32_to_cpu(initblk.tdra);
     } else {
         struct pcnet_initblk16 initblk;
-        s->phys_mem_read(s->dma_opaque, PHYSADDR(s,CSR_IADR(s)),
-                (uint8_t *)&initblk, sizeof(initblk), 0);
+        if (!s->phys_mem_read(s->dma_opaque, PHYSADDR(s, CSR_IADR(s)),
+                              (uint8_t *)&initblk, sizeof(initblk), 0)) {
+            goto dma_error;
+        }
         mode = le16_to_cpu(initblk.mode);
         ladrf[0] = le16_to_cpu(initblk.ladrf[0]);
         ladrf[1] = le16_to_cpu(initblk.ladrf[1]);
@@ -870,6 +874,17 @@ static void pcnet_init(PCNetState *s)
     s->csr[0] &= ~0x0004;       /* clear STOP bit */
 
     qemu_flush_queued_packets(qemu_get_queue(s->nic));
+    return true;
+
+dma_error:
+    /*
+     * A failed initialization-block DMA must not publish IDON or
+     * start either engine. Report MERR and allow a fresh INIT.
+     */
+    s->csr[0] = (s->csr[0] & 0x0040) | 0x0804;
+    pcnet_poll_timer(s);
+    pcnet_update_irq(s);
+    return false;
 }
 
 static void pcnet_start(PCNetState *s)
@@ -1522,8 +1537,8 @@ static void pcnet_csr_writew(PCNetState *s, uint32_t rap, uint32_t new_value)
         if (!CSR_STOP(s) && (val & 4)) {
             pcnet_stop(s);
         }
-        if (!CSR_INIT(s) && (val & 1)) {
-            pcnet_init(s);
+        if (!CSR_INIT(s) && (val & 1) && !pcnet_init(s)) {
+            return;
         }
         if (!CSR_STRT(s) && (val & 2)) {
             pcnet_start(s);

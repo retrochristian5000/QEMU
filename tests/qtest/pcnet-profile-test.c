@@ -1050,6 +1050,66 @@ static void test_payload_dma_error(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * A failed initialization-block fetch must not be mistaken for
+ * successful NDIS adapter initialization, even with INIT|STRT.
+ */
+static void test_pcnet_init_dma_error(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    bool wide = scenario & 1;
+    bool masked = scenario & 2;
+    QTestState *qts = qtest_init("-M pc -nodefaults -m 32M "
+                               "-device pcnet,addr=4,romfile=,"
+                               "mac=52:54:00:12:34:56");
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t unmapped = 0x40000000;
+    uint8_t initblk[28] = { 0 };
+    uint8_t sentinel[32], actual[32];
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    qtest_outl(qts, 0xcf8, 0x80000860);
+    qtest_outl(qts, 0xcfc, 0x0a0a0a0a);
+    qtest_outb(qts, 0x4d1, qtest_inb(qts, 0x4d1) | 4);
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, wide ? 2 : 0);
+    csr_write(qts, 3, masked ? 0x0800 : 0);
+
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    qtest_memwrite(qts, rx, sentinel, sizeof(sentinel));
+    qtest_memwrite(qts, tx, sentinel, sizeof(sentinel));
+    csr_write(qts, 1, unmapped & 0xffff);
+    csr_write(qts, 2, unmapped >> 16);
+    csr_write(qts, 0, 0x0043);
+    g_assert_cmpint(qtest_get_irq(qts, 10), ==, !masked);
+    g_assert_cmphex(csr_read(qts, 0) & 0x8977, ==, 0x8844);
+    g_assert_cmphex(csr_read(qts, 12), ==, 0x5452);
+    g_assert_cmphex(csr_read(qts, 13), ==, 0x1200);
+    g_assert_cmphex(csr_read(qts, 14), ==, 0x5634);
+    qtest_memread(qts, rx, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), sentinel, sizeof(sentinel));
+    qtest_memread(qts, tx, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), sentinel, sizeof(sentinel));
+
+    /* Clearing the error and supplying a valid block allows a new INIT. */
+    csr_write(qts, 0, 0x0840);
+    g_assert_false(qtest_get_irq(qts, 10));
+    csr_write(qts, 3, 0);
+    initblk[0] = 3; /* DTX and DRX: no descriptor DMA during recovery. */
+    qtest_memwrite(qts, init, initblk, wide ? 28 : 24);
+    qtest_writel(qts, init + (wide ? 20 : 16), rx);
+    qtest_writel(qts, init + (wide ? 24 : 20), tx);
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 0x0043);
+    g_assert_cmphex(csr_read(qts, 0) & 0x8977, ==, 0x0143);
+    g_assert_true(qtest_get_irq(qts, 10));
+    csr_write(qts, 0, 0x0140);
+    g_assert_false(qtest_get_irq(qts, 10));
+    qtest_quit(qts);
+}
+
 /* Exercise DMA layout and completion in the two 32-bit PCnet styles. */
 static void test_dma_32bit(gconstpointer opaque)
 {
@@ -1373,6 +1433,14 @@ int main(int argc, char **argv)
                         test_binary_payload);
     qtest_add_data_func("/pcnet/payload/fast", GUINT_TO_POINTER(2),
                         test_binary_payload);
+    qtest_add_data_func("/pcnet/init/dma-error-style0", GUINT_TO_POINTER(0),
+                        test_pcnet_init_dma_error);
+    qtest_add_data_func("/pcnet/init/dma-error-style2", GUINT_TO_POINTER(1),
+                        test_pcnet_init_dma_error);
+    qtest_add_data_func("/pcnet/init/dma-error-masked-style0",
+                        GUINT_TO_POINTER(2), test_pcnet_init_dma_error);
+    qtest_add_data_func("/pcnet/init/dma-error-masked-style2",
+                        GUINT_TO_POINTER(3), test_pcnet_init_dma_error);
     qtest_add_data_func("/pcnet/dma/style2", GUINT_TO_POINTER(2),
                         test_dma_32bit);
     qtest_add_data_func("/pcnet/dma/style3", GUINT_TO_POINTER(3),
