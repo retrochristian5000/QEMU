@@ -168,6 +168,7 @@
 #define PCI_DEVICE_ID_LSI_SAS1078        0x0060
 #define PCI_DEVICE_ID_LSI_SAS0079        0x0079
 
+/* Historical ATI namespace, retained for many AMD-owned devices. */
 #define PCI_VENDOR_ID_ATI                0x1002
 #define PCI_DEVICE_ID_ATI_RAGE_PRO_GB    0x4742 /* BGA, AGP */
 #define PCI_DEVICE_ID_ATI_RAGE_PRO_GD    0x4744 /* BGA, AGP 1x */
@@ -187,6 +188,7 @@
 
 #define PCI_VENDOR_ID_IBM                0x1014
 
+/* Original AMD namespace; not interchangeable with ATI 0x1002. */
 #define PCI_VENDOR_ID_AMD                0x1022
 #define PCI_DEVICE_ID_AMD_LANCE          0x2000
 #define PCI_DEVICE_ID_AMD_SCSI           0x2020
