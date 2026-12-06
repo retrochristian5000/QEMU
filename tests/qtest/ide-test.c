@@ -870,6 +870,54 @@ static void test_specify(void)
 }
 
 /* PIIX bus-master registers accept byte, word and dword I/O accesses. */
+/*
+ * BIOS acknowledges BMISTA with (old & 0x60) | 0x06.  Verify that
+ * software capability bits survive and that ATA INTRQ remains independent.
+ */
+static void test_piix_bmdma_bios_ack(void)
+{
+    QTestState *qts = ide_test_start(
+        "-nodefaults -drive if=none,id=hd,format=raw,"
+        "file.driver=null-co,file.size=16777216 "
+        "-device ide-hd,drive=hd,bus=ide.0 "
+        "-device ide-cd,bus=ide.1");
+    QPCIBar bm, ide;
+    QPCIDevice *dev = get_pci_device(qts, &bm, &ide);
+    static const unsigned ports[] = { 0x1f0, 0x170 };
+    static const unsigned ctrl[] = { 0x3f6, 0x376 };
+    static const unsigned caps[] = { 0x60, 0x20 };
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned reg = i * 8 + bmreg_status;
+        uint8_t status;
+
+        qpci_io_writeb(dev, bm, reg, caps[i]);
+        qtest_outb(qts, ctrl[i], 0);
+        qtest_outb(qts, ports[i] + reg_device, 0);
+        qtest_outb(qts, ports[i] + reg_command,
+                   i == 0 ? CMD_IDENTIFY : CMD_PACKET_IDENTIFY);
+        ide_wait_intr(qts, IDE_PRIMARY_IRQ + i);
+
+        status = qpci_io_readb(dev, bm, reg);
+        g_assert_cmphex(status, ==, caps[i] | BM_STS_INTR);
+        qpci_io_writeb(dev, bm, reg, (status & 0x60) | 0x06);
+        g_assert_cmphex(qpci_io_readb(dev, bm, reg), ==, caps[i]);
+        g_assert_true(qtest_get_irq(qts, IDE_PRIMARY_IRQ + i));
+
+        qtest_inb(qts, ports[i] + reg_status);
+        g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ + i));
+        for (unsigned word = 0; word < 256; word++) {
+            qtest_inw(qts, ports[i] + reg_data);
+        }
+        g_assert_cmphex(qpci_io_readb(dev, bm, reg), ==, caps[i]);
+    }
+    g_assert_cmphex(qpci_io_readb(dev, bm, bmreg_status), ==, caps[0]);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_piix_bmdma_access_width(void)
 {
     QTestState *qts = ide_test_start("-nodefaults");
@@ -3158,6 +3206,7 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
     }
+    qtest_add_func("/ide/piix/bmdma-bios-ack", test_piix_bmdma_bios_ack);
     qtest_add_func("/ide/piix/bmdma-access-width",
                    test_piix_bmdma_access_width);
     qtest_add_func("/ide/piix/channel-irq-reset", test_piix_channel_irq_reset);
