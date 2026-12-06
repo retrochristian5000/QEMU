@@ -1976,6 +1976,52 @@ static void test_i440fx_dram_config(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+static void test_i440fx_dram_types(gconstpointer opaque)
+{
+    unsigned types = GPOINTER_TO_UINT(opaque);
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 264M "
+                                 "-global i440FX.dram-row-types=%u", types);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+
+    g_assert_nonnull(dev);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        g_assert_cmphex(qpci_config_readb(dev, 0x55) |
+                        (qpci_config_readb(dev, 0x56) << 8), ==,
+                        0xffc0 | types);
+        g_assert_cmphex(qpci_config_readb(dev, 0x60), ==, 16);
+        g_assert_cmphex(qpci_config_readb(dev, 0x61), ==, 32);
+        for (unsigned i = 2; i < 8; i++) {
+            g_assert_cmphex(qpci_config_readb(dev, 0x60 + i), ==, 33);
+        }
+        /* Guest programming must not overwrite installed row types. */
+        qpci_config_writeb(dev, 0x55, 0);
+        qpci_config_writeb(dev, 0x56, 0);
+        qtest_system_reset(qts);
+    }
+
+    g_free(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
+static void test_i440fx_dram_types_invalid(gconstpointer opaque)
+{
+    unsigned types = GPOINTER_TO_UINT(opaque);
+
+    if (g_test_subprocess()) {
+        QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                     "-global i440FX.dram-row-types=%u",
+                                     types);
+        qtest_quit(qts);
+        return;
+    }
+
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*i440FX: invalid DRAM row types*");
+}
+
 static void test_i440fx_dramc(gconstpointer opaque)
 {
     bool fast_bus = GPOINTER_TO_INT(opaque);
@@ -3264,6 +3310,18 @@ int main(int argc, char **argv)
     qtest_add_data_func("i440fx/dram/136MiB", GUINT_TO_POINTER(136),
                         test_i440fx_dram_config);
     qtest_add_func("i440fx/dram/compat", test_i440fx_dram_compat);
+    qtest_add_data_func("i440fx/dram/types/fpm", GUINT_TO_POINTER(0),
+                        test_i440fx_dram_types);
+    qtest_add_data_func("i440fx/dram/types/edo", GUINT_TO_POINTER(0x15),
+                        test_i440fx_dram_types);
+    qtest_add_data_func("i440fx/dram/types/bedo", GUINT_TO_POINTER(0x2a),
+                        test_i440fx_dram_types);
+    qtest_add_data_func("i440fx/dram/types/mixed", GUINT_TO_POINTER(0x24),
+                        test_i440fx_dram_types);
+    qtest_add_data_func("i440fx/dram/types/invalid-populated",
+                        GUINT_TO_POINTER(3), test_i440fx_dram_types_invalid);
+    qtest_add_data_func("i440fx/dram/types/invalid-empty",
+                        GUINT_TO_POINTER(4), test_i440fx_dram_types_invalid);
     qtest_add_data_func("i440fx/dram/control-60mhz", GINT_TO_POINTER(0),
                         test_i440fx_dramc);
     qtest_add_data_func("i440fx/dram/control-66mhz", GINT_TO_POINTER(1),
