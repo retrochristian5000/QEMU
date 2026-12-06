@@ -237,6 +237,42 @@ static void test_mca_features(const void *data)
     qtest_end();
 }
 
+typedef struct PaeTestArgs {
+    const char *model;
+    const char *options;
+    bool enabled;
+    bool amd_alias;
+} PaeTestArgs;
+
+static void test_pae_features(const void *data)
+{
+    const PaeTestArgs *args = data;
+    g_autofree char *cmdline =
+        g_strdup_printf("-cpu %s%s", args->model, args->options);
+    g_autofree char *path = NULL;
+    QList *present, *filtered;
+    const uint32_t pae = 1U << 6;
+    uint32_t expected = args->enabled ? pae : 0;
+
+    qtest_start(cmdline);
+    path = get_cpu0_qom_path();
+    present = qobject_to(QList, qom_get(path, "feature-words"));
+    filtered = qobject_to(QList, qom_get(path, "filtered-features"));
+
+    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") & pae,
+                    ==, expected);
+    g_assert_cmphex(get_feature_word(filtered, 1, 0, "EDX") & pae,
+                    ==, 0);
+    if (args->amd_alias) {
+        g_assert_cmphex(get_feature_word(present, 0x80000001, 0, "EDX") &
+                        pae, ==, expected);
+    }
+
+    qobject_unref(present);
+    qobject_unref(filtered);
+    qtest_end();
+}
+
 static void test_lmce_expansion(void)
 {
     QDict *reply, *error;
@@ -724,6 +760,27 @@ int main(int argc, char **argv)
                 "/x86/cpuid/%s/mca-%s", args->model,
                 args->options[0] ? "disabled" : "default");
             qtest_add_data_func(name, args, test_mca_features);
+        }
+    }
+
+    static const PaeTestArgs pae_tests[] = {
+        { "486", "", false, false },
+        { "pentium", "", false, false },
+        { "pentium_mmx", "", false, false },
+        { "pentium2", "", true, false },
+        { "pentium2", ",pae=off", false, false },
+        { "pentium3", "", true, false },
+        { "athlon", "", true, true },
+        { "max", ",vendor=AuthenticAMD", true, true },
+    };
+    for (unsigned int i = 0; i < ARRAY_SIZE(pae_tests); i++) {
+        const PaeTestArgs *args = &pae_tests[i];
+
+        if (qtest_has_cpu_model(args->model)) {
+            g_autofree char *name = g_strdup_printf(
+                "/x86/cpuid/%s/pae-%s", args->model,
+                args->enabled ? "enabled" : "disabled");
+            qtest_add_data_func(name, args, test_pae_features);
         }
     }
 
