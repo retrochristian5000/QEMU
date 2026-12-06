@@ -1,5 +1,6 @@
-/* See if various BMI2 instructions give expected results */
+/* Check BMI1/BMI2 instruction results and advertised CPUID features. */
 #include <assert.h>
+#include <cpuid.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -68,10 +69,21 @@ insn1l(blsi, src)
 insn1l(blsmsk, src)
 insn1l(blsr, src)
 
+static void test_bmi_cpuid(void)
+{
+    unsigned int eax, ebx, ecx, edx;
+
+    assert(__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx));
+    assert(ebx & bit_BMI);
+    assert(ebx & bit_BMI2);
+}
+
 int main(int argc, char *argv[]) {
     uint64_t ehlo = 0x202020204f4c4845ull;
     uint64_t mask = 0xa080800302020001ull;
     reg_t result;
+
+    test_bmi_cpuid();
 
 #ifdef __x86_64
     /* 64 bits */
@@ -121,7 +133,12 @@ int main(int argc, char *argv[]) {
     assert(result == (mask & ~INT64_MIN));
 
     result = bzhiq(mask, 0x1f);
-    assert(result == (mask & ~(-1 << 30)));
+    assert(result == (mask & UINT64_C(0x7fffffff)));
+
+    assert(bzhiq(UINT64_MAX, 31) == UINT64_C(0x7fffffff));
+    assert(bzhiq(UINT64_MAX, 32) == UINT32_MAX);
+    assert(bzhiq(UINT64_MAX, 63) == (UINT64_MAX >> 1));
+    assert(bzhiq(UINT64_MAX, 64) == UINT64_MAX);
 
     result = bzhiq(mask, 0x40);
     assert(result == mask);
@@ -190,6 +207,10 @@ int main(int argc, char *argv[]) {
 
     result = bzhil(mask, 0xf);
     assert(result == 1);
+
+    assert(bzhil(UINT32_MAX, 0) == 0);
+    assert(bzhil(UINT32_MAX, 31) == (UINT32_MAX >> 1));
+    assert(bzhil(UINT32_MAX, 32) == UINT32_MAX);
 
     result = rorxl(0x65768798, 8);
     assert(result == 0x98657687);
