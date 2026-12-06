@@ -363,13 +363,17 @@ static void check_update_timer(MC146818RtcState *s)
     }
 }
 
-static inline uint8_t convert_hour(MC146818RtcState *s, uint8_t hour)
+static inline int convert_hour(MC146818RtcState *s, uint8_t raw)
 {
-    if (!(s->cmos_data[RTC_REG_B] & REG_B_24H)) {
-        hour %= 12;
-        if (s->cmos_data[RTC_HOURS] & 0x80) {
-            hour += 12;
-        }
+    if (s->cmos_data[RTC_REG_B] & REG_B_24H) {
+        return rtc_from_bcd(s, raw);
+    }
+
+    /* Each hour register carries its own AM/PM bit in 12-hour mode. */
+    int hour = rtc_from_bcd(s, raw & 0x7f) % 12;
+
+    if (raw & 0x80) {
+        hour += 12;
     }
     return hour;
 }
@@ -383,13 +387,14 @@ static uint64_t get_next_alarm(MC146818RtcState *s)
 
     alarm_sec = rtc_from_bcd(s, s->cmos_data[RTC_SECONDS_ALARM]);
     alarm_min = rtc_from_bcd(s, s->cmos_data[RTC_MINUTES_ALARM]);
-    alarm_hour = rtc_from_bcd(s, s->cmos_data[RTC_HOURS_ALARM]);
-    alarm_hour = alarm_hour == -1 ? -1 : convert_hour(s, alarm_hour);
+    uint8_t alarm_raw = s->cmos_data[RTC_HOURS_ALARM];
+
+    alarm_hour = (alarm_raw & 0xc0) == 0xc0
+        ? -1 : convert_hour(s, alarm_raw);
 
     cur_sec = rtc_from_bcd(s, s->cmos_data[RTC_SECONDS]);
     cur_min = rtc_from_bcd(s, s->cmos_data[RTC_MINUTES]);
-    cur_hour = rtc_from_bcd(s, s->cmos_data[RTC_HOURS]);
-    cur_hour = convert_hour(s, cur_hour);
+    cur_hour = convert_hour(s, s->cmos_data[RTC_HOURS]);
 
     if (alarm_hour == -1) {
         alarm_hour = cur_hour;
