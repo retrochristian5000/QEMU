@@ -691,24 +691,36 @@ int exception_has_error_code(int intno)
  * the cached SS limit (including unreal mode). The original 8086 has
  * no segment-limit exceptions.
  */
-static void check_real_stack_frame(StackAccess *sa, unsigned int width,
-                                   bool push)
+static void check_real_stack_slots(CPUX86State *env, target_ulong sp,
+                                   target_ulong mask, unsigned int width,
+                                   unsigned int slots, uintptr_t ra)
 {
-    CPUX86State *env = sa->env;
     uint32_t limit = env->segs[R_SS].limit;
 
     if (env->cpu_generation == X86_CPU_GENERATION_8086) {
         return;
     }
-    for (unsigned int i = 0; i < 3; i++) {
-        target_ulong sp = push ? sa->sp - (i + 1) * width :
-                                 sa->sp + i * width;
-        uint64_t offset = sp & sa->sp_mask;
+    for (unsigned int i = 0; i < slots; i++) {
+        uint64_t offset = (sp + i * width) & mask;
 
         if (offset + width - 1 > limit) {
-            raise_exception_err_ra(env, EXCP0C_STACK, 0, sa->ra);
+            raise_exception_err_ra(env, EXCP0C_STACK, 0, ra);
         }
     }
+}
+
+void helper_check_real_stack(CPUX86State *env, target_ulong sp,
+                             int width, int slots)
+{
+    check_real_stack_slots(env, sp, get_sp_mask(env->segs[R_SS].flags),
+                           width, slots, GETPC());
+}
+
+static void check_real_stack_frame(StackAccess *sa, unsigned int width,
+                                   bool push)
+{
+    check_real_stack_slots(sa->env, push ? sa->sp - 3 * width : sa->sp,
+                           sa->sp_mask, width, 3, sa->ra);
 }
 
 #ifndef CONFIG_USER_ONLY
@@ -1826,6 +1838,11 @@ void helper_lcall_real(CPUX86State *env, uint32_t new_cs, uint32_t new_eip,
     sa.sp_mask = get_sp_mask(env->segs[R_SS].flags);
     sa.ss_base = env->segs[R_SS].base;
     sa.mmu_index = x86_mmu_index_pl(env, 0);
+
+    /* Validate both return slots before either store. */
+    unsigned int width = shift ? 4 : 2;
+    check_real_stack_slots(env, sa.sp - 2 * width, sa.sp_mask,
+                           width, 2, sa.ra);
 
     if (shift) {
         pushl(&sa, env->segs[R_CS].selector);

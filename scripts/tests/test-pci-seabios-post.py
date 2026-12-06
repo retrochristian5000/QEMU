@@ -470,6 +470,39 @@ def check_real_mode_bound_segment(qemu):
             print(f'real-mode BOUND segment limits: icount={icount} passed')
 
 
+def check_real_mode_stack_limit(qemu):
+    """Exercise real-mode stack faults without firmware or guest disks."""
+    with tempfile.TemporaryDirectory(prefix='whp-stack-limit-') as tmp:
+        rom = Path(tmp) / 'probe.bin'
+        code = bytearray(65536)
+        # Assembled from stack-limit.S using GNU as --32 and
+        # ld -m elf_i386 -Ttext 0 --oformat binary.
+        probe = bytes.fromhex(
+            'fa31c08ed8c7063000af00c706320000f0b800108ed08ed831c931e4b83412505885e40f'
+            '859d003d34120f859600bcffffbe3a00ba3b00bff9ff5883fcff0f8582003d3412757dbe'
+            '4d00ba4e00c383fcff7571bcfdffbe5f00ba6000bff7ffcb83fcfd755fbc0070bdffffbe'
+            '7400ba7500bffa6fc981fc0070754983fdff7544bc0200be8c00ba8e00bffcff665083fc'
+            '027531be9900baa100669ac400000000f083fc02751e83f9067519b010eb1789e339fb75'
+            '0f3937750b817f0200f07504891741cfb011e6f4f4ebfd')
+        code[:len(probe)] = probe
+        code[0xfff0:0xfff5] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(code)
+        for icount in (False, True):
+            command = [
+                str(qemu), '-machine', 'pc', '-accel', 'tcg,thread=single',
+                '-cpu', 'qemu32', '-m', '32M', '-nodefaults', '-display',
+                'none', '-serial', 'none', '-monitor', 'none', '-no-reboot',
+                '-bios', str(rom), '-device',
+                'isa-debug-exit,iobase=0xf4,iosize=4',
+            ]
+            if icount:
+                command += ['-icount', 'shift=0,sleep=off']
+            result = subprocess.run(command, timeout=15)
+            require(result.returncode == 33,
+                    f'#SS stack probe icount={icount}: {result.returncode}')
+            print(f'real-mode stack limits: icount={icount} passed')
+
+
 def check_real_mode_iret_limit(qemu):
     """Check valid IRETD and atomic #GP on an out-of-limit return."""
     with tempfile.TemporaryDirectory(prefix='whp-iret-limit-') as tmp:
@@ -574,6 +607,8 @@ def main():
     parser.add_argument('--qemu', type=Path, required=True)
     parser.add_argument('--bios', type=Path)
     parser.add_argument('--vgabios', type=Path)
+    parser.add_argument('--stack-limit-only', action='store_true',
+                        help='run only the real-mode stack limit probe')
     parser.add_argument('--bound-trace-only', action='store_true',
                         help='run only the synthetic real-mode BOUND trace')
     parser.add_argument('--rom-read-only', action='store_true',
@@ -589,6 +624,9 @@ def main():
     parser.add_argument('--legacy-decode', choices=('off', 'on', 'both'),
                         default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
+    if args.stack_limit_only:
+        check_real_mode_stack_limit(args.qemu.resolve(strict=True))
+        return
     if args.bound_trace_only:
         qemu = args.qemu.resolve(strict=True)
         check_real_mode_bound_trace(qemu)
@@ -621,6 +659,7 @@ def main():
     check_real_mode_interrupt_log(qemu)
     check_real_mode_bound_trace(qemu)
     check_real_mode_bound_segment(qemu)
+    check_real_mode_stack_limit(qemu)
     check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,

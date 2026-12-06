@@ -1853,6 +1853,19 @@ static void gen_lea_ss_ofs(DisasContext *s, TCGv dest, TCGv src, target_ulong of
     gen_lea_v_seg_dest(s, mo_stacksize(s), dest, src, R_SS, -1);
 }
 
+/*
+ * Check the stack offset before forming a linear address or performing
+ * any load/store. Keep protected-mode segment checks separate.
+ */
+static void gen_check_real_stack(DisasContext *s, TCGv sp,
+                                 MemOp ot, unsigned int slots)
+{
+    if (!PE(s) || VM86(s)) {
+        gen_helper_check_real_stack(tcg_env, sp, tcg_constant_i32(1 << ot),
+                                    tcg_constant_i32(slots));
+    }
+}
+
 /* Generate a push. It depends on ss32, addseg and dflag.  */
 static void gen_push_v(DisasContext *s, TCGv val)
 {
@@ -1862,6 +1875,7 @@ static void gen_push_v(DisasContext *s, TCGv val)
     TCGv new_esp = tcg_temp_new();
 
     tcg_gen_subi_tl(new_esp, cpu_regs[R_ESP], size);
+    gen_check_real_stack(s, new_esp, d_ot, 1);
 
     /* Now reduce the value to the address size and apply SS base.  */
     gen_lea_ss_ofs(s, s->A0, new_esp, 0);
@@ -1874,6 +1888,7 @@ static MemOp gen_pop_T0(DisasContext *s)
 {
     MemOp d_ot = mo_pushpop(s, s->dflag);
 
+    gen_check_real_stack(s, cpu_regs[R_ESP], d_ot, 1);
     gen_lea_ss_ofs(s, s->T0, cpu_regs[R_ESP], 0);
     gen_op_ld_v(s, d_ot, s->T0, s->T0);
 
@@ -1963,6 +1978,7 @@ static void gen_leave(DisasContext *s)
     MemOp d_ot = mo_pushpop(s, s->dflag);
     MemOp a_ot = mo_stacksize(s);
 
+    gen_check_real_stack(s, cpu_regs[R_EBP], d_ot, 1);
     gen_lea_ss_ofs(s, s->A0, cpu_regs[R_EBP], 0);
     gen_op_ld_v(s, d_ot, s->T0, s->A0);
 

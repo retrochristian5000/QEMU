@@ -3685,6 +3685,7 @@ static void gen_RETF(DisasContext *s, X86DecodedInsn *decode)
     uint16_t adjust = decode->e.op1 == X86_TYPE_I ? decode->immediate : 0;
 
     if (!PE(s) || VM86(s)) {
+        gen_check_real_stack(s, cpu_regs[R_ESP], s->dflag, 2);
         gen_lea_ss_ofs(s, s->A0, cpu_regs[R_ESP], 0);
         gen_op_ld_v(s, s->dflag, s->T0, s->A0);
         /*
