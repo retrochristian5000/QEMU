@@ -581,7 +581,30 @@ static int net_slirp_init(NetClientState *peer, const char *model,
         error_setg(errp, "DHCP doesn't belong to network");
         return -1;
     }
-    if (dhcp.s_addr == host.s_addr || dhcp.s_addr == dns.s_addr) {
+    if (ipv4) {
+        uint32_t first = ntohl(dhcp.s_addr);
+        uint32_t network = ntohl(net.s_addr);
+        uint32_t broadcast = network | ~ntohl(mask.s_addr);
+        uint32_t gateway = ntohl(host.s_addr);
+        uint32_t nameserver = ntohl(dns.s_addr);
+        /* libslirp assigns 16 consecutive addresses starting at dhcpstart. */
+        uint64_t last = (uint64_t)first + 15;
+
+        if (gateway <= network || gateway >= broadcast ||
+            IN_MULTICAST(gateway)) {
+            error_setg(errp, "Host must be a usable IPv4 unicast address");
+            return -1;
+        }
+        if (first <= network || last >= broadcast) {
+            error_setg(errp, "DHCP pool must fit within usable subnet addresses");
+            return -1;
+        }
+        if ((gateway >= first && gateway <= last) ||
+            (nameserver >= first && nameserver <= last)) {
+            error_setg(errp, "DHCP pool must not overlap host or DNS");
+            return -1;
+        }
+    } else if (dhcp.s_addr == host.s_addr || dhcp.s_addr == dns.s_addr) {
         error_setg(errp, "DHCP must be different from host and DNS");
         return -1;
     }
