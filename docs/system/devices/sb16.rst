@@ -858,7 +858,20 @@ second gameport at 0x201; conflicting mappings are rejected.
 
 The four-bit ``connected`` mask selects attached analog axes (A-X, A-Y,
 B-X, B-Y, in that order); the four-bit ``buttons`` mask selects pressed
-buttons. Axis values are fixed resistances in ohms (0-100000). No axes
+buttons. Axis values are fixed resistances in ohms (0-100000).
+The optional ``series-ohms`` property models the common board series
+resistance (IBM RP2, nominal 2200 ohms). Its default preserves the
+original pulse durations exactly. With the nominal 10 nF capacitor,
+the model uses 11 ns per ohm of total series and axis resistance.
+For example, ``-device isa-gameport,connected=3,series-ohms=3300``
+adds 12.1 microseconds to each connected axis conversion.
+The model accepts 2200-100000 ohms as a bounded experimental range,
+not a claim that all such resistances are qualified hardware values.
+Match the fixed properties on both sides of migration. This is not a
+circuit or power-consumption simulation. Reference: IBM Game Control
+Adapter 6361493, pp. 5 and 9:
+https://minuszerodegrees.net/oa/OA%20-%20IBM%20Game%20Control%20Adapter.pdf
+ No axes
 or buttons are connected by default. A disconnected analog input reads
 high; connected axes time out according to the IBM reference formula on
 the virtual clock. Buttons are active-low. No IRQ or DMA is required.

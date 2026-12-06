@@ -18,11 +18,14 @@
 
 OBJECT_DECLARE_SIMPLE_TYPE(ISAGameportState, ISA_GAMEPORT)
 #define GAMEPORT_MAX_OHMS 100000U
+#define GAMEPORT_SERIES_DEFAULT_OHMS 2200U
+#define GAMEPORT_NS_PER_OHM 11U
 
 struct ISAGameportState {
     ISADevice parent_obj;
     MemoryRegion io;
     uint32_t resistance[4];
+    uint32_t series_ohms;
     uint8_t connected;
     uint8_t buttons;
     int64_t trigger_ns;
@@ -39,8 +42,9 @@ static uint64_t gameport_read(void *opaque, hwaddr addr, unsigned size)
 
     if (s->triggered) {
         for (unsigned i = 0; i < 4; i++) {
-            /* T = 24.2 us + 0.011 us/ohm * R; no host-time dependency. */
-            uint32_t duration_ns = 24200 + 11 * s->resistance[i];
+            /* IBM nominal 10 nF timing circuit, including series RP2. */
+            uint32_t duration_ns = GAMEPORT_NS_PER_OHM *
+                                   (s->series_ohms + s->resistance[i]);
 
             if ((s->connected & (1U << i)) && elapsed < duration_ns) {
                 result |= 1U << i;
@@ -109,6 +113,11 @@ static void gameport_realize(DeviceState *dev, Error **errp)
             return;
         }
     }
+    if (s->series_ohms < GAMEPORT_SERIES_DEFAULT_OHMS ||
+        s->series_ohms > GAMEPORT_MAX_OHMS) {
+        error_setg(errp, "Gameport series resistance must be 2200-100000 ohms");
+        return;
+    }
     if (!isa_ioport_range_available(isa, ISA_GAMEPORT_IOBASE, 1, errp)) {
         return;
     }
@@ -129,6 +138,8 @@ static void gameport_unrealize(DeviceState *dev)
 static const Property gameport_properties[] = {
     DEFINE_PROP_UINT8("connected", ISAGameportState, connected, 0),
     DEFINE_PROP_UINT8("buttons", ISAGameportState, buttons, 0),
+    DEFINE_PROP_UINT32("series-ohms", ISAGameportState, series_ohms,
+                       GAMEPORT_SERIES_DEFAULT_OHMS),
     DEFINE_PROP_UINT32("a-x", ISAGameportState, resistance[0], 50000),
     DEFINE_PROP_UINT32("a-y", ISAGameportState, resistance[1], 50000),
     DEFINE_PROP_UINT32("b-x", ISAGameportState, resistance[2], 50000),

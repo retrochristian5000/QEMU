@@ -34,6 +34,39 @@ static void test_gameport_timing(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_gameport_series_resistance(void)
+{
+    QTestState *s = qtest_init("-M pc -nodefaults -device isa-gameport,"
+                               "connected=3,a-x=0,a-y=100000,series-ohms=3300");
+
+    qtest_outb(s, GAMEPORT, 0);
+    g_assert_cmphex(qtest_inb(s, GAMEPORT), ==, 0xff);
+    qtest_clock_step(s, 36299);
+    g_assert_cmphex(qtest_inb(s, GAMEPORT), ==, 0xff);
+    qtest_clock_step(s, 1);
+    g_assert_cmphex(qtest_inb(s, GAMEPORT), ==, 0xfe);
+    qtest_clock_step(s, 1099999);
+    g_assert_cmphex(qtest_inb(s, GAMEPORT), ==, 0xfe);
+    qtest_clock_step(s, 1);
+    g_assert_cmphex(qtest_inb(s, GAMEPORT), ==, 0xfc);
+    qtest_quit(s);
+}
+
+static void test_gameport_invalid_series(gconstpointer opaque)
+{
+    const char *value = opaque;
+
+    if (g_test_subprocess()) {
+        QTestState *s = qtest_initf("-M pc -nodefaults -device isa-gameport,"
+                                   "series-ohms=%s", value);
+        qtest_quit(s);
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*series resistance must be 2200-100000 ohms*");
+}
+
 static void test_gameport_disconnected(void)
 {
     QTestState *s = qtest_init("-M pc -nodefaults -device isa-gameport");
@@ -124,6 +157,11 @@ int main(int argc, char **argv)
                         test_gameport_timing);
     qtest_add_data_func("/gameport/creative/timing", "creative-gameport",
                         test_gameport_timing);
+    qtest_add_func("/gameport/series-resistance", test_gameport_series_resistance);
+    qtest_add_data_func("/gameport/series-too-low", "2199",
+                        test_gameport_invalid_series);
+    qtest_add_data_func("/gameport/series-too-high", "100001",
+                        test_gameport_invalid_series);
     qtest_add_func("/gameport/disconnected", test_gameport_disconnected);
     qtest_add_func("/gameport/overlap", test_gameport_overlap);
     if (qtest_has_device("sb16-generic")) {
