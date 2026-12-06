@@ -670,6 +670,76 @@ static void test_csr122(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* DHCP-sized Ethernet frames remain opaque; verify RX address status. */
+static void test_dhcp_address_match(gconstpointer opaque)
+{
+    unsigned scenario = GPOINTER_TO_UINT(opaque);
+    const char *model = scenario & 4 ? "am79c971-pci" : "am79c970a-pci";
+    unsigned kind = scenario & 3;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -m 32M "
+                                 "-device %s,addr=4,romfile=", model);
+    const uint32_t init = 0x100000, rx = 0x101000, tx = 0x102000;
+    const uint32_t rxbuf = 0x103000, txbuf = 0x104000;
+    const uint8_t mac[6] = { 2, 0, 0, 0, 0, 1 };
+    const uint16_t expected[] = { 0x10, 0x40, 0, 0x10 };
+    uint8_t frame[342] = { 0 }, received[342];
+
+    config_write(qts, 0x10, PCNET_IO | 1);
+    config_write(qts, 4, 5);
+    bcr_write(qts, 20, 2);
+    qtest_memwrite(qts, init, (uint8_t[28]) {
+        0x44, kind == 3 ? 0 : 0x80
+    }, 28);
+    qtest_memwrite(qts, init + 4, mac, sizeof(mac));
+    qtest_writel(qts, init + 20, rx);
+    qtest_writel(qts, init + 24, tx);
+
+    memcpy(frame, mac, sizeof(mac));
+    if (kind == 0 || kind == 3) {
+        memset(frame, 0xff, 6);
+    } else if (kind == 2) {
+        frame[5] = 2;
+    }
+    frame[6] = 2;
+    frame[11] = 3;
+    frame[12] = 8;
+    frame[14] = 0x45;
+    frame[16] = 1;
+    frame[17] = 72;
+    frame[23] = 17;
+    frame[34 + 1] = 67;
+    frame[34 + 3] = 68;
+    frame[34 + 4] = 1;
+    frame[34 + 5] = 52;
+    frame[42] = 2;
+    frame[43] = 1;
+    frame[44] = 6;
+    memcpy(frame + 42 + 28, mac, sizeof(mac));
+    memcpy(frame + 42 + 236, (uint8_t[]) { 99, 130, 83, 99,
+                                          53, 1, 2, 255 }, 8);
+    qtest_memwrite(qts, txbuf, frame, sizeof(frame));
+    qtest_memwrite(qts, rx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, rx, rxbuf);
+    qtest_writew(qts, rx + 4, (uint16_t)-512);
+    qtest_writew(qts, rx + 6, 0x8000);
+    qtest_memwrite(qts, tx, (uint8_t[16]) { 0 }, 16);
+    qtest_writel(qts, tx, txbuf);
+    qtest_writew(qts, tx + 4, (uint16_t)-sizeof(frame));
+
+    csr_write(qts, 1, init & 0xffff);
+    csr_write(qts, 2, init >> 16);
+    csr_write(qts, 0, 3);
+    qtest_writew(qts, tx + 6, 0x8300);
+    csr_write(qts, 0, 8);
+
+    g_assert_cmphex(qtest_readw(qts, rx + 6) & 0xc370, ==,
+                    0x0300 | expected[kind]);
+    g_assert_cmphex(qtest_readl(qts, rx + 8) & 0xfff, ==, sizeof(frame) + 4);
+    qtest_memread(qts, rxbuf, received, sizeof(received));
+    g_assert_cmpmem(received, sizeof(received), frame, sizeof(frame));
+    qtest_quit(qts);
+}
+
 static void test_rx_descriptor_chain(gconstpointer opaque)
 {
     unsigned profile = GPOINTER_TO_UINT(opaque);
@@ -1695,6 +1765,22 @@ int main(int argc, char **argv)
                         test_dma_32bit);
     qtest_add_data_func("/pcnet/dma/style3", GUINT_TO_POINTER(3),
                         test_dma_32bit);
+    qtest_add_data_func("/pcnet/dhcp/pci2-prom-broadcast", GUINT_TO_POINTER(0),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/pci2-prom-unicast", GUINT_TO_POINTER(1),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/pci2-prom-foreign", GUINT_TO_POINTER(2),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/pci2-broadcast", GUINT_TO_POINTER(3),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/fast-prom-broadcast", GUINT_TO_POINTER(4),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/fast-prom-unicast", GUINT_TO_POINTER(5),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/fast-prom-foreign", GUINT_TO_POINTER(6),
+                        test_dhcp_address_match);
+    qtest_add_data_func("/pcnet/dhcp/fast-broadcast", GUINT_TO_POINTER(7),
+                        test_dhcp_address_match);
     qtest_add_data_func("/pcnet/profile/legacy-rx-chain", GUINT_TO_POINTER(0),
                         test_rx_descriptor_chain);
     qtest_add_data_func("/pcnet/profile/am79c970a-rx-chain", GUINT_TO_POINTER(1),
