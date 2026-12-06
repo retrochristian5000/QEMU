@@ -237,6 +237,28 @@ static void test_mca_features(const void *data)
     qtest_end();
 }
 
+static void test_lmce_expansion(void)
+{
+    QDict *reply, *error;
+
+    qtest_start("-cpu max,lmce=off");
+    reply = qmp("{'execute':'query-cpu-model-expansion',"
+                " 'arguments':{'type':'full', 'model':"
+                " {'name':'max','props':{'lmce':false}}}}");
+    g_assert_true(qdict_haskey(reply, "return"));
+    qobject_unref(reply);
+
+    reply = qmp("{'execute':'query-cpu-model-expansion',"
+                " 'arguments':{'type':'full', 'model':"
+                " {'name':'max','props':{'lmce':true}}}}");
+    error = qdict_get_qdict(reply, "error");
+    g_assert_nonnull(error);
+    g_assert_cmpstr(qdict_get_str(error, "desc"), ==,
+                    "TCG does not support LMCE");
+    qobject_unref(reply);
+    qtest_end();
+}
+
 static void test_plus_minus_subprocess(void)
 {
     char *path;
@@ -678,6 +700,11 @@ int main(int argc, char **argv)
                 args->enabled ? "enabled" : "disabled");
             qtest_add_data_func(name, args, test_vme_feature);
         }
+    }
+
+    if (qtest_has_cpu_model("max")) {
+        qtest_add_func("/x86/cpuid/max/lmce-expansion",
+                       test_lmce_expansion);
     }
 
     static const McaTestArgs mca_tests[] = {
