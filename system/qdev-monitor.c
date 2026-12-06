@@ -45,6 +45,7 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/core/clock.h"
 #include "hw/core/boards.h"
+#include "hw/core/cpu.h"
 
 /*
  * Aliases were a bad idea from the start.  Let's keep them
@@ -190,6 +191,7 @@ static char *qdev_format_devinfos(bool show_no_user)
     GSList *list, *elt;
     int i;
     bool cat_printed;
+    bool hidden_cpu = false;
 
     module_load_qom_all();
     list = object_class_get_list_sorted(TYPE_DEVICE, false);
@@ -206,6 +208,13 @@ static char *qdev_format_devinfos(bool show_no_user)
                     && !dc->user_creatable)) {
                 continue;
             }
+            /* CPU model selection belongs to -cpu. Keep the complete
+             * monitor inventory for explicit CPU slot attachment. */
+            if (!show_no_user && qemu_arch_available(QEMU_ARCH_I386) &&
+                object_class_dynamic_cast(OBJECT_CLASS(dc), TYPE_CPU)) {
+                hidden_cpu = true;
+                continue;
+            }
             if (!cat_printed) {
                 g_string_append_printf(text, "%s%s devices:\n",
                                        i ? "\n" : "", cat_name[i]);
@@ -215,6 +224,11 @@ static char *qdev_format_devinfos(bool show_no_user)
         }
     }
 
+    if (hidden_cpu) {
+        g_string_append(text, "\nCPU models: use -cpu help and -smp.\n"
+                        "For explicit CPU slots, use query-hotpluggable-cpus "
+                        "or info qdm.\n");
+    }
     g_slist_free(list);
     return g_string_free(text, false);
 }
