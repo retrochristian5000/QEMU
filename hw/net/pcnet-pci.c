@@ -53,6 +53,7 @@
 #define TYPE_PCI_PCNET "pcnet"
 #define TYPE_AM79C970A_PCI "am79c970a-pci"
 #define TYPE_AM79C971_PCI "am79c971-pci"
+#define TYPE_PCNET_PCI_II_KT2 "pcnet-pci-ii-kt2"
 
 OBJECT_DECLARE_SIMPLE_TYPE(PCIPCNetState, PCI_PCNET)
 
@@ -293,7 +294,7 @@ static void pcnet_class_init(ObjectClass *klass, const void *data)
     k->romfile = "efi-pcnet.rom",
     k->vendor_id = PCI_VENDOR_ID_AMD;
     k->device_id = PCI_DEVICE_ID_AMD_LANCE;
-    dc->desc = "AMD PCnet PCI Ethernet adapter";
+    dc->desc = "AMD PCnet PCI Ethernet adapter (legacy compatibility)";
     k->revision = 0x10;
     k->class_id = PCI_CLASS_NETWORK_ETHERNET;
     device_class_set_legacy_reset(dc, pci_reset);
@@ -325,6 +326,23 @@ static const TypeInfo am79c970a_info = {
     .class_init = am79c970a_class_init,
 };
 
+/*
+ * AMD PCnet-PCI II-KT/2 evaluation board, publication 22103 Rev A.
+ * https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/22103.pdf
+ * Inherit the Am79C970A core; physical media and serial EEPROM are
+ * not separately modeled.
+ */
+static void pcnet_pci_ii_kt2_class_init(ObjectClass *klass, const void *data)
+{
+    DEVICE_CLASS(klass)->desc = "AMD PCnet-PCI II-KT/2 Ethernet adapter";
+}
+
+static const TypeInfo pcnet_pci_ii_kt2_info = {
+    .name = TYPE_PCNET_PCI_II_KT2,
+    .parent = TYPE_AM79C970A_PCI,
+    .class_init = pcnet_pci_ii_kt2_class_init,
+};
+
 static const Property am79c971_properties[] = {
     DEFINE_PROP_BOOL("external-phy", PCIPCNetState, state.external_phy, true),
     DEFINE_PROP_UINT16("subsystem-vendor-id", PCIPCNetState,
@@ -352,6 +370,7 @@ static void pci_pcnet_register_types(void)
 {
     type_register_static(&pcnet_info);
     type_register_static(&am79c970a_info);
+    type_register_static(&pcnet_pci_ii_kt2_info);
     type_register_static(&am79c971_info);
 }
 
