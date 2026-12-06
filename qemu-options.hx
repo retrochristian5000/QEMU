@@ -235,6 +235,20 @@ SRST
     selection)
 ERST
 
+DEF("fpu", HAS_ARG, QEMU_OPTION_fpu,
+    "-fpu model      select x86 FPU feature ('-fpu help' for list)\n",
+    QEMU_ARCH_I386)
+SRST
+``-fpu model``
+    Select x86 floating-point feature reporting independently of the CPU
+    model. ``auto`` (the default) retains the CPU model's features.
+    ``x87`` and ``none`` are equivalent to the CPU feature options
+    ``fpu=on`` and ``fpu=off``, respectively. This does not emulate
+    a distinct external coprocessor or remove its instruction decoder.
+    Do not combine an explicit FPU selection with an explicit
+    ``fpu`` feature in ``-cpu``. Use ``-fpu help`` for the list.
+ERST
+
 DEF("accel", HAS_ARG, QEMU_OPTION_accel,
     "-accel [accel=]accelerator[,prop=value[,...]]\n"
     "                select accelerator (kvm, xen, hvf, nitro, nvmm, whpx, mshv or tcg; use 'help' for a list)\n"
