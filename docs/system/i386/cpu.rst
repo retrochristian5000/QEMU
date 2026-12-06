@@ -110,3 +110,29 @@ Volume 3B, section 23.3.3 (revision 090), Software Interrupt Handling
 in Virtual-8086 Mode; Volume 2, MOV (control registers), CLI, STI,
 PUSHF, POPF and IRET.
 https://cdrdv2-public.intel.com/874250/253669-090-sdm-vol-3b.pdf
+
+NEC V20/V30 emulation mode (not implemented)
+--------------------------------------------
+
+The NEC V20 (uPD70108) and V30 (uPD70116) are distinct x86-compatible
+processors with 8-bit and 16-bit external data buses, respectively.
+They also support an Intel 8080-compatible execution mode selected by
+the MD bit (bit 15 of the NEC processor status word).
+
+BRKEM enters the alternate instruction set. RETEM returns from the
+emulation invocation, while CALLN invokes a native routine. Interrupt
+entry and return also participate in mode switching. The 8080 stack
+uses BP rather than the native SP, and the register and flag mappings
+must follow NEC's specification.
+
+This mode is not Intel virtual-8086 mode. Do not enable it in the
+Intel 8086/8088 models or the generic max CPU profile. A future NEC
+model requires separate native instruction semantics, an 8080 decoder,
+mode-aware translation blocks, register and flag mapping, interrupt
+and stack semantics, reset behavior and migration handling. Model
+registration must not imply support before these paths are implemented
+and tested.
+
+Reference: NEC V20/V30 User's Manual, October 1986, section 8,
+Native and uPD8080AF Emulation Modes:
+https://www.dosdays.co.uk/media/nec/NEC-V20-V30-Users-Manual.pdf#page=32
