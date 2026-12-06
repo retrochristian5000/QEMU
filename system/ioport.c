@@ -296,10 +296,11 @@ void portio_list_add(PortioList *piolist,
             /* ... and start collecting anew.  */
             pio_start = pio;
             off_low = off_last;
-            off_high = off_low + pio->len + pio_start->size - 1;
+            off_high = off_low + pio->len + pio->size - 1;
             count = 0;
-        } else if (off_last + pio->len > off_high) {
-            off_high = off_last + pio->len + pio_start->size - 1;
+        } else {
+            /* Each entry contributes its own access width to the extent. */
+            off_high = MAX(off_high, off_last + pio->len + pio->size - 1);
         }
     }
 
