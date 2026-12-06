@@ -30,6 +30,7 @@ tests = {
   'test-isa-dma-transfer': [],
   'test-uninorth-gart': [],
   'test-isa-slot': [],
+  'test-amd756-isa': [],
   'test-dsp16a-arith': [],
   'test-dsp16a-psw': [],
   'test-pc87108-bank': [],
