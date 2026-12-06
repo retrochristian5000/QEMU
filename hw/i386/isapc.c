@@ -54,6 +54,8 @@ static void pc_init_isa_common(MachineState *machine, bool with_weitek4167,
     bool valid_cpu_type = false;
     static const char * const valid_cpu_types[] = {
         X86_CPU_TYPE_NAME("486"),
+        X86_CPU_TYPE_NAME("am486dx4"),
+        X86_CPU_TYPE_NAME("am486dx4-wb"),
         X86_CPU_TYPE_NAME("athlon"),
         X86_CPU_TYPE_NAME("kvm32"),
         X86_CPU_TYPE_NAME("pentium"),
