@@ -359,8 +359,10 @@
 # @guestfwd: forward guest TCP connections
 #
 # @proxy: proxy URI for outbound TCP connections.  Supported
-#     schemes are http, socks4, socks4a, socks5 and socks5h.  UDP,
-#     ICMP and the built-in DNS resolver are not proxied.
+#     schemes are http, socks4, socks4a, socks5 and socks5h.  HTTPS
+#     destinations can use these TCP tunnels, but an https proxy URI
+#     is not supported.  UDP, ICMP and the built-in DNS resolver are
+#     not proxied.
 #     (Since 11.1)
 #
 # @tftp-server-name: RFC2132 "TFTP server name" string (Since 3.1)
