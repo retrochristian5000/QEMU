@@ -60,6 +60,44 @@ board-local. The ``pc-generic`` compatibility profile is also distinct:
 it preserves older virtual controller choices rather than defining
 the full set of possible 440FX-family hardware.
 
+PIC electrical boundary
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The discrete Intel 8259A data sheet (p. 20) specifies 5 V +/-10%,
+VIL <= 0.8 V, VIH >= 2.0 V for commercial temperature, IR input
+load current of -300 microamps at 0 V and 10 microamps at VCC,
+and input capacitance up to 10 pF. These are electrical limits, not
+a constant resistance, and do not establish the input characteristics
+of the PIIX3's integrated interrupt controller.
+
+PC/104 v2.5 appendix C cites a conventional ISA IRQ pull-up of 2.2
+kilohms. Its optional interrupt-sharing circuit instead requires at
+least 15 kilohms of pull-up resistance and one 1 kilohm pull-down.
+That option is not standard ISA wiring. Neither value establishes
+the actual resistor network of a particular 440FX motherboard.
+
+Intel 82371FB/82371SB section 1.7 requires external pull-ups on
+PIRQ[A:D]# and specifies IRQ8# as active-low and edge-sensitive.
+The QEMU PIC consumes resolved logical assertions: 1 means asserted,
+0 means released, regardless of the external signal's polarity.
+It models neither voltage nor RC timing. Board-specific pull-ups,
+driver strength, capacitance and line polarity belong at the
+interconnect boundary, not in the PIC's interrupt mask or edge latch.
+No resistor change or analog delay is implied by the named PIC profile.
+
+For DOS/APM wakeup, a released level-triggered IRQ must not become
+pending on unmask, whereas an edge latched while masked remains
+pending. The named PIIX3 QTests cover both PIC banks without ACPI.
+
+References:
+
+* Intel 8259A, pp. 2, 20:
+  https://www.pcjs.org/documents/datasheets/intel/INTEL_8259A_PIC.pdf
+* Intel 82371FB/82371SB, 290550-002, section 1.7:
+  https://www.cpu-galaxy.at/CPU/Ram%20Rom%20Eprom/Other_Intel_chips/other_intel-Dateien/SB82371_Datasheet.pdf
+* PC/104 Specification v2.5, appendix C:
+  https://infosys.beckhoff.com/content/1033/cx1020_cx1030_hw/Resources/pdf/1489551243__en-US.pdf
+
 Machine alias policy
 ^^^^^^^^^^^^^^^^^^^^
 

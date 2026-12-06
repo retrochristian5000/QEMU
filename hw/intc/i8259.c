@@ -133,7 +133,11 @@ static inline bool i8259_irq_is_level_triggered(PICCommonState *s, int mask)
     return (!pic_uses_chipset_elcr(s) && s->ltim) || (s->elcr & mask);
 }
 
-/* set irq level. If an edge is detected, then the IRR is set to 1 */
+/*
+ * IRQ inputs carry resolved logical assertions, not raw pin voltages.
+ * External bias, active-low PIRQ#/IRQ8# wiring and driver contention
+ * belong to the board/interconnect, not to the PIC edge latch.
+ */
 static void pic_set_irq(void *opaque, int irq, int level)
 {
     PICCommonState *s = opaque;

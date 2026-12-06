@@ -169,6 +169,57 @@ static void test_elcr(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_irq_release_while_masked(gconstpointer opaque)
+{
+    bool master = GPOINTER_TO_INT(opaque);
+    unsigned base = master ? 0x20 : 0xa0;
+    unsigned elcr = master ? 0x4d0 : 0x4d1;
+    const unsigned irq = 3;
+    const unsigned bit = 1U << irq;
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3,"
+                               "acpi=off,hpet=off,pit=off,"
+                               "chipset-controllers=on -nodefaults");
+    g_autofree char *path = find_pic(s, master, true);
+
+    init_pic(s, 0x20, true);
+    init_pic(s, 0xa0, false);
+    qtest_irq_intercept_out(s, path);
+    qtest_outb(s, base + 1, 0xff);
+
+    /* A released level-sensitive input must not wake the CPU on unmask. */
+    qtest_outb(s, elcr, bit);
+    pulse_irq(s, path, irq);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, 0);
+    qtest_outb(s, base + 1, 0xff ^ bit);
+    g_assert_false(qtest_get_irq(s, 0));
+    g_assert_cmphex(pic_poll(s, base), ==, 0);
+
+    /* A held assertion, in contrast, must be delivered after unmasking. */
+    qtest_outb(s, base + 1, 0xff);
+    qtest_set_irq_in(s, path, NULL, irq, 1);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_outb(s, base + 1, 0xff ^ bit);
+    g_assert_true(qtest_get_irq(s, 0));
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    qtest_set_irq_in(s, path, NULL, irq, 0);
+    qtest_outb(s, base, 0x20);
+    g_assert_false(qtest_get_irq(s, 0));
+
+    /* In edge mode a pulse received while masked must remain pending. */
+    qtest_outb(s, elcr, 0);
+    qtest_outb(s, base + 1, 0xff);
+    pulse_irq(s, path, irq);
+    g_assert_cmphex(pic_irr(s, base) & bit, ==, bit);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_outb(s, base + 1, 0xff ^ bit);
+    g_assert_true(qtest_get_irq(s, 0));
+    g_assert_cmphex(pic_poll(s, base), ==, 0x80 | irq);
+    qtest_outb(s, base, 0x20);
+    g_assert_false(qtest_get_irq(s, 0));
+    g_assert_cmphex(pic_poll(s, base), ==, 0);
+    qtest_quit(s);
+}
+
 static void test_elcr_compat(void)
 {
     QTestState *s = qtest_init("-M pc,hpet=off,pit=off,"
@@ -311,6 +362,10 @@ int main(int argc, char **argv)
     }
     qtest_add_data_func("/i8259/master/elcr", GINT_TO_POINTER(1), test_elcr);
     qtest_add_data_func("/i8259/slave/elcr", GINT_TO_POINTER(0), test_elcr);
+    qtest_add_data_func("/i8259/master/masked-release", GINT_TO_POINTER(1),
+                        test_irq_release_while_masked);
+    qtest_add_data_func("/i8259/slave/masked-release", GINT_TO_POINTER(0),
+                        test_irq_release_while_masked);
     qtest_add_func("/i8259/compat/elcr", test_elcr_compat);
     qtest_add_data_func("/i8259/piix3/aliases", GINT_TO_POINTER(1),
                         test_piix3_aliases);
