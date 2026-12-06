@@ -46,6 +46,23 @@ QEMU relies on the host kernel to emulate most signal system calls,
 for example to emulate the signal mask. On Linux, QEMU supports both
 normal and real-time signals.
 
+Diagnosing executable startup failures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In Linux user-mode emulation, distinguish a loader error reported before
+guest execution from a signal delivered to the guest program. A missing
+executable or interpreter is not itself a guest segmentation fault.
+
+On x86, a guest page fault is reported as SIGSEGV with SEGV_MAPERR for
+an unmapped address or SEGV_ACCERR for a protection violation. Other
+CPU exceptions can also result in signals. A native emulator crash is
+a separate diagnostic category; identify the failing process and inspect
+its host backtrace.
+
+For a full-system guest, inspect the guest operating system's exception
+or application error report instead. The guest kernel handles the
+virtual CPU exceptions, not the Linux user-mode signal translator.
+
 Threading
 ~~~~~~~~~
 
