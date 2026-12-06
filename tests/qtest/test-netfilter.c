@@ -324,6 +324,48 @@ static void test_usernet_ipv4_pool(void)
     }
 }
 
+/*
+ * BGW320-style residential LAN. The virtual DNS endpoint and 16-address
+ * pool are libslirp fixtures, not a reproduction of gateway firmware.
+ */
+static void test_usernet_residential_gateway(void)
+{
+    static const struct {
+        const char *start;
+        const char *dns;
+        const char *diagnostic;
+    } cases[] = {
+        { "192.168.1.64", "192.168.1.3", NULL },
+        { "192.168.1.238", "192.168.1.3", NULL },
+        { "192.168.1.239", "192.168.1.3", "DHCP pool must not overlap" },
+        { "192.168.1.240", "192.168.1.3", "DHCP pool must fit" },
+        { "192.168.1.64", "192.168.1.79", "DHCP pool must not overlap" },
+    };
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QDict *reply = qtest_qmp(global_qtest,
+            "{'execute':'netdev_add','arguments':{"
+            "'type':'user','id':'residential-test','restrict':true,"
+            "'ipv4':true,'ipv6':false,'net':'192.168.1.0/24',"
+            "'host':'192.168.1.254','dns':%s,'dhcpstart':%s}}",
+            cases[i].dns, cases[i].start);
+
+        if (cases[i].diagnostic) {
+            QDict *error = qdict_get_qdict(reply, "error");
+
+            g_assert_nonnull(error);
+            g_assert_nonnull(strstr(qdict_get_str(error, "desc"),
+                                    cases[i].diagnostic));
+        } else {
+            g_assert_true(qdict_haskey(reply, "return"));
+            qtest_qmp_assert_success(global_qtest,
+                "{'execute':'netdev_del','arguments':{"
+                "'id':'residential-test'}}");
+        }
+        qobject_unref(reply);
+    }
+}
+
 static void test_usernet_backend_lifecycle(void)
 {
     QTestState *qts = qtest_init("-machine none -nodefaults");
@@ -393,6 +435,8 @@ int main(int argc, char **argv)
     qtest_add_func("/netfilter/addremove_one", add_one_netfilter);
     qtest_add_func("/usernet/ipv4-masks", test_usernet_ipv4_masks);
     qtest_add_func("/usernet/ipv4-pool", test_usernet_ipv4_pool);
+    qtest_add_func("/usernet/residential-gateway",
+                   test_usernet_residential_gateway);
     qtest_add_func("/usernet/backend-lifecycle", test_usernet_backend_lifecycle);
     qtest_add_func("/usernet/proxy-scheme", test_usernet_proxy_scheme);
     qtest_add_func("/netfilter/buffer_interval_lifecycle",
