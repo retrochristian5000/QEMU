@@ -261,6 +261,27 @@ static void test_piix3_native_apm(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_piix3_apm_pic_isolation(void)
+{
+    QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3,acpi=off "
+                               "-nodefaults -global PIIX3.native-apm=on");
+
+    /* The native APM latches must not alias either PIC's mask register. */
+    qtest_outb(s, 0x21, 0xff);
+    qtest_outb(s, 0xa1, 0xfe);
+    qtest_outb(s, 0xb2, 0x5a);
+    qtest_outb(s, 0xb3, 0xa5);
+    g_assert_cmphex(qtest_inb(s, 0x21), ==, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0xa1), ==, 0xfe);
+
+    /* Unmask the cascade without disturbing the APM state. */
+    qtest_outb(s, 0x21, 0xfb);
+    g_assert_cmphex(qtest_inb(s, 0x21), ==, 0xfb);
+    g_assert_cmphex(qtest_inb(s, 0xb2), ==, 0x5a);
+    g_assert_cmphex(qtest_inb(s, 0xb3), ==, 0xa5);
+    qtest_quit(s);
+}
+
 static void test_vs440fx_defaults(void)
 {
     QTestState *s = qtest_init("-M pc-vs440fx,usb=on -nodefaults");
@@ -331,6 +352,8 @@ int main(int argc, char **argv)
         qtest_add_func("/piix/config/vs440fx-slots", test_vs440fx_slots);
         qtest_add_func("/piix/config/vs440fx-reserved", test_vs440fx_reserved_slot);
     }
+    qtest_add_func("/piix/config/native-apm/pic-isolation",
+                   test_piix3_apm_pic_isolation);
     qtest_add_data_func("/piix/config/native-apm/on", GINT_TO_POINTER(1),
                         test_piix3_native_apm);
     qtest_add_data_func("/piix/config/native-apm/off", GINT_TO_POINTER(0),
