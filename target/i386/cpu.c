@@ -3891,6 +3891,68 @@ static const X86CPUDefinition builtin_x86_defs[] = {
         .model_id = "",
         .cache_info = &legacy_intel_cpuid2_cache_info,
     },
+    /*
+     * AMD Embedded K6 BIOS Design Guide 23913A/0, appendix B.
+     * Keep these family-5 profiles separate from the Athlon family.
+     */
+    {
+        .name = "k6-2",
+        .level = 1,
+        .vendor = CPUID_VENDOR_AMD,
+        .family = 5,
+        .model = 8,
+        .stepping = 0,
+        .features[FEAT_1_EDX] =
+            CPUID_FP87 | CPUID_VME | CPUID_DE | CPUID_PSE |
+            CPUID_TSC | CPUID_MSR | CPUID_MCE | CPUID_CX8 |
+            CPUID_PGE | CPUID_MMX,
+        .features[FEAT_8000_0001_EDX] =
+            CPUID_EXT2_SYSCALL | CPUID_EXT2_3DNOW,
+        .xlevel = 0x80000005,
+        .model_id = "AMD-K6(tm) 3D processor",
+        .canonical_version = 1,
+        .versions = (X86CPUVersionDefinition[]) {
+            {
+                .version = 1,
+                .props = (PropValue[]) {
+                    { "x-p5-cpuid1-reserved-ebx", "on" },
+                    { "hypervisor", "off" },
+                    { "tcg-cpuid", "off" },
+                    { /* end of list */ }
+                },
+            },
+            { /* end of list */ }
+        },
+    },
+    {
+        .name = "k6-iii",
+        .level = 1,
+        .vendor = CPUID_VENDOR_AMD,
+        .family = 5,
+        .model = 9,
+        .stepping = 1,
+        .features[FEAT_1_EDX] =
+            CPUID_FP87 | CPUID_VME | CPUID_DE | CPUID_PSE |
+            CPUID_TSC | CPUID_MSR | CPUID_MCE | CPUID_CX8 |
+            CPUID_PGE | CPUID_MMX,
+        .features[FEAT_8000_0001_EDX] =
+            CPUID_EXT2_SYSCALL | CPUID_EXT2_3DNOW,
+        .xlevel = 0x80000006,
+        .model_id = "AMD-K6(tm) 3D+ Processor",
+        .canonical_version = 1,
+        .versions = (X86CPUVersionDefinition[]) {
+            {
+                .version = 1,
+                .props = (PropValue[]) {
+                    { "x-p5-cpuid1-reserved-ebx", "on" },
+                    { "hypervisor", "off" },
+                    { "tcg-cpuid", "off" },
+                    { /* end of list */ }
+                },
+            },
+            { /* end of list */ }
+        },
+    },
     {
         .name = "athlon",
         .level = 2,
@@ -8751,6 +8813,10 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
     uint32_t signature[3];
     X86CPUTopoInfo *topo_info = &env->topo_info;
     uint32_t threads_per_pkg;
+    /* Opt-in family-5 compatibility; do not change existing AMD models. */
+    bool legacy_k6 = cpu->p5_cpuid1_reserved_ebx && IS_AMD_CPU(env) &&
+                     ((env->cpuid_version & ~0xfU) == 0x580 ||
+                      (env->cpuid_version & ~0xfU) == 0x590);
 
     threads_per_pkg = x86_threads_per_pkg(topo_info);
 
@@ -9239,8 +9305,8 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
     case 0x80000000:
         *eax = env->cpuid_xlevel;
 
-        if (cpu->vendor_cpuid_only_v2 &&
-            (IS_INTEL_CPU(env) || IS_ZHAOXIN_CPU(env))) {
+        if (legacy_k6 || (cpu->vendor_cpuid_only_v2 &&
+                          (IS_INTEL_CPU(env) || IS_ZHAOXIN_CPU(env)))) {
             *ebx = *ecx = *edx = 0;
         } else {
             *ebx = env->cpuid_vendor1;
@@ -9249,7 +9315,8 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
         }
         break;
     case 0x80000001:
-        *eax = env->cpuid_version;
+        /* K6 reports family 6 in the extended signature, not family 5. */
+        *eax = env->cpuid_version + (legacy_k6 ? 0x100 : 0);
         *ebx = 0;
         *ecx = env->features[FEAT_8000_0001_ECX];
         *edx = env->features[FEAT_8000_0001_EDX];
@@ -9287,6 +9354,14 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
             break;
         }
 
+        if (legacy_k6) {
+            /* 23913A/0, table 39: 4K TLBs and two 32 KiB L1 caches. */
+            *eax = 0;
+            *ebx = 0x02800140;
+            *ecx = *edx = 0x20020220;
+            break;
+        }
+
         *eax = (L1_DTLB_2M_ASSOC << 24) | (L1_DTLB_2M_ENTRIES << 16) |
                (L1_ITLB_2M_ASSOC <<  8) | (L1_ITLB_2M_ENTRIES);
         *ebx = (L1_DTLB_4K_ASSOC << 24) | (L1_DTLB_4K_ENTRIES << 16) |
@@ -9314,6 +9389,13 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
             *eax = *ebx = 0;
             encode_cache_cpuid80000006(caches->l2_cache,
                                        NULL, ecx, edx);
+            break;
+        }
+
+        if (legacy_k6 && (env->cpuid_version & ~0xfU) == 0x590) {
+            /* K6-III has 256 KiB on-chip L2; no L2 TLB or L3 leaf data. */
+            *eax = *ebx = *edx = 0;
+            *ecx = 0x01004220;
             break;
         }
 
