@@ -355,6 +355,85 @@ def check_real_mode_interrupt_log(qemu):
     print('real-mode vector 5: software INT and #BR diagnostics passed')
 
 
+def check_real_mode_bound_trace(qemu):
+    """Reproduce the reported #BR with exact RAM PC, operand and stack."""
+    with tempfile.TemporaryDirectory(prefix='whp-bound-trace-') as tmp:
+        root = Path(tmp)
+        rom = root / 'probe.bin'
+        code = bytearray(65536)
+        # GNU as --32, .code16, linked at zero. Copy a synthetic BOUND
+        # instruction to 0652:07b8. DS=SS=0652, AX=5b16, SP=00dc.
+        # DS:0153 holds 00b0,000c. Vector 5 checks the saved CS:IP,
+        # SP and AX before skipping the four-byte instruction.
+        # After IRET the RAM probe checks restored SP and AX.
+        probe = bytes.fromhex(
+            'fafc31c08ed88ec08ed0bc0070c70614004300c706160000f0'
+            'c7067366b000c70675660c00bfd86cbe6c00b91d002ef3a4'
+            'b852068ed88ed0bcdc00b8165beab80752065589e581fdd400'
+            '7519817e02b8077512817e045206750b3d165b750683460204'
+            '5dcfb046e6e9f4ebf96206530181fcdc00750c3d165b7507'
+            'b05ae6e9f4ebfdb046e6e9f4ebfd')
+        code[:len(probe)] = probe
+        code[0xfff0:0xfff5] = bytes.fromhex('ea000000f0')
+        rom.write_bytes(code)
+
+        for icount in (False, True):
+            marker = root / 'marker'
+            marker.unlink(missing_ok=True)
+            log = root / 'interrupt.log'
+            command = [
+                str(qemu), '-machine', 'pc', '-accel', 'tcg,thread=single',
+                '-cpu', 'qemu32', '-m', '64M', '-nodefaults', '-display',
+                'none', '-serial', 'none', '-monitor', 'none', '-no-reboot',
+                '-bios', str(rom), '-chardev', f'file,id=probe,path={marker}',
+                '-device', 'isa-debugcon,iobase=0xe9,chardev=probe',
+                '-d', 'int',
+            ]
+            if icount:
+                command += ['-icount', 'shift=0,sleep=off']
+            with log.open('wb') as stderr:
+                proc = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                        stderr=stderr, cwd=root)
+                try:
+                    deadline = time.monotonic() + 10
+                    while True:
+                        result = marker.read_bytes() if marker.exists() else b''
+                        require(b'F' not in result, 'BOUND fault frame mismatch')
+                        if b'Z' in result:
+                            break
+                        require(proc.poll() is None, 'BOUND probe exited')
+                        require(time.monotonic() < deadline,
+                                'BOUND probe did not return')
+                        time.sleep(0.05)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=5)
+            lines = log.read_text(errors='replace').splitlines()
+            operands = [line for line in lines
+                        if 'x86 real-mode BOUND16: addr=' in line]
+            faults = [line for line in lines
+                      if 'x86 real-mode: v=05 kind=#BR' in line]
+            require(len(operands) == len(faults) == 1,
+                    f'unexpected BOUND diagnostics: {operands}, {faults}')
+            require(int(operands[0].split('addr=')[1].split()[0], 16) == 0x6673
+                    and 'index=23318 low=176 high=12' in operands[0],
+                    f'wrong BOUND operands: {operands[0]}')
+            fields = dict(item.split('=', 1) for item in faults[0].split()
+                          if '=' in item)
+            for field, expected in (('CS.base', 0x6520), ('pc', 0x6cd8),
+                                    ('return-IP', 0x7b8)):
+                require(int(fields[field], 16) == expected,
+                        f'wrong {field}: {faults[0]}')
+            for field, expected in (('IP', (0x652, 0x7b8)),
+                                    ('SP', (0x652, 0xdc))):
+                require(tuple(int(part, 16) for part in fields[field].split(':'))
+                        == expected, f'wrong {field}: {faults[0]}')
+            require(fields['i'] == fields['hw'] == '0',
+                    f'BOUND misclassified: {faults[0]}')
+            print(f'real-mode BOUND trace: icount={icount}, frame passed')
+
+
 def check_real_mode_iret_limit(qemu):
     """Check valid IRETD and atomic #GP on an out-of-limit return."""
     with tempfile.TemporaryDirectory(prefix='whp-iret-limit-') as tmp:
@@ -459,6 +538,8 @@ def main():
     parser.add_argument('--qemu', type=Path, required=True)
     parser.add_argument('--bios', type=Path)
     parser.add_argument('--vgabios', type=Path)
+    parser.add_argument('--bound-trace-only', action='store_true',
+                        help='run only the synthetic real-mode BOUND trace')
     parser.add_argument('--rom-read-only', action='store_true',
                         help='run only the synthetic SST020A CPU read probe')
     parser.add_argument('--model', choices=('gd5446-pci', 'gd5446a-pci',
@@ -472,6 +553,9 @@ def main():
     parser.add_argument('--legacy-decode', choices=('off', 'on', 'both'),
                         default='both', help='legacy PCI decoding for focused test')
     args = parser.parse_args()
+    if args.bound_trace_only:
+        check_real_mode_bound_trace(args.qemu.resolve(strict=True))
+        return
     if args.rom_read_only:
         check_sst020a_cpu_reads(args.qemu.resolve(strict=True))
         return
@@ -497,6 +581,7 @@ def main():
     require(bios.stat().st_size == 256 * 1024, 'expected a 256 KiB SeaBIOS')
     check_sst020a_cpu_reads(qemu)
     check_real_mode_interrupt_log(qemu)
+    check_real_mode_bound_trace(qemu)
     check_real_mode_iret_limit(qemu)
     # Exercise actual machine defaults first, then explicit device selection.
     run_case(qemu, bios, vga, 'pc', 'gd5446-pci', 32 * MIB, False,
