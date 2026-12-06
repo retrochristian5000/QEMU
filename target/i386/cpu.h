@@ -2471,6 +2471,7 @@ struct ArchCPU {
      */
     bool vendor_cpuid_only_v2;
     bool p5_cpuid1_reserved_ebx;
+    bool am486_cpuid_zero_unknown;
 
     /* Only advertise TOPOEXT features that AMD defines */
     bool amd_topoext_features_only;
