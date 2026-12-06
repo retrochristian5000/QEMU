@@ -295,6 +295,55 @@ static void test_lmce_expansion(void)
     qtest_end();
 }
 
+typedef struct FpuOptionTest {
+    const char *options;
+    bool enabled;
+} FpuOptionTest;
+
+static void test_fpu_option(const void *data)
+{
+    const FpuOptionTest *args = data;
+    g_autofree char *path = NULL;
+    QList *present;
+
+    qtest_start(args->options);
+    path = get_cpu0_qom_path();
+    g_assert_cmpint(qom_get_bool(path, "fpu"), ==, args->enabled);
+    present = qobject_to(QList, qom_get(path, "feature-words"));
+    g_assert_cmphex(get_feature_word(present, 1, 0, "EDX") & 1, ==,
+                    args->enabled ? 1 : 0);
+    qobject_unref(present);
+    qtest_end();
+}
+
+static void test_fpu_option_invalid(const void *data)
+{
+    const char *args = data;
+
+    if (g_test_subprocess()) {
+        qtest_start(args);
+        qtest_end();
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*FPU model*");
+}
+
+static void test_fpu_option_conflict(const void *data)
+{
+    const char *args = data;
+
+    if (g_test_subprocess()) {
+        qtest_start(args);
+        qtest_end();
+        return;
+    }
+    g_test_trap_subprocess(NULL, 10 * G_USEC_PER_SEC, 0);
+    g_test_trap_assert_failed();
+    g_test_trap_assert_stderr("*-fpu conflicts with explicit -cpu fpu feature*");
+}
+
 static void test_plus_minus_subprocess(void)
 {
     char *path;
@@ -705,6 +754,31 @@ int main(int argc, char **argv)
     g_test_add_func("/x86/cpuid/parsing-plus-minus/subprocess",
                     test_plus_minus_subprocess);
     g_test_add_func("/x86/cpuid/parsing-plus-minus", test_plus_minus);
+
+    if (qtest_has_cpu_model("pentium")) {
+        static const FpuOptionTest fpu_tests[] = {
+            { "-cpu pentium -fpu auto", true },
+            { "-cpu pentium,fpu=off -fpu auto", false },
+            { "-cpu pentium -fpu x87", true },
+            { "-cpu pentium -fpu none", false },
+            { "-fpu none -cpu pentium", false },
+        };
+        static const char *const names[] = {
+            "/x86/fpu/auto", "/x86/fpu/auto-explicit",
+            "/x86/fpu/x87", "/x86/fpu/none", "/x86/fpu/reverse-order",
+        };
+        for (unsigned int i = 0; i < ARRAY_SIZE(fpu_tests); i++) {
+            qtest_add_data_func(names[i], &fpu_tests[i], test_fpu_option);
+        }
+        qtest_add_data_func("/x86/fpu/unknown", "-cpu pentium -fpu 80387",
+                            test_fpu_option_invalid);
+        qtest_add_data_func("/x86/fpu/conflict-assignment",
+                            "-cpu pentium,fpu=off -fpu x87",
+                            test_fpu_option_conflict);
+        qtest_add_data_func("/x86/fpu/conflict-legacy",
+                            "-cpu pentium,-fpu -fpu x87",
+                            test_fpu_option_conflict);
+    }
 
     const char *p55c_models[] = {
         "pentium_mmx", "pentium_mmx-v1", "pentium_mmx-v2",
