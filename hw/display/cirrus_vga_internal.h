@@ -57,6 +57,7 @@ typedef void (*cirrus_bitblt_rop_t)(struct CirrusVGAState *s,
 typedef struct CirrusDisplayTiming {
     uint32_t character_hz;
     unsigned htotal, vtotal;
+    unsigned vertical_divider; /* HSYNC periods per vertical counter tick */
     unsigned hblank_start, hblank_end;
     unsigned vblank_start, vblank_end;
     unsigned vsync_start, vsync_end;

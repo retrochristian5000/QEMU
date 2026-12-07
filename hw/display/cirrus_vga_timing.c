@@ -87,6 +87,9 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
     /* TRM 4.16: SR1, not MISC[0], selects the character width. */
     t->character_hz = cirrus_gd5446_vclk(vga) / (dots * divider);
     t->htotal = cr[0] + 5;
+    /* TRM 4.44: CR17[2] divides only the vertical counter clock. */
+    t->vertical_divider = s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+                          (cr[0x17] & 4) ? 2 : 1;
     t->vtotal = (cr[6] | ((cr[7] & 1) << 8) |
                  ((cr[7] & 0x20) << 4)) + 2;
 
@@ -102,7 +105,8 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
 
     if (s->display_start_deadline &&
         (old.character_hz != t->character_hz || old.htotal != t->htotal ||
-         old.vtotal != t->vtotal || old.vsync_start != t->vsync_start)) {
+         old.vtotal != t->vtotal || old.vsync_start != t->vsync_start ||
+         old.vertical_divider != t->vertical_divider)) {
         cirrus_gd5446_queue_display_start(s, s->pending_display_start);
     }
 }
@@ -126,8 +130,8 @@ void cirrus_gd5446_queue_display_start(CirrusVGAState *s, uint32_t address)
 {
     const CirrusDisplayTiming *t = &s->display_timing;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint64_t frame = (uint64_t)t->htotal * t->vtotal;
-    uint64_t edge = (uint64_t)t->htotal * t->vsync_start;
+    uint64_t frame = (uint64_t)t->htotal * t->vtotal * t->vertical_divider;
+    uint64_t edge = (uint64_t)t->htotal * t->vsync_start * t->vertical_divider;
     uint64_t phase, delta, fraction, delay;
 
     if (address == s->active_display_start) {
@@ -154,23 +158,25 @@ void cirrus_gd5446_queue_display_start(CirrusVGAState *s, uint32_t address)
 /* Derive both the status port and GR16/17 from the same virtual clock. */
 static uint64_t cirrus_gd5446_frame_character(const CirrusDisplayTiming *t)
 {
-    if (!t->character_hz || !t->htotal || !t->vtotal) {
+    if (!t->character_hz || !t->htotal || !t->vtotal ||
+        !t->vertical_divider) {
         return 0;
     }
 
     return muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                     t->character_hz, NANOSECONDS_PER_SECOND) %
-           ((uint64_t)t->htotal * t->vtotal);
+           ((uint64_t)t->htotal * t->vtotal * t->vertical_divider);
 }
 
 unsigned cirrus_gd5446_display_line(const CirrusVGAState *s)
 {
     const CirrusDisplayTiming *t = &s->display_timing;
 
-    if (!t->htotal) {
+    if (!t->htotal || !t->vertical_divider) {
         return 0;
     }
-    return (cirrus_gd5446_frame_character(t) / t->htotal) & 0x3ff;
+    return (cirrus_gd5446_frame_character(t) / t->htotal /
+            t->vertical_divider) & 0x3ff;
 }
 
 uint8_t cirrus_gd5446_retrace(VGACommonState *vga)
@@ -187,13 +193,14 @@ uint8_t cirrus_gd5446_retrace(VGACommonState *vga)
         (vga->gr[0x0e] & 8)) {
         return val | ST01_DISP_ENABLE;
     }
-    if (!t->character_hz || !t->htotal || !t->vtotal) {
+    if (!t->character_hz || !t->htotal || !t->vtotal ||
+        !t->vertical_divider) {
         return val;
     }
 
     /* Virtual time, no host sleeps or per-scanline timer callbacks. */
     character = cirrus_gd5446_frame_character(t);
-    line = character / t->htotal;
+    line = character / t->htotal / t->vertical_divider;
     column = character % t->htotal;
 
     if (line >= t->vsync_start && line < t->vsync_end) {

@@ -3308,6 +3308,21 @@ static void test_cirrus_pci_timing(gconstpointer opaque)
         g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
         cirrus_crtc_write(qts, 0x1a, 0);
         g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+
+        /* CR17[2] halves the vertical counter clock, not HSYNC.
+         * At 2.3 ms the horizontal position remains character 32;
+         * the vertical counter changes from line 82 to line 41. */
+        cirrus_crtc_write(qts, VGA_CRTC_MODE, 0x80);
+        cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_START, 40);
+        cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_END, 12); /* end = 44 */
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+        cirrus_crtc_write(qts, VGA_CRTC_MODE, 0x84);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 8);
+        cirrus_crtc_write(qts, VGA_CRTC_H_BLANK_END, 8);
+        cirrus_crtc_write(qts, VGA_CRTC_H_SYNC_END, 0x80);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);
+        cirrus_crtc_write(qts, VGA_CRTC_MODE, 0x80);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
     }
 
     qtest_system_reset(qts);

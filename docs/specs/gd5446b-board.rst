@@ -51,6 +51,12 @@ or CR1B[5] is set (TRM table 4-2 and section 8.32). Writes to either
 register recalculate the timing immediately. This extends the blanking
 comparators, not the frame dimensions or PLL rate.
 
+CR17[2] divides the vertical scanline counter clock by two (TRM 4.44).
+The revision B timing model doubles the frame and vertical retrace edge
+periods in horizontal-clock units without changing horizontal blanking.
+The display line counter, status port and pending display-start latch
+use the same divider. The clock phase remains virtual-time derived.
+
 Display FIFO and memory bandwidth
 ---------------------------------
 
