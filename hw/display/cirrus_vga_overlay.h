@@ -28,6 +28,8 @@ static inline uint8_t cirrus_overlay_reg_mask(unsigned index)
         return 0x33; /* VREF, field ID and capture buffer are read-only. */
     case 0x58:
         return 0x6f;
+    case 0x5b:
+        return 0x1f; /* Video window luminance adjustment, TRM 6.24. */
     case 0x5e:
         return 0x37;
     default:
@@ -40,6 +42,7 @@ typedef struct CirrusOverlay {
     unsigned base, pitch, source_bytes;
     unsigned format;
     unsigned vertical_step;
+    unsigned brightness;
     bool planar;
 } CirrusOverlay;
 
@@ -84,6 +87,7 @@ static inline bool cirrus_overlay_decode(const uint8_t *cr, unsigned depth,
     w->source_bytes = 4 * (cr[0x35] | ((cr[0x36] & 0x30) << 4));
     w->pitch = (cr[0x3d] << 3) | ((cr[0x3c] & 0x20) << 6);
     w->format = format;
+    w->brightness = cr[0x5b] & 31;
     w->vertical_step = cr[0x32] ? cr[0x32] : 256;
     w->planar = !!(cr[0x3f] & 0x10);
     if (select) {
@@ -111,6 +115,15 @@ static inline unsigned cirrus_overlay_clamp(int value)
         return 255;
     }
     return value / 256;
+}
+
+/* TRM 6.24: add the unsigned five-bit brightness to Y, saturating
+ * before color conversion. RGB overlay and the primary LUT are unaffected. */
+static inline unsigned cirrus_overlay_luma(unsigned y, unsigned brightness)
+{
+    unsigned adjusted = y + brightness;
+
+    return adjusted > 255 ? 255 : adjusted;
 }
 
 static inline uint32_t cirrus_overlay_yuv(unsigned y, unsigned u, unsigned v)
@@ -172,7 +185,8 @@ static inline unsigned cirrus_accupak_v(uint32_t packet)
  */
 static inline void cirrus_accupak_draw(const uint8_t *src, uint32_t *dst,
                                        unsigned source_width,
-                                       unsigned visible_width)
+                                       unsigned visible_width,
+                                       unsigned brightness)
 {
     for (unsigned x = 0; x < visible_width; x += 4) {
         uint32_t packet = cirrus_accupak_load(src + x);
@@ -187,8 +201,10 @@ static inline void cirrus_accupak_draw(const uint8_t *src, uint32_t *dst,
             unsigned u = (u0 * (4 - i) + u1 * i + 2) / 4;
             unsigned v = (v0 * (4 - i) + v1 * i + 2) / 4;
 
-            dst[x + i] = cirrus_overlay_yuv(cirrus_accupak_y(packet, i),
-                                            u, v);
+            unsigned yy = cirrus_overlay_luma(cirrus_accupak_y(packet, i),
+                                              brightness);
+
+            dst[x + i] = cirrus_overlay_yuv(yy, u, v);
         }
     }
 }
@@ -215,7 +231,7 @@ static inline void cirrus_overlay_draw(const CirrusOverlay *w,
     dst += w->x;
 
     if (w->format == 1) {
-        cirrus_accupak_draw(src, dst, w->width, width);
+        cirrus_accupak_draw(src, dst, w->width, width, w->brightness);
         return;
     }
 
@@ -234,7 +250,8 @@ static inline void cirrus_overlay_draw(const CirrusOverlay *w,
                 u = (u + src[pair + 4] + 1) / 2;
                 v = (v + src[pair + 4 + (w->planar ? 1 : 2)] + 1) / 2;
             }
-            dst[x] = cirrus_overlay_yuv(yy, u, v);
+            dst[x] = cirrus_overlay_yuv(
+                cirrus_overlay_luma(yy, w->brightness), u, v);
         } else {
             uint16_t pixel = src[2 * x] | (src[2 * x + 1] << 8);
 

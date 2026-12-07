@@ -67,6 +67,20 @@ mode blanks scanout without modifying VRAM or stopping CRTC sync (TRM
 FIFO occupancy, memory arbitration, underflow artifacts, and the buffered
 BitBLT command queue are not modeled.
 
+Brightness and color intensity
+------------------------------
+
+AR12[3:0] controls the enabled inputs to the attribute palette (TRM
+4.63). On revision B, changes invalidate rendered planar graphics even
+when VRAM has not changed. The guest's palette and existing DAC expansion
+convention are unchanged.
+
+CR5B[4:0] is the unsigned video-window brightness adjustment (TRM 6.24).
+Add it to YUV luminance with saturation at 255 before RGB conversion,
+including AccuPak playback. It has no effect on RGB overlays or the
+primary VGA palette. Changes invalidate the active overlay; this is not
+a monitor backlight or global gamma adjustment.
+
 External components
 -------------------
 

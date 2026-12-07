@@ -399,6 +399,12 @@ jobs:
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-default-timing
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-fifo
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-planar-intensity
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/cirrus-gd5446b-overlay-registers
+          ninja -C build-ci tests/unit/test-cirrus-overlay
+          build-ci/tests/unit/test-cirrus-overlay
 
       - name: Boot pinned SeaBIOS with Cirrus PCI profiles
         if: matrix.target == 'i386'

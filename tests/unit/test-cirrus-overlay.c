@@ -46,6 +46,12 @@ static void test_accupak(void)
     assert(dst[0] == 0 && dst[1] == 0x4b4b4b);
     assert(dst[2] == 0xa8a8a8 && dst[3] == 0xffffff);
     assert(dst[4] == 0x5a5a5a5a);
+    cr[0x5b] = 31;
+    assert(cirrus_overlay_decode(cr, 16, &w));
+    cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 0);
+    assert(dst[0] == 0x242424 && dst[1] == 0x6f6f6f);
+    assert(dst[2] == 0xcccccc && dst[3] == 0xffffff);
+    cr[0x5b] = 0;
 
     /* Eight pixels require two complete packets, even if screen-clipped. */
     cr[0x34] = 4;
@@ -105,6 +111,14 @@ int main(void)
     assert(cirrus_overlay_reg_mask(0x3e) == 0xbf);
     assert(cirrus_overlay_reg_mask(0x3f) == 0x33);
     assert(cirrus_overlay_reg_mask(0x5e) == 0x37);
+    assert(cirrus_overlay_reg_mask(0x5b) == 0x1f);
+    for (unsigned y = 0; y < 256; y++) {
+        for (unsigned brightness = 0; brightness < 32; brightness++) {
+            unsigned sum = y + brightness;
+            assert(cirrus_overlay_luma(y, brightness) ==
+                   (sum > 255 ? 255 : sum));
+        }
+    }
     assert(!cirrus_overlay_decode(cr, 16, &w));
 
     /* Start x=3, width=4, rows 2..3; source address=18, pitch=8. */
@@ -130,6 +144,12 @@ int main(void)
     memset(dst, 0, sizeof(dst));
     cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 2);
     assert(dst[2] == 0 && dst[7] == 0);
+    assert(dst[3] == 0xff0000 && dst[4] == 0x00ff00);
+    assert(dst[5] == 0x0000ff && dst[6] == 0xffffff);
+    cr[0x5b] = 31;
+    assert(cirrus_overlay_decode(cr, 16, &w));
+    assert(w.brightness == 31);
+    cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 2);
     assert(dst[3] == 0xff0000 && dst[4] == 0x00ff00);
     assert(dst[5] == 0x0000ff && dst[6] == 0xffffff);
     memset(dst, 0, sizeof(dst));
@@ -184,12 +204,20 @@ int main(void)
     vram[3] = 235;
     cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 0);
     assert(dst[0] == 0 && dst[1] == 0xffffff);
+    cr[0x5b] = 0xff;
+    assert(cirrus_overlay_decode(cr, 16, &w) && w.brightness == 31);
+    cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 0);
+    assert(dst[0] == 0x242424 && dst[1] == 0xffffff);
     cr[0x3f] = 0x10;
     assert(cirrus_overlay_decode(cr, 16, &w));
     vram[0] = 128;
     vram[1] = 128;
     vram[2] = 235;
     vram[3] = 16;
+    cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 0);
+    assert(dst[0] == 0x242424 && dst[1] == 0xffffff);
+    cr[0x5b] = 0;
+    assert(cirrus_overlay_decode(cr, 16, &w));
     cirrus_overlay_draw(&w, vram, sizeof(vram), dst, 8, 0);
     assert(dst[0] == 0 && dst[1] == 0xffffff);
     test_accupak();

@@ -2652,6 +2652,65 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* Exercise 16-color planar intensity selection without repainting VRAM. */
+static void test_gd5446b_planar_intensity(void)
+{
+    static const uint8_t dark[] = { 0, 0, 168 };
+    static const uint8_t bright[] = { 87, 87, 255 };
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device gd5446b-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on");
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_seq_write(qts, 1, 1);
+    vga_gfx_write(qts, VGA_GFX_MISC, 5);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 0);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 4);
+    cirrus_crtc_write(qts, 0x14, 0);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    vga_attr_write(qts, 1, 1);
+    vga_attr_write(qts, 9, 9);
+    vga_attr_write(qts, VGA_ATC_MODE, 1);
+    vga_attr_write(qts, VGA_ATC_COLOR_PAGE, 0);
+    vga_attr_write(qts, VGA_ATC_PEL, 0);
+    vga_attr_write(qts, VGA_ATC_PLANE_ENABLE, 15);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, VGA_ATT_W, VGA_AR_ENABLE_DISPLAY);
+    gd5446_palette_entry(qts, 1, 0, 0, 42);
+    gd5446_palette_entry(qts, 9, 21, 21, 63);
+
+    /* Plane 0 selects blue throughout; plane 3 adds intensity on the right. */
+    for (unsigned plane = 0; plane < 4; plane++) {
+        vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << plane);
+        for (unsigned i = 0; i < 8 * 32; i++) {
+            qtest_writeb(qts, VGA_LEGACY_MEM_BASE + i,
+                         plane == 0 || (plane == 3 && i % 8 >= 4) ?
+                         0xff : 0);
+        }
+    }
+    gd5446_expect_scanout(qts, dark, bright);
+    gd5446_expect_scanout(qts, dark, bright);
+    /* Keep IPAS set for non-palette attribute registers. */
+    vga_attr_write(qts, VGA_AR_ENABLE_DISPLAY | VGA_ATC_PLANE_ENABLE, 7);
+    gd5446_expect_scanout(qts, dark, dark);
+    vga_attr_write(qts, VGA_AR_ENABLE_DISPLAY | VGA_ATC_PLANE_ENABLE, 15);
+    gd5446_expect_scanout(qts, dark, bright);
+    gd5446_palette_expect(qts, 1, 0, 0, 42);
+    gd5446_palette_expect(qts, 9, 21, 21, 63);
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_mixed_rgb555_scanout(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -2909,7 +2968,7 @@ static void test_gd5446b_overlay_registers(void)
         { 0x3a, 0xff }, { 0x3b, 0xff }, { 0x3c, 0x2f },
         { 0x3d, 0xff }, { 0x3e, 0xbf }, { 0x3f, 0x33 },
         { 0x58, 0x6f }, { 0x59, 0xff }, { 0x5a, 0xff },
-        { 0x5d, 0x3f }, { 0x5e, 0x37 },
+        { 0x5b, 0x1f }, { 0x5d, 0x3f }, { 0x5e, 0x37 },
     };
     QTestState *qts = qtest_init("-M pc -device gd5446b-pci,addr=4,romfile=,"
                                 "pci-legacy-decode=on");
@@ -3682,6 +3741,8 @@ int main(int argc, char **argv)
                                 GUINT_TO_POINTER(5), test_gd5446b_source_padding);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-alternate-dword-swap",
                                 GUINT_TO_POINTER(6), test_gd5446b_source_padding);
+            qtest_add_func("/display/pci/gd5446b-planar-intensity",
+                           test_gd5446b_planar_intensity);
             qtest_add_func("/display/pci/cirrus-gd5446b-overlay-registers",
                            test_gd5446b_overlay_registers);
             qtest_add_func("/display/pci/cirrus-gd5446b-vport",
