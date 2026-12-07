@@ -39,6 +39,10 @@ static const VMStateDescription vmstate_pl050 = {
     }
 };
 
+/* KMICR line controls: ARM DDI 0143C, section 3.3.1. */
+#define PL050_FKMID           (1 << 1)
+#define PL050_FKMIC           (1 << 0)
+
 #define PL050_TXEMPTY         (1 << 6)
 #define PL050_TXBUSY          (1 << 5)
 #define PL050_RXFULL          (1 << 4)
@@ -90,6 +94,13 @@ static uint64_t pl050_read(void *opaque, hwaddr offset,
             val = (val ^ (val >> 1)) & 1;
 
             stat = PL050_TXEMPTY;
+            /* The byte-level PS/2 backend releases both lines between bytes. */
+            if (!(s->cr & PL050_FKMIC)) {
+                stat |= PL050_KMIC;
+            }
+            if (!(s->cr & PL050_FKMID)) {
+                stat |= PL050_KMID;
+            }
             if (val) {
                 stat |= PL050_RXPARITY;
             }
