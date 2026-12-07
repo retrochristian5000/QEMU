@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+# group: rw auto quick
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check zero-cluster decoding with standard and extended L2 entries."""
+
+import struct
+
+import iotests
+from iotests import file_path, qemu_img_create, qemu_io
+
+
+class TestZeroDescriptor(iotests.QMPTestCase):
+    def test_standard_zero(self):
+        base, image = file_path('base.raw', 'standard.qcow2')
+        qemu_img_create('-f', 'raw', base, '128k')
+        qemu_io('-f', 'raw', '-c', 'write -P 0x5a 0 128k', base)
+        qemu_img_create('-f', 'qcow2', '-o',
+                        'compat=1.1,cluster_size=65536,extended_l2=off',
+                        '-F', 'raw', '-b', base, image)
+        qemu_io('-f', 'qcow2', '-c', 'write -z 0 64k', image)
+        qemu_io('-r', '-f', 'qcow2', '-c', 'read -P 0 0 64k',
+                '-c', 'read -P 0x5a 64k 64k', image)
+
+    def test_extended_zero(self):
+        base, image = file_path('base-ext.raw', 'extended.qcow2')
+        qemu_img_create('-f', 'raw', base, '128k')
+        qemu_io('-f', 'raw', '-c', 'write -P 0x5a 0 128k', base)
+        qemu_img_create('-f', 'qcow2', '-o',
+                        'compat=1.1,cluster_size=65536,extended_l2=on',
+                        '-F', 'raw', '-b', base, image)
+        qemu_io('-f', 'qcow2', '-c', 'write -P 0xa5 0 2k',
+                '-c', 'write -z 2k 2k', image)
+        qemu_io('-r', '-f', 'qcow2', '-c', 'read -P 0xa5 0 2k',
+                '-c', 'read -P 0 2k 2k',
+                '-c', 'read -P 0x5a 4k 4k', image)
+
+        # Change only the reserved legacy zero flag in our temporary image.
+        # Obtain the L2 location from its header rather than assuming a layout.
+        with open(image, 'r+b') as f:
+            f.seek(40)
+            l1_offset = struct.unpack('>Q', f.read(8))[0]
+            f.seek(l1_offset)
+            l2_offset = struct.unpack('>Q', f.read(8))[0] & 0x00fffffffffffe00
+            self.assertNotEqual(l2_offset, 0)
+            f.seek(l2_offset)
+            entry = struct.unpack('>Q', f.read(8))[0]
+            self.assertEqual(entry & 1, 0)
+            f.seek(l2_offset)
+            f.write(struct.pack('>Q', entry | 1))
+
+        result = qemu_io('-r', '-f', 'qcow2', '-c', 'read 0 2k',
+                         image, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Invalid cluster entry', result.stdout)
+        self.assertIn('Input/output error', result.stdout)
+
+
+if __name__ == '__main__':
+    iotests.main(supported_fmts=['qcow2'], supported_protocols=['file'],
+                 unsupported_imgopts=['compat=0.10', 'data_file',
+                                      'encrypt', 'preallocation'])

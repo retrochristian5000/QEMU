@@ -761,6 +761,15 @@ QCow2SubclusterType qcow2_get_subcluster_type(BlockDriverState *bs,
     assert(sc_index < s->subclusters_per_cluster);
 
     if (has_subclusters(s)) {
+        /*
+         * Extended standard descriptors use the subcluster bitmap for zero
+         * state. Bit 0 is reserved here, but is an offset bit for compressed
+         * descriptors.
+         */
+        if (type != QCOW2_CLUSTER_COMPRESSED &&
+            (l2_entry & QCOW_OFLAG_ZERO)) {
+            return QCOW2_SUBCLUSTER_INVALID;
+        }
         switch (type) {
         case QCOW2_CLUSTER_COMPRESSED:
             return QCOW2_SUBCLUSTER_COMPRESSED;
