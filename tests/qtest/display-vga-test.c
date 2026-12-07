@@ -2564,6 +2564,37 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
             gd5446_expect_scanout(qts, blue, brown);
         }
 
+        /* SR16 is a refill threshold, not a palette or scanout format. */
+        for (unsigned threshold = 0; threshold < 16; threshold++) {
+            vga_seq_write(qts, 0x16, threshold);
+            g_assert_cmphex(vga_seq_read(qts, 0x16), ==, threshold);
+            gd5446_expect_scanout(qts, blue, brown);
+        }
+
+        /* Full-bandwidth mode stops display fetch, but CPU writes remain
+         * visible in VRAM and scanout resumes without a mode reset. */
+        vga_seq_write(qts, 1, 0x21);
+        gd5446_expect_scanout(qts, black, black);
+        qtest_memread(qts, lfb, readback, sizeof(readback));
+        g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+        memset(readback, 0xaa, sizeof(readback));
+        qtest_memwrite(qts, lfb, readback, sizeof(readback));
+        gd5446_expect_scanout(qts, black, black);
+        vga_seq_write(qts, 1, 1);
+        gd5446_expect_scanout(qts, brown, brown);
+        qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+        gd5446_expect_scanout(qts, blue, brown);
+
+        /* Clearing full bandwidth must not override RAMDAC power-down. */
+        vga_seq_write(qts, 1, 0x21);
+        cirrus_dac_unlock(qts, 0xff);
+        qtest_outb(qts, VGA_PEL_MSK, 0xc6);
+        vga_seq_write(qts, 1, 1);
+        gd5446_expect_scanout(qts, black, black);
+        cirrus_dac_unlock(qts, 0xff);
+        qtest_outb(qts, VGA_PEL_MSK, 0);
+        gd5446_expect_scanout(qts, blue, brown);
+
         /* Both power-down sources must be cleared before scanout resumes. */
         vga_gfx_write(qts, 0x0e, 2);
         cirrus_dac_unlock(qts, 0xff);

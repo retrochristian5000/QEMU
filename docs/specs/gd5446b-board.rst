@@ -24,6 +24,16 @@ or CR1B[5] is set (TRM table 4-2 and section 8.32). Writes to either
 register recalculate the timing immediately. This extends the blanking
 comparators, not the frame dimensions or PLL rate.
 
+Display FIFO and memory bandwidth
+---------------------------------
+
+SR16[3:0] and CR5C retain the programmed primary and alternate refill
+threshold controls (TRM 8.12 and 6.25). The revision B SR1[5] full-bandwidth
+mode blanks scanout without modifying VRAM or stopping CRTC sync (TRM
+4.16). CPU and BitBLT access are not delayed artificially. Physical
+FIFO occupancy, memory arbitration, underflow artifacts, and the buffered
+BitBLT command queue are not modeled.
+
 External components
 -------------------
 

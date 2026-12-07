@@ -1366,11 +1366,14 @@ static bool cirrus_get_mixed_rgb555(VGACommonState *vga)
 /* GD5446 TRM 8.24 and 8.37: static sync or HDR C6/C7 powers down
  * the integrated DAC. The console renders black without changing VRAM.
  * Scope this to the named revision B profile for compatibility. */
-static bool cirrus_gd5446b_dac_blank(VGACommonState *vga)
+static bool cirrus_gd5446b_display_blank(VGACommonState *vga)
 {
     CirrusVGAState *s = container_of(vga, CirrusVGAState, vga);
 
-    return (vga->gr[0x0e] & 0x06) ||
+    /* TRM 4.16: full bandwidth stops display fetches, not sync or
+     * DRAM refresh. Preserve the framebuffer for unblanking. */
+    return (vga->sr[1] & 0x20) ||
+           (vga->gr[0x0e] & 0x06) ||
            (s->cirrus_hidden_dac_data & 0xce) == 0xc6;
 }
 
@@ -4077,7 +4080,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     s->vga.get_bpp = cirrus_get_bpp;
     s->vga.get_mixed_rgb555 = cirrus_get_mixed_rgb555;
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
-        s->vga.get_dac_blank = cirrus_gd5446b_dac_blank;
+        s->vga.get_display_blank = cirrus_gd5446b_display_blank;
     }
     s->vga.get_direct8_pixel = cirrus_get_direct8_pixel;
     s->vga.get_params = cirrus_get_params;

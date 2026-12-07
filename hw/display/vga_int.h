@@ -102,7 +102,7 @@ typedef struct VGACommonState {
     int32_t bank_offset;
     int (*get_bpp)(struct VGACommonState *s);
     bool (*get_mixed_rgb555)(struct VGACommonState *s);
-    bool (*get_dac_blank)(struct VGACommonState *s);
+    bool (*get_display_blank)(struct VGACommonState *s);
     bool (*get_direct8_pixel)(struct VGACommonState *s, uint8_t pixel,
                               uint32_t *rgb);
     void (*get_params)(struct VGACommonState *s, VGADisplayParams *params);
