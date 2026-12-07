@@ -2161,6 +2161,11 @@ static void cirrus_vga_write_cr(CirrusVGAState * s, int reg_value)
     case 0x1c:                  // Sync Adjust and Genlock
     case 0x1d:                  // Overlay Extended Control
         s->vga.cr[s->vga.cr_index] = reg_value;
+        if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+            s->vga.update_retrace_info == cirrus_gd5446_update_retrace_info &&
+            (s->vga.cr_index == 0x1a || s->vga.cr_index == 0x1b)) {
+            s->vga.update_retrace_info(&s->vga);
+        }
 #ifdef DEBUG_CIRRUS
         printf("cirrus: handled outport cr_index %02x, cr_value %02x\n",
                s->vga.cr_index, reg_value);

@@ -63,6 +63,20 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
     unsigned dots = (vga->sr[1] & 1) ? 8 : 9;
     unsigned divider = (vga->sr[1] & 8) ? 2 : 1;
     CirrusDisplayTiming old = *t;
+    unsigned hblank_end = (cr[3] & 31) | ((cr[5] & 0x80) >> 2);
+    unsigned vblank_end = cr[0x16];
+    unsigned hblank_mask = 63;
+    unsigned vblank_mask = 255;
+
+    /* TRM table 4-2, section 8.32: CR1B[7] or CR1B[5]
+     * enables the two extra bits of each blank-end comparator. */
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        (cr[0x1b] & 0xa0)) {
+        hblank_end |= (cr[0x1a] & 0x30) << 2;
+        vblank_end |= (cr[0x1a] & 0xc0) << 2;
+        hblank_mask = 255;
+        vblank_mask = 1023;
+    }
 
     cirrus_gd5446_sync_display_start(s);
 
@@ -80,13 +94,11 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
                      ((cr[7] & 0x80) << 2);
     t->vsync_end = counter_end(t->vsync_start, cr[0x11] & 15, 15);
 
-    /* Standard VGA blanking counters. Extended CRTC modes are separate. */
     t->hblank_start = cr[2];
-    t->hblank_end = counter_end(t->hblank_start,
-                               (cr[3] & 31) | ((cr[5] & 0x80) >> 2), 63);
+    t->hblank_end = counter_end(t->hblank_start, hblank_end, hblank_mask);
     t->vblank_start = cr[0x15] | ((cr[7] & 8) << 5) |
                       ((cr[9] & 0x20) << 4);
-    t->vblank_end = counter_end(t->vblank_start, cr[0x16], 255);
+    t->vblank_end = counter_end(t->vblank_start, vblank_end, vblank_mask);
 
     if (s->display_start_deadline &&
         (old.character_hz != t->character_hz || old.htotal != t->htotal ||

@@ -15,6 +15,15 @@ palette and framebuffer contents. See the TRM sections 8.24 and 8.37.
 This does not yet implement physical clock gating, static sync pin voltage,
 system-level memory power management, or GRE-controlled GR33 protection.
 
+Clock and blanking timing
+-------------------------
+
+The revision B precise timing model honors CR1A[5:4] and CR1A[7:6]
+as horizontal and vertical blank-end extensions when either CR1B[7]
+or CR1B[5] is set (TRM table 4-2 and section 8.32). Writes to either
+register recalculate the timing immediately. This extends the blanking
+comparators, not the frame dimensions or PLL rate.
+
 External components
 -------------------
 

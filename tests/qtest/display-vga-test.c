@@ -3201,6 +3201,42 @@ static void test_cirrus_pci_timing(gconstpointer opaque)
                VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS | 8);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 8, ==, 8);
 
+    if (!strcmp(model, "gd5446b-pci")) {
+        /* At 2.3 ms, line 82 / character 32 with a 28.63636 MHz
+         * VCLK and 100 characters per line. Neither legacy blank
+         * comparator is active; the extended one can be. */
+        qtest_outb(qts, VGA_MIS_W,
+                   VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        vga_seq_write(qts, 0x0b, 60);
+        vga_seq_write(qts, 0x1b, 60);
+        vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);
+        cirrus_crtc_write(qts, VGA_CRTC_V_TOTAL, 142);
+        cirrus_crtc_write(qts, VGA_CRTC_OVERFLOW, 1); /* 400 lines */
+        cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_START, 90);
+        cirrus_crtc_write(qts, VGA_CRTC_V_BLANK_START, 20);
+        cirrus_crtc_write(qts, VGA_CRTC_V_BLANK_END, 30);
+        cirrus_crtc_write(qts, VGA_CRTC_H_BLANK_START, 10);
+        cirrus_crtc_write(qts, VGA_CRTC_H_BLANK_END, 20);
+        cirrus_crtc_write(qts, VGA_CRTC_H_SYNC_END, 0);
+        cirrus_crtc_write(qts, 0x1b, 0);
+        cirrus_crtc_write(qts, 0x1a, 0x10); /* H blank end = 84 */
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+        cirrus_crtc_write(qts, 0x1b, 0x80);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
+        cirrus_crtc_write(qts, 0x1b, 0x20);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
+        cirrus_crtc_write(qts, 0x1a, 0);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+        cirrus_crtc_write(qts, 0x1a, 0x40); /* V blank end = 286 */
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
+        cirrus_crtc_write(qts, 0x1b, 0);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+        cirrus_crtc_write(qts, 0x1b, 0x80);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 1);
+        cirrus_crtc_write(qts, 0x1a, 0);
+        g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    }
+
     qtest_system_reset(qts);
     cirrus_pci_command(qts, config, PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
     vga_seq_write(qts, 0x06, 0x12);
