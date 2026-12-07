@@ -115,8 +115,21 @@ if whp_openbios_enabled
     console: true,
     install: get_option('install_blobs'),
     install_dir: qemu_datadir)
-  alias_target('whp-openbios-ppc', whp_openbios_ppc)
-  roms += whp_openbios_ppc
+  # Build the dedicated profile after pan to avoid simultaneous updates to
+  # the shared cross-toolchain and host tokenizer. Each has its own cache.
+  whp_openbios_ppc32_be = custom_target('whp-openbios-ppc32-be-output',
+    output: 'openbios-ppc32-be',
+    command: whp_openbios_entry_env + [whp_openbios_bash, whp_openbios_script,
+              whp_openbios_config, '@OUTPUT@', 'ppc32-be'],
+    depends: whp_openbios_ppc,
+    build_by_default: whp_powerpc_system,
+    build_always_stale: true,
+    console: true,
+    install: get_option('install_blobs'),
+    install_dir: qemu_datadir)
+  alias_target('whp-openbios-ppc', whp_openbios_ppc, whp_openbios_ppc32_be)
+  alias_target('whp-openbios-ppc32-be', whp_openbios_ppc32_be)
+  roms += [whp_openbios_ppc, whp_openbios_ppc32_be]
 elif whp_powerpc_system
   warning('No PowerPC OpenBIOS will be installed. Use BUILD_OPENBIOS=1 ./build.sh ' +
           'or supply an external openbios-ppc at runtime.')

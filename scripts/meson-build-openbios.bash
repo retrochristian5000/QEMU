@@ -8,10 +8,15 @@ source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
 CONFIG_FILE="${1:-}"
 OUTPUT="${2:-}"
+profile="${3:-pan}"
+case "$profile" in
+    pan|ppc32-be) ;;
+    *) printf 'error: unknown OpenBIOS PPC profile: %s\n' "$profile" >&2; exit 2 ;;
+esac
 OPENBIOS_ENVIRONMENT_POLICY=8.5
 
 if [[ -z "$CONFIG_FILE" || -z "$OUTPUT" ]]; then
-    printf 'usage: %s CONFIG_FILE OUTPUT\n' "$0" >&2
+    printf 'usage: %s CONFIG_FILE OUTPUT [pan|ppc32-be]\n' "$0" >&2
     exit 2
 fi
 if [[ ! -f "$CONFIG_FILE" ]]; then
@@ -51,6 +56,13 @@ fi
 export POWERPC_LLVM_LINK_JOBS
 
 : "${OPENBIOS_BUILD_DIR:?OPENBIOS_BUILD_DIR is required}"
+case "$OPENBIOS_BUILD_DIR" in
+    /|'') printf 'error: unsafe OpenBIOS build directory\n' >&2; exit 1 ;;
+esac
+# Sibling trees keep generated headers, objects and output caches isolated.
+if [[ "$profile" == ppc32-be ]]; then
+    OPENBIOS_BUILD_DIR="${OPENBIOS_BUILD_DIR%/}-ppc32-be"
+fi
 : "${OPENBIOS_TOOLS_DIR:?OPENBIOS_TOOLS_DIR is required}"
 : "${OPENBIOS_HOSTCC:?OPENBIOS_HOSTCC is required}"
 : "${OPENBIOS_HOSTCXX:?OPENBIOS_HOSTCXX is required}"
@@ -259,6 +271,7 @@ if [[ -n "$tokenizer_path" && -x "$tokenizer_path" ]]; then
 fi
 openbios_cache_signature="$({
     printf 'OPENBIOS_SOURCE=%s\n' "$openbios_source_signature"
+    printf 'OPENBIOS_PPC_PROFILE=%s\n' "$profile"
     printf 'OPENBIOS_ENVIRONMENT_POLICY=%s\n' "$OPENBIOS_ENVIRONMENT_POLICY"
     printf 'OPENBIOS_HOSTCC=%s\n' "$OPENBIOS_HOSTCC"
     printf 'OPENBIOS_HOSTCXX=%s\n' "$OPENBIOS_HOSTCXX"
@@ -384,6 +397,7 @@ done
     OPENBIOS_DIR="${OPENBIOS_DIR:-$SOURCE_DIR/roms/openbios}" \
     OPENBIOS_BUILD_DIR="$OPENBIOS_BUILD_DIR" \
     OPENBIOS_OUTPUT="$OUTPUT" \
+    OPENBIOS_PPC_PROFILE="$profile" \
     OPENBIOS_TOOLS_DIR="$OPENBIOS_TOOLS_DIR" \
     OPENBIOS_HOSTCC="$OPENBIOS_HOSTCC" \
     OPENBIOS_HOSTCXX="$OPENBIOS_HOSTCXX" \

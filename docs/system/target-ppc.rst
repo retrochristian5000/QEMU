@@ -19,6 +19,7 @@ help``.
 
    ppc/amigang
    ppc/embedded
+   ppc/openbios-profiles
    ppc/powermac
    ppc/powernv
    ppc/ppce500
