@@ -87,7 +87,9 @@
 #define BUSFREQ (100UL * 1000UL * 1000UL)
 #define TBFREQ (BUSFREQ / 4)
 #define CLOCKFREQ (900UL * 1000UL * 1000UL)
-#define SAWTOOTH_CLOCKFREQ (400UL * 1000UL * 1000UL)
+#define SAWTOOTH_CLOCKFREQ (450UL * 1000UL * 1000UL)
+/* MPC7400 Hardware Specifications, Table 14: PLL_CFG=0111, 4.5x. */
+#define SAWTOOTH_HID1 (0x7U << 28)
 
 #define NDRV_VGA_FILENAME "qemu_vga.ndrv"
 
@@ -113,6 +115,7 @@ typedef enum {
 typedef struct Core99CPUResetData {
     PowerPCCPU *cpu;
     uint64_t firmware_entry;
+    bool sawtooth_pll;
 } Core99CPUResetData;
 
 struct Core99MachineState {
@@ -180,6 +183,10 @@ static void ppc_core99_reset(void *opaque)
     PowerPCCPU *cpu = reset_data->cpu;
 
     cpu_reset(CPU(cpu));
+    if (reset_data->sawtooth_pll) {
+        /* HID1 reflects board straps, not guest-writable clock controls. */
+        cpu->env.spr[SPR_HID1] = SAWTOOTH_HID1;
+    }
     /* 970 CPUs want to get their initial IP as part of their boot protocol. */
     cpu->env.nip = reset_data->firmware_entry;
 }
@@ -234,6 +241,7 @@ static void ppc_core99_init(MachineState *machine)
         cpu_reset_data[i] = g_new0(Core99CPUResetData, 1);
         cpu_reset_data[i]->cpu = cpu;
         cpu_reset_data[i]->firmware_entry = PROM_DEFAULT_ENTRY;
+        cpu_reset_data[i]->sawtooth_pll = sawtooth_topology && !kvm_enabled();
         qemu_register_reset(ppc_core99_reset, cpu_reset_data[i]);
     }
 
@@ -728,10 +736,9 @@ static void ppc_core99_init(MachineState *machine)
         fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_KVM_PID, getpid());
     }
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_TBFREQ, tbfreq);
-    /* Preserve the generic mac99 calibration value; advertise a real G4 SKU. */
+    /* Match the Sawtooth PLL straps; retain generic mac99 calibration. */
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ,
-                   sawtooth_topology && !kvm_enabled() ?
-                   SAWTOOTH_CLOCKFREQ : CLOCKFREQ);
+                   sawtooth_topology ? SAWTOOTH_CLOCKFREQ : CLOCKFREQ);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_BUSFREQ, BUSFREQ);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_ADDR, nvram_addr);
     fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_FLAT, 0);

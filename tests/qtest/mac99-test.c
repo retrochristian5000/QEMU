@@ -349,6 +349,65 @@ static void test_mac99_7400_l2cr(void)
     unlink(path);
 }
 
+/* Check the board-specific read-only MPC7400 PLL straps across reset. */
+static void test_mac99_7400_hid1(gconstpointer opaque)
+{
+    const char *machine = opaque;
+    uint32_t expected = !strcmp(machine, "powermac3_1") ? 0x70000000 : 0;
+    static const uint32_t code[] = {
+        0x7cf1faa6, /* mfspr r7,HID1 */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x38c0ffff, /* li r6,-1 */
+        0x7cd1fba6, /* mtspr HID1,r6: read-only */
+        0x7cf1faa6, /* mfspr r7,HID1 */
+        0x90e04004, /* stw r7,0x4004(0) */
+        0x3900005a, /* li r8,0x5a */
+        0x91004008, /* stw r8,0x4008(0): done */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    g_autofree char *path = NULL;
+    QTestState *qts;
+    uint8_t results[12];
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-hid1-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    qts = qtest_initf("-M %s -cpu 7400 -nodefaults -accel tcg -bios '%s'",
+                     machine, path);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+
+        do {
+            qtest_memread(qts, 0x4000, results, sizeof(results));
+            if (ldl_be_p(results + 8) == 0x5a) {
+                break;
+            }
+            g_usleep(1000);
+        } while (g_get_monotonic_time() < deadline);
+        g_assert_cmphex(ldl_be_p(results + 8), ==, 0x5a);
+        g_assert_cmphex(ldl_be_p(results), ==, expected);
+        g_assert_cmphex(ldl_be_p(results + 4), ==, expected);
+        if (pass == 0) {
+            memset(results, 0, sizeof(results));
+            qtest_memwrite(qts, 0x4000, results, sizeof(results));
+            qtest_system_reset(qts);
+        }
+    }
+    qtest_quit(qts);
+    unlink(path);
+}
+
 /* Exercise SIAR and its read-only alias using real guest instructions. */
 static void test_mac99_74xx_siar(gconstpointer opaque)
 {
@@ -1141,6 +1200,8 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("mac99")) {
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
+        qtest_add_data_func("mac99/tcg/7400-hid1", "mac99",
+                            test_mac99_7400_hid1);
         qtest_add_data_func("mac99/tcg/7400-isync", "7400",
                             test_mac99_74xx_isync);
         qtest_add_data_func("mac99/tcg/7410-isync", "7410",
@@ -1201,6 +1262,8 @@ int main(int argc, char **argv)
 #endif
     }
     if (qtest_has_machine("powermac3_1")) {
+        qtest_add_data_func("powermac3_1/tcg/7400-hid1", "powermac3_1",
+                            test_mac99_7400_hid1);
         qtest_add_data_func("powermac3_1/tcg/eieio-pmu", "pmu",
                             test_sawtooth_eieio);
         qtest_add_data_func("powermac3_1/tcg/eieio-cuda", "cuda",

@@ -29,8 +29,6 @@
 #define TYPE_POWERMAC3_1_MACHINE MACHINE_TYPE_NAME("powermac3_1")
 #define TYPE_CORE99_MACHINE MACHINE_TYPE_NAME("mac99")
 #define POWERMAC3_1_AGP_BUS_NAME "pci.0"
-#define POWERMAC3_1_DEFAULT_CLOCK_FREQUENCY (450UL * 1000UL * 1000UL)
-#define POWERMAC3_1_DEFAULT_BUS_FREQUENCY (100UL * 1000UL * 1000UL)
 #define POWERMAC3_1_OF_BOARD_ID_FILE "etc/ppc/board-id"
 
 static char powermac3_1_of_board_id[] = "PowerMac3,1";
@@ -107,17 +105,9 @@ static void powermac3_1_machine_init(MachineState *machine)
     south_pci_bus = pci_bridge_get_sec_bus(PCI_BRIDGE(south_bridge));
     pci_create_simple(south_pci_bus, PCI_DEVFN(0x0a, 0), "tsb12lv23");
 
-    /*
-     * mac99 intentionally advertises a generic known-good 900 MHz value to
-     * OpenBIOS.  The historical profile instead reports the launch 450 MHz
-     * Sawtooth configuration while retaining its real 100 MHz system bus.
-     */
+    /* The parent publishes clocks consistent with the Sawtooth PLL straps. */
     fw_cfg = fw_cfg_find();
     g_assert(fw_cfg);
-    fw_cfg_modify_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ,
-                      POWERMAC3_1_DEFAULT_CLOCK_FREQUENCY);
-    fw_cfg_modify_i32(fw_cfg, FW_CFG_PPC_BUSFREQ,
-                      POWERMAC3_1_DEFAULT_BUS_FREQUENCY);
 
     /*
      * OpenBIOS board identity ABI: etc/ppc/board-id contains a NUL-terminated
