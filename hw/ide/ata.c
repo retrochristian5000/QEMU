@@ -246,6 +246,11 @@ fill_buffer:
     /* Word 59 is live state, not a static drive capability. */
     ide_put_le16(p + 59, 0x100 | s->mult_sectors);
     ide_identify_historical(s, p);
+    /* SMART enablement is live state, not a cached capability. */
+    if (le16_to_cpu(p[82]) & 1) {
+        ide_put_le16(p + 85, (le16_to_cpu(p[85]) & ~1) |
+                     (s->smart_enabled ? 1 : 0));
+    }
     ide_identify_chs(s, p);
     memcpy(s->io_buffer, p, sizeof(s->identify_data));
 }
@@ -381,7 +386,8 @@ bool ide_ata_cmd_smart(IDEState *s, uint8_t cmd)
         return true;
 
     case SMART_ATTR_AUTOSAVE:
-        switch (s->sector) {
+        /* ATA-3 section 7.31.2: parameter is in Sector Count. */
+        switch (s->nsector & 0xff) {
         case 0x00:
             s->smart_autosave = 0;
             break;

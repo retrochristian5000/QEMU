@@ -1083,6 +1083,78 @@ static void read_ata_identify(QPCIDevice *dev, QPCIBar bar, uint16_t *id)
     assert_bit_clear(qpci_io_readb(dev, bar, reg_status), BSY | DRQ | ERR);
 }
 
+static void smart_command(QPCIDevice *dev, QPCIBar bar, uint8_t feature,
+                          uint8_t count, uint8_t number)
+{
+    qpci_io_writeb(dev, bar, reg_feature, feature);
+    qpci_io_writeb(dev, bar, reg_nsectors, count);
+    qpci_io_writeb(dev, bar, reg_lba_low, number);
+    qpci_io_writeb(dev, bar, reg_lba_middle, 0x4f);
+    qpci_io_writeb(dev, bar, reg_lba_high, 0xc2);
+    qpci_io_writeb(dev, bar, reg_command, 0xb0);
+}
+
+static void test_smart_taskfile(void)
+{
+    QTestState *qts = ide_test_start(
+        "-nodefaults -drive if=ide,format=raw,file.driver=null-co,"
+        "file.size=1048576,file.read-zeroes=on");
+    QPCIBar bm, ide;
+    QPCIDevice *dev = get_pci_device(qts, &bm, &ide);
+    uint16_t id[256];
+
+    qpci_io_writeb(dev, ide, reg_device, 0);
+    read_ata_identify(dev, ide, id);
+    assert_bit_set(id[82], 1);
+    assert_bit_set(id[85], 1);
+
+    smart_command(dev, ide, 0xd9, 0, 0);
+    assert_bit_clear(qpci_io_readb(dev, ide, reg_status), BSY | DRQ | ERR);
+    read_ata_identify(dev, ide, id);
+    assert_bit_set(id[82], 1);
+    assert_bit_clear(id[85], 1);
+    smart_command(dev, ide, 0xda, 0, 0);
+    assert_bit_set(qpci_io_readb(dev, ide, reg_status), ERR);
+
+    smart_command(dev, ide, 0xd8, 0, 0);
+    assert_bit_clear(qpci_io_readb(dev, ide, reg_status), BSY | DRQ | ERR);
+    read_ata_identify(dev, ide, id);
+    assert_bit_set(id[85], 1);
+    smart_command(dev, ide, 0xda, 0, 0);
+    assert_bit_clear(qpci_io_readb(dev, ide, reg_status), BSY | DRQ | ERR);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_lba_middle), ==, 0x4f);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_lba_high), ==, 0xc2);
+
+    for (unsigned enable = 0; enable < 2; enable++) {
+        uint8_t data[512];
+        unsigned sum = 0;
+
+        /* Opposite values expose an incorrect Sector Number decode. */
+        smart_command(dev, ide, 0xd2, enable ? 0xf1 : 0,
+                      enable ? 0 : 0xf1);
+        assert_bit_clear(qpci_io_readb(dev, ide, reg_status), BSY | DRQ | ERR);
+        smart_command(dev, ide, 0xd0, 1, 0);
+        for (unsigned i = 0; i < 256; i++) {
+            uint16_t word;
+
+            assert_bit_set(qpci_io_readb(dev, ide, reg_status), DRQ);
+            word = qpci_io_readw(dev, ide, reg_data);
+            data[i * 2] = word;
+            data[i * 2 + 1] = word >> 8;
+            sum += data[i * 2] + data[i * 2 + 1];
+        }
+        g_assert_cmphex(data[362] & 0x80, ==, enable ? 0x80 : 0);
+        g_assert_cmphex(sum & 0xff, ==, 0);
+        assert_bit_clear(qpci_io_readb(dev, ide, reg_status), BSY | DRQ | ERR);
+    }
+    smart_command(dev, ide, 0xd2, 0x7e, 0);
+    assert_bit_set(qpci_io_readb(dev, ide, reg_status), ERR);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_error) & 4, ==, 4);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_identify_chs_translation(void)
 {
     QTestState *qts;
@@ -3493,6 +3565,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/identify-chs-translation", test_identify_chs_translation);
 
     qtest_add_func("/ide/identify", test_identify);
+    qtest_add_func("/ide/smart-taskfile", test_smart_taskfile);
     qtest_add_func("/ide/verify-range", test_verify_range);
     if (qtest_has_machine("pc") && qtest_has_device("ide-ssd")) {
         qtest_add_data_func("/ide/ssd/trim", GINT_TO_POINTER(1), test_ata_ssd);
