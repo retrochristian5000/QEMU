@@ -574,6 +574,9 @@ typedef struct PCISAIRQInfo {
     bool ne2000_seen;
     bool ne2000_ambiguous;
     uint32_t ne2000_record;
+    bool sb16_seen;
+    bool sb16_ambiguous;
+    uint64_t sb16_record;
 } PCISAIRQInfo;
 
 /*
@@ -631,7 +634,7 @@ static int pc_collect_isa_irq(DeviceState *dev, void *opaque)
     PCISAIRQInfo *info = opaque;
     Object *obj = OBJECT(dev);
     BusState *bus;
-    bool ne2000;
+    bool ne2000, sb16;
     uint64_t irq;
 
     if (!dev->realized) {
@@ -656,16 +659,37 @@ static int pc_collect_isa_irq(DeviceState *dev, void *opaque)
      * of all ISA resources or a live report of guest reconfiguration.
      */
     ne2000 = object_dynamic_cast(obj, TYPE_ISA_NE2000) != NULL;
+    sb16 = object_dynamic_cast(obj, "sb16-generic") != NULL;
     if (!ne2000 &&
         !object_dynamic_cast(obj, TYPE_ISA_SERIAL) &&
         !object_dynamic_cast(obj, TYPE_ISA_PARALLEL) &&
-        !object_dynamic_cast(obj, "sb16-generic") &&
+        !sb16 &&
         !object_dynamic_cast(obj, "mpu401-uart-compat") &&
         !object_dynamic_cast(obj, "gus")) {
         return 0;
     }
 
     irq = object_property_get_uint(obj, "irq", &error_abort);
+    if (sb16) {
+        uint64_t base = object_property_get_uint(obj, "iobase", &error_abort);
+        uint64_t dma = object_property_get_uint(obj, "dma", &error_abort);
+        uint64_t hdma = object_property_get_uint(obj, "dma16", &error_abort);
+
+        /* CT2230 can change IRQ/DMA at runtime; no immutable node. */
+        if (info->sb16_seen ||
+            !strcmp(object_get_typename(obj), "sb16-ct2230") ||
+            (base != 0x220 && base != 0x240 &&
+             base != 0x260 && base != 0x280) ||
+            (irq != 5 && irq != 7 && irq != 9 && irq != 10) ||
+            (dma != 0 && dma != 1 && dma != 3) ||
+            hdma < 5 || hdma > 7) {
+            info->sb16_ambiguous = true;
+        } else {
+            info->sb16_record = base | (irq << 16) |
+                                (dma << 24) | (hdma << 32);
+        }
+        info->sb16_seen = true;
+    }
     if (irq < ISA_NUM_IRQS) {
         info->pcms->isa_reserved_irq_mask |= 1U << irq;
         if (ne2000) {
@@ -726,6 +750,13 @@ void pc_machine_done(Notifier *notifier, void *data)
 
             *record = cpu_to_le32(irq_info.ne2000_record);
             fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-ne2000-fixed-v1",
+                            record, sizeof(*record));
+        }
+        if (irq_info.sb16_seen && !irq_info.sb16_ambiguous) {
+            uint64_t *record = g_new(uint64_t, 1);
+
+            *record = cpu_to_le64(irq_info.sb16_record);
+            fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-sb16-fixed-v1",
                             record, sizeof(*record));
         }
         if (irq_info.pic_master_aliases && irq_info.pic_slave_aliases) {
