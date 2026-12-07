@@ -85,6 +85,10 @@ void ide_ioport_write(void *opaque, uint32_t addr, uint32_t val)
 
     trace_ide_ioport_write(addr, ATA_IOPORT_WR_lookup[reg_num], val, bus, s);
 
+    if (ide_bus_srst_active(bus)) {
+        return;
+    }
+
     /* ignore writes to command block while busy with previous command */
     if (reg_num != 7 && (s->status & (BUSY_STAT|DRQ_STAT))) {
         return;
@@ -247,7 +251,7 @@ uint32_t ide_ioport_read(void *opaque, uint32_t addr)
             (s != bus->ifs && !s->blk)) {
             ret = 0;
         } else {
-            ret = s->status;
+            ret = ide_bus_srst_active(bus) ? BUSY_STAT : s->status;
         }
         ide_bus_clear_irq(bus);
         break;
@@ -267,7 +271,7 @@ uint32_t ide_status_read(void *opaque, uint32_t addr)
         (s != bus->ifs && !s->blk)) {
         ret = 0;
     } else {
-        ret = s->status;
+        ret = ide_bus_srst_active(bus) ? BUSY_STAT : s->status;
     }
 
     trace_ide_status_read(addr, ret, bus, s);
@@ -304,7 +308,8 @@ void ide_data_writew(void *opaque, uint32_t addr, uint32_t val)
 
     /* PIO data access allowed only when DRQ bit is set. The result of a write
      * during PIO out is indeterminate, just ignore it. */
-    if (!(s->status & DRQ_STAT) || ide_is_pio_out(s)) {
+    if (ide_bus_srst_active(bus) || !(s->status & DRQ_STAT) ||
+        ide_is_pio_out(s)) {
         return;
     }
 
@@ -339,7 +344,8 @@ uint32_t ide_data_readw(void *opaque, uint32_t addr)
 
     /* PIO data access allowed only when DRQ bit is set. The result of a read
      * during PIO in is indeterminate, return 0 and don't move forward. */
-    if (!(s->status & DRQ_STAT) || !ide_is_pio_out(s)) {
+    if (ide_bus_srst_active(bus) || !(s->status & DRQ_STAT) ||
+        !ide_is_pio_out(s)) {
         return 0;
     }
 
@@ -389,7 +395,8 @@ void ide_data_writel(void *opaque, uint32_t addr, uint32_t val)
 
     /* PIO data access allowed only when DRQ bit is set. The result of a write
      * during PIO out is indeterminate, just ignore it. */
-    if (!(s->status & DRQ_STAT) || ide_is_pio_out(s)) {
+    if (ide_bus_srst_active(bus) || !(s->status & DRQ_STAT) ||
+        ide_is_pio_out(s)) {
         return;
     }
 
@@ -416,7 +423,8 @@ uint32_t ide_data_readl(void *opaque, uint32_t addr)
 
     /* PIO data access allowed only when DRQ bit is set. The result of a read
      * during PIO in is indeterminate, return 0 and don't move forward. */
-    if (!(s->status & DRQ_STAT) || !ide_is_pio_out(s)) {
+    if (ide_bus_srst_active(bus) || !(s->status & DRQ_STAT) ||
+        !ide_is_pio_out(s)) {
         ret = 0;
         goto out;
     }

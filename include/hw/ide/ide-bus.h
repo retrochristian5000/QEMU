@@ -20,6 +20,7 @@ struct IDEBus {
     qemu_irq irq; /* bus output */
     bool latch_irq; /* PIIX legacy INTRQ masking */
     bool irq_pending;
+    bool srst_pending; /* Deferred software reset has not finished. */
 
     int error_status;
     uint8_t retry_unit;

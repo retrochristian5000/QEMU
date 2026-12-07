@@ -1740,15 +1740,18 @@ static void ide_bus_perform_srst(void *opaque)
     IDEState *s;
     int i;
 
-    /* Cancellation can run completion callbacks; keep INTRQ inactive. */
-    bus->cmd |= IDE_CTRL_RESET;
+    if (!bus->srst_pending) {
+        return;
+    }
+
+    /* Keep INTRQ inactive until transfer cancellation has finished. */
     for (i = 0; i < 2; i++) {
         s = &bus->ifs[i];
         ide_perform_srst(s);
     }
     ide_bus_clear_irq(bus);
 
-    bus->cmd &= ~IDE_CTRL_RESET;
+    bus->srst_pending = false;
 }
 
 void ide_ctrl_write(void *opaque, uint32_t addr, uint32_t val)
@@ -1762,7 +1765,10 @@ void ide_ctrl_write(void *opaque, uint32_t addr, uint32_t val)
 
     /* Device0 and Device1 each have their own control register,
      * but QEMU models it as just one register in the controller. */
-    if (!(bus->cmd & IDE_CTRL_RESET) && (val & IDE_CTRL_RESET)) {
+    bus->cmd = val;
+    if (!(old_cmd & IDE_CTRL_RESET) && (val & IDE_CTRL_RESET) &&
+        !bus->srst_pending) {
+        bus->srst_pending = true;
         ide_bus_clear_irq(bus);
         for (i = 0; i < 2; i++) {
             s = &bus->ifs[i];
@@ -1772,14 +1778,13 @@ void ide_ctrl_write(void *opaque, uint32_t addr, uint32_t val)
                                          ide_bus_perform_srst, bus);
     }
 
-    bus->cmd = val;
     /*
      * ATA-2 (X3T10/0948D rev 4c), 5.2.10: nIEN masks INTRQ,
      * not the pending condition. Do not generate an interrupt on
      * unrelated control writes or while software reset is active.
      */
     if (bus->latch_irq && ((old_cmd ^ val) & IDE_CTRL_DISABLE_IRQ)) {
-        if (val & (IDE_CTRL_DISABLE_IRQ | IDE_CTRL_RESET)) {
+        if ((val & IDE_CTRL_DISABLE_IRQ) || ide_bus_srst_active(bus)) {
             qemu_irq_lower(bus->irq);
         } else if (bus->irq_pending) {
             qemu_irq_raise(bus->irq);
@@ -1808,6 +1813,7 @@ void ide_bus_reset(IDEBus *bus)
 
     bus->unit = 0;
     bus->cmd = 0;
+    bus->srst_pending = false;
     ide_reset(&bus->ifs[0]);
     ide_reset(&bus->ifs[1]);
     /* Reset also clears the high-order-byte selector and interrupt output. */
@@ -2043,7 +2049,7 @@ void ide_bus_init_output_irq(IDEBus *bus, qemu_irq irq_out)
 
 void ide_bus_set_irq(IDEBus *bus)
 {
-    if (bus->cmd & IDE_CTRL_RESET) {
+    if (ide_bus_srst_active(bus)) {
         return;
     }
     if (bus->latch_irq) {

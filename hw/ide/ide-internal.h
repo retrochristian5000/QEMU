@@ -373,6 +373,11 @@ static inline uint8_t ide_dma_cmd_to_retry(uint8_t dma_cmd)
     return 0;
 }
 
+static inline bool ide_bus_srst_active(const IDEBus *bus)
+{
+    return (bus->cmd & IDE_CTRL_RESET) || bus->srst_pending;
+}
+
 static inline IDEState *ide_bus_active_if(IDEBus *bus)
 {
     return bus->ifs + bus->unit;

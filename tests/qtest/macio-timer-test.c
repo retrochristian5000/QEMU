@@ -861,6 +861,15 @@ static void test_sawtooth_ata_intrq(void)
                             ==, intrq);
         }
         qtest_clock_step(qts, 5000);
+        /* The reset BH must not release the guest-driven SRST bit. */
+        g_assert_cmphex(qtest_readb(qts, ata + 0x160), ==, 0x80);
+        g_assert_cmphex(qtest_readb(qts, ata + 0x70), ==, 0x80);
+        qtest_writeb(qts, ata + 0x160, 0x04); /* unmask with SRST held */
+        qtest_writeb(qts, ata + 0x70, 0xec); /* IDENTIFY must be ignored */
+        qtest_clock_step(qts, 5000);
+        g_assert_cmphex(qtest_readb(qts, ata + 0x160), ==, 0x80);
+        g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
+
         qtest_writeb(qts, ata + 0x160, 0);
         qtest_clock_step(qts, 2000000);
         g_assert_cmphex(read_le32(qts, ata + 0x300) & intrq, ==, 0);
