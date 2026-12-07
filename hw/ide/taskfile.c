@@ -24,6 +24,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/bswap.h"
 #include "hw/core/irq.h"
 #include "ide-internal.h"
 #include "trace.h"
@@ -325,7 +326,7 @@ void ide_data_writew(void *opaque, uint32_t addr, uint32_t val)
             return;
         }
 
-        *(uint16_t *)p = le16_to_cpu(val);
+        stw_le_p(p, val);
         p += 2;
     }
     s->data_ptr = p;
@@ -371,7 +372,7 @@ uint32_t ide_data_readw(void *opaque, uint32_t addr)
             }
             ret = *p++;
         } else {
-            ret = cpu_to_le16(*(uint16_t *)p);
+            ret = lduw_le_p(p);
             p += 2;
         }
     }
@@ -405,7 +406,8 @@ void ide_data_writel(void *opaque, uint32_t addr, uint32_t val)
         return;
     }
 
-    *(uint32_t *)p = le32_to_cpu(val);
+    /* A preceding word access can leave p only two-byte aligned. */
+    stl_le_p(p, val);
     p += 4;
     s->data_ptr = p;
     if (p >= s->data_end) {
@@ -434,7 +436,8 @@ uint32_t ide_data_readl(void *opaque, uint32_t addr)
         return 0;
     }
 
-    ret = cpu_to_le32(*(uint32_t *)p);
+    /* PIO access width may change within a data phase. */
+    ret = ldl_le_p(p);
     p += 4;
     s->data_ptr = p;
     if (p >= s->data_end) {

@@ -3105,6 +3105,105 @@ static void test_piix3_pio_retry_owner(void)
     ide_test_quit(qts);
 }
 
+/* Wait for a PIO data phase or command completion, without acknowledging IRQ. */
+static void mixed_pio_wait(QTestState *qts, unsigned alt, bool drq)
+{
+    int64_t deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+
+    for (;;) {
+        uint8_t status = qtest_inb(qts, alt);
+        if (!(status & BSY)) {
+            assert_bit_clear(status, ERR | DF);
+            if (!!(status & DRQ) == drq) {
+                return;
+            }
+        }
+        g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+        nsleep(qts, 400);
+    }
+}
+
+static void mixed_pio_command(QTestState *qts, unsigned base,
+                              unsigned unit, unsigned lba, unsigned cmd)
+{
+    qtest_outb(qts, base + reg_device, 0xe0 | (unit << 4));
+    qtest_outb(qts, base + reg_nsectors, 1);
+    qtest_outb(qts, base + reg_lba_low, lba);
+    qtest_outb(qts, base + reg_lba_middle, 0);
+    qtest_outb(qts, base + reg_lba_high, 0);
+    qtest_outb(qts, base + reg_command, cmd);
+}
+
+/* Mix word and dword transfers at offset two of the internal PIO buffer. */
+static void test_piix_mixed_pio(gconstpointer opaque)
+{
+    bool piix4 = GPOINTER_TO_INT(opaque);
+    g_autoptr(GString) args = g_string_new(piix4 ?
+        "-M pc,x-south-bridge=piix4-isa -nodefaults -snapshot" :
+        "-M pc -nodefaults -snapshot");
+    char *paths[4] = { NULL };
+    uint8_t data[512];
+    QTestState *qts;
+
+    for (unsigned slot = 0; slot < ARRAY_SIZE(paths); slot++) {
+        int fd = g_file_open_tmp("qemu-pata-mixed-XXXXXX", &paths[slot], NULL);
+        g_autofree char *quoted = NULL;
+
+        g_assert_cmpint(fd, >=, 0);
+        g_assert_cmpint(ftruncate(fd, 16 * 1024 * 1024), ==, 0);
+        for (unsigned i = 0; i < 256; i++) {
+            stw_le_p(data + 2 * i, 0x1000 * (slot + 1) + i);
+        }
+        g_assert_cmpint(write(fd, data, sizeof(data)), ==, sizeof(data));
+        close(fd);
+        quoted = g_shell_quote(paths[slot]);
+        g_string_append_printf(args, " -drive if=ide,index=%u,format=raw,file=%s",
+                               slot, quoted);
+    }
+    qts = qtest_init(args->str);
+    for (unsigned slot = 0; slot < ARRAY_SIZE(paths); slot++) {
+        unsigned base = slot < 2 ? 0x1f0 : 0x170;
+        unsigned alt = slot < 2 ? 0x3f6 : 0x376;
+        unsigned marker = 0x1000 * (slot + 1);
+
+        mixed_pio_command(qts, base, slot & 1, 0, 0x20);
+        mixed_pio_wait(qts, alt, true);
+        g_assert_cmphex(qtest_inw(qts, base), ==, marker);
+        for (unsigned i = 1; i < 255; i += 2) {
+            uint32_t expected = (marker + i) | ((marker + i + 1) << 16);
+            assert_bit_set(qtest_inb(qts, alt), DRQ);
+            g_assert_cmphex(qtest_inl(qts, base), ==, expected);
+        }
+        g_assert_cmphex(qtest_inw(qts, base), ==, marker + 255);
+        mixed_pio_wait(qts, alt, false);
+        qtest_inb(qts, base + reg_status);
+
+        /* Round-trip a distinct pattern in disposable snapshot sector one. */
+        marker += 0x800;
+        mixed_pio_command(qts, base, slot & 1, 1, 0x30);
+        mixed_pio_wait(qts, alt, true);
+        qtest_outw(qts, base, marker);
+        for (unsigned i = 1; i < 255; i += 2) {
+            qtest_outl(qts, base, (marker + i) | ((marker + i + 1) << 16));
+        }
+        qtest_outw(qts, base, marker + 255);
+        mixed_pio_wait(qts, alt, false);
+        qtest_inb(qts, base + reg_status);
+        mixed_pio_command(qts, base, slot & 1, 1, 0x20);
+        mixed_pio_wait(qts, alt, true);
+        for (unsigned i = 0; i < 256; i++) {
+            g_assert_cmphex(qtest_inw(qts, base), ==, marker + i);
+        }
+        mixed_pio_wait(qts, alt, false);
+        qtest_inb(qts, base + reg_status);
+    }
+    qtest_quit(qts);
+    for (unsigned slot = 0; slot < ARRAY_SIZE(paths); slot++) {
+        unlink(paths[slot]);
+        g_free(paths[slot]);
+    }
+}
+
 static void test_piix_channel_decode(gconstpointer opaque)
 {
     bool piix4 = GPOINTER_TO_INT(opaque);
@@ -3634,6 +3733,8 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
+        qtest_add_data_func("/ide/piix3/mixed-pio", GINT_TO_POINTER(0),
+                            test_piix_mixed_pio);
         qtest_add_data_func("/ide/piix3/channel-decode", GINT_TO_POINTER(0),
                             test_piix_channel_decode);
         qtest_add_func("/ide/piix3/pio-retry-owner",
@@ -3654,6 +3755,8 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/piix/irq-mask", test_piix_irq_mask);
     if (qtest_has_machine("pc") && qtest_has_device("piix4-ide") &&
         qtest_has_device("piix4-isa")) {
+        qtest_add_data_func("/ide/piix4/mixed-pio", GINT_TO_POINTER(1),
+                            test_piix_mixed_pio);
         qtest_add_data_func("/ide/piix4/channel-decode", GINT_TO_POINTER(1),
                             test_piix_channel_decode);
         qtest_add_func("/ide/piix4/long-prdt", test_piix4_long_prdt);
