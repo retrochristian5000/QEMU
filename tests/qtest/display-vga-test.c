@@ -2333,8 +2333,10 @@ static void test_gd5446_palette_reload(gconstpointer opaque)
 }
 
 /* Exercise the actual indexed scanout through QMP screendump. */
-static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
-                                  const uint8_t right[3])
+static void gd5446_expect_scanout_rows(QTestState *qts,
+                                       const uint8_t left[3],
+                                       const uint8_t right[3],
+                                       unsigned swap_row)
 {
     g_autofree char *filename = NULL;
     g_autofree char *contents = NULL;
@@ -2364,9 +2366,17 @@ static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
             const uint8_t *rgb = (uint8_t *)contents + header + 1 +
                                  3 * (y * width + x);
 
-            g_assert_cmpmem(rgb, 3, x < width / 2 ? left : right, 3);
+            bool is_left = (x < width / 2) != (y >= swap_row);
+
+            g_assert_cmpmem(rgb, 3, is_left ? left : right, 3);
         }
     }
+}
+
+static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
+                                  const uint8_t right[3])
+{
+    gd5446_expect_scanout_rows(qts, left, right, 32);
 }
 
 /*
@@ -2649,6 +2659,64 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
         qtest_memread(qts, lfb, readback, sizeof(readback));
         g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
     }
+    qtest_quit(qts);
+}
+
+/* Legacy 256-color scanout: change row repetition without touching VRAM. */
+static void test_gd5446b_boot_scan_repeat(void)
+{
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t green[] = { 0, 255, 0 };
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device gd5446b-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on");
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_seq_write(qts, 1, 1);
+    vga_gfx_write(qts, VGA_GFX_MODE, 0x40);
+    vga_gfx_write(qts, VGA_GFX_MISC, 5);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 0);
+    cirrus_crtc_write(qts, 0x0c, 0);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 4);
+    cirrus_crtc_write(qts, 0x14, 0);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    vga_attr_write(qts, VGA_ATC_MODE, 0x41);
+    vga_attr_write(qts, VGA_ATC_PEL, 0);
+    vga_attr_write(qts, VGA_ATC_PLANE_ENABLE, 15);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, VGA_ATT_W, VGA_AR_ENABLE_DISPLAY);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 1, 0, 0, 63);
+    gd5446_palette_entry(qts, 2, 0, 63, 0);
+
+    /* Four planes per byte address, two output dots per indexed pixel. */
+    for (unsigned y = 0; y < 32; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            bool left = (x < 4) != (y >= 16);
+
+            qtest_writeb(qts, VGA_LEGACY_MEM_BASE + y * 8 + x,
+                         left ? 1 : 2);
+        }
+    }
+
+    gd5446_expect_scanout_rows(qts, blue, green, 16);
+    /* Consume pending dirty bits before changing only CRTC state. */
+    gd5446_expect_scanout_rows(qts, blue, green, 16);
+    cirrus_crtc_write(qts, 0x09, 1);
+    gd5446_expect_scanout(qts, blue, green);
+    gd5446_expect_scanout(qts, blue, green);
+    cirrus_crtc_write(qts, 0x09, 0);
+    gd5446_expect_scanout_rows(qts, blue, green, 16);
     qtest_quit(qts);
 }
 
@@ -3829,6 +3897,8 @@ int main(int argc, char **argv)
                                 GUINT_TO_POINTER(6), test_gd5446b_source_padding);
             qtest_add_func("/display/pci/gd5446b-planar-intensity",
                            test_gd5446b_planar_intensity);
+            qtest_add_func("/display/pci/gd5446b-boot-scan-repeat",
+                           test_gd5446b_boot_scan_repeat);
             qtest_add_func("/display/pci/cirrus-gd5446b-overlay-registers",
                            test_gd5446b_overlay_registers);
             qtest_add_func("/display/pci/cirrus-gd5446b-vport",

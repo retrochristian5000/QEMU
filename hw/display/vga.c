@@ -1600,11 +1600,14 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     multi_scan = vga_scanline_repeat(s->cr[VGA_CRTC_MODE],
                                      s->cr[VGA_CRTC_MAX_SCAN]);
     multi_run = multi_scan;
+    /* CR09's row repeat count can change without a VRAM write or resize. */
     if (shift_control != s->shift_control ||
-        double_scan != s->double_scan) {
+        double_scan != s->double_scan ||
+        multi_scan != s->last_multi_scan) {
         full_update = 1;
         s->shift_control = shift_control;
         s->double_scan = double_scan;
+        s->last_multi_scan = multi_scan;
     }
 
     if (shift_control == 0) {
@@ -1953,6 +1956,7 @@ void vga_common_reset(VGACommonState *s)
     s->graphic_mode = -1; /* force full update */
     s->shift_control = 0;
     s->double_scan = 0;
+    s->last_multi_scan = 0;
     memset(&s->params, '\0', sizeof(s->params));
     s->plane_updated = 0;
     s->last_cw = 0;
