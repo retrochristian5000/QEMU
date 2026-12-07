@@ -318,6 +318,9 @@ static void macio_ide_reset(DeviceState *dev)
     MACIOIDEState *d = MACIO_IDE(dev);
 
     ide_bus_reset(&d->bus);
+    d->dma_active = false;
+    d->irq_reg = 0;
+    qemu_irq_lower(d->real_dma_irq);
 }
 
 static int ide_nop_int(const IDEDMA *dma, bool is_write)
@@ -375,10 +378,10 @@ static void pmac_ide_irq(void *opaque, int n, int level)
     MACIOIDEState *s = opaque;
     uint32_t mask = 0x80000000u >> n;
 
-    /* We need to reflect the IRQ state in the irq register */
+    /* DMA is latched until acknowledged; ATA INTRQ is a live level. */
     if (level) {
         s->irq_reg |= mask;
-    } else {
+    } else if (n == MACIO_IDE_PMAC_IDE_IRQ) {
         s->irq_reg &= ~mask;
     }
 

@@ -789,6 +789,58 @@ static void test_sawtooth_dbdma_fetch_and_fault(void)
     qtest_quit(qts);
 }
 
+static void test_sawtooth_ata_dma_latch(void)
+{
+    const uint64_t reg[] = {
+        MACIO_BAR_BASE + 0x20300,
+        MACIO_BAR_BASE + 0x1f300,
+    };
+    const uint32_t dma = 0x80000000U;
+    const uint32_t intrq = 0x40000000U;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults");
+    map_sawtooth_keylargo(qts);
+
+    for (unsigned i = 0; i < ARRAY_SIZE(reg); i++) {
+        g_autofree char *path = g_strdup_printf("ide[%u]", i);
+
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, 0);
+        qtest_set_irq_in(qts, path, NULL, 0, 1);
+        qtest_set_irq_in(qts, path, NULL, 0, 0);
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, dma);
+        g_assert_cmphex(read_le32(qts, reg[i ^ 1]), ==, 0);
+
+        qtest_set_irq_in(qts, path, NULL, 1, 1);
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, dma | intrq);
+        write_le32(qts, reg[i], 0);
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, dma | intrq);
+        write_le32(qts, reg[i], dma);
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, intrq);
+        qtest_set_irq_in(qts, path, NULL, 1, 0);
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, 0);
+    }
+
+    /* A hardware reset discards outstanding DMA status on both channels. */
+    for (unsigned i = 0; i < ARRAY_SIZE(reg); i++) {
+        g_autofree char *path = g_strdup_printf("ide[%u]", i);
+
+        qtest_set_irq_in(qts, path, NULL, 0, 1);
+        qtest_set_irq_in(qts, path, NULL, 0, 0);
+    }
+    qtest_system_reset(qts);
+    map_sawtooth_keylargo(qts);
+    for (unsigned i = 0; i < ARRAY_SIZE(reg); i++) {
+        g_assert_cmphex(read_le32(qts, reg[i]), ==, 0);
+    }
+    qtest_quit(qts);
+}
+
 static void test_sawtooth_ata_intrq(void)
 {
     const uint64_t base[] = {
@@ -1234,6 +1286,8 @@ int main(int argc, char **argv)
                        test_sawtooth_dbdma_fetch_and_fault);
         qtest_add_func("/ppc/macio/sawtooth-ata-intrq",
                        test_sawtooth_ata_intrq);
+        qtest_add_func("/ppc/macio/sawtooth-ata-dma-latch",
+                       test_sawtooth_ata_dma_latch);
         qtest_add_func("/ppc/openpic/sawtooth-arbitration",
                        test_sawtooth_openpic_arbitration);
         qtest_add_data_func("/ppc/macio/sawtooth-via-port-a-pmu",
