@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 pentium-piix3-ferr tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 pentium-piix3-ferr tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io rep-ide-read rep-ide-read-icount lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -112,6 +112,9 @@ amd-ucode-compat: $(I386_SYSTEM_SRC)/intel-ucode.S $(LINK_SCRIPT) $(CRT_OBJS) $(
 rep-io: $(I386_SYSTEM_SRC)/rep-io.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+rep-ide-read rep-ide-read-icount: $(I386_SYSTEM_SRC)/rep-ide-read.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 lpt-io lpt-io-icount: $(I386_SYSTEM_SRC)/lpt-io.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
@@ -179,6 +182,10 @@ run-intel-ucode-p3: QEMU_OPTS := -cpu pentium3,x-intel-ucode-signature=on,ucode-
 run-intel-ucode-compat: QEMU_OPTS := -cpu pentium2,ucode-rev=0x123400005678 $(QEMU_OPTS)
 run-amd-ucode-compat: QEMU_OPTS := -cpu k6-2,ucode-rev=0x01000065 $(QEMU_OPTS)
 run-rep-io: QEMU_OPTS := -cpu pentium_mmx,apic=off -drive if=ide,index=0,format=raw,file.driver=null-co,file.size=16777216 $(QEMU_OPTS)
+
+REP_IDE_READ_OPTS := -M pc -cpu pentium_mmx,apic=off -smp 1 -drive if=ide,index=0,format=raw,file.driver=null-co,file.size=16777216,file.read-zeroes=on
+run-rep-ide-read: QEMU_OPTS := $(REP_IDE_READ_OPTS) $(QEMU_OPTS)
+run-rep-ide-read-icount: QEMU_OPTS := $(REP_IDE_READ_OPTS) -icount shift=0,sleep=off $(QEMU_OPTS)
 
 LPT_IO_OPTS := -M pc -cpu pentium_mmx,apic=off -smp 1 -parallel none -chardev null,id=lpt -device isa-printer,index=0,chardev=lpt
 run-lpt-io: QEMU_OPTS := $(LPT_IO_OPTS) $(QEMU_OPTS)
