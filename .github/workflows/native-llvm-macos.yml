@@ -81,6 +81,8 @@ on:
       - 'scripts/tests/test-host-cpu-tuning.bash'
       - 'scripts/tests/test-apple-a18-pro-profile.py'
       - 'scripts/tests/test-tcg-arm64e-ptrauth.py'
+      - 'scripts/tests/test-arm64e-ata-runtime.py'
+      - 'scripts/tests/arm64e-ata-runtime.S'
       - 'scripts/tests/test-split-wx-benchmark.py'
       - 'scripts/bench-i386-tcg.py'
       - 'scripts/tests/test-tcg-memory-budget.py'
@@ -1029,6 +1031,12 @@ jobs:
               "$BUILD_DIR/qemu-system-i386" -audiodev help 2>&1 | grep -Fxq "$backend"
             fi
           done
+
+          # Exercise real ATA string I/O across native helper and JIT boundaries.
+          python3 scripts/tests/test-arm64e-ata-runtime.py \
+            --qemu "$BUILD_DIR/qemu-system-i386" \
+            --clang "$NATIVE_LLVM_DIR/bin/clang" \
+            --objcopy "$NATIVE_LLVM_DIR/bin/llvm-objcopy"
 
           # Alternate split-W^X modes in paired runs to estimate startup
           # overhead versus a CPU-intensive workload without changing TCG.

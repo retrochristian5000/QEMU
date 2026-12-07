@@ -15,25 +15,22 @@ benchmark = (ROOT / 'scripts/bench-i386-tcg.py').read_text(encoding='utf-8')
 policy = (ROOT / 'scripts/macos-arch-policy.bash').read_text(encoding='utf-8')
 workflow = (ROOT / '.github/workflows/native-llvm-macos.yml').read_text(encoding='utf-8')
 
-# arm64e has three TCG pointer-authentication boundaries: JIT -> C helper
-# calls, C -> JIT entry, and the generated JIT return path.  Keep helper
-# normalization in generic TCG code so every AArch64 helper call path, including
-# qemu_ld/st slow paths, receives the same raw C code address before the backend
-# chooses BL/BLR.
-#
-# Ordinary C function pointers use ptrauth_key_function_pointer with a zero
-# discriminator.  A cast through void * does not strip or re-sign the pointer,
-# so TCG must do both transitions explicitly.
-helper_ready = all(token in tcg_core for token in (
-    '#include <ptrauth.h>',
-    '#if defined(__PTRAUTH__)',
-    'ptrauth_key_function_pointer',
-    'ptrauth_strip(func, ptrauth_key_function_pointer)',
-    'tcg_ptrauth_init_ldst_helpers();',
-    'qemu_ld_helpers[i] = tcg_ptrauth_strip_helper(qemu_ld_helpers[i]);',
-    'qemu_st_helpers[i] = tcg_ptrauth_strip_helper(qemu_st_helpers[i]);',
-    'tcg_out_call(s, tcg_ptrauth_strip_helper(tcg_call_func(op)), info);',
-))
+# Keep callable C pointers in generic TCG and TCI. Native AArch64
+# alone strips helper addresses before calculating BL/BLR destinations.
+emit_start = tcg_aarch64.index('static void tcg_out_call_int(')
+emit_end = tcg_aarch64.index('\n}', emit_start)
+emit = tcg_aarch64[emit_start:emit_end]
+helper_ready = (
+    '#include <ptrauth.h>' in tcg_core
+    and '#if defined(__arm64e__)' in emit
+    and emit.index('ptrauth_strip(target, ptrauth_key_function_pointer)')
+        < emit.index('tcg_pcrel_diff(s, target)')
+    and 'tcg_out_call(s, tcg_call_func(op), info);' in tcg_core
+    and 'tcg_out_call_int(s, target);' in tcg_aarch64
+    and 'tcg_out_call_int(s, qemu_ld_helpers[' in tcg_aarch64
+    and 'tcg_out_call_int(s, qemu_st_helpers[' in tcg_aarch64
+    and 'ptrauth_strip(' not in tcg_core
+)
 entry_ready = all(token in tcg_core for token in (
     'ptrauth_sign_unauthenticated',
     'tcg_qemu_tb_exec = tcg_ptrauth_sign_jit_entry(',
@@ -50,11 +47,11 @@ return_ready = all(token in tcg_aarch64 for token in (
     'tcg_out32(s, RETAB);',
 )) and re.search(
     r'tcg_out_bti\(s, BTI_C\);.*?'
-    r'#if defined\(__PTRAUTH__\).*?'
+    r'#if defined\(__arm64e__\).*?'
     r'tcg_out32\(s, PACIBSP\);.*?'
     r'tcg_out_insn\(s, ldstpair, STP, TCG_REG_FP, TCG_REG_LR,.*?'
     r'tcg_out_insn\(s, ldstpair, LDP, TCG_REG_FP, TCG_REG_LR,.*?'
-    r'#if defined\(__PTRAUTH__\).*?'
+    r'#if defined\(__arm64e__\).*?'
     r'tcg_out32\(s, RETAB\);.*?'
     r'#else.*?'
     r'tcg_out_insn\(s, bcond_reg, RET, TCG_REG_LR\);',
