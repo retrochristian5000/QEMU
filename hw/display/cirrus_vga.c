@@ -223,7 +223,7 @@ static void cirrus_update_memory_access(CirrusVGAState *s);
 static bool cirrus_gd5446b_host_memory_disabled(const CirrusVGAState *s)
 {
     return s->gd5446_revision == CIRRUS_GD5446_REV_B &&
-           (s->vga.gr[0x0e] & 0x10);
+           (s->vga.gr[0x0e] & 0x18);
 }
 
 static bool cirrus_overlay_enabled(const CirrusVGAState *s)
@@ -1381,7 +1381,7 @@ static bool cirrus_gd5446b_display_blank(VGACommonState *vga)
     /* TRM 4.16: full bandwidth stops display fetches, not sync or
      * DRAM refresh. Preserve the framebuffer for unblanking. */
     return (vga->sr[1] & 0x20) ||
-           (vga->gr[0x0e] & 0x16) ||
+           (vga->gr[0x0e] & 0x1e) ||
            (s->cirrus_hidden_dac_data & 0xce) == 0xc6;
 }
 
@@ -1897,11 +1897,11 @@ cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
 {
     trace_vga_cirrus_write_gr(reg_index, reg_value);
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x0e) {
-        /* GRE[4]: inhibit host display-memory access and scanout.
-         * GRE[2:1]: static sync / DAC power-down. Keep CRTC polling
-         * operational during the system-level power-down handshake.
-         * Static clock mode and GR33 protection are not yet modeled. */
-        s->vga.gr[reg_index] = reg_value & 0x16;
+        /* GRE[4]: system-level power-down; GRE[3]: static clocks.
+         * GRE[2:1]: static sync / DAC power-down. Preserve status
+         * polling during the first stage, before clocks are gated.
+         * External DCLK division and GR33 protection are not modeled. */
+        s->vga.gr[reg_index] = reg_value & 0x1e;
         cirrus_update_memory_access(s);
         return;
     }
@@ -3321,6 +3321,11 @@ static uint64_t cirrus_vga_ioport_read(void *opaque, hwaddr addr,
 
     addr += 0x3b0;
 
+    /* TRM 8.24: palette I/O is invalid with the clocks gated. */
+    if (c->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        (s->gr[0x0e] & 8) && addr >= 0x3c6 && addr <= 0x3c9) {
+        return 0xff;
+    }
     if (vga_ioport_invalid(s, addr)) {
         val = 0xff;
     } else {
@@ -3411,6 +3416,10 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
 
     addr += 0x3b0;
 
+    if (c->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        (s->gr[0x0e] & 8) && addr >= 0x3c6 && addr <= 0x3c9) {
+        return;
+    }
     /* check port range access depending on color/monochrome mode */
     if (vga_ioport_invalid(s, addr)) {
         return;

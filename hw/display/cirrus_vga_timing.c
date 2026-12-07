@@ -181,6 +181,12 @@ uint8_t cirrus_gd5446_retrace(VGACommonState *vga)
     uint64_t character;
     unsigned line, column;
 
+    /* Static clock mode does not advance guest-visible retrace.
+     * The exact stopped counter phase is not modeled. */
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+        (vga->gr[0x0e] & 8)) {
+        return val | ST01_DISP_ENABLE;
+    }
     if (!t->character_hz || !t->htotal || !t->vtotal) {
         return val;
     }

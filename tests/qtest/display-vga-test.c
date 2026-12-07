@@ -2610,6 +2610,27 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
         gd5446_expect_scanout(qts, blue, brown);
         qtest_memread(qts, lfb, readback, sizeof(readback));
         g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+        /* Static clock stage also blocks palette I/O. Wake through
+         * the documented intermediate GRE[4] state. */
+        vga_gfx_write(qts, 0x0e, 0x10);
+        vga_gfx_write(qts, 0x0e, 0x18);
+        g_assert_cmphex(vga_gfx_read(qts, 0x0e), ==, 0x18);
+        g_assert_cmphex(qtest_readl(qts, lfb), ==, UINT32_MAX);
+        qtest_writel(qts, lfb, 0xdeadbeef);
+        qtest_outb(qts, VGA_PEL_MSK, 0);
+        qtest_outb(qts, VGA_PEL_IW, 0x2a);
+        qtest_outb(qts, VGA_PEL_D, 0x3f);
+        qtest_outb(qts, VGA_PEL_D, 0x3f);
+        qtest_outb(qts, VGA_PEL_D, 0x3f);
+        g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0xff);
+        gd5446_expect_scanout(qts, black, black);
+        vga_gfx_write(qts, 0x0e, 0x10);
+        gd5446_expect_scanout(qts, black, black);
+        vga_gfx_write(qts, 0x0e, 0);
+        gd5446_expect_scanout(qts, blue, brown);
+        qtest_memread(qts, lfb, readback, sizeof(readback));
+        g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+
         /* Verify the fast RAM alias is restored on wake. */
         qtest_writeb(qts, lfb, 0xaa);
         g_assert_cmphex(qtest_readb(qts, lfb), ==, 0xaa);

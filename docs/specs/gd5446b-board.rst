@@ -22,9 +22,19 @@ GRE[4] inhibits host display-memory access and blanks scanout (TRM 8.24).
 The direct RAM aliases are removed while this bit is set; memory reads
 return all ones and writes are discarded. Register access remains available
 for wake-up, and clearing the bit restores the unchanged VRAM and palette.
-CRTC status polling continues for the documented power-down handshake.
-Static clock mode GRE[3], DCLK output division and physical DRAM refresh
-timing remain unmodeled. Internal video-to-video BitBLT is not suspended.
+CRTC status polling continues for the first power-down stage. GRE[3]
+static-clock mode additionally blocks palette I/O and reports a stable
+blanked display status in the precise timing model. Clearing GRE[3]
+restores register access to the palette; clearing GRE[4] restores VRAM
+access and scanout. Exact stopped counter phase, DCLK output division
+and physical DRAM refresh timing remain unmodeled. Internal video-to-video
+BitBLT is not suspended.
+
+Signal levels are distinct from supply voltage: MISC[7:6] selects sync
+polarity, and GRE[2:1] selects static sync outputs (TRM 4.5 and 8.24).
+The analog monitor-sense bit in Input Status 0 (TRM 4.7) is not modeled
+as a voltage comparator; the virtual monitor is described by DDC EDID.
+No analog pin voltages or supply-voltage faults are simulated.
 
 Electrical specifications (TRM 11.1-11.3): nominal VCC 5 V, operating range
 4.75-5.25 V, absolute maximum dissipation 2 W, nominal DAC IREF -6.67 mA,
