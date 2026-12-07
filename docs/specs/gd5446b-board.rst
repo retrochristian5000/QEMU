@@ -6,6 +6,15 @@ specific retail card. Its PCI interface, VGA core, RAMDAC, clock
 synthesizer, BitBLT, cursor, video overlay, V-Port and DDC controller
 are integrated functions. Shared helpers do not imply a substitute chip.
 
+Integrated RAMDAC
+-----------------
+
+The revision B profile models the HDR power-down selections and GRE[2:1]
+static sync controls as display blanking. Clearing both restores the existing
+palette and framebuffer contents. See the TRM sections 8.24 and 8.37.
+This does not yet implement physical clock gating, static sync pin voltage,
+system-level memory power management, or GRE-controlled GR33 protection.
+
 External components
 -------------------
 

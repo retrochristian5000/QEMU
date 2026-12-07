@@ -2539,6 +2539,43 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
                             sizeof(pixels));
         }
     }
+    if (!strcmp(model, "gd5446b-pci")) {
+        static const uint8_t black[] = { 0, 0, 0 };
+        static const uint8_t power_down[] = { 0xc6, 0xc7, 0xe6, 0xf7 };
+        static const uint8_t static_sync[] = { 2, 4, 6 };
+
+        /* HDR power-down must blank, not discard palette or VRAM. */
+        for (unsigned i = 0; i < ARRAY_SIZE(power_down); i++) {
+            cirrus_dac_unlock(qts, 0xff);
+            qtest_outb(qts, VGA_PEL_MSK, power_down[i]);
+            gd5446_expect_scanout(qts, black, black);
+            cirrus_dac_unlock(qts, 0xff);
+            qtest_outb(qts, VGA_PEL_MSK, 0);
+            gd5446_expect_scanout(qts, blue, brown);
+        }
+
+        /* Exercise GRE static HSYNC, VSYNC, and both together. */
+        for (unsigned i = 0; i < ARRAY_SIZE(static_sync); i++) {
+            vga_gfx_write(qts, 0x0e, static_sync[i]);
+            qtest_outb(qts, 0x3ce, 0x0e);
+            g_assert_cmphex(qtest_inb(qts, 0x3cf), ==, static_sync[i]);
+            gd5446_expect_scanout(qts, black, black);
+            vga_gfx_write(qts, 0x0e, 0);
+            gd5446_expect_scanout(qts, blue, brown);
+        }
+
+        /* Both power-down sources must be cleared before scanout resumes. */
+        vga_gfx_write(qts, 0x0e, 2);
+        cirrus_dac_unlock(qts, 0xff);
+        qtest_outb(qts, VGA_PEL_MSK, 0xc6);
+        vga_gfx_write(qts, 0x0e, 0);
+        gd5446_expect_scanout(qts, black, black);
+        cirrus_dac_unlock(qts, 0xff);
+        qtest_outb(qts, VGA_PEL_MSK, 0);
+        gd5446_expect_scanout(qts, blue, brown);
+        qtest_memread(qts, lfb, readback, sizeof(readback));
+        g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+    }
     qtest_quit(qts);
 }
 

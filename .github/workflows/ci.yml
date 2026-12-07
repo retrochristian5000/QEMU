@@ -393,6 +393,8 @@ jobs:
           ninja -C build-ci tests/qtest/display-vga-test
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/cirrus-bar-relocation
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-palette-scanout
 
       - name: Boot pinned SeaBIOS with Cirrus PCI profiles
         if: matrix.target == 'i386'

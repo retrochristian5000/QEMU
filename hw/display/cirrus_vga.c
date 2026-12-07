@@ -1363,6 +1363,17 @@ static bool cirrus_get_mixed_rgb555(VGACommonState *vga)
            (!(hdr & 0x40) || !(hdr & 0x0f));
 }
 
+/* GD5446 TRM 8.24 and 8.37: static sync or HDR C6/C7 powers down
+ * the integrated DAC. The console renders black without changing VRAM.
+ * Scope this to the named revision B profile for compatibility. */
+static bool cirrus_gd5446b_dac_blank(VGACommonState *vga)
+{
+    CirrusVGAState *s = container_of(vga, CirrusVGAState, vga);
+
+    return (vga->gr[0x0e] & 0x06) ||
+           (s->cirrus_hidden_dac_data & 0xce) == 0xc6;
+}
+
 static int cirrus_get_bpp(VGACommonState *s1)
 {
     CirrusVGAState * s = container_of(s1, CirrusVGAState, vga);
@@ -1874,6 +1885,13 @@ static void
 cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
 {
     trace_vga_cirrus_write_gr(reg_index, reg_value);
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x0e) {
+        /* GRE[2:1]: static sync / DAC power-down. Other GRE functions
+         * (system power, clock gating, and GR33 write protection) remain
+         * outside this partial implementation. */
+        s->vga.gr[reg_index] = reg_value & 0x06;
+        return;
+    }
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x16) {
         return; /* Read-only vertical line counter. */
     }
@@ -4053,6 +4071,9 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
 
     s->vga.get_bpp = cirrus_get_bpp;
     s->vga.get_mixed_rgb555 = cirrus_get_mixed_rgb555;
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
+        s->vga.get_dac_blank = cirrus_gd5446b_dac_blank;
+    }
     s->vga.get_direct8_pixel = cirrus_get_direct8_pixel;
     s->vga.get_params = cirrus_get_params;
     s->vga.get_resolution = cirrus_get_resolution;
