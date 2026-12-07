@@ -17,7 +17,12 @@ stub = r"""
 #include <string.h>
 #define BDRV_SECTOR_SIZE 512
 #define QEMU_PACKED __attribute__((packed))
-#define le32_to_cpu(x) (x)
+static uint32_t le32_to_cpu(uint32_t value)
+{
+    const uint8_t *p = (const uint8_t *)&value;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
 typedef struct {
     uint8_t sector[512];
     uint64_t capacity;
