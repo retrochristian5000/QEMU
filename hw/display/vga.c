@@ -1577,6 +1577,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     DirtyBitmapSnapshot *snap = NULL;
     int disp_width, multi_scan, multi_run;
     int hpel;
+    uint8_t address_mode;
     uint8_t *d;
     uint32_t v, addr1, addr;
     bool allocate_surface, force_shadow = false;
@@ -1597,17 +1598,20 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     /* bits 5-6: 0 = 16-color mode, 1 = 4-color mode, 2 = 256-color mode.  */
     shift_control = (s->gr[VGA_GFX_MODE] >> 5) & 3;
     double_scan = (s->cr[VGA_CRTC_MAX_SCAN] >> 7);
-    multi_scan = vga_scanline_repeat(s->cr[VGA_CRTC_MODE],
+    address_mode = s->cr[VGA_CRTC_MODE] & 0x43;
+    multi_scan = vga_scanline_repeat(address_mode,
                                      s->cr[VGA_CRTC_MAX_SCAN]);
     multi_run = multi_scan;
     /* CR09's row repeat count can change without a VRAM write or resize. */
     if (shift_control != s->shift_control ||
         double_scan != s->double_scan ||
-        multi_scan != s->last_multi_scan) {
+        multi_scan != s->last_multi_scan ||
+        address_mode != s->last_crtc_address_mode) {
         full_update = 1;
         s->shift_control = shift_control;
         s->double_scan = double_scan;
         s->last_multi_scan = multi_scan;
+        s->last_crtc_address_mode = address_mode;
     }
 
     if (shift_control == 0) {
@@ -1694,9 +1698,20 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
         region_end = s->vbe_size;
         force_shadow = true;
     }
-    if (s->params.line_compare < height) {
-        /* split screen mode */
+    if (s->params.line_compare < height - 1) {
+        /* The lower display restarts at VRAM zero, not the next row. */
         region_start = 0;
+        force_shadow = true;
+    }
+    if ((address_mode & 3) != 3) {
+        /* CRTC address substitutions can fetch outside the linear range. */
+        region_start = 0;
+        region_end = s->vbe_size;
+        force_shadow = true;
+    }
+    if (multi_scan) {
+        /* A shared surface cannot represent repeated source rows. */
+        force_shadow = true;
     }
 
     /*
@@ -1775,7 +1790,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
     }
 
     for(y = 0; y < height; y++) {
-        addr = vga_scanline_address(addr1, s->cr[VGA_CRTC_MODE], y1);
+        addr = vga_scanline_address(addr1, address_mode, y1);
         page0 = addr & s->vbe_size_mask;
         if (full_update) {
             update = 1;
@@ -1817,7 +1832,7 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
             }
         }
         if (!multi_run) {
-            if (vga_scanline_advance(s->cr[VGA_CRTC_MODE], y1))
+            if (vga_scanline_advance(address_mode, y1))
                 addr1 += s->params.line_offset;
             y1++;
             multi_run = multi_scan;
@@ -1830,6 +1845,8 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
                 hpel = VGA_HPEL_NEUTRAL;
             }
             addr1 = 0;
+            y1 = 0;
+            multi_run = multi_scan;
         }
         d += linesize;
     }
@@ -1957,6 +1974,7 @@ void vga_common_reset(VGACommonState *s)
     s->shift_control = 0;
     s->double_scan = 0;
     s->last_multi_scan = 0;
+    s->last_crtc_address_mode = 0;
     memset(&s->params, '\0', sizeof(s->params));
     s->plane_updated = 0;
     s->last_cw = 0;

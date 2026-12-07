@@ -125,6 +125,7 @@ typedef struct VGACommonState {
     uint8_t shift_control;
     uint8_t double_scan;
     uint8_t last_multi_scan;
+    uint8_t last_crtc_address_mode;
     VGADisplayParams params;
     uint32_t plane_updated;
     uint32_t last_line_offset;

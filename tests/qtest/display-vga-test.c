@@ -2333,10 +2333,10 @@ static void test_gd5446_palette_reload(gconstpointer opaque)
 }
 
 /* Exercise the actual indexed scanout through QMP screendump. */
-static void gd5446_expect_scanout_rows(QTestState *qts,
+static void gd5446_expect_scanout_mask(QTestState *qts,
                                        const uint8_t left[3],
                                        const uint8_t right[3],
-                                       unsigned swap_row)
+                                       uint32_t swap_rows)
 {
     g_autofree char *filename = NULL;
     g_autofree char *contents = NULL;
@@ -2366,11 +2366,21 @@ static void gd5446_expect_scanout_rows(QTestState *qts,
             const uint8_t *rgb = (uint8_t *)contents + header + 1 +
                                  3 * (y * width + x);
 
-            bool is_left = (x < width / 2) != (y >= swap_row);
+            bool is_left = (x < width / 2) != !!(swap_rows & (1U << y));
 
             g_assert_cmpmem(rgb, 3, is_left ? left : right, 3);
         }
     }
+}
+
+static void gd5446_expect_scanout_rows(QTestState *qts,
+                                       const uint8_t left[3],
+                                       const uint8_t right[3],
+                                       unsigned swap_row)
+{
+    uint32_t mask = swap_row < 32 ? UINT32_MAX << swap_row : 0;
+
+    gd5446_expect_scanout_mask(qts, left, right, mask);
 }
 
 static void gd5446_expect_scanout(QTestState *qts, const uint8_t left[3],
@@ -2717,6 +2727,68 @@ static void test_gd5446b_boot_scan_repeat(void)
     gd5446_expect_scanout(qts, blue, green);
     cirrus_crtc_write(qts, 0x09, 0);
     gd5446_expect_scanout_rows(qts, blue, green, 16);
+    qtest_quit(qts);
+}
+
+/* Split mid-repeat: screen B starts with a fresh row-repeat phase. */
+static void test_gd5446b_crtc_split_repeat(void)
+{
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    static const uint8_t blue[] = { 0, 0, 255 };
+    static const uint8_t green[] = { 0, 255, 0 };
+    uint8_t pixels[64 * 32];
+    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
+                                "-device gd5446b-pci,addr=4,romfile=,"
+                                "pci-legacy-decode=on");
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 1, 1);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x12, 0);
+    vga_gfx_write(qts, 5, 0x40);
+    vga_gfx_write(qts, 6, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    cirrus_crtc_write(qts, 0x11, 0);
+    cirrus_crtc_write(qts, 0x01, 7);
+    cirrus_crtc_write(qts, 0x07, 0);
+    cirrus_crtc_write(qts, 0x09, 1);
+    cirrus_crtc_write(qts, 0x0c, 4);
+    cirrus_crtc_write(qts, 0x0d, 0);
+    cirrus_crtc_write(qts, 0x12, 31);
+    cirrus_crtc_write(qts, 0x13, 8);
+    cirrus_crtc_write(qts, 0x17, 0xa3);
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    cirrus_crtc_write(qts, 0x1b, 0);
+    cirrus_crtc_write(qts, 0x1d, 0);
+    qtest_inb(qts, VGA_IS1_RC);
+    qtest_outb(qts, VGA_ATT_W, VGA_AR_ENABLE_DISPLAY);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
+    gd5446_palette_entry(qts, 1, 0, 0, 63);
+    gd5446_palette_entry(qts, 2, 0, 63, 0);
+
+    /* Screen A is reversed throughout. Screen B reverses after row zero. */
+    for (unsigned i = 0; i < sizeof(pixels); i++) {
+        pixels[i] = i % 64 < 32 ? 2 : 1;
+    }
+    qtest_memwrite(qts, lfb + 0x1000, pixels, sizeof(pixels));
+    for (unsigned i = 0; i < 64; i++) {
+        pixels[i] = i < 32 ? 1 : 2;
+    }
+    qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+    gd5446_expect_scanout(qts, green, blue);
+    gd5446_expect_scanout(qts, green, blue);
+
+    /* Displayed rows 15 and 16 must both come from screen B row zero. */
+    cirrus_crtc_write(qts, 0x18, 14);
+    gd5446_expect_scanout_mask(qts, green, blue, (1U << 15) | (1U << 16));
+    gd5446_expect_scanout_mask(qts, green, blue, (1U << 15) | (1U << 16));
+    cirrus_crtc_write(qts, 0x18, 0xff);
+    gd5446_expect_scanout(qts, green, blue);
     qtest_quit(qts);
 }
 
@@ -3899,6 +3971,8 @@ int main(int argc, char **argv)
                            test_gd5446b_planar_intensity);
             qtest_add_func("/display/pci/gd5446b-boot-scan-repeat",
                            test_gd5446b_boot_scan_repeat);
+            qtest_add_func("/display/pci/gd5446b-crtc-split-repeat",
+                           test_gd5446b_crtc_split_repeat);
             qtest_add_func("/display/pci/cirrus-gd5446b-overlay-registers",
                            test_gd5446b_overlay_registers);
             qtest_add_func("/display/pci/cirrus-gd5446b-vport",
