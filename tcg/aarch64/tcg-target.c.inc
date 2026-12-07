@@ -1404,6 +1404,10 @@ static void tcg_out_goto(TCGContext *s, const tcg_insn_unit *target)
 
 static void tcg_out_call_int(TCGContext *s, const tcg_insn_unit *target)
 {
+#if defined(__arm64e__)
+    /* BL/BLR need a raw code address, unlike a C function-pointer call. */
+    target = ptrauth_strip(target, ptrauth_key_function_pointer);
+#endif
     ptrdiff_t offset = tcg_pcrel_diff(s, target) >> 2;
     if (offset == sextract64(offset, 0, 26)) {
         tcg_out_insn(s, branch, BL, offset);
@@ -3503,7 +3507,7 @@ static void tcg_target_qemu_prologue(TCGContext *s)
 
     tcg_out_bti(s, BTI_C);
 
-#if defined(__PTRAUTH__)
+#if defined(__arm64e__)
     /*
      * arm64e return addresses use key B with the stack pointer at function
      * entry as the discriminator.  Sign LR before the pre-indexed STP below
@@ -3573,7 +3577,7 @@ static void tcg_target_qemu_prologue(TCGContext *s)
     /* Pop (FP, LR), restore SP to previous frame.  */
     tcg_out_insn(s, ldstpair, LDP, TCG_REG_FP, TCG_REG_LR,
                  TCG_REG_SP, PUSH_SIZE, 0, 1);
-#if defined(__PTRAUTH__)
+#if defined(__arm64e__)
     tcg_out32(s, RETAB);
 #else
     tcg_out_insn(s, bcond_reg, RET, TCG_REG_LR);
