@@ -2398,3 +2398,29 @@ fresh boot without SMARTDrive, then SMARTDRV /X (read caching only),
 then the normal cache configuration. SMARTDRV /C flushes the DOS cache;
 it is not a substitute for an orderly guest shutdown and safe host
 storage settings. Do not use cache=unsafe to diagnose durability.
+
+PIIX4 IDE compatibility decode
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The optional PIIX4 IDE strict-decode property implements the joint
+PCI Command I/O enable and per-channel IDETIM bit 15 condition for
+the legacy command and control port ranges. It shares the PIIX3
+implementation. Reset disables both channels; writes to either
+register and migration load recompute the port mappings. The bus-master
+BAR continues to follow PCI I/O enable independently of IDETIM.
+
+For a separate test guest::
+
+    -M pc,x-south-bridge=piix4-isa -global piix4-ide.strict-decode=on
+
+Existing defaults remain unchanged. The option also enables the
+documented PIIX4 timing register masks. SeaBIOS initializes both
+IDETIM words to compatible timing with decode enabled, and clears
+PIIX4 UDMA control/timing before using its existing ATA path.
+This does not implement electrical timing, UDMA negotiation, the
+alternate primary drive-only channel topology, or a new ATA opcode.
+Use matching properties on migration peers.
+
+Reference: Intel 82371AB PIIX4, April 1997, sections 5.1.3,
+5.1.10 and 5.1.12–13:
+https://0x04.net/~mwk/doc/intel/82371ab.pdf

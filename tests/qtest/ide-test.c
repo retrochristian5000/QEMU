@@ -3105,14 +3105,17 @@ static void test_piix3_pio_retry_owner(void)
     ide_test_quit(qts);
 }
 
-static void test_piix3_channel_decode(void)
+static void test_piix_channel_decode(gconstpointer opaque)
 {
-    QTestState *qts = qtest_init("-M pc -nodefaults "
-                                "-global piix3-ide.strict-decode=on "
-                                "-drive if=ide,index=0,format=raw,"
-                                "file.driver=null-co,file.size=1048576 "
-                                "-drive if=ide,index=2,format=raw,"
-                                "file.driver=null-co,file.size=1048576");
+    bool piix4 = GPOINTER_TO_INT(opaque);
+    QTestState *qts = qtest_initf("-M pc%s -nodefaults "
+                                 "-global %s.strict-decode=on "
+                                 "-drive if=ide,index=0,format=raw,"
+                                 "file.driver=null-co,file.size=1048576 "
+                                 "-drive if=ide,index=2,format=raw,"
+                                 "file.driver=null-co,file.size=1048576",
+                                 piix4 ? ",x-south-bridge=piix4-isa" : "",
+                                 piix4 ? "piix4-ide" : "piix3-ide");
     QPCIBus *bus = qpci_new_pc(qts, NULL);
     QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
                                                      IDE_PCI_FUNC));
@@ -3120,6 +3123,9 @@ static void test_piix3_channel_decode(void)
     static const uint16_t alt[] = { 0x3f6, 0x376 };
 
     g_assert_nonnull(dev);
+    g_assert_cmphex(qpci_config_readw(dev, PCI_DEVICE_ID), ==,
+                    piix4 ? PCI_DEVICE_ID_INTEL_82371AB :
+                            PCI_DEVICE_ID_INTEL_82371SB_1);
     for (unsigned io = 0; io < 2; io++) {
         qpci_config_writew(dev, PCI_COMMAND, io ? PCI_COMMAND_IO : 0);
         for (unsigned mask = 0; mask < 4; mask++) {
@@ -3140,11 +3146,18 @@ static void test_piix3_channel_decode(void)
         }
     }
 
+    /* Reset from enabled state, then ensure a word write restores decode. */
     qtest_system_reset(qts);
     for (unsigned ch = 0; ch < 2; ch++) {
         g_assert_cmphex(qtest_inb(qts, status[ch]), ==, 0xff);
         g_assert_cmphex(qtest_inb(qts, alt[ch]), ==, 0xff);
     }
+    qpci_config_writew(dev, PCI_COMMAND, PCI_COMMAND_IO);
+    qpci_config_writew(dev, 0x40, 0x8000);
+    g_assert_cmphex(qtest_inb(qts, status[0]), !=, 0xff);
+    g_assert_cmphex(qtest_inb(qts, status[1]), ==, 0xff);
+    qpci_config_writew(dev, 0x42, 0x8000);
+    g_assert_cmphex(qtest_inb(qts, status[1]), !=, 0xff);
     free_pci_device(dev);
     qpci_free_pc(bus);
     qtest_quit(qts);
@@ -3621,8 +3634,8 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
-        qtest_add_func("/ide/piix3/channel-decode",
-                       test_piix3_channel_decode);
+        qtest_add_data_func("/ide/piix3/channel-decode", GINT_TO_POINTER(0),
+                            test_piix_channel_decode);
         qtest_add_func("/ide/piix3/pio-retry-owner",
                        test_piix3_pio_retry_owner);
         qtest_add_data_func("/ide/piix3/dmarq-system-reset",
@@ -3641,6 +3654,8 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/piix/irq-mask", test_piix_irq_mask);
     if (qtest_has_machine("pc") && qtest_has_device("piix4-ide") &&
         qtest_has_device("piix4-isa")) {
+        qtest_add_data_func("/ide/piix4/channel-decode", GINT_TO_POINTER(1),
+                            test_piix_channel_decode);
         qtest_add_func("/ide/piix4/long-prdt", test_piix4_long_prdt);
         qtest_add_func("/ide/piix4/timing-registers",
                        test_piix4_timing_registers);

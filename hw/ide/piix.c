@@ -235,11 +235,11 @@ static void pci_piix_ide_exitfn(PCIDevice *dev)
  * banks but no UDMA timing registers. Model configuration readback
  * and reset only; do not introduce artificial host I/O delays.
  */
-static void piix3_ide_write_config(PCIDevice *dev, uint32_t addr,
+static void piix_ide_write_config(PCIDevice *dev, uint32_t addr,
                                     uint32_t val, int len)
 {
     pci_default_write_config(dev, addr, val, len);
-    piix3_ide_update_decode(PCI_IDE(dev));
+    piix_ide_update_decode(PCI_IDE(dev));
 }
 
 static void piix3_ide_reset(DeviceState *dev)
@@ -252,7 +252,7 @@ static void piix3_ide_reset(DeviceState *dev)
         memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
                PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
     }
-    piix3_ide_update_decode(d);
+    piix_ide_update_decode(d);
 }
 
 static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
@@ -272,7 +272,7 @@ static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
         error_propagate(errp, local_err);
         return;
     }
-    piix3_ide_update_decode(d);
+    piix_ide_update_decode(d);
 }
 
 static const Property piix3_ide_properties[] = {
@@ -291,7 +291,7 @@ static void piix3_ide_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, piix3_ide_reset);
     dc->vmsd = &vmstate_ide_pci;
     k->realize = pci_piix3_ide_realize;
-    k->config_write = piix3_ide_write_config;
+    k->config_write = piix_ide_write_config;
     k->exit = pci_piix_ide_exitfn;
     k->vendor_id = PCI_VENDOR_ID_INTEL;
     k->device_id = PCI_DEVICE_ID_INTEL_82371SB_1;
@@ -319,17 +319,19 @@ static void piix4_ide_reset(DeviceState *dev)
     PCIDevice *pd = PCI_DEVICE(dev);
 
     piix_ide_reset(dev);
-    if (d->piix4_strict_timing_regs) {
+    if (d->piix4_strict_timing_regs || d->piix4_strict_decode) {
         memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
                PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
     }
+    piix_ide_update_decode(d);
 }
 
 static void pci_piix4_ide_realize(PCIDevice *dev, Error **errp)
 {
     PCIIDEState *d = PCI_IDE(dev);
+    Error *local_err = NULL;
 
-    if (d->piix4_strict_timing_regs) {
+    if (d->piix4_strict_timing_regs || d->piix4_strict_decode) {
         /* Intel [2]: IDETIM bits 11:10, UDMACTL bits 7:4,
          * and the high two bits of each UDMATIM nibble are reserved. */
         memset(dev->wmask + PIIX_IDETIM_PRIMARY, 0,
@@ -341,10 +343,16 @@ static void pci_piix4_ide_realize(PCIDevice *dev, Error **errp)
         pci_set_word(dev->wmask + PIIX4_UDMATIM, 0x3333);
     }
 
-    pci_piix_ide_realize(dev, errp);
+    pci_piix_ide_realize(dev, &local_err);
+    if (local_err) {
+        error_propagate(errp, local_err);
+        return;
+    }
+    piix_ide_update_decode(d);
 }
 
 static const Property piix4_ide_properties[] = {
+    DEFINE_PROP_BOOL("strict-decode", PCIIDEState, piix4_strict_decode, false),
     DEFINE_PROP_BOOL("strict-timing-regs", PCIIDEState,
                      piix4_strict_timing_regs, false),
 };
@@ -358,6 +366,7 @@ static void piix4_ide_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, piix4_ide_reset);
     dc->vmsd = &vmstate_ide_pci;
     k->realize = pci_piix4_ide_realize;
+    k->config_write = piix_ide_write_config;
     k->exit = pci_piix_ide_exitfn;
     k->vendor_id = PCI_VENDOR_ID_INTEL;
     k->device_id = PCI_DEVICE_ID_INTEL_82371AB;
