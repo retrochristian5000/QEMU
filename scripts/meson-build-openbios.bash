@@ -111,7 +111,7 @@ printf 'OpenBIOS XSLT processor: %s\n' "$OPENBIOS_XSLTPROC"
 # Keep local builds on the repaired project fork. Use a distinct cache path so
 # an older vanilla checkout cannot retain its origin or obsolete Makefile.
 FCODE_UTILS_REPOSITORY="${FCODE_UTILS_REPOSITORY:-https://github.com/retrochristian5000/fcode-utils.git}"
-FCODE_UTILS_REV="${FCODE_UTILS_REV:-433bfd973ec3dd920d9b2811eb153fd22fb3d916}"
+FCODE_UTILS_REV="${FCODE_UTILS_REV:-7c1de57b407cfb68cf904cd3661b66866be7cfb5}"
 FCODE_UTILS_DIR="${FCODE_UTILS_DIR:-$OPENBIOS_TOOLS_DIR/fcode-utils-retrochristian5000}"
 
 # QEMU's host build may legitimately use Homebrew and pkg-config. OpenBIOS is
