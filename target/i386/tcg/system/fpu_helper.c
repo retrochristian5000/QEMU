@@ -39,9 +39,8 @@ void fpu_check_raise_ferr_irq(CPUX86State *env)
     }
 }
 
-void cpu_clear_ignne(void)
+void cpu_clear_ignne(CPUX86State *env)
 {
-    CPUX86State *env = &X86_CPU(first_cpu)->env;
     env->hflags2 &= ~HF2_IGNNE_MASK;
 }
 
@@ -51,7 +50,12 @@ void cpu_set_ignne(void)
 
     assert(bql_locked());
 
-    env->hflags2 |= HF2_IGNNE_MASK;
+    /* PIIX3 gates IGNNE# with active FERR#. */
+    if (env->fpus & X87_STATUS_ES) {
+        env->hflags2 |= HF2_IGNNE_MASK;
+    } else {
+        cpu_clear_ignne(env);
+    }
     /*
      * We get here in response to a write to port F0h.  The chipset should
      * deassert FP_IRQ and FERR# instead should stay signaled until FPSW_SE is

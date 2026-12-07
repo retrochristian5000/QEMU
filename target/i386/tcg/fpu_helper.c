@@ -799,6 +799,9 @@ void helper_fldcw(CPUX86State *env, uint32_t val)
 void helper_fclex(CPUX86State *env)
 {
     env->fpus &= 0x7f00;
+#ifndef CONFIG_USER_ONLY
+    cpu_clear_ignne(env);
+#endif
 }
 
 void helper_fwait(CPUX86State *env)
@@ -811,6 +814,9 @@ void helper_fwait(CPUX86State *env)
 static void do_fninit(CPUX86State *env)
 {
     env->fpus = 0;
+#ifndef CONFIG_USER_ONLY
+    cpu_clear_ignne(env);
+#endif
     env->fpstt = 0;
     env->fpcs = 0;
     env->fpds = 0;
@@ -2499,7 +2505,7 @@ static void cpu_set_fpus(CPUX86State *env, uint16_t fpus)
          * Here the processor deasserts FERR#; in response, the chipset deasserts
          * IGNNE#.
          */
-        cpu_clear_ignne();
+        cpu_clear_ignne(env);
     }
 #endif
 }

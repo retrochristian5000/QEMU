@@ -2606,10 +2606,11 @@ bool x86_cpu_translate_for_debug(CPUState *cpu, vaddr addr,
 int cpu_get_pic_interrupt(CPUX86State *s);
 
 /* MS-DOS compatibility mode FPU exception support */
+#define X87_STATUS_ES (1U << 7)
 void x86_register_ferr_irq(qemu_irq irq);
 void fpu_check_raise_ferr_irq(CPUX86State *s);
 void cpu_set_ignne(void);
-void cpu_clear_ignne(void);
+void cpu_clear_ignne(CPUX86State *env);
 #endif
 
 /* mpx_helper.c */

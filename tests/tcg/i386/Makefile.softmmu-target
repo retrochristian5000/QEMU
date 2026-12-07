@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 pentium-piix3-ferr tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -89,6 +89,9 @@ amd-k6-2-x87 amd-k6-iii-x87: $(I386_SYSTEM_SRC)/amd-k6-x87.S $(LINK_SCRIPT) $(CR
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3: $(I386_SYSTEM_SRC)/intel-fdiv.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
+pentium-piix3-ferr: $(I386_SYSTEM_SRC)/pentium-piix3-ferr.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
 tsc-msr-pentium: $(I386_SYSTEM_SRC)/tsc-msr.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
@@ -167,6 +170,7 @@ run-amd-k6-iii-x87: QEMU_OPTS := -cpu k6-iii $(QEMU_OPTS)
 run-intel-fdiv-pentium: QEMU_OPTS := -cpu pentium $(QEMU_OPTS)
 run-intel-fdiv-mmx: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-intel-fdiv-p3: QEMU_OPTS := -cpu pentium3 $(QEMU_OPTS)
+run-pentium-piix3-ferr: QEMU_OPTS := -M pc-i440fx -cpu pentium-v2 -smp 1 $(QEMU_OPTS)
 
 run-tsc-msr-pentium: QEMU_OPTS := -cpu pentium_mmx,tsc-frequency=200000000 -icount shift=0,sleep=off $(QEMU_OPTS)
 run-tsc-msr-max: QEMU_OPTS := -cpu max,vendor=AuthenticAMD,tsc-frequency=200000000 -icount shift=0,sleep=off $(QEMU_OPTS)

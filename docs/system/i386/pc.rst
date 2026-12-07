@@ -2424,3 +2424,39 @@ Use matching properties on migration peers.
 Reference: Intel 82371AB PIIX4, April 1997, sections 5.1.3,
 5.1.10 and 5.1.12–13:
 https://0x04.net/~mwk/doc/intel/82371ab.pdf
+
+Pentium and PIIX3 numeric exception compatibility
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Intel 430HX and 430VX paired the P5 Pentium host bus with PIIX3
+over PCI. The 440FX host bridge instead used the Pentium Pro
+GTL+ host bus. The fork's pc-i440fx with a family-5 CPU is
+therefore a synthetic compatibility configuration, not a
+430HX or 430VX reconstruction. Neither a northbridge nor a
+southbridge introduces the 1994 Pentium FDIV arithmetic erratum.
+
+Intel 82371FB/82371SB section 2.5.4 specifies that a write to
+port F0h negates IRQ13, but IGNNE# is asserted only when FERR#
+is active. TCG previously set IGNNE unconditionally. Gate it
+on the x87 exception summary bit and clear the latch when
+FNCLEX or FNINIT clears the exception state. Environment
+restoration clears the latch on the executing CPU, not
+unconditionally on the BSP.
+
+The system TCG regression pentium-piix3-ferr verifies CPUID,
+PCI identity and legacy IRQ13 requests with no pending error,
+an acknowledged pending error, FNCLEX and FNINIT. It exercises
+the existing single-CPU PC FERR abstraction, not electrical
+timing, XBCS gating or complete multiprocessor FERR routing.
+No change to FDIV arithmetic, PCI identifiers, chipset defaults,
+or guest disk data is made.
+
+References:
+
+* Intel 430HX PCIset, 82439HX TXC, order 290551-002,
+  section 1.0:
+  https://www.arl.wustl.edu/projects/archive/gigabitkits/References/SPC/430HX_TXC_Northbridge.pdf
+* Intel 440FX PCIset, 290549-001, section 1.0:
+  https://bitsavers.org/components/intel/_dataSheets/290549-001_82441FX_199605.pdf
+* Intel 82371FB/82371SB, 290550-001, sections 2.5.4 and 3.8:
+  https://www.alldatasheet.com/html-pdf/66091/INTEL/82371SB/9820/75/82371SB.html
