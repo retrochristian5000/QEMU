@@ -331,6 +331,37 @@ int64_t ide_get_sector(IDEState *s)
     return sector_num;
 }
 
+/*
+ * Validate address components before flattening CHS into an LBA.  Invalid
+ * heads and sectors can otherwise alias a different, valid disk sector.
+ * Reject commands crossing the taskfile address width before it wraps.
+ */
+static bool ide_taskfile_range_ok(IDEState *s)
+{
+    uint64_t limit;
+
+    if (s->lba48) {
+        if (!(s->select & ATA_DEV_LBA)) {
+            return false;
+        }
+        limit = 1ULL << 48;
+    } else if (s->select & ATA_DEV_LBA) {
+        limit = 1ULL << 28;
+    } else {
+        if (!s->heads || s->heads > 16 ||
+            !s->sectors || s->sectors > 255 ||
+            (s->select & ATA_DEV_HS) >= s->heads ||
+            !s->sector || s->sector > s->sectors) {
+            return false;
+        }
+        limit = (1ULL << 16) * s->heads * s->sectors;
+    }
+
+    uint64_t sector = ide_get_sector(s);
+
+    return sector < limit && s->nsector <= limit - sector;
+}
+
 void ide_set_sector(IDEState *s, int64_t sector_num)
 {
     unsigned int cyl, r;
@@ -1037,7 +1068,8 @@ static bool cmd_verify(IDEState *s, uint8_t cmd)
     bool lba48 = (cmd == WIN_VERIFY_EXT);
 
     ide_cmd_lba48_transform(s, lba48);
-    if (!s->blk || !ide_sect_range_ok(s, ide_get_sector(s), s->nsector)) {
+    if (!s->blk || !ide_taskfile_range_ok(s) ||
+        !ide_sect_range_ok(s, ide_get_sector(s), s->nsector)) {
         ide_abort_command(s);
     }
 
@@ -1071,6 +1103,10 @@ static bool cmd_read_multiple(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
     s->req_nb_sectors = s->mult_sectors;
     ide_sector_read(s);
     return false;
@@ -1087,6 +1123,10 @@ static bool cmd_write_multiple(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
 
     s->req_nb_sectors = s->mult_sectors;
     n = MIN(s->nsector, s->req_nb_sectors);
@@ -1115,6 +1155,10 @@ static bool cmd_read_pio(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
     s->req_nb_sectors = 1;
     ide_sector_read(s);
 
@@ -1131,6 +1175,10 @@ static bool cmd_write_pio(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
 
     s->req_nb_sectors = 1;
     s->status = SEEK_STAT | READY_STAT;
@@ -1151,6 +1199,10 @@ static bool cmd_read_dma(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
     ide_sector_start_dma(s, IDE_DMA_READ);
 
     return false;
@@ -1166,6 +1218,10 @@ static bool cmd_write_dma(IDEState *s, uint8_t cmd)
     }
 
     ide_cmd_lba48_transform(s, lba48);
+    if (!ide_taskfile_range_ok(s)) {
+        ide_abort_command(s);
+        return true;
+    }
     ide_sector_start_dma(s, IDE_DMA_WRITE);
 
     s->media_changed = 1;
@@ -1223,7 +1279,8 @@ static bool cmd_check_power_mode(IDEState *s, uint8_t cmd)
 /* INITIALIZE DEVICE PARAMETERS */
 static bool cmd_specify(IDEState *s, uint8_t cmd)
 {
-    if (s->blk && s->drive_kind != IDE_CD) {
+    if (s->blk && s->drive_kind != IDE_CD &&
+        s->nsector > 0 && s->nsector <= 255) {
         s->heads = (s->select & (ATA_DEV_HS)) + 1;
         s->sectors = s->nsector;
         ide_bus_set_irq(s->bus);
