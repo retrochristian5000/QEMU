@@ -2961,6 +2961,78 @@ static void test_piix3_dmarq_reset(gconstpointer opaque)
     ide_test_quit(qts);
 }
 
+/*
+ * DOS-style CHS sector reads use PIO. A stopped backend read must resume
+ * on the original device even if the other drive is now selected.
+ */
+static void test_piix3_pio_retry_owner(void)
+{
+    QTestState *qts;
+    QPCIBar bm, ide;
+    QPCIDevice *dev;
+    int64_t deadline;
+
+    /* Do not consume the injected error on the geometry probe at LBA 0. */
+    g_assert_true(g_file_set_contents(debug_path,
+        "[inject-error]\n"
+        "event = \"read_aio\"\n"
+        "errno = \"5\"\n"
+        "sector = \"1\"\n"
+        "once = \"on\"\n", -1, NULL));
+    qts = ide_test_start(
+        "-nodefaults "
+        "-drive if=ide,index=0,format=raw,file.driver=null-co,"
+        "file.size=1048576,file.read-zeroes=on "
+        "-drive if=ide,index=1,file=blkdebug:%s:%s,format=raw,"
+        "rerror=stop", debug_path, tmp_path[1]);
+    dev = get_pci_device(qts, &bm, &ide);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    /* Read two sectors at cylinder 0, head 0, sector 2 on device 1. */
+    qpci_io_writeb(dev, ide, reg_device, 0xa0 | DEV);
+    qpci_io_writeb(dev, ide, reg_nsectors, 2);
+    qpci_io_writeb(dev, ide, reg_lba_low, 2);
+    qpci_io_writeb(dev, ide, reg_lba_middle, 0);
+    qpci_io_writeb(dev, ide, reg_lba_high, 0);
+    qpci_io_writeb(dev, ide, reg_command, 0x20);
+    qtest_qmp_eventwait(qts, "STOP");
+
+    /* Change only device selection while the failed command is paused. */
+    qpci_io_writeb(dev, ide, reg_device, 0xa0);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_device) & DEV, ==, 0);
+    qtest_qmp_assert_success(qts, "{'execute':'cont'}");
+
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (!qtest_get_irq(qts, IDE_PRIMARY_IRQ)) {
+        qtest_inb(qts, IDE_BASE2);
+        g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+    }
+    assert_bit_clear(qtest_inb(qts, IDE_BASE2), BSY | DRQ | ERR);
+
+    qpci_io_writeb(dev, ide, reg_device, 0xa0 | DEV);
+    for (unsigned phase = 0; phase < 2; phase++) {
+        uint8_t status;
+
+        deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+        do {
+            status = qtest_inb(qts, IDE_BASE2);
+            g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+        } while (status & BSY);
+        assert_bit_set(status, DRDY | DRQ);
+        assert_bit_clear(status, DF | ERR);
+        assert_bit_set(qpci_io_readb(dev, ide, reg_status), DRQ);
+        for (unsigned word = 0; word < 256; word++) {
+            qpci_io_readw(dev, ide, reg_data);
+        }
+    }
+    assert_bit_clear(qtest_inb(qts, IDE_BASE2), BSY | DRQ | ERR);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_nsectors), ==, 0);
+    g_assert_cmphex(qpci_io_readb(dev, ide, reg_lba_low), ==, 4);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_piix3_channel_decode(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -3478,6 +3550,8 @@ int main(int argc, char **argv)
                        test_piix3_timing_registers);
         qtest_add_func("/ide/piix3/channel-decode",
                        test_piix3_channel_decode);
+        qtest_add_func("/ide/piix3/pio-retry-owner",
+                       test_piix3_pio_retry_owner);
         qtest_add_data_func("/ide/piix3/dmarq-system-reset",
                             GINT_TO_POINTER(1), test_piix3_dmarq_reset);
         qtest_add_data_func("/ide/piix3/dmarq-software-reset",

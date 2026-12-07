@@ -2039,8 +2039,17 @@ static void ide_restart_bh(void *opaque)
         return;
     }
 
-    s = ide_bus_active_if(bus);
-    is_read = (bus->error_status & IDE_RETRY_READ) != 0;
+    /*
+     * Resume the failed operation on its recorded device, not on the
+     * current Device/Head selection. Keep the HBA-specific restart path
+     * and the fallback for older migration streams unchanged.
+     */
+    if (!(error_status & IDE_RETRY_HBA) && bus->retry_unit < 2) {
+        s = &bus->ifs[bus->retry_unit];
+    } else {
+        s = ide_bus_active_if(bus);
+    }
+    is_read = (error_status & IDE_RETRY_READ) != 0;
 
     /* The error status must be cleared before resubmitting the request: The
      * request may fail again, and this case can only be distinguished if the
