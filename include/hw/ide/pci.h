@@ -53,6 +53,7 @@ struct PCIIDEState {
     uint32_t secondary; /* used only for cmd646 */
     bool piix3_strict_bmiba;
     bool piix3_strict_timing_regs;
+    bool piix3_strict_decode;
     bool piix4_strict_timing_regs; /* PIIX4 configuration policy */
     MemoryRegion bmdma_bar;
     MemoryRegion cmd_bar[2];
@@ -67,6 +68,7 @@ void pci_ide_create_devs(PCIDevice *dev);
 void pci_ide_create_devs_with_models(PCIDevice *dev, const char *hd_model,
                                      const char *cd_model);
 void pci_ide_update_mode(PCIIDEState *s);
+void piix3_ide_update_decode(PCIIDEState *d);
 
 extern const VMStateDescription vmstate_ide_pci;
 extern const MemoryRegionOps pci_ide_cmd_le_ops;

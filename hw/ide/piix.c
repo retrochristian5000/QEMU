@@ -235,33 +235,48 @@ static void pci_piix_ide_exitfn(PCIDevice *dev)
  * banks but no UDMA timing registers. Model configuration readback
  * and reset only; do not introduce artificial host I/O delays.
  */
+static void piix3_ide_write_config(PCIDevice *dev, uint32_t addr,
+                                    uint32_t val, int len)
+{
+    pci_default_write_config(dev, addr, val, len);
+    piix3_ide_update_decode(PCI_IDE(dev));
+}
+
 static void piix3_ide_reset(DeviceState *dev)
 {
     PCIIDEState *d = PCI_IDE(dev);
     PCIDevice *pd = PCI_DEVICE(dev);
 
     piix_ide_reset(dev);
-    if (d->piix3_strict_timing_regs) {
+    if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
         memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
                PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
     }
+    piix3_ide_update_decode(d);
 }
 
 static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
 {
     PCIIDEState *d = PCI_IDE(dev);
+    Error *local_err = NULL;
 
-    if (d->piix3_strict_timing_regs) {
+    if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
         memset(dev->wmask + PIIX_IDETIM_PRIMARY, 0,
                PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
         pci_set_word(dev->wmask + PIIX_IDETIM_PRIMARY, 0xf3ff);
         pci_set_word(dev->wmask + PIIX_IDETIM_SECONDARY, 0xf3ff);
         dev->wmask[PIIX_SIDETIM] = 0xff;
     }
-    pci_piix_ide_realize(dev, errp);
+    pci_piix_ide_realize(dev, &local_err);
+    if (local_err) {
+        error_propagate(errp, local_err);
+        return;
+    }
+    piix3_ide_update_decode(d);
 }
 
 static const Property piix3_ide_properties[] = {
+    DEFINE_PROP_BOOL("strict-decode", PCIIDEState, piix3_strict_decode, false),
     DEFINE_PROP_BOOL("strict-bmiba", PCIIDEState, piix3_strict_bmiba, false),
     DEFINE_PROP_BOOL("strict-timing-regs", PCIIDEState,
                      piix3_strict_timing_regs, false),
@@ -276,6 +291,7 @@ static void piix3_ide_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, piix3_ide_reset);
     dc->vmsd = &vmstate_ide_pci;
     k->realize = pci_piix3_ide_realize;
+    k->config_write = piix3_ide_write_config;
     k->exit = pci_piix_ide_exitfn;
     k->vendor_id = PCI_VENDOR_ID_INTEL;
     k->device_id = PCI_DEVICE_ID_INTEL_82371SB_1;

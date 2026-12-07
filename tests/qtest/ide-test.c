@@ -2878,6 +2878,51 @@ static void test_piix3_bmiba(void)
     qtest_quit(qts);
 }
 
+static void test_piix3_channel_decode(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults "
+                                "-global piix3-ide.strict-decode=on "
+                                "-drive if=ide,index=0,format=raw,"
+                                "file.driver=null-co,file.size=1048576 "
+                                "-drive if=ide,index=2,format=raw,"
+                                "file.driver=null-co,file.size=1048576");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
+                                                     IDE_PCI_FUNC));
+    static const uint16_t status[] = { 0x1f7, 0x177 };
+    static const uint16_t alt[] = { 0x3f6, 0x376 };
+
+    g_assert_nonnull(dev);
+    for (unsigned io = 0; io < 2; io++) {
+        qpci_config_writew(dev, PCI_COMMAND, io ? PCI_COMMAND_IO : 0);
+        for (unsigned mask = 0; mask < 4; mask++) {
+            /* Byte writes exercise the IDETIM high-byte enable bits. */
+            qpci_config_writeb(dev, 0x41, mask & 1 ? 0x80 : 0);
+            qpci_config_writeb(dev, 0x43, mask & 2 ? 0x80 : 0);
+            for (unsigned ch = 0; ch < 2; ch++) {
+                bool enabled = io && (mask & (1U << ch));
+
+                if (enabled) {
+                    g_assert_cmphex(qtest_inb(qts, status[ch]), !=, 0xff);
+                    g_assert_cmphex(qtest_inb(qts, alt[ch]), !=, 0xff);
+                } else {
+                    g_assert_cmphex(qtest_inb(qts, status[ch]), ==, 0xff);
+                    g_assert_cmphex(qtest_inb(qts, alt[ch]), ==, 0xff);
+                }
+            }
+        }
+    }
+
+    qtest_system_reset(qts);
+    for (unsigned ch = 0; ch < 2; ch++) {
+        g_assert_cmphex(qtest_inb(qts, status[ch]), ==, 0xff);
+        g_assert_cmphex(qtest_inb(qts, alt[ch]), ==, 0xff);
+    }
+    free_pci_device(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_piix3_timing_registers(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults");
@@ -3348,6 +3393,8 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
+        qtest_add_func("/ide/piix3/channel-decode",
+                       test_piix3_channel_decode);
     }
     if (qtest_has_machine("q35")) {
         qtest_add_data_func("/ide/storage/q35-disabled", GINT_TO_POINTER(1),

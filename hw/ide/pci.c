@@ -579,6 +579,30 @@ static const VMStateDescription vmstate_bmdma = {
     }
 };
 
+/*
+ * Intel 82371SB: PCICMD.IOSE and IDETIM.IDE jointly gate each
+ * compatibility-mode command and control block.
+ */
+void piix3_ide_update_decode(PCIIDEState *d)
+{
+    PCIDevice *dev = PCI_DEVICE(d);
+    bool io_enabled = pci_get_word(dev->config + PCI_COMMAND) & PCI_COMMAND_IO;
+
+    if (!d->piix3_strict_decode) {
+        return;
+    }
+
+    memory_region_transaction_begin();
+    for (unsigned i = 0; i < 2; i++) {
+        bool enabled = io_enabled &&
+                       (pci_get_word(dev->config + 0x40 + i * 2) & 0x8000);
+
+        portio_list_set_enabled(&d->bus[i].portio_list, enabled);
+        portio_list_set_enabled(&d->bus[i].portio2_list, enabled);
+    }
+    memory_region_transaction_commit();
+}
+
 static int ide_pci_post_load(void *opaque, int version_id)
 {
     PCIIDEState *d = opaque;
@@ -591,6 +615,7 @@ static int ide_pci_post_load(void *opaque, int version_id)
         ide_bmdma_post_load(&d->bmdma[i], -1);
     }
 
+    piix3_ide_update_decode(d);
     return 0;
 }
 
