@@ -27,6 +27,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify ATA IDENTIFY capacity and sector-size fields
+        run: python3 scripts/tests/test-ide-identify.py
+
       - name: Verify ATA legacy taskfile address and geometry validation
         run: python3 scripts/tests/test-ide-taskfile.py
 

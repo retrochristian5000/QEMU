@@ -50,6 +50,13 @@ static const int smart_attributes[][12] = {
     { 190,  0x03, 0x00, 0x45, 0x45, 0x1f, 0x00, 0x1f, 0x1f, 0x00, 0x00, 0x32},
 };
 
+/* IDE exposes 512-byte logical sectors; bit 13 is valid only for a
+ * physical sector containing more than one logical sector. */
+static uint16_t ide_identify_sector_word(unsigned int exp)
+{
+    return 0x4000 | (exp ? 0x2000 | exp : 0);
+}
+
 static void ide_identify_size(IDEState *s)
 {
     uint16_t *p = (uint16_t *)s->identify_data;
@@ -210,8 +217,10 @@ void ide_identify(IDEState *s)
     /* *(p + 102) := nb_sectors >> 32 -- see ide_identify_size */
     /* *(p + 103) := nb_sectors >> 48 -- see ide_identify_size */
 
-    if (dev && dev->conf.physical_block_size)
-        ide_put_le16(p + 106, 0x6000 | get_physical_block_exp(&dev->conf));
+    if (dev && dev->conf.physical_block_size) {
+        ide_put_le16(p + 106, ide_identify_sector_word(
+            get_physical_block_exp(&dev->conf)));
+    }
     if (s->wwn) {
         /* LE 16-bit words 111-108 contain 64-bit World Wide Name */
         ide_put_le16(p + 108, s->wwn >> 48);
@@ -322,16 +331,17 @@ static void ide_resize_cb(void *opaque)
     IDEState *s = opaque;
     uint64_t nb_sectors;
 
-    if (!s->identify_set) {
-        return;
-    }
-
+    /* Capacity must track resize even before the first IDENTIFY command. */
     blk_get_geometry(s->blk, &nb_sectors);
     /* A historical LBA28 disk cannot address a larger resized backend. */
     if (s->ata_revision != IDE_ATA_GENERIC) {
         nb_sectors = MIN(nb_sectors, (1ULL << 28) - 1);
     }
     s->nb_sectors = nb_sectors;
+
+    if (!s->identify_set) {
+        return;
+    }
 
     /* Update the identify data buffer. */
     if (s->drive_kind == IDE_CFATA) {
