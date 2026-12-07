@@ -56,7 +56,7 @@ if [[ -z "$POWERPC_LLVM_SUBMODULE_PATH" ]]; then
 fi
 OPENBIOS_FIRMWARE_VALIDATION="${OPENBIOS_FIRMWARE_VALIDATION:-compatible}"
 FCODE_UTILS_REPOSITORY="${FCODE_UTILS_REPOSITORY:-https://github.com/retrochristian5000/fcode-utils.git}"
-FCODE_UTILS_REV="${FCODE_UTILS_REV:-7c1de57b407cfb68cf904cd3661b66866be7cfb5}"
+FCODE_UTILS_REV="${FCODE_UTILS_REV:-a70bc7db7a53faa8d4e026c714984dedd65d4006}"
 FCODE_UTILS_DIR="${FCODE_UTILS_DIR:-$OPENBIOS_TOOLS_DIR/fcode-utils-retrochristian5000}"
 MAKE_CMD_REQUESTED="${MAKE_CMD:-${MAKE:-}}"
 if [[ -n "$MAKE_CMD_REQUESTED" ]]; then
@@ -204,6 +204,30 @@ if [[ ! -x "$OPENBIOS_TOKE" ]]; then
     exit 1
 fi
 printf 'OpenBIOS toke: %s\n' "$OPENBIOS_TOKE"
+
+# FCode is big-endian even when the tokenizer runs on a little-endian host.
+# Validate the actual executable, including an explicitly supplied override.
+if ! (
+    set -e
+    probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-toke-endian.XXXXXXXX")" || exit 1
+    trap 'rm -rf "$probe_dir"' EXIT
+    printf 'fcode-version2\nh# 89abcdef\nend0\n' > "$probe_dir/probe.fth" || exit 1
+    "$OPENBIOS_TOKE" -o "$probe_dir/probe.fc" "$probe_dir/probe.fth" || exit 1
+    # start1, format 8, checksum 0x0300, length 14, b(lit), BE32, end0.
+    expected=f10803000000000e1089abcdef00
+    actual="$(LC_ALL=C od -An -v -tx1 "$probe_dir/probe.fc" | tr -d '[:space:]')" || exit 1
+    if [[ "$actual" != "$expected" ]]; then
+        printf 'error: toke FCode byte order/header mismatch (expected %s, got %s)\n' \
+            "$expected" "$actual" >&2
+        exit 1
+    fi
+); then
+    printf 'error: OpenBIOS tokenizer failed big-endian FCode validation: %s\n' \
+        "$OPENBIOS_TOKE" >&2
+    exit 1
+fi
+printf 'OpenBIOS toke: big-endian FCode header and literal verified\n'
+
 
 # readelf is intentionally separate from the cross-prefix requirement. The
 # GNU lane uses the target-prefixed ELF reader; the optional Clang
