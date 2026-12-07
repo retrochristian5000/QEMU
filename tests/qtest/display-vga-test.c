@@ -3454,6 +3454,84 @@ static void ati_map_irq_registers(QTestState *qts)
     qtest_outw(qts, 0xcfc, PCI_COMMAND_MEMORY);
 }
 
+/* GPIO DDC uses open-drain SDA/SCL; release high, drive low. */
+static uint32_t ati_ddc_lines(QTestState *qts, uint64_t reg, unsigned shift,
+                              bool scl, bool sda)
+{
+    uint32_t value = ((!sda ? 1U : 0U) | (!scl ? 2U : 0U)) << (16 + shift);
+
+    qtest_writel(qts, reg, value);
+    return qtest_readl(qts, reg);
+}
+
+static bool ati_ddc_clock(QTestState *qts, uint64_t reg, unsigned shift,
+                          bool sda)
+{
+    uint32_t value;
+
+    ati_ddc_lines(qts, reg, shift, false, sda);
+    value = ati_ddc_lines(qts, reg, shift, true, sda);
+    ati_ddc_lines(qts, reg, shift, false, sda);
+    return !!(value & (1U << (8 + shift)));
+}
+
+static void ati_ddc_start(QTestState *qts, uint64_t reg, unsigned shift)
+{
+    ati_ddc_lines(qts, reg, shift, false, true);
+    ati_ddc_lines(qts, reg, shift, true, true);
+    ati_ddc_lines(qts, reg, shift, true, false);
+    ati_ddc_lines(qts, reg, shift, false, false);
+}
+
+static bool ati_ddc_send(QTestState *qts, uint64_t reg, unsigned shift,
+                         uint8_t byte)
+{
+    for (unsigned i = 0; i < 8; i++, byte <<= 1) {
+        ati_ddc_clock(qts, reg, shift, !!(byte & 0x80));
+    }
+    return !ati_ddc_clock(qts, reg, shift, true);
+}
+
+static void test_ati_vga_ddc(gconstpointer opaque)
+{
+    const char *model = opaque;
+    bool rv100 = !strcmp(model, "ati-rv100");
+    uint64_t reg = 0xe0000000 + (rv100 ? 0x60 : 0x68);
+    unsigned shift = rv100 ? 0 : 1;
+    uint8_t edid[128] = { 0 };
+    unsigned sum = 0;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=05.0,romfile=%s", model,
+                                 rv100 ? ",vga-ddc=on" : "");
+
+    ati_map_irq_registers(qts);
+    g_assert_cmphex(qtest_readl(qts, reg) & (3U << (8 + shift)),
+                    ==, 3U << (8 + shift));
+
+    ati_ddc_start(qts, reg, shift);
+    g_assert_true(ati_ddc_send(qts, reg, shift, 0xa0));
+    g_assert_true(ati_ddc_send(qts, reg, shift, 0));
+    ati_ddc_start(qts, reg, shift);
+    g_assert_true(ati_ddc_send(qts, reg, shift, 0xa1));
+    for (unsigned i = 0; i < sizeof(edid); i++) {
+        for (unsigned bit = 0; bit < 8; bit++) {
+            edid[i] = (edid[i] << 1) | ati_ddc_clock(qts, reg, shift, true);
+        }
+        ati_ddc_clock(qts, reg, shift, i == sizeof(edid) - 1);
+        sum += edid[i];
+    }
+    ati_ddc_lines(qts, reg, shift, false, false);
+    ati_ddc_lines(qts, reg, shift, true, false);
+    ati_ddc_lines(qts, reg, shift, true, true);
+
+    g_assert_cmphex(edid[0], ==, 0);
+    g_assert_cmphex(edid[1], ==, 0xff);
+    g_assert_cmphex(edid[20], ==, 0x08);
+    g_assert_cmphex(edid[126], ==, 0);
+    g_assert_cmphex(sum & 0xff, ==, 0);
+    qtest_quit(qts);
+}
+
 static void test_ati_vblank_reset(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -3892,6 +3970,9 @@ int main(int argc, char **argv)
                     "/display/pci/%s/vblank-reset", ati_models[i]);
 
                 qtest_add_data_func(path, ati_models[i], test_ati_vblank_reset);
+                g_autofree char *ddc_path = g_strdup_printf(
+                    "/display/pci/%s/vga-ddc", ati_models[i]);
+                qtest_add_data_func(ddc_path, ati_models[i], test_ati_vga_ddc);
             }
         }
     }

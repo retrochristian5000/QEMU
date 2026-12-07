@@ -689,12 +689,15 @@ static void ati_mm_write(void *opaque, hwaddr addr,
      * the enable bits are changed or output bits changed while enabled.
      */
     case GPIO_VGA_DDC ... GPIO_VGA_DDC + 3:
-        if (s->dev_id != PCI_DEVICE_ID_ATI_RAGE128_PF) {
-            /* FIXME: Maybe add a property to select VGA or DVI port? */
+        if (s->dev_id != PCI_DEVICE_ID_ATI_RAGE128_PF && s->vga_ddc) {
+            ati_reg_write_offs(&s->regs.gpio_vga_ddc,
+                               addr - GPIO_VGA_DDC, data, size);
+            s->regs.gpio_vga_ddc = ati_i2c(&s->bbi2c,
+                                           s->regs.gpio_vga_ddc, 0);
         }
         break;
     case GPIO_DVI_DDC ... GPIO_DVI_DDC + 3:
-        if (s->dev_id != PCI_DEVICE_ID_ATI_RAGE128_PF) {
+        if (s->dev_id != PCI_DEVICE_ID_ATI_RAGE128_PF && !s->vga_ddc) {
             ati_reg_write_offs(&s->regs.gpio_dvi_ddc,
                                addr - GPIO_DVI_DDC, data, size);
             if ((addr <= GPIO_DVI_DDC + 2 && addr + size > GPIO_DVI_DDC + 2) ||
@@ -1121,9 +1124,15 @@ static void ati_vga_realize(PCIDevice *dev, Error **errp)
     i2cbus = i2c_init_bus(DEVICE(s), "ati-vga.ddc");
     bitbang_i2c_init(&s->bbi2c, i2cbus);
     i2c_slave_set_address(I2C_SLAVE(&s->i2cddc), 0x50);
+    if (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF || s->vga_ddc) {
+        /* DE-15 DDC: SDA on pin 12, SCL on pin 15. */
+        i2c_ddc_set_input(&s->i2cddc, QEMU_EDID_INPUT_VGA);
+    }
     qdev_realize(DEVICE(&s->i2cddc), BUS(i2cbus), &error_abort);
     if (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF) {
         s->regs.gpio_monid = ati_i2c(&s->bbi2c, s->regs.gpio_monid, 1);
+    } else if (s->vga_ddc) {
+        s->regs.gpio_vga_ddc = ati_i2c(&s->bbi2c, s->regs.gpio_vga_ddc, 0);
     } else {
         s->regs.gpio_dvi_ddc = ati_i2c(&s->bbi2c, s->regs.gpio_dvi_ddc, 0);
     }
@@ -1233,6 +1242,7 @@ static const Property ati_vga_properties[] = {
     /* this is a debug option, prefer PROP_UINT over PROP_BIT for simplicity */
     DEFINE_PROP_UINT8("x-pixman", ATIVGAState, use_pixman, DEFAULT_X_PIXMAN),
     DEFINE_PROP_UINT64("x-linear-aper-size", ATIVGAState, linear_aper_sz, 0),
+    DEFINE_PROP_BOOL("vga-ddc", ATIVGAState, vga_ddc, false),
     DEFINE_EDID_PROPERTIES(ATIVGAState, i2cddc.edid_info),
 };
 
@@ -1261,6 +1271,8 @@ static void ati_vga_init(Object *o)
 
     s->dev_id = PCI_DEVICE_ID_ATI_RAGE128_PF;
     object_initialize_child(o, "edid", &s->i2cddc, TYPE_I2CDDC);
+    object_property_set_description(o, "vga-ddc",
+                                    "Route RV100 monitor DDC to the VGA port");
     object_property_set_description(o, "x-pixman", "Use pixman for: "
                                     "1: fill, 2: blit");
 }
