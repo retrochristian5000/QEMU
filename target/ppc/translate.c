@@ -511,6 +511,26 @@ void spr_write_7400_msscr0(DisasContext *ctx, int sprn, int gprn)
     spr_store_dump_spr(sprn);
 }
 
+void spr_write_7400_hid0(DisasContext *ctx, int sprn, int gprn)
+{
+    const uint32_t writable = 0xbbfdffe7;
+    const uint32_t flash = 0x00000c00;
+    TCGv value = tcg_temp_new();
+    TCGv completed = tcg_temp_new();
+
+    /*
+     * MPC7400 User's Manual, table 2-4: reserved bits read as zero.
+     * ICFI/DCFI self-clear when ICE/DCE respectively are set.
+     * TCG models coherent memory, not physical L1 cache contents.
+     */
+    tcg_gen_andi_tl(value, cpu_gpr[gprn], writable);
+    tcg_gen_shri_tl(completed, value, 4);
+    tcg_gen_andi_tl(completed, completed, flash);
+    tcg_gen_andc_tl(value, value, completed);
+    gen_store_spr(sprn, value);
+    spr_store_dump_spr(sprn);
+}
+
 void spr_write_7400_l2cr(DisasContext *ctx, int sprn, int gprn)
 {
     const uint32_t writable = 0xffffff00;
