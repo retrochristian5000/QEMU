@@ -92,6 +92,19 @@ static int guess_disk_lchs(BlockBackend *blk,
             if (sectors == 0) {
                 continue;
             }
+            /*
+             * The candidate must actually end at its encoded cylinder
+             * boundary. Saturated CHS placeholders and stale partition CHS
+             * are not evidence of geometry when they disagree with LBA.
+             */
+            unsigned end_cylinder = p->end_cyl |
+                                    ((p->end_sector & 0xc0) << 2);
+            uint64_t end_lba = (uint64_t)start_sect + nr_sects - 1;
+
+            if (end_lba != (uint64_t)(end_cylinder + 1) *
+                           heads * sectors - 1) {
+                continue;
+            }
             cylinders = nb_sectors / (heads * sectors);
             if (cylinders < 1 || cylinders > 16383) {
                 continue;

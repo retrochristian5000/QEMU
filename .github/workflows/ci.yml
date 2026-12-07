@@ -27,6 +27,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify MBR partition CHS and LBA geometry agreement
+        run: python3 scripts/tests/test-mbr-geometry.py
+
       - name: Verify native seed permissions and POSIX adapter probes
         run: python3 scripts/tests/test-seed-permission-contract.py
 
