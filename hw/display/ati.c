@@ -241,8 +241,14 @@ static uint64_t ati_i2c(bitbang_i2c_interface *i2c, uint64_t data, int base)
     bool c = (data & BIT(base + 17) ? !!(data & BIT(base + 1)) : 1);
     bool d = (data & BIT(base + 16) ? !!(data & BIT(base)) : 1);
 
-    bitbang_i2c_set(i2c, BITBANG_I2C_SCL, c);
+    /* Change SDA with SCL low before a rising clock edge. */
+    if (!c) {
+        bitbang_i2c_set(i2c, BITBANG_I2C_SCL, 0);
+    }
     d = bitbang_i2c_set(i2c, BITBANG_I2C_SDA, d);
+    if (c) {
+        d = bitbang_i2c_set(i2c, BITBANG_I2C_SCL, 1);
+    }
 
     data &= ~(BIT(base + 8) | BIT(base + 9));
     if (c) {
@@ -252,6 +258,32 @@ static uint64_t ati_i2c(bitbang_i2c_interface *i2c, uint64_t data, int base)
         data |= BIT(base + 8);
     }
     return data;
+}
+
+static void ati_ddc_reset(ATIVGAState *s)
+{
+    I2CBus *bus = s->bbi2c.bus;
+
+    if (!bus) {
+        return;
+    }
+
+    i2c_end_transfer(bus);
+    memset(&s->bbi2c, 0, sizeof(s->bbi2c));
+    bitbang_i2c_init(&s->bbi2c, bus);
+    s->bbi2c.current_addr = -1;
+
+    s->regs.gpio_monid = 0;
+    s->regs.gpio_vga_ddc = 0;
+    s->regs.gpio_dvi_ddc = 0;
+
+    if (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF) {
+        s->regs.gpio_monid = ati_i2c(&s->bbi2c, 0, 1);
+    } else if (s->vga_ddc) {
+        s->regs.gpio_vga_ddc = ati_i2c(&s->bbi2c, 0, 0);
+    } else {
+        s->regs.gpio_dvi_ddc = ati_i2c(&s->bbi2c, 0, 0);
+    }
 }
 
 static void ati_vga_update_irq(ATIVGAState *s)
@@ -1129,13 +1161,7 @@ static void ati_vga_realize(PCIDevice *dev, Error **errp)
         i2c_ddc_set_input(&s->i2cddc, QEMU_EDID_INPUT_VGA);
     }
     qdev_realize(DEVICE(&s->i2cddc), BUS(i2cbus), &error_abort);
-    if (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF) {
-        s->regs.gpio_monid = ati_i2c(&s->bbi2c, s->regs.gpio_monid, 1);
-    } else if (s->vga_ddc) {
-        s->regs.gpio_vga_ddc = ati_i2c(&s->bbi2c, s->regs.gpio_vga_ddc, 0);
-    } else {
-        s->regs.gpio_dvi_ddc = ati_i2c(&s->bbi2c, s->regs.gpio_dvi_ddc, 0);
-    }
+    ati_ddc_reset(s);
 
     /*
      * Rage 128 Pro BAR2 holds two identical 8 KiB register apertures.
@@ -1217,6 +1243,8 @@ static void ati_vga_reset(DeviceState *dev)
     s->regs.gen_int_cntl = 0;
     s->regs.gen_int_status = 0;
     ati_vga_update_irq(s);
+
+    ati_ddc_reset(s);
 
     /* reset vga */
     vga_common_reset(&s->vga);

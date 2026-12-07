@@ -3469,7 +3469,7 @@ static bool ati_ddc_clock(QTestState *qts, uint64_t reg, unsigned shift,
 {
     uint32_t value;
 
-    ati_ddc_lines(qts, reg, shift, false, sda);
+    /* Exercise simultaneous SDA update and SCL rising in one write. */
     value = ati_ddc_lines(qts, reg, shift, true, sda);
     ati_ddc_lines(qts, reg, shift, false, sda);
     return !!(value & (1U << (8 + shift)));
@@ -3504,6 +3504,14 @@ static void test_ati_vga_ddc(gconstpointer opaque)
                                  "-device %s,addr=05.0,romfile=%s", model,
                                  rv100 ? ",vga-ddc=on" : "");
 
+    ati_map_irq_registers(qts);
+    g_assert_cmphex(qtest_readl(qts, reg) & (3U << (8 + shift)),
+                    ==, 3U << (8 + shift));
+
+    /* Reset during an addressed transaction must release both lines. */
+    ati_ddc_start(qts, reg, shift);
+    g_assert_true(ati_ddc_send(qts, reg, shift, 0xa0));
+    qtest_system_reset(qts);
     ati_map_irq_registers(qts);
     g_assert_cmphex(qtest_readl(qts, reg) & (3U << (8 + shift)),
                     ==, 3U << (8 + shift));
