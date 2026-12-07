@@ -929,9 +929,10 @@ static void do_tb_phys_invalidate(TranslationBlock *tb, bool rm_from_page_list)
     uint32_t h;
     tb_page_addr_t phys_pc;
     uint32_t orig_cflags = tb_cflags(tb);
+    bool was_writable;
 
     assert_memory_lock();
-    qemu_thread_jit_write();
+    was_writable = qemu_thread_jit_write_begin();
 
     /* make sure no further incoming jumps will be chained to this TB */
     qemu_spin_lock(&tb->jmp_lock);
@@ -962,7 +963,7 @@ static void do_tb_phys_invalidate(TranslationBlock *tb, bool rm_from_page_list)
         qatomic_inc(&tb_ctx.tb_phys_invalidate_count);
     }
 
-    qemu_thread_jit_execute();
+    qemu_thread_jit_write_end(was_writable);
 }
 
 /*

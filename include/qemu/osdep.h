@@ -878,9 +878,29 @@ static inline void qemu_thread_jit_write(void)
         qemu_jit_write_protected = QEMU_JIT_WRITE_PROTECT_WRITE;
     }
 }
+/* Keep a caller's existing writable state across nested code patches. */
+static inline bool qemu_thread_jit_write_begin(void)
+{
+    bool was_writable = qemu_jit_write_protected == QEMU_JIT_WRITE_PROTECT_WRITE;
+
+    qemu_thread_jit_write();
+    return was_writable;
+}
+
+static inline void qemu_thread_jit_write_end(bool was_writable)
+{
+    if (!was_writable) {
+        qemu_thread_jit_execute();
+    }
+}
 #else
 static inline void qemu_thread_jit_write(void) {}
 static inline void qemu_thread_jit_execute(void) {}
+static inline bool qemu_thread_jit_write_begin(void) { return false; }
+static inline void qemu_thread_jit_write_end(bool was_writable)
+{
+    (void)was_writable;
+}
 #endif
 
 /**

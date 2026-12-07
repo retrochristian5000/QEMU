@@ -719,11 +719,10 @@ static int alloc_code_gen_buffer(size_t size, int splitwx, Error **errp)
      */
     prot = PROT_NONE;
     flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#ifdef CONFIG_DARWIN
+#if defined(CONFIG_DARWIN) && !defined(CONFIG_TCG_INTERPRETER)
     /*
-     * This is the single-mapping path, including the fallback after an
-     * automatic split-W^X allocation fails. In that case splitwx remains
-     * -1, so testing !splitwx would incorrectly omit MAP_JIT.
+     * Native single mappings, including automatic split-W^X fallback,
+     * need MAP_JIT. TCI stores bytecode in ordinary non-executable RAM.
      */
     flags |= MAP_JIT;
 #endif
