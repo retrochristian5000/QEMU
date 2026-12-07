@@ -2595,6 +2595,27 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
         qtest_outb(qts, VGA_PEL_MSK, 0);
         gd5446_expect_scanout(qts, blue, brown);
 
+        /* System-level power-down disables CPU VRAM access, unlike
+         * SR1[5]. Register access must remain available for wake-up. */
+        vga_gfx_write(qts, 9, 0);
+        vga_gfx_write(qts, 0x0b, 0);
+        vga_gfx_write(qts, 0x0e, 0x10);
+        g_assert_cmphex(vga_gfx_read(qts, 0x0e), ==, 0x10);
+        gd5446_expect_scanout(qts, black, black);
+        g_assert_cmphex(qtest_readl(qts, lfb), ==, UINT32_MAX);
+        g_assert_cmphex(qtest_readb(qts, 0xa0000), ==, 0xff);
+        qtest_writel(qts, lfb, 0xdeadbeef);
+        qtest_writeb(qts, 0xa0000, 0x99);
+        vga_gfx_write(qts, 0x0e, 0);
+        gd5446_expect_scanout(qts, blue, brown);
+        qtest_memread(qts, lfb, readback, sizeof(readback));
+        g_assert_cmpmem(readback, sizeof(readback), pixels, sizeof(pixels));
+        /* Verify the fast RAM alias is restored on wake. */
+        qtest_writeb(qts, lfb, 0xaa);
+        g_assert_cmphex(qtest_readb(qts, lfb), ==, 0xaa);
+        qtest_writeb(qts, lfb, pixels[0]);
+        gd5446_expect_scanout(qts, blue, brown);
+
         /* Both power-down sources must be cleared before scanout resumes. */
         vga_gfx_write(qts, 0x0e, 2);
         cirrus_dac_unlock(qts, 0xff);

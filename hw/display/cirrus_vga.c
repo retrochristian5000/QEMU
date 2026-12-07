@@ -218,6 +218,14 @@ static uint8_t rop_to_index[256];
 static void cirrus_bitblt_reset(CirrusVGAState *s);
 static void cirrus_update_memory_access(CirrusVGAState *s);
 
+/* TRM 8.24: system-level power management inhibits host VRAM access
+ * but preserves DRAM refresh and the programmed display registers. */
+static bool cirrus_gd5446b_host_memory_disabled(const CirrusVGAState *s)
+{
+    return s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+           (s->vga.gr[0x0e] & 0x10);
+}
+
 static bool cirrus_overlay_enabled(const CirrusVGAState *s)
 {
     return s->gd5446_revision == CIRRUS_GD5446_REV_B &&
@@ -1373,7 +1381,7 @@ static bool cirrus_gd5446b_display_blank(VGACommonState *vga)
     /* TRM 4.16: full bandwidth stops display fetches, not sync or
      * DRAM refresh. Preserve the framebuffer for unblanking. */
     return (vga->sr[1] & 0x20) ||
-           (vga->gr[0x0e] & 0x06) ||
+           (vga->gr[0x0e] & 0x16) ||
            (s->cirrus_hidden_dac_data & 0xce) == 0xc6;
 }
 
@@ -1889,10 +1897,12 @@ cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
 {
     trace_vga_cirrus_write_gr(reg_index, reg_value);
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x0e) {
-        /* GRE[2:1]: static sync / DAC power-down. Other GRE functions
-         * (system power, clock gating, and GR33 write protection) remain
-         * outside this partial implementation. */
-        s->vga.gr[reg_index] = reg_value & 0x06;
+        /* GRE[4]: inhibit host display-memory access and scanout.
+         * GRE[2:1]: static sync / DAC power-down. Keep CRTC polling
+         * operational during the system-level power-down handshake.
+         * Static clock mode and GR33 protection are not yet modeled. */
+        s->vga.gr[reg_index] = reg_value & 0x16;
+        cirrus_update_memory_access(s);
         return;
     }
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x16) {
@@ -2513,7 +2523,8 @@ static uint64_t cirrus_vga_mem_read(void *opaque,
     unsigned bank_offset;
     uint32_t val;
 
-    if (!cirrus_legacy_eram_enabled(s) &&
+    if ((cirrus_gd5446b_host_memory_disabled(s) ||
+         !cirrus_legacy_eram_enabled(s)) &&
         (addr < 0x18000 || !(s->vga.sr[0x07] & 1))) {
         return 0xff;
     }
@@ -2572,6 +2583,9 @@ static uint64_t cirrus_vga_mem_read(void *opaque,
 static void cirrus_blt_source_write(CirrusVGAState *s, uint64_t value,
                                     unsigned size, unsigned lane)
 {
+    if (cirrus_gd5446b_host_memory_disabled(s)) {
+        return;
+    }
     for (unsigned i = 0; i < size &&
          s->cirrus_srcptr != s->cirrus_srcptr_end; i++) {
         *s->cirrus_srcptr++ = (uint8_t)(value >> (8 * (i ^ lane)));
@@ -2602,7 +2616,8 @@ static void cirrus_vga_mem_write(void *opaque,
     unsigned bank_offset;
     unsigned mode;
 
-    if (!cirrus_legacy_eram_enabled(s) &&
+    if ((cirrus_gd5446b_host_memory_disabled(s) ||
+         !cirrus_legacy_eram_enabled(s)) &&
         (addr < 0x18000 || !(s->vga.sr[0x07] & 1))) {
         return;
     }
@@ -2961,8 +2976,7 @@ static uint64_t cirrus_linear_read(void *opaque, hwaddr addr,
         ((addr & s->linear_mmio_mask) == s->linear_mmio_mask)) {
         /* memory-mapped I/O */
         ret = cirrus_mmio_blt_read(s, addr & 0xff);
-    } else if (0) {
-        /* XXX handle bitblt */
+    } else if (cirrus_gd5446b_host_memory_disabled(s)) {
         ret = 0xff;
     } else {
         /* video memory */
@@ -2991,6 +3005,8 @@ static void cirrus_linear_write(void *opaque, hwaddr addr,
         ((addr & s->linear_mmio_mask) ==  s->linear_mmio_mask)) {
         /* memory-mapped I/O */
         cirrus_mmio_blt_write(s, addr & 0xff, val);
+    } else if (cirrus_gd5446b_host_memory_disabled(s)) {
+        return;
     } else if (s->cirrus_srcptr != s->cirrus_srcptr_end &&
                !cirrus_blt_host_paused(s) && !cirrus_blt_alternate_source(s)) {
         /* bitblt */
@@ -3256,6 +3272,13 @@ static void cirrus_update_memory_access(CirrusVGAState *s)
 
     memory_region_transaction_begin();
     cirrus_update_legacy_eram(s);
+    /* Direct RAM aliases bypass the byte handlers; remove them while
+     * GRE[4] disables host VRAM access. MMIO stays available. */
+    if (cirrus_gd5446b_host_memory_disabled(s)) {
+        unmap_linear_vram(s);
+        memory_region_transaction_commit();
+        return;
+    }
     /* VLB cards decode the board-strapped high aperture only when
      * SR07[7:4] is nonzero. PCI uses BARs instead and is unaffected. */
     if (s->bustype == CIRRUS_BUSTYPE_VLBFAST ||

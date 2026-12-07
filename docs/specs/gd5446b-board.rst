@@ -13,7 +13,24 @@ The revision B profile models the HDR power-down selections and GRE[2:1]
 static sync controls as display blanking. Clearing both restores the existing
 palette and framebuffer contents. See the TRM sections 8.24 and 8.37.
 This does not yet implement physical clock gating, static sync pin voltage,
-system-level memory power management, or GRE-controlled GR33 protection.
+or GRE-controlled GR33 protection.
+
+System-level power management
+-----------------------------
+
+GRE[4] inhibits host display-memory access and blanks scanout (TRM 8.24).
+The direct RAM aliases are removed while this bit is set; memory reads
+return all ones and writes are discarded. Register access remains available
+for wake-up, and clearing the bit restores the unchanged VRAM and palette.
+CRTC status polling continues for the documented power-down handshake.
+Static clock mode GRE[3], DCLK output division and physical DRAM refresh
+timing remain unmodeled. Internal video-to-video BitBLT is not suspended.
+
+Electrical specifications (TRM 11.1-11.3): nominal VCC 5 V, operating range
+4.75-5.25 V, absolute maximum dissipation 2 W, nominal DAC IREF -6.67 mA,
+and maximum analog output current 30 mA per output. The digital ICC limit
+is not specified. These are reference data, not an emulated board current
+budget or a basis for introducing synthetic voltage-drop failures.
 
 Clock and blanking timing
 -------------------------
