@@ -2878,6 +2878,89 @@ static void test_piix3_bmiba(void)
     qtest_quit(qts);
 }
 
+/*
+ * A device may request DMA before the host arms its bus master.
+ * Reset must withdraw that request, not leave a stale callback.
+ */
+static void test_piix3_dmarq_reset(gconstpointer opaque)
+{
+    bool system_reset = GPOINTER_TO_INT(opaque);
+    QTestState *qts = ide_test_start(
+        "-nodefaults -drive if=ide,format=raw,file.driver=null-co,"
+        "file.size=1048576,file.read-zeroes=on");
+    QPCIBar bm, ide;
+    QPCIDevice *dev = get_pci_device(qts, &bm, &ide);
+    uint64_t table_alloc = guest_alloc(&guest_malloc, 8192);
+    uint64_t table = (table_alloc + 4095) & ~UINT64_C(4095);
+    uint64_t data_alloc = guest_alloc(&guest_malloc, 65536 + 512);
+    uint64_t data = (data_alloc + 65535) & ~UINT64_C(65535);
+    PrdtEntry prdt = {
+        .addr = cpu_to_le32(data),
+        .size = cpu_to_le32(512 | PRDT_EOT),
+    };
+    uint8_t initial[512], actual[512], zero[512] = { 0 };
+    int64_t deadline;
+    uint8_t status;
+
+    memset(initial, 0xa5, sizeof(initial));
+    qtest_memwrite(qts, table, &prdt, sizeof(prdt));
+    qtest_memwrite(qts, data, initial, sizeof(initial));
+    qpci_io_writeb(dev, bm, bmreg_cmd, 0);
+    qpci_io_writel(dev, bm, bmreg_prdt, table);
+    qpci_io_writeb(dev, ide, reg_device, LBA);
+    qpci_io_writeb(dev, ide, reg_nsectors, 1);
+    qpci_io_writeb(dev, ide, reg_lba_low, 0);
+    qpci_io_writeb(dev, ide, reg_lba_middle, 0);
+    qpci_io_writeb(dev, ide, reg_lba_high, 0);
+    qpci_io_writeb(dev, ide, reg_command, CMD_READ_DMA);
+    assert_bit_set(qtest_inb(qts, 0x3f6), DRQ);
+    assert_bit_clear(qpci_io_readb(dev, bm, bmreg_status), BM_STS_ACTIVE);
+
+    if (system_reset) {
+        qtest_system_reset(qts);
+        free_pci_device(dev);
+        dev = get_pci_device(qts, &bm, &ide);
+    } else {
+        qtest_outb(qts, 0x3f6, IDE_CTRL_RESET);
+        qtest_clock_step(qts, 5000);
+        qtest_outb(qts, 0x3f6, 0);
+        qtest_clock_step(qts, 2000000);
+    }
+
+    /* Reinitialize the PRDT, then arm without a new ATA command. */
+    qtest_memwrite(qts, table, &prdt, sizeof(prdt));
+    qtest_memwrite(qts, data, initial, sizeof(initial));
+    qpci_io_writeb(dev, bm, bmreg_status, BM_STS_INTR | BM_STS_ERROR);
+    qpci_io_writel(dev, bm, bmreg_prdt, table);
+    qpci_io_writeb(dev, bm, bmreg_cmd, BM_CMD_START | BM_CMD_WRITE);
+    qtest_clock_step(qts, 2000000);
+    g_assert_cmphex(qpci_io_readb(dev, bm, bmreg_status), ==, BM_STS_ACTIVE);
+    qtest_memread(qts, data, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), initial, sizeof(initial));
+
+    /* A fresh request must still work with the bus master already armed. */
+    qpci_io_writeb(dev, ide, reg_device, LBA);
+    qpci_io_writeb(dev, ide, reg_nsectors, 1);
+    qpci_io_writeb(dev, ide, reg_lba_low, 0);
+    qpci_io_writeb(dev, ide, reg_lba_middle, 0);
+    qpci_io_writeb(dev, ide, reg_lba_high, 0);
+    qpci_io_writeb(dev, ide, reg_command, CMD_READ_DMA);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    do {
+        status = qpci_io_readb(dev, bm, bmreg_status);
+        g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+    } while ((status & (BM_STS_ACTIVE | BM_STS_INTR)) == BM_STS_ACTIVE);
+    g_assert_cmphex(status, ==, BM_STS_INTR);
+    qtest_memread(qts, data, actual, sizeof(actual));
+    g_assert_cmpmem(actual, sizeof(actual), zero, sizeof(zero));
+
+    qpci_io_writeb(dev, bm, bmreg_cmd, 0);
+    guest_free(&guest_malloc, data_alloc);
+    guest_free(&guest_malloc, table_alloc);
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_piix3_channel_decode(void)
 {
     QTestState *qts = qtest_init("-M pc -nodefaults "
@@ -3395,6 +3478,10 @@ int main(int argc, char **argv)
                        test_piix3_timing_registers);
         qtest_add_func("/ide/piix3/channel-decode",
                        test_piix3_channel_decode);
+        qtest_add_data_func("/ide/piix3/dmarq-system-reset",
+                            GINT_TO_POINTER(1), test_piix3_dmarq_reset);
+        qtest_add_data_func("/ide/piix3/dmarq-software-reset",
+                            GINT_TO_POINTER(0), test_piix3_dmarq_reset);
     }
     if (qtest_has_machine("q35")) {
         qtest_add_data_func("/ide/storage/q35-disabled", GINT_TO_POINTER(1),

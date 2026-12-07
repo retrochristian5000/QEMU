@@ -1806,6 +1806,11 @@ static void ide_bus_perform_srst(void *opaque)
         s = &bus->ifs[i];
         ide_perform_srst(s);
     }
+    if (bus->dma->ops->reset_request) {
+        bus->dma->ops->reset_request(bus->dma);
+        ide_clear_retry(&bus->ifs[0]);
+        bus->error_status = 0;
+    }
     ide_bus_clear_irq(bus);
 
     bus->srst_pending = false;
@@ -1871,6 +1876,8 @@ void ide_bus_reset(IDEBus *bus)
     bus->unit = 0;
     bus->cmd = 0;
     bus->srst_pending = false;
+    ide_clear_retry(&bus->ifs[0]);
+    bus->error_status = 0;
     ide_reset(&bus->ifs[0]);
     ide_reset(&bus->ifs[1]);
     /* Reset also clears the high-order-byte selector and interrupt output. */

@@ -381,12 +381,12 @@ static void bmdma_restart_dma(const IDEDMA *dma)
     bm->cur_addr = bm->addr;
 }
 
-static void bmdma_cancel(BMDMAState *bm)
+static void bmdma_reset_request(const IDEDMA *dma)
 {
-    if (bm->status & BM_STATUS_DMAING) {
-        /* cancel DMA request */
-        bmdma_set_inactive(&bm->dma, false);
-    }
+    BMDMAState *bm = DO_UPCAST(BMDMAState, dma, dma);
+
+    /* DMARQ can be pending before the host sets Start. */
+    bm->dma_cb = NULL;
 }
 
 static void bmdma_reset(const IDEDMA *dma)
@@ -394,7 +394,7 @@ static void bmdma_reset(const IDEDMA *dma)
     BMDMAState *bm = DO_UPCAST(BMDMAState, dma, dma);
 
     trace_bmdma_reset();
-    bmdma_cancel(bm);
+    bmdma_reset_request(dma);
     bm->cmd = 0;
     bm->status = 0;
     bm->addr = 0;
@@ -673,6 +673,7 @@ static const struct IDEDMAOps bmdma_ops = {
     .rw_buf = bmdma_rw_buf,
     .restart_dma = bmdma_restart_dma,
     .set_inactive = bmdma_set_inactive,
+    .reset_request = bmdma_reset_request,
     .reset = bmdma_reset,
 };
 

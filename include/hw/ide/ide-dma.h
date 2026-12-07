@@ -25,6 +25,8 @@ struct IDEDMAOps {
     DMAVoidFunc *restart_dma;
     DMAStopFunc *set_inactive;
     DMAVoidFunc *cmd_done;
+    /* Withdraw device DMA requests on ATA software reset, if supported. */
+    DMAVoidFunc *reset_request;
     DMAVoidFunc *reset;
 };
 
