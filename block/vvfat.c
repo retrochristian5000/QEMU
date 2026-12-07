@@ -300,7 +300,7 @@ static void print_mapping(const struct mapping_t* mapping);
 typedef struct BDRVVVFATState {
     CoMutex lock;
     BlockDriverState* bs; /* pointer to parent */
-    unsigned char first_sectors[0x40*0x200];
+    unsigned char first_sectors[(0x3f + 32) * 0x200];
 
     int fat_type; /* 16 or 32 */
     array_t fat,directory,mapping;
@@ -668,7 +668,7 @@ static inline uint32_t fat_get(BDRVVVFATState* s,unsigned int cluster)
 {
     if(s->fat_type==32) {
         uint32_t* entry=array_get(&(s->fat),cluster);
-        return le32_to_cpu(*entry);
+        return le32_to_cpu(*entry) & 0x0fffffff;
     } else if(s->fat_type==16) {
         uint16_t* entry=array_get(&(s->fat),cluster);
         return le16_to_cpu(*entry);
@@ -753,6 +753,11 @@ static int read_directory(BDRVVVFATState* s, int mapping_index)
         (parent_index >= 0 ? array_get(&(s->mapping), parent_index) : NULL);
     int first_cluster_of_parent = parent_mapping ? parent_mapping->begin : -1;
 
+    /* FAT32 subdirectories directly under the root encode '..' as zero. */
+    if (s->fat_type == 32 && parent_index == 0) {
+        first_cluster_of_parent = 0;
+    }
+
     DIR* dir=opendir(dirname);
     struct dirent* entry;
     int i;
@@ -765,9 +770,9 @@ static int read_directory(BDRVVVFATState* s, int mapping_index)
     }
 
     i = mapping->info.dir.first_dir_index =
-            first_cluster == 0 ? 0 : s->directory.next;
+            mapping_index == 0 ? 0 : s->directory.next;
 
-    if (first_cluster != 0) {
+    if (mapping_index != 0) {
         /* create the top entries of a subdirectory */
         (void)create_short_and_long_name(s, i, ".", 1);
         (void)create_short_and_long_name(s, i, "..", 1);
@@ -781,13 +786,14 @@ static int read_directory(BDRVVVFATState* s, int mapping_index)
         int is_dot=!strcmp(entry->d_name,".");
         int is_dotdot=!strcmp(entry->d_name,"..");
 
-        if (first_cluster == 0 && s->directory.next >= s->root_entries - 1) {
+        if (s->fat_type != 32 && mapping_index == 0 &&
+            s->directory.next >= s->root_entries - 1) {
             fprintf(stderr, "Too many entries in root directory\n");
             closedir(dir);
             return -2;
         }
 
-        if(first_cluster == 0 && (is_dotdot || is_dot))
+        if (mapping_index == 0 && (is_dotdot || is_dot))
             continue;
 
         buffer = g_malloc(length);
@@ -885,7 +891,9 @@ static int read_directory(BDRVVVFATState* s, int mapping_index)
     mapping->end = first_cluster;
 
     direntry = array_get(&(s->directory), mapping->dir_index);
-    set_begin_of_direntry(direntry, mapping->begin);
+    if (mapping_index != 0 || s->fat_type != 32) {
+        set_begin_of_direntry(direntry, mapping->begin);
+    }
 
     return 0;
 }
@@ -909,7 +917,7 @@ static int init_directories(BDRVVVFATState* s,
     unsigned int i;
     unsigned int cluster;
 
-    memset(&(s->first_sectors[0]),0,0x40*0x200);
+    memset(s->first_sectors, 0, sizeof(s->first_sectors));
 
     s->cluster_size=s->sectors_per_cluster*0x200;
     s->cluster_buffer=g_malloc(s->cluster_size);
@@ -924,7 +932,15 @@ static int init_directories(BDRVVVFATState* s,
     i = 1+s->sectors_per_cluster*0x200*8/s->fat_type;
     s->sectors_per_fat=(s->sector_count+i)/i; /* round up */
 
-    s->offset_to_fat = s->offset_to_bootsector + 1;
+    if (s->fat_type == 32) {
+        /* Reserve room for the primary and backup BPB and FSInfo. */
+        s->offset_to_fat = s->offset_to_bootsector + 32;
+        /* Overallocate slightly: every data cluster plus entries 0 and 1. */
+        s->sectors_per_fat = DIV_ROUND_UP(
+            s->sector_count / s->sectors_per_cluster + 2, 128);
+    } else {
+        s->offset_to_fat = s->offset_to_bootsector + 1;
+    }
     s->offset_to_root_dir = s->offset_to_fat + s->sectors_per_fat * 2;
 
     array_init(&(s->mapping),sizeof(mapping_t));
@@ -941,8 +957,16 @@ static int init_directories(BDRVVVFATState* s,
     init_fat(s);
 
     /* TODO: if there are more entries, bootsector has to be adjusted! */
-    s->root_entries = 0x02 * 0x10 * s->sectors_per_cluster;
-    s->cluster_count=sector2cluster(s, s->sector_count);
+    if (s->fat_type == 32) {
+        s->root_entries = 0;
+        /* Exclusive FAT cluster index; data cluster numbers start at 2. */
+        s->cluster_count = 2 + (s->sector_count -
+            (s->offset_to_root_dir - s->offset_to_bootsector)) /
+            s->sectors_per_cluster;
+    } else {
+        s->root_entries = 0x02 * 0x10 * s->sectors_per_cluster;
+        s->cluster_count = sector2cluster(s, s->sector_count);
+    }
 
     mapping = array_get_next(&(s->mapping));
     mapping->begin = 0;
@@ -957,11 +981,11 @@ static int init_directories(BDRVVVFATState* s,
     mapping->read_only = 0;
     s->path = mapping->path;
 
-    for (i = 0, cluster = 0; i < s->mapping.next; i++) {
+    for (i = 0, cluster = s->fat_type == 32 ? 2 : 0;
+         i < s->mapping.next; i++) {
         /* MS-DOS expects the FAT to be 0 for the root directory
          * (except for the media byte). */
-        /* LATER TODO: still true for FAT32? */
-        int fix_fat = (i != 0);
+        int fix_fat = (i != 0 || s->fat_type == 32);
         mapping = array_get(&(s->mapping), i);
 
         if (mapping->mode & MODE_DIRECTORY) {
@@ -1021,25 +1045,52 @@ static int init_directories(BDRVVVFATState* s,
     bootsector = (bootsector_t *)(s->first_sectors
                                   + s->offset_to_bootsector * 0x200);
     bootsector->jump[0]=0xeb;
-    bootsector->jump[1]=0x3e;
+    bootsector->jump[1] = s->fat_type == 32 ? 0x58 : 0x3e;
     bootsector->jump[2]=0x90;
     memcpy(bootsector->name, BOOTSECTOR_OEM_NAME, 8);
     bootsector->sector_size=cpu_to_le16(0x200);
     bootsector->sectors_per_cluster=s->sectors_per_cluster;
-    bootsector->reserved_sectors=cpu_to_le16(1);
+    bootsector->reserved_sectors = cpu_to_le16(s->fat_type == 32 ? 32 : 1);
     bootsector->number_of_fats=0x2; /* number of FATs */
     bootsector->root_entries = cpu_to_le16(s->root_entries);
-    bootsector->total_sectors16=s->sector_count>0xffff?0:cpu_to_le16(s->sector_count);
+    bootsector->total_sectors16 = s->fat_type == 32 || s->sector_count > 0xffff
+        ? 0 : cpu_to_le16(s->sector_count);
     /* media descriptor: hard disk=0xf8, floppy=0xf0 */
     bootsector->media_type = (s->offset_to_bootsector > 0 ? 0xf8 : 0xf0);
     s->fat.pointer[0] = bootsector->media_type;
-    bootsector->sectors_per_fat=cpu_to_le16(s->sectors_per_fat);
+    bootsector->sectors_per_fat = s->fat_type == 32 ? 0 :
+        cpu_to_le16(s->sectors_per_fat);
     bootsector->sectors_per_track = cpu_to_le16(secs);
     bootsector->number_of_heads = cpu_to_le16(heads);
     bootsector->hidden_sectors = cpu_to_le32(s->offset_to_bootsector);
-    bootsector->total_sectors=cpu_to_le32(s->sector_count>0xffff?s->sector_count:0);
+    bootsector->total_sectors = cpu_to_le32(s->fat_type == 32 ||
+        s->sector_count > 0xffff ? s->sector_count : 0);
 
-    /* LATER TODO: if FAT32, this is wrong */
+    if (s->fat_type == 32) {
+        uint8_t *info = (uint8_t *)bootsector + 512;
+
+        bootsector->u.fat32.sectors_per_fat = cpu_to_le32(s->sectors_per_fat);
+        bootsector->u.fat32.first_cluster_of_root_dir = cpu_to_le32(2);
+        bootsector->u.fat32.info_sector = cpu_to_le16(1);
+        bootsector->u.fat32.backup_boot_sector = cpu_to_le16(6);
+        bootsector->u.fat32.drive_number = 0x80;
+        bootsector->u.fat32.signature = 0x29;
+        bootsector->u.fat32.id = cpu_to_le32(s->volume_id);
+        memcpy(bootsector->u.fat32.volume_label, s->volume_label, 11);
+        memcpy(bootsector->u.fat32.fat_type, "FAT32   ", 8);
+        bootsector->magic[0] = 0x55;
+        bootsector->magic[1] = 0xaa;
+        /* FSInfo: unknown free count and next allocation hint. */
+        stl_le_p(info, 0x41615252);
+        stl_le_p(info + 484, 0x61417272);
+        stl_le_p(info + 488, 0xffffffff);
+        stl_le_p(info + 492, 0xffffffff);
+        stl_le_p(info + 508, 0xaa550000);
+        memcpy((uint8_t *)bootsector + 6 * 512, bootsector, 512);
+        memcpy((uint8_t *)bootsector + 7 * 512, info, 512);
+        return 0;
+    }
+
     /* drive_number: fda=0, hda=0x80 */
     bootsector->u.fat16.drive_number = s->offset_to_bootsector == 0 ? 0 : 0x80;
     bootsector->u.fat16.signature=0x29;
@@ -1225,7 +1276,11 @@ static int vvfat_open(BlockDriverState *bs, QDict *options, int flags,
 
     switch (s->fat_type) {
     case 32:
-        warn_report("FAT32 has not been tested. You are welcome to do so!");
+        if (floppy || qemu_opt_get_bool(opts, "rw", false)) {
+            error_setg(errp, "VVFAT FAT32 supports only read-only hard disks");
+            ret = -EINVAL;
+            goto fail;
+        }
         break;
     case 16:
     case 12:
@@ -1239,8 +1294,8 @@ static int vvfat_open(BlockDriverState *bs, QDict *options, int flags,
 
     s->bs = bs;
 
-    /* LATER TODO: if FAT32, adjust */
-    s->sectors_per_cluster=0x10;
+    /* 4 KiB clusters keep the 504 MiB FAT32 volume above the FAT32 minimum. */
+    s->sectors_per_cluster = s->fat_type == 32 ? 8 : 0x10;
 
     s->current_cluster=0xffffffff;
 
@@ -1279,8 +1334,10 @@ static int vvfat_open(BlockDriverState *bs, QDict *options, int flags,
         goto fail;
     }
 
-    s->sector_count = s->offset_to_root_dir
-                    + s->sectors_per_cluster * s->cluster_count;
+    if (s->fat_type != 32) {
+        s->sector_count = s->offset_to_root_dir
+                        + s->sectors_per_cluster * s->cluster_count;
+    }
 
     /* Disable migration when vvfat is used rw */
     if (s->qcow) {
@@ -1440,6 +1497,8 @@ read_cluster_directory:
             s->current_cluster = -1;
             return -1;
         }
+        /* Zero the unread tail of the final file cluster. */
+        memset(s->cluster + result, 0, s->cluster_size - result);
         s->current_cluster = cluster_num;
     }
     return 0;
@@ -1544,7 +1603,12 @@ vvfat_read(BlockDriverState *bs, int64_t sector_num, uint8_t *buf, int nb_sector
             uint32_t sector = sector_num - s->offset_to_root_dir,
             sector_offset_in_cluster=(sector%s->sectors_per_cluster),
             cluster_num=sector/s->sectors_per_cluster;
-            if(cluster_num > s->cluster_count || read_cluster(s, cluster_num) != 0) {
+            if (s->fat_type == 32) {
+                cluster_num += 2;
+            }
+            if ((s->fat_type == 32 ? cluster_num >= s->cluster_count :
+                 cluster_num > s->cluster_count) ||
+                read_cluster(s, cluster_num) != 0) {
                 /* LATER TODO: strict: return -1; */
                 memset(buf+i*0x200,0,0x200);
                 continue;
@@ -1809,7 +1873,7 @@ static inline uint32_t modified_fat_get(BDRVVVFATState* s,
 
     if (s->fat_type==32) {
         uint32_t* entry=((uint32_t*)s->fat2)+cluster;
-        return le32_to_cpu(*entry);
+        return le32_to_cpu(*entry) & 0x0fffffff;
     } else if (s->fat_type==16) {
         uint16_t* entry=((uint16_t*)s->fat2)+cluster;
         return le16_to_cpu(*entry);

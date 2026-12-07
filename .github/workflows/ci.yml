@@ -247,6 +247,12 @@ jobs:
           ninja -C build-ci qemu-img
           python3 scripts/tests/test-smi-image.py --qemu-img build-ci/qemu-img
 
+      - name: Test read-only VVFAT FAT32 volume layout
+        if: matrix.target == 'x86'
+        run: |
+          ninja -C build-ci qemu-img
+          python3 scripts/tests/test-vvfat-fat32.py --qemu-img build-ci/qemu-img
+
       - name: Audit internal DTC Ninja link graph
         if: matrix.target == 'ppc'
         run: python3 scripts/tests/test-fdt-ninja-link.py build-ci --internal
