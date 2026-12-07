@@ -420,6 +420,7 @@ typedef enum X86CPUGeneration {
 #define MSR_IA32_SPEC_CTRL              0x48
 #define MSR_VIRT_SSBD                   0xc001011f
 #define MSR_IA32_PRED_CMD               0x49
+#define MSR_IA32_UCODE_TRIGGER          0x79
 #define MSR_IA32_UCODE_REV              0x8b
 #define MSR_IA32_CORE_CAPABILITY        0xcf
 
@@ -2110,6 +2111,7 @@ typedef struct CPUArchState {
     uint64_t mcg_status;
     uint64_t msr_ia32_misc_enable;
     uint64_t msr_ia32_feature_control;
+    uint8_t tcg_ucode_sig_cleared; /* Intel BIOS_SIGN_ID latch */
     uint64_t msr_ia32_sgxlepubkeyhash[4];
 
     uint64_t msr_fixed_ctr_ctrl;
@@ -2349,6 +2351,7 @@ struct ArchCPU {
     VMChangeStateEntry *vmsentry;
 
     uint64_t ucode_rev;
+    bool intel_ucode_signature;
 
     uint32_t hyperv_spinlock_attempts;
     char *hyperv_vendor;

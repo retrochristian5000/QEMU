@@ -10477,6 +10477,17 @@ static void x86_cpu_realizefn(DeviceState *dev, Error **errp)
         cpu->guest_phys_bits = 0;
     }
 
+    if (cpu->intel_ucode_signature &&
+        ((!tcg_enabled() && !qtest_enabled()) || !IS_INTEL_CPU(env) ||
+         !(env->features[FEAT_1_EDX] & CPUID_MSR) ||
+         (x86_cpu_family(env->cpuid_version) != 6 &&
+          x86_cpu_family(env->cpuid_version) < 15))) {
+        error_setg(&local_err,
+                   "x-intel-ucode-signature requires a P6 or later Intel "
+                   "CPU with MSRs under TCG");
+        goto out;
+    }
+
     if (cpu->ucode_rev == 0) {
         /*
          * The default is the same as KVM's. Note that this check
@@ -11099,6 +11110,8 @@ static const Property x86_cpu_properties[] = {
     DEFINE_PROP_UINT32("min-xlevel", X86CPU, env.cpuid_min_xlevel, 0),
     DEFINE_PROP_UINT32("min-xlevel2", X86CPU, env.cpuid_min_xlevel2, 0),
     DEFINE_PROP_UINT64("ucode-rev", X86CPU, ucode_rev, 0),
+    DEFINE_PROP_BOOL("x-intel-ucode-signature", X86CPU,
+                     intel_ucode_signature, false),
     DEFINE_PROP_STRING("hv-vendor-id", X86CPU, hyperv_vendor),
     DEFINE_PROP_BOOL("cpuid-0xb", X86CPU, enable_cpuid_0xb, true),
     DEFINE_PROP_BOOL("x-vendor-cpuid-only", X86CPU, vendor_cpuid_only, true),

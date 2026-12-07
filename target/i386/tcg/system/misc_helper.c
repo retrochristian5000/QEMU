@@ -19,6 +19,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/main-loop.h"
+#include "qemu/log.h"
 #include "cpu.h"
 #include "exec/helper-proto.h"
 #include "accel/tcg/cpu-ldst.h"
@@ -208,6 +209,20 @@ void helper_wrmsr(CPUX86State *env)
             val = (uint32_t)val;
         }
         env->tcg_tsc_bias = val - cpu_get_tsc(env) - env->tsc_offset;
+        break;
+    case MSR_IA32_UCODE_REV:
+        if (env_archcpu(env)->intel_ucode_signature && val == 0) {
+            env->tcg_ucode_sig_cleared = 1;
+        }
+        break;
+    case MSR_IA32_UCODE_TRIGGER:
+        /*
+         * TCG does not authenticate or execute Intel microcode blobs.
+         * Preserve the previous no-op behavior and the current revision.
+         */
+        if (env_archcpu(env)->intel_ucode_signature) {
+            qemu_log_mask(LOG_UNIMP, "TCG: Intel microcode update ignored\n");
+        }
         break;
     case MSR_IA32_SYSENTER_CS:
         env->sysenter_cs = val & 0xffff;
@@ -540,8 +555,13 @@ void helper_rdmsr(CPUX86State *env)
     case MSR_IA32_BNDCFGS:
         val = env->msr_bndcfgs;
         break;
-     case MSR_IA32_UCODE_REV:
-        val = x86_cpu->ucode_rev;
+    case MSR_IA32_UCODE_REV:
+        if (x86_cpu->intel_ucode_signature) {
+            val = env->tcg_ucode_sig_cleared ? 0 :
+                  (x86_cpu->ucode_rev & 0xffffffff00000000ULL);
+        } else {
+            val = x86_cpu->ucode_rev;
+        }
         break;
     case MSR_CORE_THREAD_COUNT: {
         val = cpu_x86_get_msr_core_thread_count(x86_cpu);

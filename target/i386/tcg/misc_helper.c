@@ -56,6 +56,16 @@ void helper_cpuid(CPUX86State *env)
 
     cpu_x86_cpuid(env, (uint32_t)env->regs[R_EAX], (uint32_t)env->regs[R_ECX],
                   &eax, &ebx, &ecx, &edx);
+#ifndef CONFIG_USER_ONLY
+    /*
+     * Intel BIOS_SIGN_ID is refreshed by the guest's CPUID.01H.
+     * Keep host-side cpu_x86_cpuid queries free of this side effect.
+     */
+    if (env_archcpu(env)->intel_ucode_signature &&
+        (uint32_t)env->regs[R_EAX] == 1) {
+        env->tcg_ucode_sig_cleared = 0;
+    }
+#endif
     env->regs[R_EAX] = eax;
     env->regs[R_EBX] = ebx;
     env->regs[R_ECX] = ecx;
