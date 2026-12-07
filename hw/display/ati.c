@@ -56,6 +56,15 @@ static void ati_vga_set_offset(VGACommonState *vga, uint32_t offs)
     vga->vbe_start_addr = offs / 4;
 }
 
+/* The current RAM aliases share one scanout byte order. Keep that
+ * compatibility approximation in sync with CONFIG_CNTL, without resetting
+ * the display mode on an endian-only write. */
+static void ati_update_fb_endian(ATIVGAState *s)
+{
+    s->vga.big_endian_fb = !!(s->regs.config_cntl &
+                             (APER_0_ENDIAN | APER_1_ENDIAN));
+}
+
 static void ati_vga_switch_mode(ATIVGAState *s)
 {
     DPRINTF("%d -> %d\n",
@@ -105,9 +114,7 @@ static void ati_vga_switch_mode(ATIVGAState *s)
             DPRINTF("Switching to %dx%d %d %d @ %x\n", h, v, stride, bpp, offs);
             vbe_ioport_write_index(&s->vga, 0, VBE_DISPI_INDEX_ENABLE);
             vbe_ioport_write_data(&s->vga, 0, VBE_DISPI_DISABLED);
-            s->vga.big_endian_fb = (s->regs.config_cntl & APER_0_ENDIAN ||
-                                    s->regs.config_cntl & APER_1_ENDIAN ?
-                                    true : false);
+            ati_update_fb_endian(s);
             /* reset VBE regs then set up mode */
             s->vga.vbe_regs[VBE_DISPI_INDEX_XRES] = h;
             s->vga.vbe_regs[VBE_DISPI_INDEX_YRES] = v;
@@ -265,6 +272,9 @@ static void ati_vga_vblank_irq(void *opaque)
 static inline uint32_t ati_reg_read_offs(uint32_t reg, int offs,
                                          unsigned int size)
 {
+    if (offs < 0 || offs >= 4 || !size || size > 4 - (unsigned)offs) {
+        return 0;
+    }
     if (offs == 0 && size == 4) {
         return reg;
     } else {
@@ -278,14 +288,15 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
     uint32_t val = 0;
 
     switch (addr) {
-    case MM_INDEX:
-        val = s->regs.mm_index;
+    case MM_INDEX ... MM_INDEX + 3:
+        val = ati_reg_read_offs(s->regs.mm_index, addr - MM_INDEX, size);
         break;
     case MM_DATA ... MM_DATA + 3:
         /* indexed access to regs or memory */
         if (s->regs.mm_index & BIT(31)) {
-            uint32_t idx = s->regs.mm_index & ~BIT(31);
-            if (idx <= s->vga.vram_size - size) {
+            uint32_t idx = (s->regs.mm_index & ~BIT(31)) + addr - MM_DATA;
+            if (size <= s->vga.vram_size &&
+                idx <= s->vga.vram_size - size) {
                 val = ldn_le_p(s->vga.vram_ptr + idx, size);
             }
         } else if (s->regs.mm_index > MM_DATA + 3) {
@@ -345,8 +356,8 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
     case PALETTE_30_DATA:
         val = s->regs.palette[vga_ioport_read(&s->vga, VGA_PEL_IR)];
         break;
-    case CNFG_CNTL:
-        val = s->regs.config_cntl;
+    case CNFG_CNTL ... CNFG_CNTL + 3:
+        val = ati_reg_read_offs(s->regs.config_cntl, addr - CNFG_CNTL, size);
         break;
     case CNFG_MEMSIZE:
         val = s->vga.vram_size;
@@ -558,6 +569,9 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
 static inline void ati_reg_write_offs(uint32_t *reg, int offs,
                                       uint64_t data, unsigned int size)
 {
+    if (offs < 0 || offs >= 4 || !size || size > 4 - (unsigned)offs) {
+        return;
+    }
     if (offs == 0 && size == 4) {
         *reg = data;
     } else {
@@ -575,15 +589,18 @@ static void ati_mm_write(void *opaque, hwaddr addr,
         trace_ati_mm_write(size, addr, ati_reg_name(addr & ~3ULL), data);
     }
     switch (addr) {
-    case MM_INDEX:
-        s->regs.mm_index = data & ~3;
+    case MM_INDEX ... MM_INDEX + 3:
+        ati_reg_write_offs(&s->regs.mm_index, addr - MM_INDEX, data, size);
+        s->regs.mm_index &= ~3U;
         break;
     case MM_DATA ... MM_DATA + 3:
         /* indexed access to regs or memory */
         if (s->regs.mm_index & BIT(31)) {
-            uint32_t idx = s->regs.mm_index & ~BIT(31);
-            if (idx <= s->vga.vram_size - size) {
+            uint32_t idx = (s->regs.mm_index & ~BIT(31)) + addr - MM_DATA;
+            if (size <= s->vga.vram_size &&
+                idx <= s->vga.vram_size - size) {
                 stn_le_p(s->vga.vram_ptr + idx, size, data);
+                memory_region_set_dirty(&s->vga.vram, idx, size);
             }
         } else if (s->regs.mm_index > MM_DATA + 3) {
             ati_mm_write(s, s->regs.mm_index + addr - MM_DATA, data, size);
@@ -729,8 +746,11 @@ static void ati_mm_write(void *opaque, hwaddr addr,
         vga_ioport_write(&s->vga, VGA_PEL_D, (data >> 12) & 0xff);
         vga_ioport_write(&s->vga, VGA_PEL_D, (data >> 2) & 0xff);
         break;
-    case CNFG_CNTL:
-        s->regs.config_cntl = data;
+    case CNFG_CNTL ... CNFG_CNTL + 3:
+        ati_reg_write_offs(&s->regs.config_cntl, addr - CNFG_CNTL, data, size);
+        if (s->mode == EXT_MODE) {
+            ati_update_fb_endian(s);
+        }
         break;
     case CRTC_H_TOTAL_DISP:
         s->regs.crtc_h_total_disp = data & 0x07ff07ff;
