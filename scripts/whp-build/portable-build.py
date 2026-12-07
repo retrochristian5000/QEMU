@@ -847,7 +847,8 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
             'PowerPC toolchain bootstrap was explicitly requested, but the portable '
             'core does not run the Bash firmware adapter'
         )
-    if values['BUILD_OPENBIOS'] == 'auto' and 'ppc-softmmu' in targets:
+    if (values['BUILD_OPENBIOS'] == 'auto' and
+            any(t in targets for t in ('ppc-softmmu', 'ppc64-softmmu'))):
         declines.append('OpenBIOS:auto:firmware-adapter-unavailable')
 
     requested_targets = argv[:] if argv else ['all']

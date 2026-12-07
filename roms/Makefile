@@ -58,7 +58,7 @@ endif
 endif
 SEABIOS_SOURCE_DIR ?= $(abspath seabios)
 SEABIOS_HOSTCC ?= cc
-SEABIOS_OUTPUT_DIR ?= ../pc-bios
+SEABIOS_OUTPUT_DIR ?= ../build/pc-bios
 SEABIOS_BUILD_ROOT ?= $(abspath ../build/firmware/seabios)
 SEABIOS_CPU_PROFILE = i386
 # Reuse the companion installed by the i386 LLVM bootstrap. External

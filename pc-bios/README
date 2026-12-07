@@ -1,14 +1,16 @@
-- SeaBIOS (bios.bin) is the successor of pc bios.
-  See http://www.seabios.org/ for more information.
-
-- The VGA BIOS and the Cirrus VGA BIOS come from the LGPL VGA bios
-  project (http://www.nongnu.org/vgabios/).
+- PowerPC OpenBIOS, SeaBIOS, and SeaVGABIOS ROMs are generated or staged
+  in the build directory, not committed here. The WHP build offers
+  BUILD_OPENBIOS=1 and BUILD_SEABIOS=1 to require those firmware targets.
+  Use SEABIOS_PROVIDER=source to build the SeaBIOS and SeaVGABIOS ROMs
+  from source. A core-only build can use external ROMs via -bios or -L.
+  To supply VGA ROMs for a non-x86 build, enable BUILD_SEABIOS=1 or supply
+  the external VGA ROMs in the firmware directory.
 
 - OpenBIOS (http://www.openbios.org/) is a free (GPL v2) portable
   firmware implementation. The goal is to implement a 100% IEEE
   1275-1994 (referred to as Open Firmware) compliant firmware.
-  The included images for PowerPC (for 32 and 64 bit PPC CPUs),
-  Sparc32 (including QEMU,tcx.bin and QEMU,cgthree.bin) and Sparc64 are built
+  The included images for Sparc32 (including QEMU,tcx.bin and
+  QEMU,cgthree.bin) and Sparc64 are built
   from OpenBIOS SVN revision 1280.
 
 - SLOF (Slimline Open Firmware) is a free IEEE 1275 Open Firmware

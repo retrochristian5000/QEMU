@@ -115,10 +115,12 @@ configurations.  The QEMU profile deliberately fixes a 450 MHz reference
 configuration rather than pretending that one machine definition reproduces
 every PowerMac3,1 retail or later board variant.
 
-A typical Mac OS 9 test command is::
+Build the PowerPC OpenBIOS ROM with the QEMU firmware build before starting the
+guest. In the commands below, set ``BUILD_DIR`` to the absolute path to that
+build directory. A typical Mac OS 9 test command is::
 
   qemu-system-ppc -machine powermac3_1 -m 128M \
-    -bios pc-bios/openbios-ppc -boot d -cdrom macos9.iso
+    -bios "$BUILD_DIR/pc-bios/openbios-ppc" -boot d -cdrom macos9.iso
 
 Mac OS X Tiger (10.4) hardware compatibility
 --------------------------------------------
@@ -133,7 +135,7 @@ Sawtooth's historically correct 128 MiB launch default.
 For a Tiger installation experiment, supply at least 256 MiB explicitly::
 
   qemu-system-ppc -machine powermac3_1 -m 256M \
-    -bios pc-bios/openbios-ppc -boot d -cdrom tiger-install.iso
+    -bios "$BUILD_DIR/pc-bios/openbios-ppc" -boot d -cdrom tiger-install.iso
 
 The filename stands for the user's own installation image. This command
 is **not** evidence that the Tiger installer currently boots or that all

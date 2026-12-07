@@ -2066,7 +2066,7 @@ S: Maintained
 F: docs/system/i386/microvm.rst
 F: hw/i386/microvm.c
 F: include/hw/i386/microvm.h
-F: pc-bios/bios-microvm.bin
+F: roms/config.seabios-microvm
 
 nitro-enclave
 M: Alexander Graf <graf@amazon.com>
@@ -2732,7 +2732,7 @@ F: hw/display/vmware_vga.c
 F: hw/net/vmxnet*
 F: hw/scsi/vmw_pvscsi*
 F: pc-bios/efi-vmxnet3.rom
-F: pc-bios/vgabios-vmware.bin
+F: roms/config.vga-vmware
 F: roms/config.vga-vmware
 F: tests/qtest/vmxnet3-test.c
 F: docs/specs/vmw_pvscsi-spec.rst

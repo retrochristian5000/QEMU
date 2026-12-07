@@ -38,7 +38,7 @@ on:
       - 'scripts/tests/test-powermac3_1-modem.py'
       - 'hw/isa/pc87312.c'
       - 'roms/openbios'
-      - 'pc-bios/openbios-ppc'
+      - 'pc-bios/meson.build'
   workflow_dispatch:
 
 permissions:

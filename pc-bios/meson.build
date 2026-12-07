@@ -29,6 +29,7 @@ endif
 
 whp_openbios_config = meson.project_build_root() / '.whp-openbios-meson.env'
 whp_openbios_enabled = fs.exists(whp_openbios_config)
+whp_powerpc_system = 'ppc-softmmu' in target_dirs or 'ppc64-softmmu' in target_dirs
 whp_seabios_config = meson.project_build_root() / '.whp-seabios-meson.env'
 whp_seabios_enabled = fs.exists(whp_seabios_config)
 whp_seabios_prebuilt = fs.exists(meson.project_build_root() / '.whp-seabios-prebuilt')
@@ -109,15 +110,16 @@ if whp_openbios_enabled
     output: 'openbios-ppc',
     command: whp_openbios_entry_env + [whp_openbios_bash, whp_openbios_script,
               whp_openbios_config, '@OUTPUT@'],
-    build_by_default: 'ppc-softmmu' in target_dirs,
+    build_by_default: whp_powerpc_system,
     build_always_stale: true,
     console: true,
     install: get_option('install_blobs'),
     install_dir: qemu_datadir)
   alias_target('whp-openbios-ppc', whp_openbios_ppc)
   roms += whp_openbios_ppc
-else
-  blobs += ['openbios-ppc']
+elif whp_powerpc_system
+  warning('No PowerPC OpenBIOS will be installed. Use BUILD_OPENBIOS=1 ./build.sh ' +
+          'or supply an external openbios-ppc at runtime.')
 endif
 
 # Start firmware Bash without inherited Make state or shell startup hooks.
@@ -220,9 +222,9 @@ if whp_seabios_enabled
       endif
     endif
   endif
-else
-  blobs += ['bios.bin', 'bios-256k.bin', 'bios-microvm.bin']
-  blobs += whp_seabios_vga_names
+elif 'i386-softmmu' in target_dirs or 'x86_64-softmmu' in target_dirs
+  warning('No SeaBIOS or SeaVGABIOS will be installed. Use BUILD_SEABIOS=1 ./build.sh ' +
+          'or supply external ROMs at runtime.')
 endif
 
 if whp_seabios_grub_enabled

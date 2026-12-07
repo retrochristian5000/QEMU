@@ -28,7 +28,12 @@ sequence:
 #. build OpenBIOS with the selected cross-toolchain;
 #. copy and validate the firmware at Meson's declared output path.
 
-The custom target is part of the default graph when ``ppc-softmmu`` is selected.
+The custom target is part of the default graph when ``ppc-softmmu`` or
+``ppc64-softmmu`` is selected. There is no checked-in PowerPC ROM fallback.
+Use ``BUILD_OPENBIOS=1 ./build.sh`` if the ROM is required: auto mode can still
+build QEMU without the firmware when its prerequisites are unavailable.
+Such a core-only build needs an external PowerPC ROM, selected with
+``-bios /absolute/path/to/openbios-ppc``.
 It is marked stale deliberately: the adapter runs on each requested build, while
 the underlying toolchain and OpenBIOS scripts use content and configuration
 stamps to avoid expensive work when nothing changed.  This also means changes

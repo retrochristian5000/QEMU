@@ -40,7 +40,7 @@ whp_prepare_sources()
         auto)
             openbios_auto=1
             case ",${QEMU_TARGET_LIST:-}," in
-                *,ppc-softmmu,*) BUILD_OPENBIOS=1 ;;
+                *,ppc-softmmu,*|*,ppc64-softmmu,*) BUILD_OPENBIOS=1 ;;
                 *) BUILD_OPENBIOS=0 ;;
             esac
             ;;
