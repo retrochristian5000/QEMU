@@ -178,6 +178,7 @@ if have_system
     'test-bufferiszero': [],
     'test-smp-parse': [qom, meson.project_source_root() / 'hw/core/machine-smp.c'],
     'test-analog-video': [meson.project_source_root() / 'hw/display/analog-video.c'],
+    'test-de9-video': [meson.project_source_root() / 'hw/display/de9-video.c'],
     'test-vga-scanout': [],
     'test-vga-palette': [],
     'test-cirrus-overlay': [],
