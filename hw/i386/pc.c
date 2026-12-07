@@ -571,6 +571,9 @@ typedef struct PCISAIRQInfo {
     bool dma_high;
     bool pit;
     bool rtc;
+    bool ne2000_seen;
+    bool ne2000_ambiguous;
+    uint32_t ne2000_record;
 } PCISAIRQInfo;
 
 /*
@@ -666,7 +669,17 @@ static int pc_collect_isa_irq(DeviceState *dev, void *opaque)
     if (irq < ISA_NUM_IRQS) {
         info->pcms->isa_reserved_irq_mask |= 1U << irq;
         if (ne2000) {
+            uint64_t base = object_property_get_uint(obj, "iobase",
+                                                     &error_abort);
+
             info->pcms->isa_ne2000_irq_mask |= 1U << irq;
+            if (info->ne2000_seen || base < 0x100 || base > 0xffe0 ||
+                (base & 31)) {
+                info->ne2000_ambiguous = true;
+            } else {
+                info->ne2000_record = (uint32_t)base | ((uint32_t)irq << 16);
+            }
+            info->ne2000_seen = true;
         }
     }
     return 0;
@@ -707,6 +720,14 @@ void pc_machine_done(Notifier *notifier, void *data)
         *core = pc_isa_core_mask(&irq_info);
         fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-pnp-core-v1",
                         core, sizeof(*core));
+        /* Fixed ISA resource snapshot, not an ISA PnP isolation result. */
+        if (irq_info.ne2000_seen && !irq_info.ne2000_ambiguous) {
+            uint32_t *record = g_new(uint32_t, 1);
+
+            *record = cpu_to_le32(irq_info.ne2000_record);
+            fw_cfg_add_file(x86ms->fw_cfg, "etc/isa-ne2000-fixed-v1",
+                            record, sizeof(*record));
+        }
         if (irq_info.pic_master_aliases && irq_info.pic_slave_aliases) {
             uint8_t *aliases = g_new(uint8_t, 1);
 
