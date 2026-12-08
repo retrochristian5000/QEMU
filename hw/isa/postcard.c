@@ -5,6 +5,7 @@
 #include "qemu/module.h"
 #include "hw/isa/isa.h"
 #include "migration/vmstate.h"
+#include "ui/postcode.h"
 #include "trace.h"
 
 #define TYPE_ISA_POSTCARD "isa-postcard"
@@ -34,6 +35,7 @@ static void postcard_write(void *opaque, hwaddr addr, uint64_t val,
     if (s->count != UINT64_MAX) {
         s->count++;
     }
+    qemu_postcode_record(s->code);
     trace_isa_postcard_code(s->code, s->previous, s->count);
 }
 
@@ -85,6 +87,7 @@ static void postcard_realize(DeviceState *dev, Error **errp)
     }
 
     isa_register_ioport(ISA_DEVICE(dev), &s->io, 0x80);
+    qemu_postcode_enable();
 }
 
 static void postcard_unrealize(DeviceState *dev)

@@ -32,3 +32,32 @@ Use a guest that accepts keyboard and mouse input; repeat with
 
 These checks require AppKit and a graphical macOS session; building the
 Cocoa source alone does not validate event tracking.
+
+Cocoa POSTcard
+--------------
+
+On a PC machine, the Cocoa display automatically opens a small native
+POSTcard panel. The panel displays the latest byte written to I/O port
+0x80 and the previous byte, even if the guest framebuffer is blank.
+It does not require an explicit ``-device isa-postcard``. That device
+remains available for trace events, QOM properties and migration state.
+
+Cocoa requests WHP SeaBIOS checkpoints before guest autostart unless
+the user explicitly supplies the firmware option. To disable the
+firmware-generated checkpoints, use
+``-fw_cfg name=opt/org.seabios/whp-postcard,string=0``.
+Other firmware and guest software may still write to port 0x80.
+The host panel shows raw bytes, not AwardBIOS-specific interpretations.
+It can be closed and reopened from View > POSTcard.
+
+The panel refreshes at 10 Hz using an atomic host-only snapshot, not
+the guest display listener or BQL. A system reset clears the snapshot.
+Fast intermediate writes may not be visible in the panel; use the
+optional ISA device and its trace event for the complete sequence.
+The host-only snapshot itself is not migrated.
+
+For regression testing on macOS, boot a disposable PC guest and verify
+that the panel opens without guest graphics, records firmware codes,
+clears on reset, and can be closed and reopened while menus remain
+responsive. Repeat with an explicit ISA POSTcard and with firmware
+checkpoints disabled. No guest disk writes are required.

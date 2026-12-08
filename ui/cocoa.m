@@ -35,6 +35,7 @@
 #include "ui/console.h"
 #include "ui/cocoa-metal.h"
 #include "ui/cocoa-modem-indicators.h"
+#include "ui/cocoa-postcard.h"
 #include "ui/display-brightness.h"
 #include "ui/input.h"
 #include "ui/kbd-state.h"
@@ -1620,6 +1621,7 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 - (void)updateDriveActivity:(NSTimer *)timer;
 - (void)stopDriveActivity;
 - (void)showModemIndicators:(id)sender;
+- (void)showPOSTcard:(id)sender;
 - (CocoaConsole *)console;
 - (GPtrArray *)extraConsoles;
 - (QemuCocoaView *)viewForWindow:(NSWindow *)window;
@@ -1737,6 +1739,12 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 {
     (void)sender;
     cocoa_modem_indicators_show();
+}
+
+- (void)showPOSTcard:(id)sender
+{
+    (void)sender;
+    cocoa_postcard_show();
 }
 
 - (void)stopDriveActivity
@@ -1953,6 +1961,7 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 {
     COCOA_DEBUG("QemuCocoaAppController: applicationDidFinishLaunching\n");
     allow_events = true;
+    cocoa_postcard_show();
     [console.view updateUIInfo];
     for (guint i = 0; i < extraConsoles->len; i++) {
         CocoaConsole *extra = g_ptr_array_index(extraConsoles, i);
@@ -2431,6 +2440,8 @@ static void create_initial_menus(CocoaConsole *cocoa,
     [menuItem setKeyEquivalentModifierMask:
         NSEventModifierFlagControl | NSEventModifierFlagOption];
     [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"POSTcard…" action:@selector(showPOSTcard:)
+             keyEquivalent:@""];
     [menu addItemWithTitle:@"Modem Indicators…" action:@selector(showModemIndicators:)
              keyEquivalent:@""];
     menuItem = [[[NSMenuItem alloc] initWithTitle:@"View" action:nil keyEquivalent:@""] autorelease];
@@ -2814,6 +2825,7 @@ static void cocoa_display_init(DisplayState *ds, DisplayOptions *opts)
     COCOA_DEBUG("qemu_cocoa: cocoa_display_init\n");
     qatomic_set(&cocoa_drive_activity_enabled, true);
     cocoa_modem_indicators_set_enabled(true);
+    cocoa_postcard_set_enabled(true);
 
     if (!opts->u.cocoa.has_background_run || opts->u.cocoa.background_run) {
         cocoa_background_init();
@@ -2898,6 +2910,7 @@ static void cocoa_display_cleanup(void)
     /* The AppKit timer stops itself on its next main-runloop invocation. */
     qatomic_set(&cocoa_drive_activity_enabled, false);
     cocoa_modem_indicators_set_enabled(false);
+    cocoa_postcard_set_enabled(false);
     QemuCocoaAppController *controller =
         (QemuCocoaAppController *)[NSApp delegate];
     CocoaConsole *cocoa = controller ? [controller console] : NULL;

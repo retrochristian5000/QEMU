@@ -2872,6 +2872,19 @@ static void qemu_init_board(void)
     realtime_init();
 }
 
+#ifdef CONFIG_COCOA
+static int cocoa_postcard_override(void *opaque, QemuOpts *opts, Error **errp)
+{
+    bool *specified = opaque;
+    const char *name = qemu_opt_get(opts, "name");
+
+    if (name && !strcmp(name, "opt/org.seabios/whp-postcard")) {
+        *specified = true;
+    }
+    return 0;
+}
+#endif
+
 static void qemu_create_cli_devices(void)
 {
     DeviceOption *opt;
@@ -2880,6 +2893,21 @@ static void qemu_create_cli_devices(void)
 
     qemu_opts_foreach(qemu_find_opts("fw_cfg"),
                       parse_fw_cfg, fw_cfg_find(), &error_fatal);
+
+#ifdef CONFIG_COCOA
+    /* Set the firmware option before autostart, not from the AppKit thread. */
+    if (dpy.type == DISPLAY_TYPE_COCOA && fw_cfg_find() &&
+        object_dynamic_cast(OBJECT(current_machine), TYPE_PC_MACHINE)) {
+        bool specified = false;
+
+        qemu_opts_foreach(qemu_find_opts("fw_cfg"),
+                          cocoa_postcard_override, &specified, &error_fatal);
+        if (!specified) {
+            fw_cfg_add_file(fw_cfg_find(), "opt/org.seabios/whp-postcard",
+                            g_strdup("1"), 1);
+        }
+    }
+#endif
 
     /* init USB devices */
     if (machine_usb(current_machine)) {

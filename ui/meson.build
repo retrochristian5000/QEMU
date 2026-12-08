@@ -56,6 +56,7 @@ ui = declare_dependency(objects: libui.extract_all_objects(recursive: false), de
 system_ss.add(png)
 system_ss.add(files(
   'input-barrier.c',
+  'postcode.c',
   'input.c',
   'ui-hmp-cmds.c',
   'ui-qmp-cmds.c',
@@ -73,7 +74,7 @@ if host_os == 'linux'
 endif
 system_ss.add(when: cocoa, if_true: files(
   'cocoa.m', 'cocoa-metal.m', 'cocoa-device-help.m',
-  'cocoa-modem-indicators.m'))
+  'cocoa-modem-indicators.m', 'cocoa-postcard.m'))
 
 vnc_ss = ss.source_set()
 vnc_ss.add(files(

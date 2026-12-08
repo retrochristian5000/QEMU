@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "qemu/osdep.h"
+#include "qemu/atomic.h"
+#include "system/reset.h"
+#include "ui/postcode.h"
+
+/* Host-only observation state. Readers never need the BQL. */
+static uint32_t snapshot;
+
+static void postcode_reset(void *opaque)
+{
+    qatomic_set(&snapshot, POSTCODE_AVAILABLE);
+}
+
+void qemu_postcode_enable(void)
+{
+    /* Board/device initialization runs under the BQL. */
+    if (!(qatomic_read(&snapshot) & POSTCODE_AVAILABLE)) {
+        postcode_reset(NULL);
+        qemu_register_reset(postcode_reset, NULL);
+    }
+}
+
+void qemu_postcode_record(uint8_t code)
+{
+    uint32_t old, next;
+
+    do {
+        old = qatomic_read(&snapshot);
+        if (!(old & POSTCODE_AVAILABLE)) {
+            return;
+        }
+        next = POSTCODE_AVAILABLE | POSTCODE_VALID | code;
+        if (old & POSTCODE_VALID) {
+            next |= POSTCODE_PREVIOUS_VALID | ((old & 0xff) << 8);
+        }
+    } while (qatomic_cmpxchg(&snapshot, old, next) != old);
+}
+
+uint32_t qemu_postcode_snapshot(void)
+{
+    return qatomic_read(&snapshot);
+}

@@ -46,6 +46,7 @@
 #include "system/system.h"
 #include "system/xen.h"
 #include "system/reset.h"
+#include "ui/postcode.h"
 #include "kvm/kvm_i386.h"
 #include "kvm/tdx.h"
 #include "hw/xen/xen.h"
@@ -215,6 +216,7 @@ GSIState *pc_gsi_create(qemu_irq **irqs, bool pci_enabled)
 static void ioport80_write(void *opaque, hwaddr addr, uint64_t data,
                            unsigned size)
 {
+    qemu_postcode_record(data);
 }
 
 static uint64_t ioport80_read(void *opaque, hwaddr addr, unsigned size)
@@ -1379,6 +1381,7 @@ void pc_basic_device_init(struct PCMachineState *pcms,
     MemoryRegion *ioportF0_io = g_new(MemoryRegion, 1);
     X86MachineState *x86ms = X86_MACHINE(pcms);
 
+    qemu_postcode_enable();
     memory_region_init_io(ioport80_io, OBJECT(pcms), &ioport80_io_ops, NULL,
                           "ioport80", 1);
     /* Permit an optional diagnostic card to own port 80h. */
