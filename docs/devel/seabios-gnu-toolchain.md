@@ -34,9 +34,11 @@ The firmware compiler probe owns `CFLAGSWHOLE`; host overrides are not
 forwarded by the managed firmware wrapper. Host QEMU debug settings and
 SeaBIOS runtime debug logging are independent of this policy.
 
-The managed SeaBIOS Make invocation also sets `SCCACHE_NO_CACHE=1` and
-`SCCACHE_DIRECT=false`. The normal cross compiler is already unwrapped;
-these request-local controls protect builds using an external compiler
-launcher. They do not stop the shared daemon or disable host QEMU caching.
+The managed SeaBIOS Make invocation sets `SCCACHE_BYPASS=1` for the
+pinned WHP sccacher fork, which invokes the compiler directly without
+starting or contacting its daemon. It also sets `SCCACHE_NO_CACHE=1`
+and `SCCACHE_DIRECT=false` for launchers without the new bypass support.
+The normal cross compiler is already unwrapped. These request-local
+controls do not stop the shared daemon or disable host QEMU caching.
 The firmware fingerprint includes the native compiler behind an explicit
 sccache or ccache launcher, not just the launcher binary.

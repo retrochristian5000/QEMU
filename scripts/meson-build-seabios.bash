@@ -69,7 +69,7 @@ unset BASH_ENV ENV
 # compiler command still uses sccache, do not reuse or populate its caches.
 # Request-local controls leave the shared daemon and QEMU host build alone.
 unset SCCACHE_RECACHE
-export SCCACHE_NO_CACHE=1 SCCACHE_DIRECT=false
+export SCCACHE_BYPASS=1 SCCACHE_NO_CACHE=1 SCCACHE_DIRECT=false
 
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 SEABIOS_DIR="$(cd -- "$SEABIOS_DIR" && pwd -P)"

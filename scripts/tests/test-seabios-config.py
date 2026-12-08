@@ -40,7 +40,7 @@ class SeaBiosConfigTests(unittest.TestCase):
             maker.write_text(
                 '#!/bin/sh\n'
                 'test -z "${CFLAGS+x}${CFLAGSWHOLE+x}${LDFLAGS+x}" || exit 7\n'
-                'test "$SCCACHE_NO_CACHE:$SCCACHE_DIRECT" = 1:false || exit 9\n'
+                'test "$SCCACHE_BYPASS:$SCCACHE_NO_CACHE:$SCCACHE_DIRECT" = 1:1:false || exit 9\n'
                 'test -z "${SCCACHE_RECACHE+x}" || exit 10\n'
                 'for arg; do case "$arg" in\n'
                 'SEABIOS_OUTPUT_DIR=*) out=${arg#*=};;\n'
