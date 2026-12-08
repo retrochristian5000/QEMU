@@ -1158,7 +1158,7 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
         return false;
     }
 
-    return bool_with_bql(^{
+    return bool_with_bql(^bool(void) {
         if (!console->con || !console->kbd) {
             return false;
         }
