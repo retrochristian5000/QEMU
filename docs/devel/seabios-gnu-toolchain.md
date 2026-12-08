@@ -33,3 +33,10 @@ invocations. Older firmware configuration files default to no debug info.
 The firmware compiler probe owns `CFLAGSWHOLE`; host overrides are not
 forwarded by the managed firmware wrapper. Host QEMU debug settings and
 SeaBIOS runtime debug logging are independent of this policy.
+
+The managed SeaBIOS Make invocation also sets `SCCACHE_NO_CACHE=1` and
+`SCCACHE_DIRECT=false`. The normal cross compiler is already unwrapped;
+these request-local controls protect builds using an external compiler
+launcher. They do not stop the shared daemon or disable host QEMU caching.
+The firmware fingerprint includes the native compiler behind an explicit
+sccache or ccache launcher, not just the launcher binary.

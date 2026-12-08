@@ -40,6 +40,8 @@ class SeaBiosConfigTests(unittest.TestCase):
             maker.write_text(
                 '#!/bin/sh\n'
                 'test -z "${CFLAGS+x}${CFLAGSWHOLE+x}${LDFLAGS+x}" || exit 7\n'
+                'test "$SCCACHE_NO_CACHE:$SCCACHE_DIRECT" = 1:false || exit 9\n'
+                'test -z "${SCCACHE_RECACHE+x}" || exit 10\n'
                 'for arg; do case "$arg" in\n'
                 'SEABIOS_OUTPUT_DIR=*) out=${arg#*=};;\n'
                 'BIOS_DEBUG_INFO=*) debug=${arg#*=};;\n'
@@ -64,7 +66,8 @@ class SeaBiosConfigTests(unittest.TestCase):
                        *(str(output / name) for name in names)]
             # A saved choice must win over unrelated build-time environment.
             env.update(BIOS_DEBUG_INFO='0', CFLAGS='-g3',
-                       CFLAGSWHOLE='-g3 -funwind-tables', LDFLAGS='-g')
+                       CFLAGSWHOLE='-g3 -funwind-tables', LDFLAGS='-g',
+                       SCCACHE_DIRECT='true', SCCACHE_RECACHE='1')
             subprocess.run(command, env=env, check=True, capture_output=True)
             self.assertEqual((output / names[0]).read_text(), '1\n')
             config.write_text(''.join(
@@ -104,6 +107,24 @@ class SeaBiosConfigTests(unittest.TestCase):
             nm.chmod(0o755)
             self.assertNotEqual(subprocess.run(command, capture_output=True)
                                 .returncode, 0)
+
+    def test_wrapped_host_compiler_identity_invalidates_firmware_cache(self):
+        import shlex
+
+        helper = ROOT / 'roms/seabios-toolchain-id.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            launcher = root / 'sccache'
+            compiler = root / 'host-cc'
+            for tool in (launcher, compiler):
+                tool.write_text('#!/bin/sh\nexit 0\n')
+                tool.chmod(0o755)
+            command = ['python3', str(helper), str(root / 'cross-'),
+                       shlex.join([str(launcher), str(compiler), '-O2'])]
+            first = subprocess.check_output(command)
+            self.assertEqual(first, subprocess.check_output(command))
+            compiler.write_text('#!/bin/sh\nexit 1\n')
+            self.assertNotEqual(first, subprocess.check_output(command))
 
     def test_nm_tool_identity_invalidates_firmware_cache(self):
         helper = ROOT / 'roms/seabios-toolchain-id.py'

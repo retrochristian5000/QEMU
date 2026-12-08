@@ -32,7 +32,12 @@ def fingerprint(cross_prefix, hostcc):
     compiler = cross_prefix + 'gcc'
     tools = [compiler, *(cross_prefix + name for name in
                         ('cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm'))]
-    tools.extend(shlex.split(hostcc)[:1])
+    # Fingerprint both known launchers and the actual native compiler.
+    # Compiler arguments are not executable identities.
+    for tool in shlex.split(hostcc):
+        tools.append(tool)
+        if Path(tool).name not in ('sccache', 'ccache'):
+            break
     # An explicitly selected NASM is part of the firmware compiler identity.
     if os.environ.get('BIOS_IRQ_ASM') == 'nasm':
         tools.extend(shlex.split(os.environ.get('NASM', 'nasm'))[:1])

@@ -246,6 +246,7 @@ endif
 # Share the exact native/cross tool contract across configuration and build.
 # OUT and KCONFIG_CONFIG remain variant-specific.
 seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
+    SCCACHE_NO_CACHE=1 SCCACHE_DIRECT=false \
     EXTRAVERSION="$(FIRMWARE_EXTRAVERSION)" \
     CROSS_PREFIX="$(SEABIOS_BUILD_CROSS_PREFIX)" \
     CC="$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" HOSTCC="$(SEABIOS_HOSTCC)" \
