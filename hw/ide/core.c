@@ -1004,6 +1004,7 @@ static void ide_reset(IDEState *s)
     s->status = READY_STAT | SEEK_STAT;
 
     s->lba48 = 0;
+    s->standby = false;
 
     ide_atapi_reset_state(s);
     /* ATA DMA state */
@@ -1278,9 +1279,25 @@ static bool cmd_read_native_max(IDEState *s, uint8_t cmd)
     return true;
 }
 
+/*
+ * Model the visible standby state, not a physical motor or host power.
+ * The programmed standby timeout and SLEEP remain unimplemented.
+ */
+static bool cmd_standby(IDEState *s, uint8_t cmd)
+{
+    s->standby = true;
+    return true;
+}
+
+static bool cmd_idle(IDEState *s, uint8_t cmd)
+{
+    s->standby = false;
+    return true;
+}
+
 static bool cmd_check_power_mode(IDEState *s, uint8_t cmd)
 {
-    s->nsector = 0xff; /* device active or idle */
+    s->nsector = s->standby ? 0 : 0xff; /* standby or active/idle */
     return true;
 }
 
@@ -1634,6 +1651,7 @@ static bool cmd_ibm_sense_condition(IDEState *s, uint8_t cmd)
 
 /* Set the Disk Seek Completed status bit during completion */
 #define SET_DSC (1u << 8)
+#define MEDIA_ACCESS (1u << 9)
 
 /* See ACS-2 T13/2015-D Table B.2 Command codes */
 static const struct {
@@ -1643,52 +1661,52 @@ static const struct {
 } ide_cmd_table[0x100] = {
     /* NOP not implemented, mandatory for CD */
     [CFA_REQ_EXT_ERROR_CODE]      = { cmd_cfa_req_ext_error_code, CFA_OK },
-    [WIN_DSM]                     = { cmd_data_set_management, HD_CFA_OK },
+    [WIN_DSM]                     = { cmd_data_set_management, HD_CFA_OK | MEDIA_ACCESS },
     [WIN_DEVICE_RESET]            = { ide_atapi_cmd_device_reset, CD_OK },
     [WIN_RECAL]                   = { cmd_nop, HD_CFA_OK | SET_DSC},
-    [WIN_READ]                    = { cmd_read_pio, ALL_OK },
-    [WIN_READ_ONCE]               = { cmd_read_pio, HD_CFA_OK },
-    [WIN_READ_EXT]                = { cmd_read_pio, HD_CFA_OK },
-    [WIN_READDMA_EXT]             = { cmd_read_dma, HD_CFA_OK },
+    [WIN_READ]                    = { cmd_read_pio, ALL_OK | MEDIA_ACCESS },
+    [WIN_READ_ONCE]               = { cmd_read_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_READ_EXT]                = { cmd_read_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_READDMA_EXT]             = { cmd_read_dma, HD_CFA_OK | MEDIA_ACCESS },
     [WIN_READ_NATIVE_MAX_EXT]     = { cmd_read_native_max, HD_CFA_OK | SET_DSC },
-    [WIN_MULTREAD_EXT]            = { cmd_read_multiple, HD_CFA_OK },
-    [WIN_WRITE]                   = { cmd_write_pio, HD_CFA_OK },
-    [WIN_WRITE_ONCE]              = { cmd_write_pio, HD_CFA_OK },
-    [WIN_WRITE_EXT]               = { cmd_write_pio, HD_CFA_OK },
-    [WIN_WRITEDMA_EXT]            = { cmd_write_dma, HD_CFA_OK },
-    [CFA_WRITE_SECT_WO_ERASE]     = { cmd_write_pio, CFA_OK },
-    [WIN_MULTWRITE_EXT]           = { cmd_write_multiple, HD_CFA_OK },
-    [WIN_WRITE_VERIFY]            = { cmd_write_pio, HD_CFA_OK },
-    [WIN_VERIFY]                  = { cmd_verify, HD_CFA_OK | SET_DSC },
-    [WIN_VERIFY_ONCE]             = { cmd_verify, HD_CFA_OK | SET_DSC },
-    [WIN_VERIFY_EXT]              = { cmd_verify, HD_CFA_OK | SET_DSC },
-    [WIN_SEEK]                    = { cmd_seek, HD_CFA_OK | SET_DSC },
-    [CFA_TRANSLATE_SECTOR]        = { cmd_cfa_translate_sector, CFA_OK },
+    [WIN_MULTREAD_EXT]            = { cmd_read_multiple, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITE]                   = { cmd_write_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITE_ONCE]              = { cmd_write_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITE_EXT]               = { cmd_write_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITEDMA_EXT]            = { cmd_write_dma, HD_CFA_OK | MEDIA_ACCESS },
+    [CFA_WRITE_SECT_WO_ERASE]     = { cmd_write_pio, CFA_OK | MEDIA_ACCESS },
+    [WIN_MULTWRITE_EXT]           = { cmd_write_multiple, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITE_VERIFY]            = { cmd_write_pio, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_VERIFY]                  = { cmd_verify, HD_CFA_OK | SET_DSC | MEDIA_ACCESS },
+    [WIN_VERIFY_ONCE]             = { cmd_verify, HD_CFA_OK | SET_DSC | MEDIA_ACCESS },
+    [WIN_VERIFY_EXT]              = { cmd_verify, HD_CFA_OK | SET_DSC | MEDIA_ACCESS },
+    [WIN_SEEK]                    = { cmd_seek, HD_CFA_OK | SET_DSC | MEDIA_ACCESS },
+    [CFA_TRANSLATE_SECTOR]        = { cmd_cfa_translate_sector, CFA_OK | MEDIA_ACCESS },
     [WIN_DIAGNOSE]                = { cmd_exec_dev_diagnostic, ALL_OK },
     [WIN_SPECIFY]                 = { cmd_specify, HD_CFA_OK | SET_DSC },
-    [WIN_STANDBYNOW2]             = { cmd_nop, HD_CFA_OK },
-    [WIN_IDLEIMMEDIATE2]          = { cmd_nop, HD_CFA_OK },
-    [WIN_STANDBY2]                = { cmd_nop, HD_CFA_OK },
-    [WIN_SETIDLE2]                = { cmd_nop, HD_CFA_OK },
+    [WIN_STANDBYNOW2]             = { cmd_standby, HD_CFA_OK },
+    [WIN_IDLEIMMEDIATE2]          = { cmd_idle, HD_CFA_OK },
+    [WIN_STANDBY2]                = { cmd_standby, HD_CFA_OK },
+    [WIN_SETIDLE2]                = { cmd_idle, HD_CFA_OK },
     [WIN_CHECKPOWERMODE2]         = { cmd_check_power_mode, HD_CFA_OK | SET_DSC },
     [WIN_SLEEPNOW2]               = { cmd_nop, HD_CFA_OK },
     [WIN_PACKETCMD]               = { ide_atapi_cmd_packet, CD_OK },
     [WIN_PIDENTIFY]               = { ide_atapi_cmd_identify_packet, CD_OK },
     [WIN_SMART]                   = { ide_ata_cmd_smart, HD_CFA_OK | SET_DSC },
     [CFA_ACCESS_METADATA_STORAGE] = { cmd_cfa_access_metadata_storage, CFA_OK },
-    [CFA_ERASE_SECTORS]           = { cmd_cfa_erase_sectors, CFA_OK | SET_DSC },
-    [WIN_MULTREAD]                = { cmd_read_multiple, HD_CFA_OK },
-    [WIN_MULTWRITE]               = { cmd_write_multiple, HD_CFA_OK },
+    [CFA_ERASE_SECTORS]           = { cmd_cfa_erase_sectors, CFA_OK | SET_DSC | MEDIA_ACCESS },
+    [WIN_MULTREAD]                = { cmd_read_multiple, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_MULTWRITE]               = { cmd_write_multiple, HD_CFA_OK | MEDIA_ACCESS },
     [WIN_SETMULT]                 = { cmd_set_multiple_mode, HD_CFA_OK | SET_DSC },
-    [WIN_READDMA]                 = { cmd_read_dma, HD_CFA_OK },
-    [WIN_READDMA_ONCE]            = { cmd_read_dma, HD_CFA_OK },
-    [WIN_WRITEDMA]                = { cmd_write_dma, HD_CFA_OK },
-    [WIN_WRITEDMA_ONCE]           = { cmd_write_dma, HD_CFA_OK },
-    [CFA_WRITE_MULTI_WO_ERASE]    = { cmd_write_multiple, CFA_OK },
-    [WIN_STANDBYNOW1]             = { cmd_nop, HD_CFA_OK },
-    [WIN_IDLEIMMEDIATE]           = { cmd_nop, HD_CFA_OK },
-    [WIN_STANDBY]                 = { cmd_nop, HD_CFA_OK },
-    [WIN_SETIDLE1]                = { cmd_nop, HD_CFA_OK },
+    [WIN_READDMA]                 = { cmd_read_dma, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_READDMA_ONCE]            = { cmd_read_dma, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITEDMA]                = { cmd_write_dma, HD_CFA_OK | MEDIA_ACCESS },
+    [WIN_WRITEDMA_ONCE]           = { cmd_write_dma, HD_CFA_OK | MEDIA_ACCESS },
+    [CFA_WRITE_MULTI_WO_ERASE]    = { cmd_write_multiple, CFA_OK | MEDIA_ACCESS },
+    [WIN_STANDBYNOW1]             = { cmd_standby, HD_CFA_OK },
+    [WIN_IDLEIMMEDIATE]           = { cmd_idle, HD_CFA_OK },
+    [WIN_STANDBY]                 = { cmd_standby, HD_CFA_OK },
+    [WIN_SETIDLE1]                = { cmd_idle, HD_CFA_OK },
     [WIN_CHECKPOWERMODE1]         = { cmd_check_power_mode, HD_CFA_OK | SET_DSC },
     [WIN_SLEEPNOW1]               = { cmd_nop, HD_CFA_OK },
     [WIN_FLUSH_CACHE]             = { cmd_flush_cache, ALL_OK },
@@ -1696,7 +1714,7 @@ static const struct {
     [WIN_IDENTIFY]                = { cmd_identify, ALL_OK },
     [WIN_SETFEATURES]             = { cmd_set_features, ALL_OK | SET_DSC },
     [IBM_SENSE_CONDITION]         = { cmd_ibm_sense_condition, CFA_OK | SET_DSC },
-    [CFA_WEAR_LEVEL]              = { cmd_cfa_erase_sectors, HD_CFA_OK | SET_DSC },
+    [CFA_WEAR_LEVEL]              = { cmd_cfa_erase_sectors, HD_CFA_OK | SET_DSC | MEDIA_ACCESS },
     [WIN_READ_NATIVE_MAX]         = { cmd_read_native_max, HD_CFA_OK | SET_DSC },
 };
 
@@ -1760,6 +1778,9 @@ void ide_bus_exec_cmd(IDEBus *bus, uint32_t val)
     s->error = 0;
     s->io_buffer_offset = 0;
 
+    if (ide_cmd_table[val].flags & MEDIA_ACCESS) {
+        s->standby = false;
+    }
     complete = ide_cmd_table[val].handler(s, val);
     if (complete) {
         s->status &= ~BUSY_STAT;
@@ -2267,10 +2288,38 @@ static const VMStateDescription vmstate_ide_drive_pio_state = {
     }
 };
 
+static int ide_drive_pre_load(void *opaque)
+{
+    IDEState *s = opaque;
+
+    /* Streams from older versions have no standby subsection. */
+    s->standby = false;
+    return 0;
+}
+
+static bool ide_drive_standby_needed(void *opaque)
+{
+    IDEState *s = opaque;
+
+    return s->standby;
+}
+
+static const VMStateDescription vmstate_ide_drive_standby = {
+    .name = "ide_drive/standby",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = ide_drive_standby_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(standby, IDEState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_ide_drive = {
     .name = "ide_drive",
     .version_id = 3,
     .minimum_version_id = 0,
+    .pre_load = ide_drive_pre_load,
     .post_load = ide_drive_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_INT32(mult_sectors, IDEState),
@@ -2297,6 +2346,7 @@ const VMStateDescription vmstate_ide_drive = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_ide_drive_pio_state,
+        &vmstate_ide_drive_standby,
         &vmstate_ide_tray_state,
         &vmstate_ide_atapi_gesn_state,
         NULL

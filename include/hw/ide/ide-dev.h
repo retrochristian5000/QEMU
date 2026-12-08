@@ -94,6 +94,7 @@ struct IDEState {
 
     bool io8;
     bool reset_reverts;
+    bool standby; /* Guest-visible ATA standby state. */
 
     /* set for lba48 access */
     uint8_t lba48;

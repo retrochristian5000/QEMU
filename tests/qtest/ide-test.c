@@ -1038,6 +1038,57 @@ static void test_verify_range(void)
     ide_test_quit(qts);
 }
 
+static void check_ata_power_mode(QTestState *qts, uint8_t device,
+                                 uint8_t cmd, uint8_t expected)
+{
+    qtest_outb(qts, IDE_BASE + reg_device, 0xe0 | device);
+    qtest_outb(qts, IDE_BASE + reg_command, cmd);
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    g_assert_cmphex(qtest_inb(qts, IDE_BASE + reg_nsectors), ==, expected);
+}
+
+static void test_ata_power_mode(void)
+{
+    QTestState *qts = ide_test_start(
+        "-nodefaults "
+        "-drive if=ide,index=0,format=raw,file.driver=null-co,"
+        "file.size=16777216,file.read-zeroes=on "
+        "-drive if=ide,index=1,format=raw,file.driver=null-co,"
+        "file.size=16777216,file.read-zeroes=on");
+
+    check_ata_power_mode(qts, 0, 0xe5, 0xff);
+    qtest_outb(qts, IDE_BASE + reg_command, 0xe0); /* STANDBY IMMEDIATE */
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    check_ata_power_mode(qts, 0, 0xe5, 0);
+    check_ata_power_mode(qts, DEV, 0xe5, 0xff);
+    check_ata_power_mode(qts, 0, 0x98, 0); /* Legacy CHECK POWER MODE */
+
+    qtest_outb(qts, IDE_BASE + reg_command, 0xe1); /* IDLE IMMEDIATE */
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    check_ata_power_mode(qts, 0, 0xe5, 0xff);
+    qtest_outb(qts, IDE_BASE + reg_command, 0x94); /* Legacy standby */
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    check_ata_power_mode(qts, 0, 0xe5, 0);
+
+    /* A media access leaves standby; VERIFY is synchronous. */
+    qtest_outb(qts, IDE_BASE + reg_nsectors, 1);
+    qtest_outb(qts, IDE_BASE + reg_lba_low, 0);
+    qtest_outb(qts, IDE_BASE + reg_lba_middle, 0);
+    qtest_outb(qts, IDE_BASE + reg_lba_high, 0);
+    qtest_outb(qts, IDE_BASE + reg_command, 0x40);
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    check_ata_power_mode(qts, 0, 0xe5, 0xff);
+
+    qtest_outb(qts, IDE_BASE + reg_nsectors, 0);
+    qtest_outb(qts, IDE_BASE + reg_command, 0xe2); /* STANDBY */
+    assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status), BSY | DRQ | ERR);
+    check_ata_power_mode(qts, 0, 0xe5, 0);
+    qtest_qmp_assert_success(qts, "{'execute':'system_reset'}");
+    qtest_qmp_eventwait(qts, "RESET");
+    check_ata_power_mode(qts, 0, 0xe5, 0xff);
+    ide_test_quit(qts);
+}
+
 static void test_identify(void)
 {
     QTestState *qts;
@@ -3730,6 +3781,7 @@ int main(int argc, char **argv)
     qtest_add_func("/ide/identify", test_identify);
     qtest_add_func("/ide/smart-taskfile", test_smart_taskfile);
     qtest_add_func("/ide/verify-range", test_verify_range);
+    qtest_add_func("/ide/power-mode", test_ata_power_mode);
     if (qtest_has_machine("pc") && qtest_has_device("ide-ssd")) {
         qtest_add_data_func("/ide/ssd/trim", GINT_TO_POINTER(1), test_ata_ssd);
         qtest_add_data_func("/ide/ssd/no-trim", GINT_TO_POINTER(0), test_ata_ssd);
