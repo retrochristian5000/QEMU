@@ -31,7 +31,7 @@ def identify_file(path):
 def fingerprint(cross_prefix, hostcc):
     compiler = cross_prefix + 'gcc' if cross_prefix else 'cc'
     tools = [compiler, *(cross_prefix + name for name in
-                        ('cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip'))]
+                        ('cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm'))]
     tools.extend(shlex.split(hostcc)[:1])
     # An explicitly selected NASM is part of the firmware compiler identity.
     if os.environ.get('BIOS_IRQ_ASM') == 'nasm':

@@ -6,8 +6,8 @@ export LC_ALL=C
 
 probe()
 {
-    local prefix="$1" tool macros version
-    for tool in gcc cpp as ld objcopy objdump strip; do
+    local prefix="$1" tool macros version symbols
+    for tool in gcc cpp as ld objcopy objdump strip nm; do
         [[ -x "$prefix$tool" ]] || return 1
         version="$("$prefix$tool" --version 2>/dev/null)" || return 1
         case "$tool" in
@@ -24,7 +24,10 @@ probe()
             -fno-stack-protector -x c -c -o "$scratch/probe.o" - 2>/dev/null || return 1
     "${prefix}ld" -m elf_i386 -r "$scratch/probe.o" -o "$scratch/link.o" 2>/dev/null || return 1
     version="$("${prefix}objdump" -f "$scratch/link.o" 2>/dev/null)" || return 1
-    [[ "$version" == *elf32-i386* ]]
+    [[ "$version" == *elf32-i386* ]] || return 1
+    # Require GNU nm to read the actual linked i386 object, not host Mach-O.
+    symbols="$("${prefix}nm" -P -g --defined-only "$scratch/link.o" 2>/dev/null)" || return 1
+    grep -Eq '^whp_seabios_probe[[:space:]]+T[[:space:]]+[0-9a-fA-F]+([[:space:]]|$)' <<< "$symbols"
 }
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/whp-seabios-gnu.XXXXXX")"

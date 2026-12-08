@@ -21,6 +21,46 @@ def load_module():
 
 
 class SeaBiosConfigTests(unittest.TestCase):
+    def test_gnu_toolchain_requires_working_i386_nm(self):
+        helper = ROOT / 'scripts/whp-build/find-seabios-gnu.bash'
+        tools = ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm')
+        paths = {tool: shutil.which(tool) for tool in tools}
+        if not all(paths.values()):
+            self.skipTest('GNU toolchain required')
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = str(pathlib.Path(tmp) / 'test-')
+            for tool, path in paths.items():
+                pathlib.Path(prefix + tool).symlink_to(path)
+            command = ['bash', str(helper), prefix]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode != 0:
+                self.skipTest('Native tools cannot generate GNU ELF32/i386')
+            self.assertEqual(result.stdout.strip(), prefix)
+            nm = pathlib.Path(prefix + 'nm')
+            nm.unlink()
+            self.assertNotEqual(subprocess.run(command, capture_output=True)
+                                .returncode, 0)
+            # A tool reporting GNU provenance but no usable symbol must fail.
+            nm.write_text('#!/bin/sh\n'
+                          'if [ "$1" = --version ]; then echo "GNU nm"; fi\n')
+            nm.chmod(0o755)
+            self.assertNotEqual(subprocess.run(command, capture_output=True)
+                                .returncode, 0)
+
+    def test_nm_tool_identity_invalidates_firmware_cache(self):
+        helper = ROOT / 'roms/seabios-toolchain-id.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = str(pathlib.Path(tmp) / 'test-')
+            nm = pathlib.Path(prefix + 'nm')
+            command = ['python3', str(helper), prefix, 'cc']
+            missing = subprocess.check_output(command)
+            nm.write_text('#!/bin/sh\nexit 0\n')
+            nm.chmod(0o755)
+            first = subprocess.check_output(command)
+            self.assertNotEqual(first, missing)
+            nm.write_text('#!/bin/sh\nexit 1\n')
+            self.assertNotEqual(subprocess.check_output(command), first)
+
     def test_seabios_options_are_firmware_tristates(self):
         mod = load_module()
         build = mod.OPTION_BY_KEY['BUILD_SEABIOS']
