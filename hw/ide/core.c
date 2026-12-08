@@ -1260,8 +1260,16 @@ static bool cmd_read_native_max(IDEState *s, uint8_t cmd)
         s->heads = s->drive_heads;
         s->sectors = s->drive_sectors;
 
+        uint64_t native_max = s->nb_sectors - 1;
+
+        /* ATA8-ACS 7.33.2: report the legacy limit, not a wrapped LBA. */
+        if (!lba48 && (s->select & ATA_DEV_LBA) &&
+            native_max > 0x0fffffffULL) {
+            native_max = 0x0ffffffeULL;
+        }
+
         ide_cmd_lba48_transform(s, lba48);
-        ide_set_sector(s, s->nb_sectors - 1);
+        ide_set_sector(s, native_max);
 
         s->heads = aheads;
         s->sectors = asectors;

@@ -101,6 +101,7 @@ enum {
     CMD_PACKET      = 0xa0,
     CMD_PACKET_IDENTIFY = 0xa1,
     CMD_READ_NATIVE = 0xf8,  /* READ NATIVE MAX ADDRESS */
+    CMD_READ_NATIVE_EXT = 0x27,
 
     CMDF_ABORT      = 0x100,
     CMDF_NO_BM      = 0x200,
@@ -867,6 +868,55 @@ static void test_specify(void)
 
     ide_test_quit(qts);
     free_pci_device(dev);
+}
+
+/* Read both native capacity commands without allocating a disk image. */
+static void test_native_max_large(void)
+{
+    static const uint64_t capacities[] = {
+        (1ULL << 28) - 1,
+        1ULL << 28,
+        (1ULL << 28) + 1,
+        3906250000ULL,
+        (1ULL << 32) + 1,
+    };
+
+    for (unsigned i = 0; i < ARRAY_SIZE(capacities); i++) {
+        uint64_t sectors = capacities[i];
+        uint64_t expected = sectors - 1;
+        uint64_t legacy = expected > 0x0fffffffULL ?
+                          0x0ffffffeULL : expected;
+        QTestState *qts = ide_test_start(
+            "-nodefaults -drive if=ide,index=0,format=raw,"
+            "file.driver=null-co,file.size=%" PRIu64 ",file.read-zeroes=on",
+            sectors * 512);
+        uint64_t lba;
+
+        qtest_outb(qts, IDE_BASE + reg_device, 0xe0);
+        qtest_outb(qts, IDE_BASE + reg_command, CMD_READ_NATIVE);
+        assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status),
+                         BSY | DRQ | ERR);
+        lba = qtest_inb(qts, IDE_BASE + reg_lba_low);
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_middle) << 8;
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_high) << 16;
+        lba |= (uint64_t)(qtest_inb(qts, IDE_BASE + reg_device) & 15) << 24;
+        g_assert_cmpuint(lba, ==, legacy);
+
+        qtest_outb(qts, IDE_BASE + reg_device, 0xe0);
+        qtest_outb(qts, IDE_BASE + reg_command, CMD_READ_NATIVE_EXT);
+        assert_bit_clear(qtest_inb(qts, IDE_BASE + reg_status),
+                         BSY | DRQ | ERR);
+        lba = qtest_inb(qts, IDE_BASE + reg_lba_low);
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_middle) << 8;
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_high) << 16;
+        qtest_outb(qts, IDE_BASE2, 0x80); /* HOB */
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_low) << 24;
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_middle) << 32;
+        lba |= (uint64_t)qtest_inb(qts, IDE_BASE + reg_lba_high) << 40;
+        qtest_outb(qts, IDE_BASE2, 0);
+        g_assert_cmpuint(lba, ==, expected);
+        ide_test_quit(qts);
+    }
 }
 
 /* PIIX bus-master registers accept byte, word and dword I/O accesses. */
@@ -3674,6 +3724,7 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("/ide/read_native", test_specify);
+    qtest_add_func("/ide/read-native-large", test_native_max_large);
     qtest_add_func("/ide/identify-chs-translation", test_identify_chs_translation);
 
     qtest_add_func("/ide/identify", test_identify);
