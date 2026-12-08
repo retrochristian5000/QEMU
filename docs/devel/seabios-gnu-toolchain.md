@@ -65,3 +65,16 @@ little-endian ELF32/i386 and a compiler-driven relocatable link of a
 16-bit-mode object. An explicit GNU bootstrap forces source firmware builds;
 it cannot be combined with the LLVM bootstrap or an external cross prefix.
 Automatic discovery and the existing LLVM opt-in remain unchanged.
+
+## Firmware ISA baseline
+
+The ordinary ROM still uses `BIOS_CPU=i386`, regardless of the selected
+GNU compiler's default architecture. The firmware also supports explicit
+`BIOS_CPU=i486`, `i586`, and `i686` profiles, independently of ROM layout.
+The 386 profile uses a 386-compatible byte-swap sequence; newer profiles
+may use BSWAP. Emulator shadow/SMM cache flushes test the running CPU's
+EFLAGS.AC capability before using WBINVD. This does not imply that every
+386 machine has SMM or that the complete BIOS has been validated on a 386.
+
+For isolated profile experiments, use a separate output/build root so
+a tuned firmware image does not replace the ordinary ROM set.
