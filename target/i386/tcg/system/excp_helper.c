@@ -329,7 +329,8 @@ static bool mmu_translate(CPUX86State *env, const TranslateParams *in,
              * Leave bits 20-13 in place for setting accessed/dirty bits below.
              */
             pte = (uint32_t)pte | ((pte & 0x1fe000LL) << (32 - 13));
-            rsvd_mask = 0x200000;
+            /* Preserve MAXPHYADDR checks on the decoded high bits. */
+            rsvd_mask = 0x200000 | (rsvd_mask & MAKE_64BIT_MASK(32, 8));
             goto do_check_protect_pse36;
         }
         if (!ptw_setl(&pte_trans, pte, PG_ACCESSED_MASK)) {
