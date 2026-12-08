@@ -16,7 +16,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_x86_64
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) $(X64_SYSTEM_TESTS) cr3-fault
+TESTS+=$(MULTIARCH_TESTS) $(X64_SYSTEM_TESTS) cr3-fault legacy-linear-wrap
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -32,12 +32,16 @@ EXTRA_RUNS+=$(MULTIARCH_RUNS)
 cr3-fault: $(X64_SYSTEM_SRC)/cr3-fault.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
+legacy-linear-wrap: $(X64_SYSTEM_SRC)/legacy-linear-wrap.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
 memory: CFLAGS+=-DCHECK_UNALIGNED=1
 
 # Running
 QEMU_OPTS+=-device isa-debugcon,chardev=output -device isa-debug-exit,iobase=0xf4,iosize=0x4 -kernel
 run-max-tsc-aux: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-cr3-fault: QEMU_OPTS := -cpu max -M pc $(QEMU_OPTS)
+run-legacy-linear-wrap: QEMU_OPTS := -cpu max -M pc $(QEMU_OPTS)
 
 ifeq ($(CONFIG_PLUGIN),y)
 run-plugin-patch-target-with-libpatch.so:		\

@@ -580,6 +580,8 @@ static bool get_physical_address(CPUX86State *env, vaddr addr,
         if (is_mmu_index_32(mmu_idx)) {
             addr = (uint32_t)addr;
         }
+        /* The page walker and CR2 must see the normalized linear address. */
+        in.addr = addr;
 
         if (likely(env->cr[0] & CR0_PG_MASK || use_stage2)) {
             in.cr3 = env->cr[3];
