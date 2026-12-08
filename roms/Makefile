@@ -212,6 +212,7 @@ export SEABIOS_CLANG_PADDING_PROFILE ?= Default
 SEABIOS_LAYOUT_PACK ?= 0
 # Share the same IRQ assembler selection with the nested SeaBIOS build.
 export BIOS_IRQ_ASM ?= gas
+export BIOS_DEBUG_INFO ?= 0
 export NASM ?= nasm
 export NASMFLAGS ?=
 export SEABIOS_LINKER ?= toolchain
@@ -253,7 +254,7 @@ seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
     OBJDUMP="$(SEABIOS_BUILD_CROSS_PREFIX)objdump" STRIP="$(SEABIOS_BUILD_CROSS_PREFIX)strip" \
     KCONFIG_CONFIG="$(SEABIOS_BUILD_ROOT)/$*/.config" \
     OUT="$(SEABIOS_BUILD_ROOT)/$*/" BIOS_CPU="$(SEABIOS_CPU_PROFILE)" \
-    BIOS_IRQ_ASM="$(BIOS_IRQ_ASM)"
+    BIOS_IRQ_ASM="$(BIOS_IRQ_ASM)" BIOS_DEBUG_INFO="$(BIOS_DEBUG_INFO)"
 
 build-seabios-config-%: config.%
 	@set -e; \
@@ -280,6 +281,7 @@ build-seabios-config-%: config.%
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
 			"irq_asm=$(BIOS_IRQ_ASM)" \
+			"debug_info=$(BIOS_DEBUG_INFO)" \
 			"nasm=$(NASM)" \
 			"nasmflags=$(NASMFLAGS)" \
 			"linker=$(SEABIOS_LINKER)" \
@@ -307,6 +309,7 @@ build-seabios-config-%: config.%
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
 			"irq_asm=$(BIOS_IRQ_ASM)" \
+			"debug_info=$(BIOS_DEBUG_INFO)" \
 			"nasm=$(NASM)" \
 			"nasmflags=$(NASMFLAGS)" \
 			"linker=$(SEABIOS_LINKER)" \
