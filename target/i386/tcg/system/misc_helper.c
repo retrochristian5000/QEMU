@@ -277,6 +277,17 @@ void helper_wrmsr(CPUX86State *env)
         env->star = val;
         break;
     case MSR_PAT:
+        /*
+         * Intel SDM Vol. 3A (IA32_PAT) and AMD APM Vol. 2 (7.8.1):
+         * each byte must encode UC, WC, WT, WP, WB or UC-.
+         */
+        for (int i = 0; i < 8; i++) {
+            unsigned type = (val >> (8 * i)) & 0xff;
+
+            if (type > 7 || type == 2 || type == 3) {
+                goto error;
+            }
+        }
         env->pat = val;
         break;
     case MSR_IA32_PKRS:
