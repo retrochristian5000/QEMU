@@ -273,6 +273,59 @@ static void test_pae_features(const void *data)
     qtest_end();
 }
 
+static void test_max_signature(const void *opaque)
+{
+    const char *options = opaque;
+    bool explicit_family = !strcmp(options, ",family=5,model=4,stepping=3");
+    bool lm = !options[0] && !strcmp(qtest_get_arch(), "x86_64");
+    const char *const names[] = { "family", "model", "stepping" };
+    const int64_t expected[] = {
+        explicit_family ? 5 : lm ? 15 : 6,
+        explicit_family ? 4 : lm ? 107 : 6,
+        explicit_family ? 3 : lm ? 1 : 3,
+    };
+    const char *const types[] = { "static", "full" };
+    g_autofree char *cmdline = g_strdup_printf("-cpu max%s", options);
+    g_autofree char *path = NULL;
+
+    qtest_start(cmdline);
+    path = get_cpu0_qom_path();
+    for (unsigned int i = 0; i < ARRAY_SIZE(names); i++) {
+        QNum *value = qobject_to(QNum, qom_get(path, names[i]));
+        int64_t actual;
+
+        g_assert_true(qnum_get_try_int(value, &actual));
+        g_assert_cmpint(actual, ==, expected[i]);
+        qobject_unref(value);
+    }
+
+    for (unsigned int i = 0; i < ARRAY_SIZE(types); i++) {
+        QDict *reply, *model, *props;
+
+        if (explicit_family) {
+            reply = qmp("{'execute':'query-cpu-model-expansion',"
+                        "'arguments':{'type':%s,'model':{'name':'max',"
+                        "'props':{'family':5,'model':4,'stepping':3}}}}",
+                        types[i]);
+        } else if (options[0]) {
+            reply = qmp("{'execute':'query-cpu-model-expansion',"
+                        "'arguments':{'type':%s,'model':{'name':'max',"
+                        "'props':{'lm':false}}}}", types[i]);
+        } else {
+            reply = qmp("{'execute':'query-cpu-model-expansion',"
+                        "'arguments':{'type':%s,'model':{'name':'max'}}}",
+                        types[i]);
+        }
+        model = qdict_get_qdict(qdict_get_qdict(reply, "return"), "model");
+        props = qdict_get_qdict(model, "props");
+        for (unsigned int j = 0; j < ARRAY_SIZE(names); j++) {
+            g_assert_cmpint(qdict_get_int(props, names[j]), ==, expected[j]);
+        }
+        qobject_unref(reply);
+    }
+    qtest_end();
+}
+
 static void test_lmce_expansion(void)
 {
     QDict *reply, *error;
@@ -927,6 +980,13 @@ int main(int argc, char **argv)
     if (qtest_has_cpu_model("max")) {
         qtest_add_func("/x86/cpuid/max/lmce-expansion",
                        test_lmce_expansion);
+        qtest_add_data_func("/x86/cpuid/max/signature-default", "",
+                            test_max_signature);
+        qtest_add_data_func("/x86/cpuid/max/signature-lm-off", ",lm=off",
+                            test_max_signature);
+        qtest_add_data_func("/x86/cpuid/max/signature-explicit",
+                            ",family=5,model=4,stepping=3",
+                            test_max_signature);
     }
 
     static const McaTestArgs mca_tests[] = {

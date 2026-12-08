@@ -7562,25 +7562,6 @@ static const Property max_x86_cpu_properties[] = {
     DEFINE_PROP_BOOL("host-cache-info", X86CPU, cache_info_passthrough, false),
 };
 
-static void max_x86_cpu_realize(DeviceState *dev, Error **errp)
-{
-    Object *obj = OBJECT(dev);
-
-    if (!object_property_get_int(obj, "family", &error_abort)) {
-        if (X86_CPU(obj)->env.features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM) {
-            object_property_set_int(obj, "family", 15, &error_abort);
-            object_property_set_int(obj, "model", 107, &error_abort);
-            object_property_set_int(obj, "stepping", 1, &error_abort);
-        } else {
-            object_property_set_int(obj, "family", 6, &error_abort);
-            object_property_set_int(obj, "model", 6, &error_abort);
-            object_property_set_int(obj, "stepping", 3, &error_abort);
-        }
-    }
-
-    x86_cpu_realizefn(dev, errp);
-}
-
 static void max_x86_cpu_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
@@ -7593,7 +7574,6 @@ static void max_x86_cpu_class_init(ObjectClass *oc, const void *data)
         "Enables all features supported by the accelerator in the current host";
 
     device_class_set_props(dc, max_x86_cpu_properties);
-    dc->realize = max_x86_cpu_realize;
 }
 
 static void max_x86_cpu_initfn(Object *obj)
@@ -10023,6 +10003,21 @@ void x86_cpu_expand_features(X86CPU *cpu, Error **errp)
                 x86_cpu_get_supported_feature_word(cpu, w) &
                 ~env->user_features[w] &
                 ~feature_word_info[w].no_autoenable_flags;
+        }
+
+        /*
+         * Select the default signature after expanding LM.  Keep the
+         * same identity for QMP expansion and CPU realization.
+         */
+        if (!object_property_get_int(OBJECT(cpu), "family", &error_abort)) {
+            bool lm = env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM;
+
+            object_property_set_int(OBJECT(cpu), "family", lm ? 15 : 6,
+                                    &error_abort);
+            object_property_set_int(OBJECT(cpu), "model", lm ? 107 : 6,
+                                    &error_abort);
+            object_property_set_int(OBJECT(cpu), "stepping", lm ? 1 : 3,
+                                    &error_abort);
         }
 
         if ((env->features[FEAT_7_1_EDX] & CPUID_7_1_EDX_AVX10) && !env->avx10_version) {
