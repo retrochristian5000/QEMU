@@ -52,6 +52,55 @@ class SeaBiosConfigTests(unittest.TestCase):
                 self.assertNotEqual(subprocess.run(
                     cmd, env=env, capture_output=True).returncode, 0)
 
+    def test_gnu_x86_bootstrap_configure_handoff(self):
+        import os
+
+        with tempfile.TemporaryDirectory(prefix='whp-gnu-x86-config-') as tmp:
+            root = pathlib.Path(tmp)
+            firmware = root / 'roms' / 'seabios'
+            firmware.mkdir(parents=True)
+            (firmware / 'Makefile').touch()
+            scripts = root / 'scripts'
+            helpers = scripts / 'whp-build'
+            helpers.mkdir(parents=True)
+            configure = helpers / 'configure-seabios.bash'
+            shutil.copyfile(ROOT / 'scripts/whp-build/configure-seabios.bash',
+                            configure)
+            (scripts / 'bootstrap-i386-gnu.sh').write_text(
+                '#!/bin/bash\nset -eu\n'
+                'mkdir -p "$I386_GNU_TOOLCHAIN_DIR/bin"\n'
+                'for tool in gcc cpp as ld objcopy objdump strip nm; do\n'
+                '  output="$I386_GNU_TOOLCHAIN_DIR/bin/$I386_GNU_TOOLCHAIN_TARGET-$tool"\n'
+                '  printf "#!/bin/sh\\nexit 0\\n" > "$output"\n'
+                '  chmod +x "$output"\n'
+                'done\n')
+            (helpers / 'find-seabios-gnu.bash').write_text(
+                '#!/bin/bash\nset -eu\n'
+                'test "$#" = 1 && test -x "${1}gcc"\n'
+                'printf "%s\\n" "$1"\n')
+            build = root / 'build'
+            env = dict(os.environ, SOURCE_DIR=str(root), BUILD_DIR=str(build),
+                       MAKE_CMD='make', BOOTSTRAP_I386_GNU_TOOLCHAIN='1',
+                       BOOTSTRAP_I386_TOOLCHAIN='0', SEABIOS_CROSS_COMPILE='',
+                       BIOS_IRQ_ASM='gas', SEABIOS_LINKER='toolchain')
+            for key in ('I386_GNU_TOOLCHAIN_DIR', 'SEABIOS_DIR',
+                        'SEABIOS_BUILD_ROOT'):
+                env.pop(key, None)
+            cmd = ['bash', str(configure)]
+            for cpu in ('i386', 'i486', 'i586', 'i686'):
+                target = cpu + '-none-elf'
+                env['I386_GNU_TOOLCHAIN_TARGET'] = target
+                subprocess.run(cmd, env=env, check=True, capture_output=True)
+                config = (build / '.whp-seabios-meson.env').read_text()
+                prefix = build / 'firmware-tools' / ('gnu-' + target) / 'bin' / (target + '-')
+                self.assertIn('SEABIOS_CROSS_COMPILE=' + str(prefix),
+                              config.splitlines())
+            for conflict in ({'BOOTSTRAP_I386_TOOLCHAIN': '1'},
+                             {'SEABIOS_CROSS_COMPILE': 'external-'}):
+                self.assertNotEqual(subprocess.run(
+                    cmd, env=dict(env, **conflict),
+                    capture_output=True).returncode, 0)
+
     def test_saved_firmware_debug_policy_and_host_flag_isolation(self):
         import os
 

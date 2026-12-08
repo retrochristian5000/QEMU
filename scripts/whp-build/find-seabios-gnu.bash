@@ -40,7 +40,7 @@ fi
 # Bare-metal suites first; a GNU Linux cross or native suite is also usable
 # because the probe requires freestanding i386 ELF, not the host ABI.
 IFS=: read -r -a dirs <<< "$PATH"
-for name in i386-none-elf- i686-elf- i386-elf- i686-none-elf- i586-elf- i686-linux-gnu- x86_64-linux-gnu- ''; do
+for name in i386-none-elf- i486-none-elf- i586-none-elf- i686-none-elf- i386-elf- i486-elf- i586-elf- i686-elf- i386-linux-gnu- i486-linux-gnu- i586-linux-gnu- i686-linux-gnu- x86_64-linux-gnu- ''; do
     for dir in "${dirs[@]}"; do
         dir="$(cd -- "${dir:-.}" 2>/dev/null && pwd -P)" || continue
         prefix="$dir/$name"

@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
 target_family=powerpc
+target_label=PowerPC
 target_machine=PowerPC
 toolchain_marker=.whp-powerpc-toolchain
 gcc_target_config=(--with-cpu=604)
@@ -20,6 +21,7 @@ case "$TOOLCHAIN_TARGET" in
         ;;
     i[3456]86-none-elf)
         target_family=x86
+        target_label='GNU x86'
         target_machine='Intel 80386'
         target_endian=little
         target_byte_order=__ORDER_LITTLE_ENDIAN__
@@ -109,11 +111,11 @@ case "$gcc_source_mode" in
         fi
         BINUTILS_VERSION="fork-$binutils_revision"
         BINUTILS_SHA256=not-an-archive
-        printf 'GNU Binutils-GDB fork: %s (%s)\n' "$binutils_revision" \
+        printf '%s Binutils-GDB fork: %s (%s)\n' "$target_label" "$binutils_revision" \
             "$(git -C "$binutils_submodule" show "$binutils_revision:bfd/version.m4")"
         GCC_VERSION="fork-$gcc_revision"
         GCC_SHA256=not-an-archive
-        printf 'GNU GCC fork: %s (%s)\n' "$gcc_revision" \
+        printf '%s GCC fork: %s (%s)\n' "$target_label" "$gcc_revision" \
             "$(git -C "$gcc_submodule" show "$gcc_revision:gcc/BASE-VER")"
         ;;
     release|git) ;;
@@ -410,9 +412,9 @@ resolve_host_tool TOOLCHAIN_HOST_RANLIB ranlib
 resolve_host_tool TOOLCHAIN_HOST_STRIP strip
 
 binutils_tools=(as ar ld nm objcopy objdump readelf strip ranlib)
-powerpc_tools=(gcc "${binutils_tools[@]}")
+firmware_tools=(gcc "${binutils_tools[@]}")
 if [[ "$target_family" == x86 ]]; then
-    powerpc_tools+=(cpp)
+    firmware_tools+=(cpp)
 fi
 
 binutils_is_usable()
@@ -431,7 +433,7 @@ toolchain_is_usable()
     local prefix_dir="$1"
     local tool
 
-    for tool in "${powerpc_tools[@]}"; do
+    for tool in "${firmware_tools[@]}"; do
         [[ -x "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
     done
 
@@ -494,8 +496,8 @@ if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&
    [[ -f "$marker" ]] &&
    [[ "$(cat "$marker")" == "$expected_marker" ]] &&
    toolchain_is_usable "$TOOLCHAIN_DIR"; then
-    printf 'GNU firmware bootstrap toolchain is current: %s/bin/%s-\n' \
-        "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
+    printf '%s bootstrap toolchain is current: %s/bin/%s-\n' \
+        "$target_label" "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
     exit 0
 fi
 
@@ -801,7 +803,7 @@ prepare_target_tool_layout()
 }
 
 # Require the selected 32-bit ELF machine and byte order.
-validate_powerpc_elf()
+validate_target_elf()
 {
     local reader="$1"
     local object="$2"
@@ -840,8 +842,8 @@ ASSEMBLY
     "$prefix_dir/bin/${TOOLCHAIN_TARGET}-ranlib" "$archive"
     "$prefix_dir/bin/${TOOLCHAIN_TARGET}-nm" "$archive" >/dev/null
 
-    validate_powerpc_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$object" || return 1
-    validate_powerpc_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$linked" || return 1
+    validate_target_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$object" || return 1
+    validate_target_elf "$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf" "$linked" || return 1
 }
 
 validate_final_toolchain()
@@ -893,8 +895,30 @@ SOURCE
         "$gcc" "${link_flags[@]}" -nostdlib -Wl,-r \
         "$smoke_dir/smoke.o" -o "$smoke_dir/linked.o" || return 1
 
-    validate_powerpc_elf "$readelf" "$smoke_dir/smoke.o" || return 1
-    validate_powerpc_elf "$readelf" "$smoke_dir/linked.o" || return 1
+    validate_target_elf "$readelf" "$smoke_dir/smoke.o" || return 1
+    validate_target_elf "$readelf" "$smoke_dir/linked.o" || return 1
+
+    if [[ "$target_family" == x86 ]]; then
+        local default_macros default_cpu
+        default_cpu="${TOOLCHAIN_TARGET%%-*}"
+        # Test the selected default CPU, not just the explicitly forced i386
+        # code path. All four generations share the ELF EM_386 machine value.
+        default_macros="$(env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+            -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+            PATH="$safe_path" "$gcc" -dM -E -x c /dev/null)" || return 1
+        if ! grep -Eq "^#define __${default_cpu}__ 1$" <<< "$default_macros" ||
+           { [[ "$default_cpu" == i386 ]] &&
+             grep -Eq '^#define __i[456]86__ 1$' <<< "$default_macros"; }; then
+            printf 'error: GCC default CPU does not match %s\n' "$default_cpu" >&2
+            return 1
+        fi
+        env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+            -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+            PATH="$safe_path" "$gcc" -m32 -fno-pie -fno-stack-protector \
+            -ffreestanding -DWHP_X86 -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
+            -c "$smoke_dir/smoke.c" -o "$smoke_dir/default32.o" || return 1
+        validate_target_elf "$readelf" "$smoke_dir/default32.o" || return 1
+    fi
 
     sysroot="$("$gcc" -print-sysroot)"
     case "$sysroot" in
@@ -1149,5 +1173,5 @@ fi
 rm -rf "$old_toolchain" "$stage_root"
 stage_root=""
 bootstrap_stage="completed"
-printf 'Bootstrapped GNU firmware toolchain: %s/bin/%s-\n' \
-    "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
+printf 'Bootstrapped %s toolchain: %s/bin/%s-\n' \
+    "$target_label" "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
