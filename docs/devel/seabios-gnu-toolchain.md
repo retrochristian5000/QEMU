@@ -42,3 +42,26 @@ The normal cross compiler is already unwrapped. These request-local
 controls do not stop the shared daemon or disable host QEMU caching.
 The firmware fingerprint includes the native compiler behind an explicit
 sccache or ccache launcher, not just the launcher binary.
+
+## Build the pinned GNU x86 cross suite
+
+The same staged GNU Binutils/GCC engine used for PowerPC now supports the
+32-bit bare-metal targets `i386-none-elf`, `i486-none-elf`,
+`i586-none-elf` and `i686-none-elf`. Each target has its own install and
+work directories. GCC uses the selected architecture as its default; the
+SeaBIOS CPU profile still passes its explicit guest architecture flags.
+
+```sh
+BUILD_SEABIOS=1 BOOTSTRAP_I386_GNU_TOOLCHAIN=1 ./build.sh
+BUILD_SEABIOS=1 BOOTSTRAP_I386_GNU_TOOLCHAIN=1 I386_GNU_TOOLCHAIN_TARGET=i586-none-elf ./build.sh
+# Standalone, with an absolute optional I386_GNU_TOOLCHAIN_DIR:
+I386_GNU_TOOLCHAIN_TARGET=i686-none-elf ./scripts/bootstrap-i386-gnu.sh
+```
+
+The bootstrap exports the QEMU-pinned GCC and Binutils-GDB revisions, builds
+Binutils first, and then installs a freestanding C compiler (not a hosted
+libc, libgcc runtime, C++ compiler or debugger). Its checks require
+little-endian ELF32/i386 and a compiler-driven relocatable link of a
+16-bit-mode object. An explicit GNU bootstrap forces source firmware builds;
+it cannot be combined with the LLVM bootstrap or an external cross prefix.
+Automatic discovery and the existing LLVM opt-in remain unchanged.

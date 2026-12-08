@@ -11,6 +11,23 @@ SEABIOS_HOSTCC="${SEABIOS_HOSTCC:-${CC_FOR_BUILD:-cc}}"
 SEABIOS_BUILD_ROOT="${SEABIOS_BUILD_ROOT:-$BUILD_DIR/firmware-build/seabios}"
 I386_TOOLCHAIN_DIR="${I386_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/i386-none-elf}"
 BOOTSTRAP_I386_TOOLCHAIN="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
+BOOTSTRAP_I386_GNU_TOOLCHAIN="${BOOTSTRAP_I386_GNU_TOOLCHAIN:-0}"
+I386_GNU_TOOLCHAIN_TARGET="${I386_GNU_TOOLCHAIN_TARGET:-i386-none-elf}"
+I386_GNU_TOOLCHAIN_DIR="${I386_GNU_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/gnu-$I386_GNU_TOOLCHAIN_TARGET}"
+case "$BOOTSTRAP_I386_GNU_TOOLCHAIN" in
+    0|1) ;;
+    *) printf 'error: BOOTSTRAP_I386_GNU_TOOLCHAIN must be 0 or 1\n' >&2; exit 1 ;;
+esac
+if [[ "$BOOTSTRAP_I386_GNU_TOOLCHAIN" == 1 ]]; then
+    case "$I386_GNU_TOOLCHAIN_TARGET" in
+        i[3456]86-none-elf) ;;
+        *) printf 'error: invalid i386 GNU firmware target: %s\n' "$I386_GNU_TOOLCHAIN_TARGET" >&2; exit 1 ;;
+    esac
+    if [[ "$BOOTSTRAP_I386_TOOLCHAIN" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ]]; then
+        printf 'error: choose only one SeaBIOS toolchain (GNU bootstrap, LLVM bootstrap or external prefix)\n' >&2
+        exit 1
+    fi
+fi
 I386_TOOLCHAIN_FORCE_REBUILD="${I386_TOOLCHAIN_FORCE_REBUILD:-0}"
 I386_LLVM_SUBMODULE_PATH="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
 BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
@@ -70,7 +87,15 @@ bootstrap_i386_toolchain()
         bash "$SOURCE_DIR/scripts/bootstrap-i386-clang.sh"
 }
 
-if [[ "$BOOTSTRAP_I386_TOOLCHAIN" == 1 ]]; then
+if [[ "$BOOTSTRAP_I386_GNU_TOOLCHAIN" == 1 ]]; then
+    I386_GNU_TOOLCHAIN_TARGET="$I386_GNU_TOOLCHAIN_TARGET" \
+    I386_GNU_TOOLCHAIN_DIR="$I386_GNU_TOOLCHAIN_DIR" \
+    I386_TOOLCHAIN_FORCE_REBUILD="$I386_TOOLCHAIN_FORCE_REBUILD" \
+    JOBS="${JOBS:-1}" \
+        bash "$SOURCE_DIR/scripts/bootstrap-i386-gnu.sh"
+    SEABIOS_CROSS_COMPILE="$(bash "$SOURCE_DIR/scripts/whp-build/find-seabios-gnu.bash" \
+        "$I386_GNU_TOOLCHAIN_DIR/bin/$I386_GNU_TOOLCHAIN_TARGET-")"
+elif [[ "$BOOTSTRAP_I386_TOOLCHAIN" == 1 ]]; then
     bootstrap_i386_toolchain "$I386_TOOLCHAIN_FORCE_REBUILD"
 
     # A matching marker plus a plain compile cannot detect a mixed LLVM cache

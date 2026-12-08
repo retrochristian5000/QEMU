@@ -5,6 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
+target_family=powerpc
+target_machine=PowerPC
+toolchain_marker=.whp-powerpc-toolchain
+gcc_target_config=(--with-cpu=604)
 case "$TOOLCHAIN_TARGET" in
     powerpc-none-elf|powerpc-elf)
         target_endian=big
@@ -14,7 +18,15 @@ case "$TOOLCHAIN_TARGET" in
         target_endian=little
         target_byte_order=__ORDER_LITTLE_ENDIAN__
         ;;
-    *) printf 'error: unsupported GNU PowerPC target: %s\n' "$TOOLCHAIN_TARGET" >&2; exit 1 ;;
+    i[3456]86-none-elf)
+        target_family=x86
+        target_machine='Intel 80386'
+        target_endian=little
+        target_byte_order=__ORDER_LITTLE_ENDIAN__
+        toolchain_marker=.whp-i386-gnu-toolchain
+        gcc_target_config=(--with-arch="${TOOLCHAIN_TARGET%%-*}")
+        ;;
+    *) printf 'error: unsupported GNU firmware target: %s\n' "$TOOLCHAIN_TARGET" >&2; exit 1 ;;
 esac
 export POWERPC_TOOLCHAIN_TARGET="$TOOLCHAIN_TARGET"
 TOOLCHAIN_DIR="${POWERPC_TOOLCHAIN_DIR:-$SOURCE_DIR/build/toolchains/$TOOLCHAIN_TARGET}"
@@ -97,11 +109,11 @@ case "$gcc_source_mode" in
         fi
         BINUTILS_VERSION="fork-$binutils_revision"
         BINUTILS_SHA256=not-an-archive
-        printf 'PowerPC Binutils-GDB fork: %s (%s)\n' "$binutils_revision" \
+        printf 'GNU Binutils-GDB fork: %s (%s)\n' "$binutils_revision" \
             "$(git -C "$binutils_submodule" show "$binutils_revision:bfd/version.m4")"
         GCC_VERSION="fork-$gcc_revision"
         GCC_SHA256=not-an-archive
-        printf 'PowerPC GCC fork: %s (%s)\n' "$gcc_revision" \
+        printf 'GNU GCC fork: %s (%s)\n' "$gcc_revision" \
             "$(git -C "$gcc_submodule" show "$gcc_revision:gcc/BASE-VER")"
         ;;
     release|git) ;;
@@ -399,6 +411,9 @@ resolve_host_tool TOOLCHAIN_HOST_STRIP strip
 
 binutils_tools=(as ar ld nm objcopy objdump readelf strip ranlib)
 powerpc_tools=(gcc "${binutils_tools[@]}")
+if [[ "$target_family" == x86 ]]; then
+    powerpc_tools+=(cpp)
+fi
 
 binutils_is_usable()
 {
@@ -437,7 +452,7 @@ source "$SCRIPT_DIR/whp-build/gcc-host-math.bash"
 whp_gcc_math_select
 printf 'GCC host math: %s\n' "$gcc_math_identity"
 
-marker="$TOOLCHAIN_DIR/.whp-powerpc-toolchain"
+marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
 BOOTSTRAP_SCHEMA=14
 GCC_HOST_MATH=$gcc_math_identity
@@ -479,7 +494,7 @@ if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&
    [[ -f "$marker" ]] &&
    [[ "$(cat "$marker")" == "$expected_marker" ]] &&
    toolchain_is_usable "$TOOLCHAIN_DIR"; then
-    printf 'PowerPC bootstrap toolchain is current: %s/bin/%s-\n' \
+    printf 'GNU firmware bootstrap toolchain is current: %s/bin/%s-\n' \
         "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
     exit 0
 fi
@@ -785,7 +800,7 @@ prepare_target_tool_layout()
     done
 }
 
-# Do not accept a 64-bit or opposite-endian PowerPC object.
+# Require the selected 32-bit ELF machine and byte order.
 validate_powerpc_elf()
 {
     local reader="$1"
@@ -794,10 +809,10 @@ validate_powerpc_elf()
 
     header="$(LC_ALL=C "$reader" -h "$object")" || return 1
     if ! grep -Eq 'Class:[[:space:]]+ELF32[[:space:]]*$' <<< "$header" ||
-       ! grep -Eq 'Machine:[[:space:]]+PowerPC[[:space:]]*$' <<< "$header" ||
+       ! grep -Eq "Machine:[[:space:]]+$target_machine[[:space:]]*$" <<< "$header" ||
        ! grep -Eq "Data:.*$target_endian endian" <<< "$header"; then
-        printf 'error: expected ELF32 %s-endian PowerPC: %s\n' \
-            "$target_endian" "$object" >&2
+        printf 'error: expected ELF32 %s-endian %s: %s\n' \
+            "$target_endian" "$target_machine" "$object" >&2
         return 1
     fi
 }
@@ -841,8 +856,14 @@ validate_final_toolchain()
     rm -rf "$smoke_dir"
     mkdir -p "$smoke_dir"
     cat > "$smoke_dir/smoke.c" <<'SOURCE'
+#ifdef WHP_X86
+#ifndef __i386__
+#error compiler is not targeting 32-bit x86
+#endif
+#else
 #if !defined(__powerpc__) && !defined(__POWERPC__) && !defined(__PPC__)
 #error compiler is not targeting PowerPC
+#endif
 #endif
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != WHP_TARGET_BYTE_ORDER
 #error compiler default byte order does not match target
@@ -850,19 +871,26 @@ validate_final_toolchain()
 #if !defined(__SIZEOF_POINTER__) || __SIZEOF_POINTER__ != 4
 #error compiler is not producing 32-bit pointers
 #endif
-int whp_powerpc_toolchain_smoke(void) { return 0; }
+int whp_firmware_toolchain_smoke(void) { return 0; }
 SOURCE
 
+    local compile_flags=(-m32 -mcpu=604 -msoft-float)
+    local link_flags=(-m32 -mcpu=604 -msoft-float)
+    if [[ "$target_family" == x86 ]]; then
+        # SeaBIOS needs a genuine i386 baseline even with an i586/i686 driver.
+        compile_flags=(-m16 -march=i386 -fno-pie -fno-stack-protector -DWHP_X86)
+        link_flags=(-m32 -march=i386 -no-pie)
+    fi
     env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
         -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
         PATH="$safe_path" \
-        "$gcc" -m32 -mcpu=604 -msoft-float -ffreestanding \
+        "$gcc" "${compile_flags[@]}" -ffreestanding \
         -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
         -c "$smoke_dir/smoke.c" -o "$smoke_dir/smoke.o" || return 1
 
     env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
         PATH="$safe_path" \
-        "$gcc" -m32 -mcpu=604 -msoft-float -nostdlib -Wl,-r \
+        "$gcc" "${link_flags[@]}" -nostdlib -Wl,-r \
         "$smoke_dir/smoke.o" -o "$smoke_dir/linked.o" || return 1
 
     validate_powerpc_elf "$readelf" "$smoke_dir/smoke.o" || return 1
@@ -1062,7 +1090,7 @@ mkdir -p "$gcc_build"
         --with-sysroot \
         "${host_configure_args[@]}" \
         ${gcc_math_args[@]+"${gcc_math_args[@]}"} \
-        --with-cpu=604 \
+        "${gcc_target_config[@]}" \
         --with-newlib \
         --without-headers \
         --without-isl \
@@ -1100,7 +1128,7 @@ if ! toolchain_is_usable "$staged_toolchain"; then
     exit 1
 fi
 
-printf '%s\n' "$expected_marker" > "$staged_toolchain/.whp-powerpc-toolchain"
+printf '%s\n' "$expected_marker" > "$staged_toolchain/$toolchain_marker"
 old_toolchain="${TOOLCHAIN_DIR}.old.$$"
 rm -rf "$old_toolchain"
 if [[ -e "$TOOLCHAIN_DIR" ]]; then
@@ -1121,5 +1149,5 @@ fi
 rm -rf "$old_toolchain" "$stage_root"
 stage_root=""
 bootstrap_stage="completed"
-printf 'Bootstrapped PowerPC toolchain: %s/bin/%s-\n' \
+printf 'Bootstrapped GNU firmware toolchain: %s/bin/%s-\n' \
     "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"

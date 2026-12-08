@@ -21,6 +21,37 @@ def load_module():
 
 
 class SeaBiosConfigTests(unittest.TestCase):
+    def test_gnu_x86_bootstrap_target_routing(self):
+        import os
+
+        with tempfile.TemporaryDirectory(prefix='whp-gnu-x86-') as tmp:
+            root = pathlib.Path(tmp)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            shutil.copyfile(ROOT / 'scripts/bootstrap-i386-gnu.bash',
+                            scripts / 'bootstrap-i386-gnu.bash')
+            (scripts / 'bootstrap-powerpc-toolchain.bash').write_text(
+                '#!/bin/bash\n'
+                'printf "%s\\n" "$POWERPC_TOOLCHAIN_TARGET" '
+                '"$POWERPC_TOOLCHAIN_DIR" "$POWERPC_TOOLCHAIN_SOURCE_MODE" '
+                '"$SCCACHE_BYPASS" "$POWERPC_TOOLCHAIN_FORCE_REBUILD"\n')
+            env = dict(os.environ, POWERPC_TOOLCHAIN_TARGET='powerpc-none-elf',
+                       POWERPC_TOOLCHAIN_DIR='/unrelated-powerpc',
+                       I386_TOOLCHAIN_FORCE_REBUILD='1')
+            env.pop('I386_GNU_TOOLCHAIN_DIR', None)
+            cmd = ['bash', str(scripts / 'bootstrap-i386-gnu.bash')]
+            for cpu in ('i386', 'i486', 'i586', 'i686'):
+                target = cpu + '-none-elf'
+                env['I386_GNU_TOOLCHAIN_TARGET'] = target
+                result = subprocess.check_output(cmd, env=env, text=True)
+                self.assertEqual(result.splitlines(), [
+                    target, str(root / 'build/toolchains' / ('gnu-' + target)),
+                    'fork', '1', '1'])
+            for invalid in ('i286-none-elf', 'x86_64-none-elf', 'i686-linux-gnu'):
+                env['I386_GNU_TOOLCHAIN_TARGET'] = invalid
+                self.assertNotEqual(subprocess.run(
+                    cmd, env=env, capture_output=True).returncode, 0)
+
     def test_saved_firmware_debug_policy_and_host_flag_isolation(self):
         import os
 

@@ -15,6 +15,7 @@ whp_prepare_sources()
     local bootstrap_mode="${BOOTSTRAP_POWERPC_TOOLCHAIN:-auto}"
     local seabios_mode="${BUILD_SEABIOS:-auto}"
     local i386_bootstrap_mode="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
+    local i386_gnu_bootstrap="${BOOTSTRAP_I386_GNU_TOOLCHAIN:-0}"
     local win9x_bootstrap_mode="${BOOTSTRAP_WIN9X_TOOLCHAIN:-0}"
     local powerpcle_bootstrap_mode="${BOOTSTRAP_POWERPCLE_TOOLCHAIN:-0}"
     local powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
@@ -70,6 +71,19 @@ whp_prepare_sources()
     esac
 
     if [[ "$BUILD_SEABIOS" == 1 ]]; then
+        case "$i386_gnu_bootstrap" in
+            0|1) ;;
+            *) printf 'error: BOOTSTRAP_I386_GNU_TOOLCHAIN must be 0 or 1\n' >&2; return 1 ;;
+        esac
+        if [[ "$i386_gnu_bootstrap" == 1 ]]; then
+            case "${I386_GNU_TOOLCHAIN_TARGET:-i386-none-elf}" in
+                i[3456]86-none-elf) ;;
+                *) printf 'error: invalid i386 GNU firmware target\n' >&2; return 1 ;;
+            esac
+            if [[ "$i386_bootstrap_mode" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ]]; then
+                printf 'error: choose only one SeaBIOS toolchain\n' >&2; return 1
+            fi
+        fi
         case "${BIOS_DEBUG_INFO:-0}" in
             0|1) ;;
             *) printf 'error: BIOS_DEBUG_INFO must be 0 or 1\n' >&2; return 1 ;;
@@ -81,7 +95,7 @@ whp_prepare_sources()
     if [[ "$BUILD_SEABIOS" == 1 &&
           ( "${BIOS_IRQ_ASM:-gas}" != gas || "${BIOS_DEBUG_INFO:-0}" != 0 ||
             "${SEABIOS_LINKER:-toolchain}" != toolchain ||
-            "$i386_bootstrap_mode" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ) ]]; then
+            "$i386_bootstrap_mode" == 1 || "$i386_gnu_bootstrap" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ) ]]; then
         seabios_auto=0
     fi
 
@@ -95,7 +109,7 @@ whp_prepare_sources()
               "${BIOS_IRQ_ASM:-gas}" != gas ||
               "${BIOS_DEBUG_INFO:-0}" != 0 ||
               "${SEABIOS_LINKER:-toolchain}" != toolchain ||
-              "$i386_bootstrap_mode" == 1 ||
+              "$i386_bootstrap_mode" == 1 || "$i386_gnu_bootstrap" == 1 ||
               -n "${SEABIOS_CROSS_COMPILE:-}${SEABIOS_DIR:-}${SEABIOS_HOSTCC:-}" ||
               -n "${SEABIOS_CLANG_SIZE_OPT:-}${SEABIOS_CLANG_INLINE_PROFILE:-}${SEABIOS_CLANG_ELF_SPLIT:-}${SEABIOS_CLANG_PADDING_PROFILE:-}" ||
               "${WHP_SEABIOS_FORCE_REBUILD:-0}" != 0 ||
@@ -264,6 +278,8 @@ whp_prepare_sources()
             i386_source_submodules=(roms/seabios)
             if [[ "$BOOTSTRAP_I386_TOOLCHAIN" == 1 ]]; then
                 i386_source_submodules+=("$i386_llvm_submodule_path")
+            elif [[ "$i386_gnu_bootstrap" == 1 ]]; then
+                i386_source_submodules+=(toolchains/binutils-gdb toolchains/gcc)
             fi
             source_prepare_failed=0
             if ! "${GIT:-git}" -C "$SOURCE_DIR" submodule sync -- "${i386_source_submodules[@]}" ||
@@ -402,6 +418,7 @@ whp_prepare_sources()
         SEABIOS_DIR="${SEABIOS_DIR:-$SOURCE_DIR/roms/seabios}" \
         SEABIOS_CROSS_COMPILE="${SEABIOS_CROSS_COMPILE:-}" \
         BOOTSTRAP_I386_TOOLCHAIN="$BOOTSTRAP_I386_TOOLCHAIN" \
+        BOOTSTRAP_I386_GNU_TOOLCHAIN="$i386_gnu_bootstrap" \
         I386_TOOLCHAIN_DIR="${I386_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/i386-none-elf}" \
         I386_TOOLCHAIN_FORCE_REBUILD="${I386_TOOLCHAIN_FORCE_REBUILD:-0}" \
         I386_LLVM_SUBMODULE_PATH="$i386_llvm_submodule_path" \
