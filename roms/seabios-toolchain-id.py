@@ -29,7 +29,7 @@ def identify_file(path):
 
 
 def fingerprint(cross_prefix, hostcc):
-    compiler = cross_prefix + 'gcc' if cross_prefix else 'cc'
+    compiler = cross_prefix + 'gcc'
     tools = [compiler, *(cross_prefix + name for name in
                         ('cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm'))]
     tools.extend(shlex.split(hostcc)[:1])

@@ -764,14 +764,16 @@ class SeaBiosConfigTests(unittest.TestCase):
             output = root / 'build/firmware/seabios/seabios-128k/bios.bin'
 
             def build(profile, cross_prefix='', elf_split='0',
-                      inline_profile='Default', padding_profile='Default'):
+                      inline_profile='Default', padding_profile='Default',
+                      *extra):
                 result = subprocess.run(
                     ['make', 'build-seabios-config-seabios-128k',
                      'SEABIOS_CLANG_SIZE_OPT=' + profile,
                      'SEABIOS_CROSS_PREFIX=' + cross_prefix,
                      'SEABIOS_CLANG_ELF_SPLIT=' + elf_split,
                      'SEABIOS_CLANG_INLINE_PROFILE=' + inline_profile,
-                     'SEABIOS_CLANG_PADDING_PROFILE=' + padding_profile],
+                     'SEABIOS_CLANG_PADDING_PROFILE=' + padding_profile,
+                     *extra],
                     cwd=roms, capture_output=True, text=True,
                 )
                 self.assertEqual(result.returncode, 0,
@@ -810,6 +812,27 @@ class SeaBiosConfigTests(unittest.TestCase):
             build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode')
             self.assertEqual(output.read_text(), 'Os\nalternate-\n')
             self.assertIn('clang_inline_profile=RequiredOnlyFlat', stamp.read_text().splitlines())
+
+            # Debug-policy changes and explicit force rebuilds must reach
+            # the variant object cache, not just the Meson output cache.
+            output.write_text('stale before debug change\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'BIOS_DEBUG_INFO=1')
+            self.assertEqual(output.read_text(), 'Os\nalternate-\n')
+            self.assertIn('debug_info=1', stamp.read_text().splitlines())
+            output.write_text('unchanged debug profile\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'BIOS_DEBUG_INFO=1')
+            self.assertEqual(output.read_text(), 'unchanged debug profile\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'BIOS_DEBUG_INFO=1', 'WHP_SEABIOS_FORCE_REBUILD=1')
+            self.assertEqual(output.read_text(), 'Os\nalternate-\n')
+            output.write_text('stale after build rule change\n')
+            with (roms / 'Makefile').open('a') as rules:
+                rules.write('\n# changed build rules\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'BIOS_DEBUG_INFO=1')
+            self.assertEqual(output.read_text(), 'Os\nalternate-\n')
 
             # A compiler update in place must invalidate the firmware even
             # when the path and profile have not changed.
