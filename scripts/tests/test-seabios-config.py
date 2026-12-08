@@ -21,6 +21,64 @@ def load_module():
 
 
 class SeaBiosConfigTests(unittest.TestCase):
+    def test_saved_firmware_debug_policy_and_host_flag_isolation(self):
+        import os
+
+        builder = ROOT / 'scripts/meson-build-seabios.bash'
+        configure = ROOT / 'scripts/whp-build/configure-seabios.bash'
+        with tempfile.TemporaryDirectory(prefix='whp-seabios-flags-') as tmp:
+            root = pathlib.Path(tmp)
+            firmware = root / 'firmware'
+            firmware.mkdir()
+            (firmware / 'Makefile').touch()
+            prefix = str(root / 'test-')
+            for tool in ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip'):
+                executable = pathlib.Path(prefix + tool)
+                executable.write_text('#!/bin/sh\nexit 0\n')
+                executable.chmod(0o755)
+            maker = root / 'make'
+            maker.write_text(
+                '#!/bin/sh\n'
+                'test -z "${CFLAGS+x}${CFLAGSWHOLE+x}${LDFLAGS+x}" || exit 7\n'
+                'for arg; do case "$arg" in\n'
+                'SEABIOS_OUTPUT_DIR=*) out=${arg#*=};;\n'
+                'BIOS_DEBUG_INFO=*) debug=${arg#*=};;\n'
+                'esac; done\n'
+                'test "$debug" = "$BIOS_DEBUG_INFO" || exit 8\n'
+                'for name in bios.bin bios-256k.bin bios-microvm.bin '
+                'ide-isa.rom; do printf "%s\\n" "$debug" > "$out/$name"; done\n')
+            maker.chmod(0o755)
+            build = root / 'build'
+            env = dict(os.environ, SOURCE_DIR=str(ROOT), BUILD_DIR=str(build),
+                       SEABIOS_DIR=str(firmware), SEABIOS_CROSS_COMPILE=prefix,
+                       MAKE_CMD=str(maker), BOOTSTRAP_I386_TOOLCHAIN='0',
+                       BIOS_IRQ_ASM='gas', SEABIOS_LINKER='toolchain',
+                       BIOS_DEBUG_INFO='1')
+            subprocess.run(['bash', str(configure)], env=env, check=True,
+                           capture_output=True)
+            config = build / '.whp-seabios-meson.env'
+            self.assertIn('BIOS_DEBUG_INFO=1', config.read_text())
+            output = root / 'output'
+            names = ('bios.bin', 'bios-256k.bin', 'bios-microvm.bin', 'ide-isa.rom')
+            command = ['bash', str(builder), str(config),
+                       *(str(output / name) for name in names)]
+            # A saved choice must win over unrelated build-time environment.
+            env.update(BIOS_DEBUG_INFO='0', CFLAGS='-g3',
+                       CFLAGSWHOLE='-g3 -funwind-tables', LDFLAGS='-g')
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual((output / names[0]).read_text(), '1\n')
+            config.write_text(''.join(
+                line + '\n' for line in config.read_text().splitlines()
+                if not line.startswith('BIOS_DEBUG_INFO=')))
+            env['BIOS_DEBUG_INFO'] = '1'
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual((output / names[0]).read_text(), '0\n')
+            env['BIOS_DEBUG_INFO'] = 'invalid'
+            self.assertNotEqual(subprocess.run(
+                ['bash', str(configure)], env=env, capture_output=True).returncode, 0)
+        prepare = (ROOT / 'scripts/whp-build/prepare-sources.bash').read_text()
+        self.assertIn('"${BIOS_DEBUG_INFO:-0}" != 0 ||', prepare)
+
     def test_gnu_toolchain_requires_working_i386_nm(self):
         helper = ROOT / 'scripts/whp-build/find-seabios-gnu.bash'
         tools = ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm')
@@ -594,7 +652,7 @@ class SeaBiosConfigTests(unittest.TestCase):
             partial, complete = root / 'partial', root / 'complete'
             partial.mkdir()
             complete.mkdir()
-            tools = ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip')
+            tools = ('gcc', 'cpp', 'as', 'ld', 'objcopy', 'objdump', 'strip', 'nm')
 
             def install(directory, prefix, names):
                 for name in names:
@@ -605,6 +663,7 @@ class SeaBiosConfigTests(unittest.TestCase):
                                     '  --version) echo GNU tool ;;\n'
                                     '  *-dM*) printf "#define __GNUC__ 14\\n#define __i386__ 1\\n" ;;\n'
                                     '  -f*) echo elf32-i386 ;;\n'
+                                    '  -P*) echo "whp_seabios_probe T 0 4" ;;\n'
                                     'esac\nexit 0\n')
                     path.chmod(0o755)
 

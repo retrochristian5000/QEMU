@@ -8,7 +8,7 @@ fi
 config_file="$1"
 shift
 [[ -f "$config_file" ]] || { echo "error: SeaBIOS config is missing: $config_file" >&2; exit 1; }
-unset SEABIOS_PREBUILT_ARCHIVE
+unset SEABIOS_PREBUILT_ARCHIVE BIOS_DEBUG_INFO
 # shellcheck disable=SC1090
 source "$config_file"
 
@@ -21,6 +21,11 @@ fi
 # Older configuration files remain usable. Export the saved choices
 # before hashing the environment or launching Make.
 export BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
+export BIOS_DEBUG_INFO="${BIOS_DEBUG_INFO:-0}"
+case "$BIOS_DEBUG_INFO" in
+    0|1) ;;
+    *) printf 'error: BIOS_DEBUG_INFO must be 0 or 1\n' >&2; exit 1 ;;
+esac
 export NASM="${NASM:-nasm}"
 export NASMFLAGS="${NASMFLAGS:-}"
 export SEABIOS_LINKER="${SEABIOS_LINKER:-toolchain}"
@@ -55,6 +60,8 @@ fi
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKEOVERRIDES MAKELEVEL
 unset CC CXX CPP AS LD AR NM OBJCOPY OBJDUMP STRIP
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS HOSTCFLAGS HOSTCPPFLAGS HOSTLDFLAGS
+# Whole-program flags are computed by the firmware compiler probe.
+unset CFLAGSWHOLE
 unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH COMPILER_PATH GCC_EXEC_PREFIX
 unset BASH_ENV ENV
 
@@ -204,6 +211,7 @@ make_args=(
     "SEABIOS_OUTPUT_DIR=$output_dir"
     "SEABIOS_HOSTCC=${SEABIOS_HOSTCC:-cc}"
     "BIOS_IRQ_ASM=$BIOS_IRQ_ASM"
+    "BIOS_DEBUG_INFO=$BIOS_DEBUG_INFO"
     "SEABIOS_LINKER=$SEABIOS_LINKER"
     "SEABIOS_LINKER_PATH=$SEABIOS_LINKER_PATH"
 )

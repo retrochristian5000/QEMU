@@ -22,3 +22,14 @@ GRUB bootstrap policies are unchanged.
 The existing SeaBIOS build stamps track the selected cross tools; a change
 from LLVM to GNU invalidates the affected firmware build state. No guest ABI,
 ROM sizes or machine profiles are changed.
+
+## Firmware metadata policy
+
+Source builds default to `BIOS_DEBUG_INFO=0` (`-g0`) and suppress both
+compiler unwind-table modes. To opt into compiler debug information, run
+`BUILD_SEABIOS=1 BIOS_DEBUG_INFO=1 ./build.sh`. This selects a source build
+rather than a prebuilt bundle and saves the setting for later Meson/Ninja
+invocations. Older firmware configuration files default to no debug info.
+The firmware compiler probe owns `CFLAGSWHOLE`; host overrides are not
+forwarded by the managed firmware wrapper. Host QEMU debug settings and
+SeaBIOS runtime debug logging are independent of this policy.

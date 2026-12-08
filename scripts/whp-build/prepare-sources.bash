@@ -69,10 +69,17 @@ whp_prepare_sources()
             ;;
     esac
 
+    if [[ "$BUILD_SEABIOS" == 1 ]]; then
+        case "${BIOS_DEBUG_INFO:-0}" in
+            0|1) ;;
+            *) printf 'error: BIOS_DEBUG_INFO must be 0 or 1\n' >&2; return 1 ;;
+        esac
+    fi
+
     # An explicit firmware tool choice must not silently fall back to
     # the shipped ROM when preparing a selected SeaBIOS build fails.
     if [[ "$BUILD_SEABIOS" == 1 &&
-          ( "${BIOS_IRQ_ASM:-gas}" != gas ||
+          ( "${BIOS_IRQ_ASM:-gas}" != gas || "${BIOS_DEBUG_INFO:-0}" != 0 ||
             "${SEABIOS_LINKER:-toolchain}" != toolchain ||
             "$i386_bootstrap_mode" == 1 || -n "${SEABIOS_CROSS_COMPILE:-}" ) ]]; then
         seabios_auto=0
@@ -86,6 +93,7 @@ whp_prepare_sources()
         if [[ "${BUILD_SEABIOS_GRUB:-0}" == 1 ||
               "${BUILD_SEABIOS_HYBRID_ISO:-0}" == 1 ||
               "${BIOS_IRQ_ASM:-gas}" != gas ||
+              "${BIOS_DEBUG_INFO:-0}" != 0 ||
               "${SEABIOS_LINKER:-toolchain}" != toolchain ||
               "$i386_bootstrap_mode" == 1 ||
               -n "${SEABIOS_CROSS_COMPILE:-}${SEABIOS_DIR:-}${SEABIOS_HOSTCC:-}" ||
@@ -397,6 +405,7 @@ whp_prepare_sources()
         I386_TOOLCHAIN_DIR="${I386_TOOLCHAIN_DIR:-$BUILD_DIR/firmware-tools/i386-none-elf}" \
         I386_TOOLCHAIN_FORCE_REBUILD="${I386_TOOLCHAIN_FORCE_REBUILD:-0}" \
         I386_LLVM_SUBMODULE_PATH="$i386_llvm_submodule_path" \
+        BIOS_DEBUG_INFO="${BIOS_DEBUG_INFO:-0}" \
         MAKE_CMD="$MAKE_CMD" JOBS="$JOBS" \
             "$WHP_BUILD_BASH" --noprofile --norc "$SOURCE_DIR/scripts/whp-build/configure-seabios.bash"; then
             if [[ "$seabios_auto" == 1 ]]; then

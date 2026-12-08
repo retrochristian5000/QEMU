@@ -14,6 +14,11 @@ BOOTSTRAP_I386_TOOLCHAIN="${BOOTSTRAP_I386_TOOLCHAIN:-auto}"
 I386_TOOLCHAIN_FORCE_REBUILD="${I386_TOOLCHAIN_FORCE_REBUILD:-0}"
 I386_LLVM_SUBMODULE_PATH="${I386_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
 BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
+BIOS_DEBUG_INFO="${BIOS_DEBUG_INFO:-0}"
+case "$BIOS_DEBUG_INFO" in
+    0|1) ;;
+    *) printf 'error: BIOS_DEBUG_INFO must be 0 or 1\n' >&2; exit 1 ;;
+esac
 SEABIOS_LINKER="${SEABIOS_LINKER:-toolchain}"
 NASM="${NASM:-nasm}"
 NASMFLAGS="${NASMFLAGS:-}"
@@ -115,6 +120,7 @@ trap 'rm -f "$tmp"' EXIT
     printf 'SEABIOS_CROSS_COMPILE=%q\n' "$SEABIOS_CROSS_COMPILE"
     printf 'SEABIOS_HOSTCC=%q\n' "$SEABIOS_HOSTCC"
     printf 'BIOS_IRQ_ASM=%q\n' "$BIOS_IRQ_ASM"
+    printf 'BIOS_DEBUG_INFO=%q\n' "$BIOS_DEBUG_INFO"
     printf 'NASM=%q\n' "$NASM"
     printf 'NASMFLAGS=%q\n' "$NASMFLAGS"
     printf 'SEABIOS_LINKER=%q\n' "$SEABIOS_LINKER"
