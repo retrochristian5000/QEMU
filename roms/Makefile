@@ -269,15 +269,15 @@ build-seabios-config-%: config.%
 				"$(GIT)" --git-dir="$$source_dir/.git" rev-parse --verify HEAD); \
 		fi; \
 		toolchain_id=$$(python3 ./seabios-toolchain-id.py "$(SEABIOS_BUILD_CROSS_PREFIX)" "$(SEABIOS_HOSTCC)"); \
-		rules_id=$(cksum < Makefile); \
-		stamp="$out/.whp-seabios-source"; \
+		rules_id=$$(cksum < Makefile); \
+		stamp="$$out/.whp-seabios-source"; \
 		if test "$(WHP_SEABIOS_FORCE_REBUILD)" = 0 && printf '%s\n' \
 			"$$source_dir $$revision" \
 			"cross_prefix=$(SEABIOS_BUILD_CROSS_PREFIX)" \
 			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" \
 			"host_cc=$(SEABIOS_HOSTCC)" \
-			"toolchain_id=$toolchain_id" \
-			"build_rules_id=$rules_id" \
+			"toolchain_id=$$toolchain_id" \
+			"build_rules_id=$$rules_id" \
 			"extra_version=$(FIRMWARE_EXTRAVERSION)" \
 			"clang_size_opt=$(SEABIOS_CLANG_SIZE_OPT)" \
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
@@ -292,7 +292,7 @@ build-seabios-config-%: config.%
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" | cmp -s - "$$stamp"; then \
 			exit 0; \
 		fi; \
-		if test -d "$out"; then \
+		if test -d "$$out"; then \
 			printf 'WHP SeaBIOS: rebuilding %s for changed inputs or forced rebuild (%s)\n' "$*" "$$revision"; \
 			stale=$$(mktemp -d "$$out.stale.XXXXXX"); \
 			trap 'rm -rf -- "$$stale"' EXIT; \
@@ -305,8 +305,8 @@ build-seabios-config-%: config.%
 			"cross_prefix=$(SEABIOS_BUILD_CROSS_PREFIX)" \
 			"build_cc=$(if $(SEABIOS_BUILD_CROSS_PREFIX),$(SEABIOS_BUILD_CROSS_PREFIX)gcc,gcc)" \
 			"host_cc=$(SEABIOS_HOSTCC)" \
-			"toolchain_id=$toolchain_id" \
-			"build_rules_id=$rules_id" \
+			"toolchain_id=$$toolchain_id" \
+			"build_rules_id=$$rules_id" \
 			"extra_version=$(FIRMWARE_EXTRAVERSION)" \
 			"clang_size_opt=$(SEABIOS_CLANG_SIZE_OPT)" \
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
