@@ -1138,7 +1138,30 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 
 - (bool) handleEvent:(NSEvent *)event
 {
+    /*
+     * AppKit owns menu tracking and modal dialogs, even when the guest
+     * has a keyboard grab. Do not take the BQL for unrelated UI events.
+     */
+    if (!allow_events || !event || [NSApp modalWindow] ||
+        [[[NSRunLoop currentRunLoop] currentMode]
+            isEqualToString:NSEventTrackingRunLoopMode]) {
+        return false;
+    }
+
+    switch ([event type]) {
+    case NSEventTypeFlagsChanged:
+    case NSEventTypeKeyDown:
+    case NSEventTypeKeyUp:
+    case NSEventTypeScrollWheel:
+        break;
+    default:
+        return false;
+    }
+
     return bool_with_bql(^{
+        if (!console->con || !console->kbd) {
+            return false;
+        }
         return [self handleEventLocked:event];
     });
 }
@@ -1884,6 +1907,7 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
         menuItem = [windowMenu addItemWithTitle:[window title]
                                          action:@selector(showConsoleWindow:)
                                   keyEquivalent:@""];
+        [menuItem setTarget:self];
         [menuItem setTag:extraConsoles->len - 1];
     }
 
@@ -2322,8 +2346,10 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 {
     QemuCocoaAppController *controller =
         (QemuCocoaAppController *)[NSApp delegate];
-    NSWindow *window = [event window] ?: [NSApp keyWindow];
-    QemuCocoaView *view = controller ? [controller viewForWindow:window] : nil;
+    /* Windowless events belong to AppKit, not the last focused guest. */
+    NSWindow *window = [event window];
+    QemuCocoaView *view = controller && window ?
+        [controller viewForWindow:window] : nil;
 
     COCOA_DEBUG("QemuApplication: sendEvent\n");
     if (!view || ![view handleEvent:event]) {
@@ -2332,7 +2358,24 @@ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEven
 }
 @end
 
-static void create_initial_menus(CocoaConsole *cocoa)
+/*
+ * QEMU commands belong to the controller regardless of the key window.
+ * Leave AppKit's own actions (Hide, Quit, Minimize, Services) untargeted.
+ */
+static void bind_controller_menu_actions(NSMenu *menu,
+                                         QemuCocoaAppController *controller)
+{
+    for (NSMenuItem *item in [menu itemArray]) {
+        SEL action = [item action];
+
+        if (action && [controller respondsToSelector:action]) {
+            [item setTarget:controller];
+        }
+    }
+}
+
+static void create_initial_menus(CocoaConsole *cocoa,
+                                 QemuCocoaAppController *controller)
 {
     // Add menus
     NSMenu      *menu;
@@ -2433,6 +2476,10 @@ static void create_initial_menus(CocoaConsole *cocoa)
     menuItem = [[[NSMenuItem alloc] initWithTitle:@"Help" action:nil keyEquivalent:@""] autorelease];
     [menuItem setSubmenu:menu];
     [[NSApp mainMenu] addItem:menuItem];
+
+    for (NSMenuItem *item in [[NSApp mainMenu] itemArray]) {
+        bind_controller_menu_actions([item submenu], controller);
+    }
 }
 
 /* Returns a name for a given console */
@@ -2444,7 +2491,7 @@ static NSString * getConsoleName(QemuConsole * console)
 }
 
 /* Add an entry to the View menu for each console */
-static void add_console_menu_entries(void)
+static void add_console_menu_entries(QemuCocoaAppController *controller)
 {
     NSMenu *menu;
     NSMenuItem *menuItem;
@@ -2457,6 +2504,7 @@ static void add_console_menu_entries(void)
     while (qemu_console_lookup_by_index(index) != NULL) {
         menuItem = [[[NSMenuItem alloc] initWithTitle: getConsoleName(qemu_console_lookup_by_index(index))
                                                action: @selector(displayConsole:) keyEquivalent: @""] autorelease];
+        [menuItem setTarget:controller];
         [menuItem setTag: index];
         [menu addItem: menuItem];
         index++;
@@ -2466,7 +2514,7 @@ static void add_console_menu_entries(void)
 /* Make menu items for all removable devices.
  * Each device is given an 'Eject' and 'Change' menu item.
  */
-static void addRemovableDevicesMenuItems(void)
+static void addRemovableDevicesMenuItems(QemuCocoaAppController *controller)
 {
     NSMenu *menu;
     NSMenuItem *menuItem;
@@ -2509,6 +2557,7 @@ static void addRemovableDevicesMenuItems(void)
                                                   action: @selector(changeDeviceMedia:)
                                            keyEquivalent: @""];
             [menu addItem: menuItem];
+            [menuItem setTarget:controller];
             [menuItem setRepresentedObject: deviceName];
             [menuItem autorelease];
 
@@ -2516,6 +2565,7 @@ static void addRemovableDevicesMenuItems(void)
                                                   action: @selector(ejectDeviceMedia:)
                                            keyEquivalent: @""];
             [menu addItem: menuItem];
+            [menuItem setTarget:controller];
             [menuItem setRepresentedObject: deviceName];
             [menuItem autorelease];
         }
@@ -2808,7 +2858,7 @@ static void cocoa_display_init(DisplayState *ds, DisplayOptions *opts)
         zoom_interpolation = kCGInterpolationLow;
     }
 
-    create_initial_menus(cocoa);
+    create_initial_menus(cocoa, controller);
     /*
      * Create the menu entries which depend on QEMU state (for consoles
      * and removable devices). These make calls back into QEMU functions,
@@ -2816,8 +2866,8 @@ static void cocoa_display_init(DisplayState *ds, DisplayOptions *opts)
      * holds the BQL and is synchronously waiting for us to
      * finish.
      */
-    add_console_menu_entries();
-    addRemovableDevicesMenuItems();
+    add_console_menu_entries(controller);
+    addRemovableDevicesMenuItems(controller);
 
     cocoa->con = qemu_console_lookup_default();
     cocoa->is_primary = true;
