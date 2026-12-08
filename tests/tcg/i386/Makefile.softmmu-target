@@ -18,7 +18,7 @@ LDFLAGS=-Wl,-T$(LINK_SCRIPT) -Wl,-melf_i386
 CFLAGS+=-nostdlib -ggdb -O0 $(MINILIB_INC)
 LDFLAGS+=-static -nostdlib $(CRT_OBJS) $(MINILIB_OBJS) -lgcc
 
-TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux max-pat-msr vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 pentium-piix3-ferr tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io rep-ide-read rep-ide-read-icount lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
+TESTS+=$(MULTIARCH_TESTS) register-flags apm-cpu-idle stack-address-wrap xed-memory interrupt-gates software-interrupts max-tsc-aux max-pat-msr max-real-cr0 vme-flags pvi-flags vme-cpuid vme-cpuid-off amd-sse4a amd-3dnow amd-3dnow-base am486dx4-cpuid am486dx4-wb-cpuid am486dx4-accumulator am486dx4-wb-accumulator amd-k6-2-accumulator amd-k6-iii-accumulator intel-486-accumulator amd-k6-2-cpuid amd-k6-iii-cpuid amd-k6-2-x87 amd-k6-iii-x87 intel-fdiv-pentium intel-fdiv-mmx intel-fdiv-p3 pentium-piix3-ferr tsc-msr-pentium tsc-msr-max intel-ucode-p6 intel-ucode-p3 intel-ucode-compat amd-ucode-compat rep-io rep-ide-read rep-ide-read-icount lpt-io lpt-io-icount pcnet-ins mmio-split mmio-split-icount a20-tlb cr3-tlb iret-legacy emm386-pageframe emm386-pageframe-mmx emm386-pageframe-novme emm386-pageframe-e000
 EXTRA_RUNS+=$(MULTIARCH_RUNS)
 
 # building head blobs
@@ -50,6 +50,9 @@ max-tsc-aux: $(I386_SYSTEM_SRC)/max-tsc-aux.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINIL
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
 max-pat-msr: $(I386_SYSTEM_SRC)/max-pat-msr.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
+
+max-real-cr0: $(I386_SYSTEM_SRC)/max-real-cr0.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $< -o $@ $(LDFLAGS)
 
 vme-flags: $(I386_SYSTEM_SRC)/vme-flags.S $(LINK_SCRIPT) $(CRT_OBJS) $(MINILIB_OBJS)
@@ -156,6 +159,7 @@ run-interrupt-gates: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-software-interrupts: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-max-tsc-aux: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-max-pat-msr: QEMU_OPTS := -cpu max $(QEMU_OPTS)
+run-max-real-cr0: QEMU_OPTS := -M pc -cpu max -smp 1 $(QEMU_OPTS)
 run-vme-flags: QEMU_OPTS := -cpu pentium_mmx $(QEMU_OPTS)
 run-pvi-flags: QEMU_OPTS := -cpu max $(QEMU_OPTS)
 run-vme-cpuid: QEMU_OPTS := -cpu max $(QEMU_OPTS)

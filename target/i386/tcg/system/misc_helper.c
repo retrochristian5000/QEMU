@@ -138,6 +138,13 @@ void helper_write_crN(CPUX86State *env, int reg, target_ulong t0)
             ((env->cr[0] ^ t0) & ~(CR0_TS_MASK | CR0_MP_MASK))) {
             cpu_vmexit(env, SVM_EXIT_CR0_SEL_WRITE, 0, GETPC());
         }
+        /*
+         * Intel SDM MOV CR and AMD APM Vol. 2, CR0: paging requires PE.
+         * Reject the guest write before changing mode or flushing the TLB.
+         */
+        if ((t0 & CR0_PG_MASK) && !(t0 & CR0_PE_MASK)) {
+            raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+        }
         cpu_x86_update_cr0(env, t0);
         break;
     case 3:
