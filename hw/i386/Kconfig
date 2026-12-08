@@ -31,6 +31,7 @@ config PC
     imply PCI_IPMI_BT
     imply IPMI_SSIF
     imply ISA_DEBUG
+    imply ISA_POSTCARD
     imply PARALLEL
     imply PCI_DEVICES
     imply PVPANIC_ISA

@@ -1381,7 +1381,9 @@ void pc_basic_device_init(struct PCMachineState *pcms,
 
     memory_region_init_io(ioport80_io, OBJECT(pcms), &ioport80_io_ops, NULL,
                           "ioport80", 1);
-    memory_region_add_subregion(isa_bus->address_space_io, 0x80, ioport80_io);
+    /* Permit an optional diagnostic card to own port 80h. */
+    memory_region_add_subregion_overlap(isa_bus->address_space_io,
+                                        0x80, ioport80_io, -1);
 
     memory_region_init_io(ioportF0_io, OBJECT(pcms), &ioportF0_io_ops, NULL,
                           "ioportF0", 1);

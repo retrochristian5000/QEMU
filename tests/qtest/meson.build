@@ -78,6 +78,7 @@ qtests_i386 = \
   (config_all_devices.has_key('CONFIG_PCI_I440BX') ? ['i440bx-test'] : []) +                 \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['i440fx-test'] : []) +                    \
   (config_all_devices.has_key('CONFIG_I82092AA') ? ['i82092aa-test'] : []) +                  \
+  (config_all_devices.has_key('CONFIG_I440FX') and config_all_devices.has_key('CONFIG_ISA_POSTCARD') ? ['isa-postcard-test'] : []) + \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['ide-test'] : []) +                       \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['numa-test'] : []) +                      \
   (config_all_devices.has_key('CONFIG_I440FX') ? ['test-x86-cpuid-compat'] : []) +          \

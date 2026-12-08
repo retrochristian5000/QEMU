@@ -26,3 +26,6 @@ via_superio_write(uint8_t addr, uint32_t val) "addr 0x%x val 0x%x"
 # lpc_ich9.c
 ich9_cc_write(uint64_t addr, uint64_t val, unsigned len) "addr=0x%"PRIx64 " val=0x%"PRIx64 " len=%u"
 ich9_cc_read(uint64_t addr, uint64_t val, unsigned len) "addr=0x%"PRIx64 " val=0x%"PRIx64 " len=%u"
+
+# postcard.c
+isa_postcard_code(uint8_t code, uint8_t previous, uint64_t count) "code=0x%02x previous=0x%02x count=%" PRIu64

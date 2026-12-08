@@ -83,3 +83,7 @@ config LPC_ICH9
     select ISA_BUS
     select ACPI_ICH9
     select MC146818RTC
+
+config ISA_POSTCARD
+    bool
+    depends on ISA_BUS
