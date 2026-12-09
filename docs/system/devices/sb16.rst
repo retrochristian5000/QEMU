@@ -1383,3 +1383,27 @@ queue and MPU arbitration are inherited from the existing UART modes.
 An unacknowledged IRQ can coalesce later receive events; exact hardware
 latency and overrun behavior remain unverified. See Creative Hardware
 Programming Guide, p. 6-13.
+
+Ensoniq AudioPCI relationship
+----------------------------
+
+Creative's acquisition of Ensoniq in December 1997 (Creative FY2000
+annual report, acquisitions note) led to AudioPCI-based PCI products,
+including Sound Blaster PCI64/PCI128. These are not ISA CT17xx boards
+or Wave Blaster daughterboards. ES1370 uses PCI bus-master audio and an
+AK4531 codec interface; later ES1371/ES1373 use AC'97 and require
+separate codec and sample-rate-converter modeling. Do not alias their
+PCI IDs to the ES1370 model without implementing those differences.
+
+The existing ES1370 model now opens an audio voice when first enabled
+at the reset-default rate and format, honors ADC_STOP independently
+of ADC_EN, subtracts already consumed bytes from the current DMA
+frame remainder, and clears the channel state on reset. Its migration
+layout is unchanged; invalid migrated shift/partial-dword values are
+rejected. The ES1370 dma-boundaries qgraph test exercises default DAC
+startup, stopped ADC, sub-dword ring wrap, a memory canary beyond the
+ring and reset. This is not a full AK4531 model or an ES1371 profile.
+Non-looping mode, UART, legacy traps and other missing features are
+unchanged. References: Ensoniq ES1370 preliminary specification,
+rev 2.3 (17 January 1997), sections 1, 2 and 3.1:
+https://ftp.kolibrios.org/users/Asper/sound/Ensoniq/ES1370.PDF

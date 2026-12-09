@@ -327,8 +327,8 @@ static void es1370_reset (ES1370State *s)
 
     for (i = 0; i < NB_CHANNELS; ++i) {
         struct chan *d = &s->chan[i];
-        d->scount = 0;
-        d->leftover = 0;
+        /* Do not retain a previous guest's DMA frame or sample format. */
+        memset(d, 0, sizeof(*d));
         if (i == ADC_CHANNEL) {
             audio_be_close_in(s->audio_be, s->adc_voice);
             s->adc_voice = NULL;
@@ -382,6 +382,14 @@ static void es1370_dac2_and_adc_calc_freq (ES1370State *s, uint32_t ctl,
     *old_freq = DAC2_DIVTOSR (old_pclkdiv);
 }
 
+static bool es1370_channel_active(size_t index, uint32_t ctl, uint32_t sctl)
+{
+    const struct chan_bits *b = &es1370_chan_bits[index];
+
+    return (ctl & b->ctl_en) && !(sctl & b->sctl_pause) &&
+           !(index == ADC_CHANNEL && (ctl & CTRL_ADC_STOP));
+}
+
 static void es1370_update_voices (ES1370State *s, uint32_t ctl, uint32_t sctl)
 {
     size_t i;
@@ -394,9 +402,18 @@ static void es1370_update_voices (ES1370State *s, uint32_t ctl, uint32_t sctl)
         new_fmt = (sctl & b->sctl_fmt) >> b->sctl_sh_fmt;
         old_fmt = (s->sctl & b->sctl_fmt) >> b->sctl_sh_fmt;
 
+        bool active = es1370_channel_active(i, ctl, sctl);
+        bool old_active = es1370_channel_active(i, s->ctl, s->sctl);
+        bool missing_voice = i == ADC_CHANNEL ? !s->adc_voice :
+                                               !s->dac_voice[i];
+
         b->calc_freq (s, ctl, &old_freq, &new_freq);
 
-        if ((old_fmt != new_fmt) || (old_freq != new_freq)) {
+        /* Enabling a reset-format stream must open its first voice too. */
+        bool reconfigure = old_fmt != new_fmt || old_freq != new_freq ||
+                           (active && missing_voice);
+
+        if (reconfigure) {
             d->shift = (new_fmt & 1) + (new_fmt >> 1);
             trace_es1370_stream_format(i, new_freq,
                 new_fmt & 2 ? "s16" : "u8", new_fmt & 1 ? "stereo" : "mono",
@@ -433,14 +450,11 @@ static void es1370_update_voices (ES1370State *s, uint32_t ctl, uint32_t sctl)
             }
         }
 
-        if (((ctl ^ s->ctl) & b->ctl_en)
-            || ((sctl ^ s->sctl) & b->sctl_pause)) {
-            int on = (ctl & b->ctl_en) && !(sctl & b->sctl_pause);
-
-            if (i == ADC_CHANNEL) {
-                audio_be_set_active_in(s->audio_be, s->adc_voice, on);
-            } else {
-                audio_be_set_active_out(s->audio_be, s->dac_voice[i], on);
+        if (active != old_active || reconfigure) {
+            if (i == ADC_CHANNEL && s->adc_voice) {
+                audio_be_set_active_in(s->audio_be, s->adc_voice, active);
+            } else if (i != ADC_CHANNEL && s->dac_voice[i]) {
+                audio_be_set_active_out(s->audio_be, s->dac_voice[i], active);
             }
         }
     }
@@ -615,7 +629,8 @@ static void es1370_transfer_audio (ES1370State *s, struct chan *d, int loop_sel,
     if (size < cnt) {
         return;
     }
-    int left = ((size - cnt + 1) << 2) + d->leftover;
+    /* leftover bytes have already been consumed in the current dword. */
+    int left = ((size - cnt + 1) << 2) - d->leftover;
     int transferred = 0;
     int index = d - &s->chan[0];
 
@@ -701,7 +716,7 @@ static void es1370_run_channel (ES1370State *s, size_t chan, int free_or_avail)
     struct chan *d = &s->chan[chan];
     const struct chan_bits *b = &es1370_chan_bits[chan];
 
-    if (!(s->ctl & b->ctl_en) || (s->sctl & b->sctl_pause)) {
+    if (!es1370_channel_active(chan, s->ctl, s->sctl)) {
         return;
     }
 
@@ -780,6 +795,12 @@ static int es1370_post_load (void *opaque, int version_id)
     uint32_t ctl, sctl;
     ES1370State *s = opaque;
     size_t i;
+
+    for (i = 0; i < NB_CHANNELS; ++i) {
+        if (s->chan[i].shift > 2 || s->chan[i].leftover > 3) {
+            return -EINVAL;
+        }
+    }
 
     for (i = 0; i < NB_CHANNELS; ++i) {
         if (i == ADC_CHANNEL) {
