@@ -1771,9 +1771,96 @@ static void test_aic6360_probe(gconstpointer data)
     qtest_quit(s);
 }
 
+static void test_aic6360_selection(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                               "-device aic6360-isa");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, 0x345, 0x72);
+    for (unsigned int code = 0; code < 4; code++) {
+        int64_t ns = (256LL >> code) * 1000000;
+
+        qtest_outb(s, 0x342, 4 | (code << 3));
+        qtest_outb(s, 0x350, 0x10);
+        qtest_outb(s, 0x351, 0);
+        qtest_outb(s, 0x352, 4);
+        qtest_outb(s, 0x340, 0x48);
+        g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0x10);
+        g_assert_cmphex(qtest_inb(s, 0x343), ==, 0x18);
+        g_assert_cmphex(qtest_inb(s, 0x347), ==, 0x84);
+        g_assert_true(qtest_get_irq(s, 11));
+        qtest_outb(s, 0x340, 0);
+        qtest_outb(s, 0x350, 0);
+        g_assert_false(qtest_get_irq(s, 11));
+        qtest_clock_step(s, ns - 1000);
+        g_assert_cmphex(qtest_inb(s, 0x34c) & 0x80, ==, 0);
+        qtest_clock_step(s, 1000);
+        g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0);
+        g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0x88);
+        g_assert_cmphex(qtest_inb(s, 0x343), ==, 0);
+        g_assert_false(qtest_get_irq(s, 11));
+
+        /* The latched timeout is visible before it is unmasked. */
+        qtest_outb(s, 0x351, 0x88);
+        g_assert_true(qtest_get_irq(s, 11));
+        qtest_outb(s, 0x352, 0);
+        g_assert_false(qtest_get_irq(s, 11));
+        g_assert_cmphex(qtest_inb(s, 0x354) & 0x20, ==, 0x20);
+        qtest_outb(s, 0x352, 5);
+        qtest_outb(s, 0x34c, 0x80);
+        g_assert_true(qtest_get_irq(s, 11));
+        qtest_outb(s, 0x34c, 8);
+        g_assert_true(qtest_get_irq(s, 11));
+        qtest_outb(s, 0x352, 4);
+        g_assert_false(qtest_get_irq(s, 11));
+    }
+
+    qtest_outb(s, 0x348, 0x56);
+    qtest_outb(s, 0x349, 0x34);
+    qtest_outb(s, 0x34a, 0x12);
+    g_assert_cmphex(qtest_inb(s, 0x348), ==, 0x56);
+    g_assert_cmphex(qtest_inb(s, 0x349), ==, 0x34);
+    g_assert_cmphex(qtest_inb(s, 0x34a), ==, 0x12);
+    qtest_outb(s, 0x341, 0x30);
+    g_assert_cmphex(qtest_inb(s, 0x341), ==, 0x20);
+    g_assert_cmphex(qtest_inb(s, 0x348), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x349), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x34a), ==, 0);
+
+    qtest_outb(s, 0x342, 0);
+    qtest_outb(s, 0x340, 0x40);
+    qtest_clock_step(s, 300000000);
+    g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0x10);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0);
+    qtest_outb(s, 0x34b, 0x10);
+    g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0);
+    qtest_outb(s, 0x34c, 8);
+
+    /* Reset must cancel a pending deadline without a stale timeout. */
+    qtest_outb(s, 0x342, 4);
+    qtest_outb(s, 0x340, 0x40);
+    qtest_outb(s, 0x340, 1);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0x20);
+    qtest_outb(s, 0x340, 0);
+    qtest_outb(s, 0x34c, 0x20);
+    qtest_clock_step(s, 300000000);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0);
+    qtest_outb(s, 0x340, 0x40);
+    qtest_system_reset(s);
+    qtest_clock_step(s, 300000000);
+    g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0);
+    g_assert_false(qtest_get_irq(s, 11));
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    if (qtest_has_machine("pc") && qtest_has_device("aic6360-isa")) {
+        qtest_add_func("/aic6360/selection", test_aic6360_selection);
+    }
     if (qtest_has_machine("pc") && qtest_has_device("aic6360-isa") &&
         qtest_has_device("sb16-ct1770")) {
         qtest_add_data_func("/aic6360/default", GUINT_TO_POINTER(0),

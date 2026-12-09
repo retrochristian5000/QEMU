@@ -219,9 +219,39 @@ independently of master masking. The FIFO stays empty. Power-down
 suppresses I/O (except DMACNTRL1) and IRQ output as a provisional
 convention. Machine reset clears stack contents as a deterministic
 emulation policy. Other register reads return FFh, writes are ignored
-and logged. No SCSI selection, arbitration, target transfers, FIFO
-data, or board configuration strap values are implemented; actual
-Windows storage driver initialization may fail. Migration is disabled.
+and logged. No target transfers, FIFO data, or board configuration
+strap values are implemented; actual Windows storage driver
+initialization may fail. Migration is disabled.
+
+Empty-bus selection and command prerequisites
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The controller models initiator selection on an empty bus.
+SCSIID stores initiator and target IDs; SCSISEQ starts selection with
+optional ATN, SSTAT0 reports selection in progress, and SCSISIG and
+SCSIBUS reflect the selection signals and ID mask. Arbitration is
+instantaneous, with no competing initiators. The SXFRCTL1 timer uses
+the documented 256, 128, 64 and 32 ms periods on the virtual clock.
+Timeout clears selection and latches SELTO and BUSFREE; the bus-free
+settling delay is omitted. Disabling the hardware timer leaves selection
+pending until CLRSINT0 or reset; changing timer settings restarts the
+deadline as a provisional model policy. SCSI reset, machine reset and
+power-down cancel pending selection. SIMODE0/1 mask the status sources
+independently of DMACNTRL0 INTEN, and DMASTAT exposes enabled pending
+interrupts even with INTEN off. CLRSINT1 clears only selected latches.
+
+STCNT0/1/2 provide 24-bit transfer count storage; SXFRCTL0 clear-count
+and clear-channel bits clear it. No REQ/ACK handshakes or counter
+increment on transfer are implemented. Rate and expected-phase writes
+are stored, but synchronous negotiation and manual bus drive are absent.
+No target is ever falsely reported selected. The next layer must connect
+the existing QEMU SCSI bus/request engine and transport CDB bytes rather
+than implement INQUIRY, REQUEST SENSE or READ commands in the adapter.
+
+Reference: Adaptec AIC-6360 Data Book, chapter 4 (SCSISEQ, SXFRCTL1,
+SSTAT0/1, SIMODE0/1 and STCNT), chapter 5 (selection sequence).
+QTest /aic6360/selection covers all timeout codes, IRQ masks, software
+IRQ independence, transfer count storage and reset cancellation.
 
 References:
 

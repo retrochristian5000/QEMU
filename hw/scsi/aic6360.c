@@ -8,6 +8,7 @@
 #include "qemu/osdep.h"
 #include "qemu/module.h"
 #include "qemu/log.h"
+#include "qemu/timer.h"
 #include "qapi/error.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
@@ -18,6 +19,21 @@
 OBJECT_DECLARE_SIMPLE_TYPE(AIC6360State, AIC6360)
 
 enum {
+    AIC_SCSISEQ = 0x00,
+    AIC_SXFRCTL0 = 0x01,
+    AIC_SXFRCTL1 = 0x02,
+    AIC_SCSISIG = 0x03,
+    AIC_SCSIRATE = 0x04,
+    AIC_SCSIID = 0x05,
+    AIC_SCSIBUS = 0x07,
+    AIC_STCNT0 = 0x08,
+    AIC_STCNT1 = 0x09,
+    AIC_STCNT2 = 0x0a,
+    AIC_SSTAT0 = 0x0b,
+    AIC_SSTAT1 = 0x0c,
+    AIC_SSTAT2 = 0x0d,
+    AIC_SIMODE0 = 0x10,
+    AIC_SIMODE1 = 0x11,
     AIC_DMA_CONTROL0 = 0x12,
     AIC_DMA_CONTROL1 = 0x13,
     AIC_DMA_STATUS = 0x14,
@@ -25,6 +41,22 @@ enum {
     AIC_REVISION = 0x1c,
     AIC_STACK = 0x1d,
 };
+
+#define AIC_TEMODEO 0x80
+#define AIC_ENSELO 0x40
+#define AIC_AUTOATNO 0x08
+#define AIC_SCSIRSTO 0x01
+#define AIC_CLRSTCNT 0x10
+#define AIC_CLRCH 0x02
+#define AIC_ENSTIMER 0x04
+#define AIC_STIMESEL 0x18
+#define AIC_SELINGO 0x10
+#define AIC_SELTO 0x80
+#define AIC_SCSIRSTI 0x20
+#define AIC_BUSFREE 0x08
+#define AIC_ATN 0x10
+#define AIC_SEL 0x08
+#define AIC_SEMPTY 0x10
 
 #define AIC_INTEN 0x04
 #define AIC_SWINT 0x01
@@ -39,17 +71,92 @@ struct AIC6360State {
     qemu_irq irq_out;
     uint32_t iobase;
     uint32_t irq;
+    QEMUTimer *selection_timer;
+    uint8_t sequence;
+    uint8_t xfrctl0;
+    uint8_t xfrctl1;
+    uint8_t rate;
+    uint8_t scsi_id;
+    uint8_t expected_phase;
+    uint8_t simode0;
+    uint8_t simode1;
+    uint8_t status1;
+    uint32_t transfer_count;
+    bool selecting;
+    bool atn;
     uint8_t control0;
     uint8_t control1;
     uint8_t stack_pos;
     uint8_t stack[32];
 };
 
+static uint8_t aic6360_status0(AIC6360State *s)
+{
+    return s->selecting ? AIC_SELINGO : 0;
+}
+
+static bool aic6360_irq_pending(AIC6360State *s)
+{
+    return (s->control0 & AIC_SWINT) ||
+           (aic6360_status0(s) & s->simode0) ||
+           (s->status1 & s->simode1);
+}
+
 static void aic6360_update_irq(AIC6360State *s)
 {
     qemu_set_irq(s->irq_out,
                  !(s->control1 & AIC_PWRDWN) &&
-                 (s->control0 & AIC_INTEN) && (s->control0 & AIC_SWINT));
+                 (s->control0 & AIC_INTEN) && aic6360_irq_pending(s));
+}
+
+static void aic6360_end_selection(AIC6360State *s)
+{
+    timer_del(s->selection_timer);
+    s->selecting = false;
+    s->sequence &= ~AIC_ENSELO;
+    s->atn = false;
+}
+
+static void aic6360_selection_timeout(void *opaque)
+{
+    AIC6360State *s = opaque;
+
+    if (!s->selecting || !(s->xfrctl1 & AIC_ENSTIMER)) {
+        return;
+    }
+    aic6360_end_selection(s);
+    s->status1 |= AIC_SELTO | AIC_BUSFREE;
+    aic6360_update_irq(s);
+}
+
+static void aic6360_arm_selection(AIC6360State *s)
+{
+    unsigned int ms = 256 >> ((s->xfrctl1 & AIC_STIMESEL) >> 3);
+
+    timer_del(s->selection_timer);
+    if (s->selecting && (s->xfrctl1 & AIC_ENSTIMER)) {
+        timer_mod(s->selection_timer,
+                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                  (int64_t)ms * 1000000);
+    }
+}
+
+static void aic6360_write_sequence(AIC6360State *s, uint8_t value)
+{
+    s->sequence = value;
+    if (value & AIC_SCSIRSTO) {
+        aic6360_end_selection(s);
+        s->sequence = AIC_SCSIRSTO;
+        s->status1 = AIC_SCSIRSTI;
+    } else if ((value & (AIC_ENSELO | AIC_TEMODEO)) == AIC_ENSELO &&
+               !s->selecting) {
+        /* No targets are attached: arbitration is instantaneous. */
+        s->selecting = true;
+        s->atn = !!(value & AIC_AUTOATNO);
+        s->sequence &= ~AIC_ENSELO;
+        aic6360_arm_selection(s);
+    }
+    aic6360_update_irq(s);
 }
 
 static unsigned int aic6360_stack_mask(AIC6360State *s)
@@ -77,11 +184,40 @@ static uint64_t aic6360_read(void *opaque, hwaddr addr, unsigned size)
     }
 
     switch (addr) {
+    case AIC_SCSISEQ:
+        return s->sequence;
+    case AIC_SXFRCTL0:
+        return s->xfrctl0;
+    case AIC_SXFRCTL1:
+        return s->xfrctl1;
+    case AIC_SCSISIG:
+        return (s->selecting ? AIC_SEL : 0) | (s->atn ? AIC_ATN : 0);
+    case AIC_SCSIRATE:
+        return s->rate;
+    case AIC_SCSIID: /* SELID is read-only, no completed selection. */
+        return 0;
+    case AIC_SCSIBUS:
+        return s->selecting ?
+            (1U << (s->scsi_id >> 4)) | (1U << (s->scsi_id & 7)) : 0;
+    case AIC_STCNT0:
+    case AIC_STCNT1:
+    case AIC_STCNT2:
+        return (s->transfer_count >> (8 * (addr - AIC_STCNT0))) & 0xff;
+    case AIC_SSTAT0:
+        return aic6360_status0(s);
+    case AIC_SSTAT1:
+        return s->status1;
+    case AIC_SSTAT2:
+        return AIC_SEMPTY;
+    case AIC_SIMODE0:
+        return s->simode0;
+    case AIC_SIMODE1:
+        return s->simode1;
     case AIC_DMA_CONTROL0:
         return s->control0;
     case AIC_DMA_STATUS:
         return AIC_FIFO_EMPTY |
-               (s->control0 & AIC_SWINT ? AIC_INTSTAT : 0);
+               (aic6360_irq_pending(s) ? AIC_INTSTAT : 0);
     case AIC_FIFO_STATUS:
         return 0;
     case AIC_REVISION:
@@ -103,6 +239,9 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
     if (addr == AIC_DMA_CONTROL1) {
         s->control1 = value & (AIC_PWRDWN | AIC_ENSTK32);
         s->stack_pos = value & aic6360_stack_mask(s);
+        if (s->control1 & AIC_PWRDWN) {
+            aic6360_end_selection(s);
+        }
         aic6360_update_irq(s);
         return;
     }
@@ -111,6 +250,62 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
     }
 
     switch (addr) {
+    case AIC_SCSISEQ:
+        aic6360_write_sequence(s, value);
+        break;
+    case AIC_SXFRCTL0:
+        if (value & (AIC_CLRSTCNT | AIC_CLRCH)) {
+            s->transfer_count = 0;
+        }
+        s->xfrctl0 = value & 0xe8;
+        break;
+    case AIC_SXFRCTL1:
+        if (s->xfrctl1 != (value & 0xfe)) {
+            s->xfrctl1 = value & 0xfe;
+            aic6360_arm_selection(s);
+        }
+        break;
+    case AIC_SCSISIG:
+        s->expected_phase = value & 0xe0;
+        /* Manual bus signal driving is not implemented. */
+        break;
+    case AIC_SCSIRATE:
+        s->rate = value & 0x7f;
+        break;
+    case AIC_SCSIID:
+        s->scsi_id = value & 0x77;
+        break;
+    case AIC_STCNT0:
+    case AIC_STCNT1:
+    case AIC_STCNT2: {
+        unsigned int shift = 8 * (addr - AIC_STCNT0);
+
+        s->transfer_count = (s->transfer_count & ~(0xffU << shift)) |
+                            ((uint32_t)value << shift);
+        break;
+    }
+    case AIC_SSTAT0:
+        if ((value & AIC_SELINGO) && s->selecting) {
+            aic6360_end_selection(s);
+            s->status1 |= AIC_BUSFREE;
+        }
+        aic6360_update_irq(s);
+        break;
+    case AIC_SSTAT1:
+        s->status1 &= ~(value & (AIC_SELTO | AIC_SCSIRSTI | AIC_BUSFREE));
+        if (value & 0x40) {
+            s->atn = false;
+        }
+        aic6360_update_irq(s);
+        break;
+    case AIC_SIMODE0:
+        s->simode0 = value & 0x7f;
+        aic6360_update_irq(s);
+        break;
+    case AIC_SIMODE1:
+        s->simode1 = value;
+        aic6360_update_irq(s);
+        break;
     case AIC_DMA_CONTROL0:
         /* RSTFIFO self-clears; data transfers are not yet implemented. */
         s->control0 = value & 0xfd;
@@ -145,6 +340,17 @@ static void aic6360_reset(DeviceState *dev)
 {
     AIC6360State *s = AIC6360(dev);
 
+    aic6360_end_selection(s);
+    s->sequence = 0;
+    s->xfrctl0 = 0;
+    s->xfrctl1 = 0;
+    s->rate = 0;
+    s->scsi_id = 0;
+    s->expected_phase = 0;
+    s->simode0 = 0;
+    s->simode1 = 0;
+    s->status1 = 0;
+    s->transfer_count = 0;
     s->control0 = 0;
     s->control1 = 0;
     s->stack_pos = 0;
@@ -185,6 +391,8 @@ static void aic6360_realize(DeviceState *dev, Error **errp)
     if (!isa_ioport_range_available(isa, s->iobase, 0x20, errp)) {
         return;
     }
+    s->selection_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                       aic6360_selection_timeout, s);
     memory_region_init_io(&s->io, OBJECT(s), &aic6360_ops, s,
                           TYPE_AIC6360, 0x20);
     isa_register_ioport(isa, &s->io, s->iobase);
@@ -194,6 +402,8 @@ static void aic6360_unrealize(DeviceState *dev)
 {
     AIC6360State *s = AIC6360(dev);
 
+    timer_free(s->selection_timer);
+    s->selection_timer = NULL;
     qemu_irq_lower(s->irq_out);
     memory_region_del_subregion(isa_address_space_io(ISA_DEVICE(dev)), &s->io);
     object_unparent(OBJECT(&s->io));
