@@ -1407,3 +1407,33 @@ Non-looping mode, UART, legacy traps and other missing features are
 unchanged. References: Ensoniq ES1370 preliminary specification,
 rev 2.3 (17 January 1997), sections 1, 2 and 3.1:
 https://ftp.kolibrios.org/users/Asper/sound/Ensoniq/ES1370.PDF
+
+AudioPCI MIDI UART
+~~~~~~~~~~~~~~~~~~
+
+The ES1370 native MIDI UART uses byte registers at BAR0+08h (data)
+and +09h (read status/write control). CONTROL bit 3 enables it.
+The UART interrupt is ORed with the existing PCM interrupt sources;
+TX ready interrupt mode 01b and RX interrupt enable are independent.
+Software reset (control bits 1:0 = 11b) and UART disable cancel
+in-flight frames. The reserved test-clock mode is not implemented.
+The shared midi-uart module supplies 31.25 kbaud 8N1 timing and
+bounded host output queues for both ES1370 and MPU-401. It does not
+share their register semantics, IRQ masks or receive ownership.
+For raw MIDI output, for example::
+
+    -audiodev none,id=snd -chardev ringbuf,id=midi,size=4096
+    -device ES1370,audiodev=snd,midi-chardev=midi
+
+The ES1370 uses provisional single-byte TX/RX registers, a bounded
+256-byte host receive staging queue and silent receive overrun loss;
+actual hardware FIFO depth and overrun semantics need verification.
+Host output backpressure does not hold the guest transmitter busy.
+Completed host bytes survive UART reset but not machine reset.
+Migration v3 includes UART latches, timers and queued bytes; v2 input
+is accepted with an empty UART. Older destinations cannot load v3.
+External backend state is not migrated. The qgraph uart test covers
+byte I/O, TX deadline, interrupt masks, disable and software reset;
+RX and migration require additional runtime coverage.
+Reference: ENSONIQ ES1370 preliminary specification rev 2.3,
+17 January 1997, section 3.2, pages 14--16.

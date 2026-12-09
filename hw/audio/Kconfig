@@ -8,7 +8,11 @@ config AZTECH_SG_NOVA16
     default y
     depends on ISA_BUS
 
+config MIDI_UART
+    bool
+
 config MPU401_UART
+    select MIDI_UART
     bool
     default y
     depends on ISA_BUS
@@ -32,6 +36,7 @@ config SB16_PNP
 
 config ES1370
     bool
+    select MIDI_UART
     default y if PCI_DEVICES
     depends on PCI
 

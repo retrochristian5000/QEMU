@@ -1,4 +1,5 @@
 system_ss.add(files('model.c'))
+system_ss.add(when: 'CONFIG_MIDI_UART', if_true: files('midi-uart.c'))
 system_ss.add(files('ac97-codec.c'))
 system_ss.add(when: 'CONFIG_AC97', if_true: files('ac97.c', 'intel-mc97.c'))
 system_ss.add(when: 'CONFIG_ADLIB', if_true: files('fmopl.c', 'adlib.c'))

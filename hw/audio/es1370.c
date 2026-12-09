@@ -35,13 +35,14 @@
 #include "qemu/error-report.h"
 #include "qom/object.h"
 #include "trace.h"
+#include "midi-uart.h"
+#include "hw/core/qdev-properties-system.h"
 
 /* Missing stuff:
    SCTRL_P[12](END|ST)INC
    SCTRL_P1SCTRLD
    SCTRL_P2DACSEN
    CTRL_DAC_SYNC
-   MIDI
    non looped mode
    surely more
 */
@@ -260,6 +261,21 @@ struct ES1370State {
     PCIDevice dev;
     AudioBackend *audio_be;
     MemoryRegion io;
+    MemoryRegion uart_io;
+    CharFrontend midi;
+    QEMUTimer *uart_tx_timer;
+    QEMUTimer *uart_rx_timer;
+    QEMUTimer *uart_host_timer;
+    MIDIHostTx uart_host;
+    uint8_t uart_control;
+    uint8_t uart_tx;
+    uint8_t uart_rx;
+    bool uart_tx_busy;
+    bool uart_rx_ready;
+    uint8_t uart_rx_queue[MIDI_HOST_TX_SIZE];
+    uint32_t uart_rx_head;
+    uint32_t uart_rx_count;
+    int64_t uart_rx_deadline;
     struct chan chan[NB_CHANNELS];
     SWVoiceOut *dac_voice[2];
     SWVoiceIn *adc_voice;
@@ -305,7 +321,7 @@ static const struct chan_bits es1370_chan_bits[] = {
 
 static void es1370_update_status (ES1370State *s, uint32_t new_status)
 {
-    uint32_t level = new_status & (STAT_DAC1 | STAT_DAC2 | STAT_ADC);
+    uint32_t level = new_status & (STAT_DAC1 | STAT_DAC2 | STAT_ADC | STAT_UART);
 
     if (level) {
         s->status = new_status | STAT_INTR;
@@ -315,10 +331,194 @@ static void es1370_update_status (ES1370State *s, uint32_t new_status)
     pci_set_irq(&s->dev, !!level);
 }
 
+static uint8_t es1370_uart_status(ES1370State *s)
+{
+    uint8_t status = 0;
+
+    if (!(s->ctl & CTRL_UART_EN)) {
+        return 0;
+    }
+    if (!s->uart_tx_busy) {
+        status |= USTAT_TXRDY;
+        if ((s->uart_control & UCTRL_TXINTEN) == UCTRL_ENA_TXINT) {
+            status |= USTAT_TXINT;
+        }
+    }
+    if (s->uart_rx_ready) {
+        status |= USTAT_RXRDY;
+        if (s->uart_control & UCTRL_RXINTEN) {
+            status |= USTAT_RXINT;
+        }
+    }
+    return status;
+}
+
+static void es1370_uart_irq(ES1370State *s)
+{
+    uint32_t status = s->status & ~STAT_UART;
+
+    if (es1370_uart_status(s) & (USTAT_TXINT | USTAT_RXINT)) {
+        status |= STAT_UART;
+    }
+    es1370_update_status(s, status);
+}
+
+static void es1370_uart_host_retry(void *opaque)
+{
+    ES1370State *s = opaque;
+
+    midi_host_drain(&s->midi, &s->uart_host, "ES1370");
+    if (s->uart_host.count) {
+        midi_uart_arm_frame(s->uart_host_timer);
+    } else {
+        timer_del(s->uart_host_timer);
+    }
+}
+
+static void es1370_uart_tx_complete(void *opaque)
+{
+    ES1370State *s = opaque;
+
+    if (!s->uart_tx_busy || !(s->ctl & CTRL_UART_EN)) {
+        return;
+    }
+    midi_host_drain(&s->midi, &s->uart_host, "ES1370");
+    midi_host_enqueue(&s->midi, &s->uart_host, "ES1370", s->uart_tx);
+    es1370_uart_host_retry(s);
+    s->uart_tx_busy = false;
+    es1370_uart_irq(s);
+}
+
+static int es1370_uart_can_receive(void *opaque)
+{
+    ES1370State *s = opaque;
+
+    return (s->ctl & CTRL_UART_EN) ?
+           MIDI_HOST_TX_SIZE - s->uart_rx_count : 0;
+}
+
+static void es1370_uart_rx_complete(void *opaque)
+{
+    ES1370State *s = opaque;
+
+    if (!(s->ctl & CTRL_UART_EN) || !s->uart_rx_count) {
+        return;
+    }
+    /* Provisional one-byte receive register: discard on overrun. */
+    if (!s->uart_rx_ready) {
+        s->uart_rx = s->uart_rx_queue[s->uart_rx_head];
+        s->uart_rx_ready = true;
+    }
+    s->uart_rx_head = (s->uart_rx_head + 1) % MIDI_HOST_TX_SIZE;
+    s->uart_rx_count--;
+    if (s->uart_rx_count) {
+        s->uart_rx_deadline += MIDI_FRAME_NS;
+        timer_mod(s->uart_rx_timer, s->uart_rx_deadline);
+    }
+    es1370_uart_irq(s);
+    qemu_chr_fe_accept_input(&s->midi);
+}
+
+static void es1370_uart_receive(void *opaque, const uint8_t *buf, int size)
+{
+    ES1370State *s = opaque;
+    bool idle = !s->uart_rx_count;
+
+    while (size > 0 && es1370_uart_can_receive(s) > 0) {
+        unsigned int tail = (s->uart_rx_head + s->uart_rx_count) %
+                            MIDI_HOST_TX_SIZE;
+
+        s->uart_rx_queue[tail] = *buf++;
+        s->uart_rx_count++;
+        size--;
+    }
+    if (idle && s->uart_rx_count) {
+        s->uart_rx_deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              MIDI_FRAME_NS;
+        timer_mod(s->uart_rx_timer, s->uart_rx_deadline);
+    }
+}
+
+static void es1370_uart_reset(ES1370State *s, bool whole_device)
+{
+    timer_del(s->uart_tx_timer);
+    timer_del(s->uart_rx_timer);
+    s->uart_control = 0;
+    s->uart_tx = s->uart_rx = 0;
+    s->uart_tx_busy = s->uart_rx_ready = false;
+    s->uart_rx_head = s->uart_rx_count = 0;
+    s->uart_rx_deadline = 0;
+    memset(s->uart_rx_queue, 0, sizeof(s->uart_rx_queue));
+    if (whole_device) {
+        timer_del(s->uart_host_timer);
+        memset(&s->uart_host, 0, sizeof(s->uart_host));
+    }
+}
+
+static uint64_t es1370_uart_read(void *opaque, hwaddr addr, unsigned size)
+{
+    ES1370State *s = opaque;
+    uint8_t value;
+
+    switch (addr + ES1370_REG_UART_DATA) {
+    case ES1370_REG_UART_DATA:
+        if (!(s->ctl & CTRL_UART_EN) || !s->uart_rx_ready) {
+            return 0xff;
+        }
+        value = s->uart_rx;
+        s->uart_rx_ready = false;
+        es1370_uart_irq(s);
+        return value;
+    case ES1370_REG_UART_STATUS:
+        return es1370_uart_status(s);
+    default:
+        return 0;
+    }
+}
+
+static void es1370_uart_write(void *opaque, hwaddr addr, uint64_t val,
+                              unsigned size)
+{
+    ES1370State *s = opaque;
+
+    if (!(s->ctl & CTRL_UART_EN)) {
+        return;
+    }
+    switch (addr + ES1370_REG_UART_DATA) {
+    case ES1370_REG_UART_DATA:
+        if (!s->uart_tx_busy) {
+            s->uart_tx = val;
+            s->uart_tx_busy = true;
+            midi_uart_arm_frame(s->uart_tx_timer);
+        }
+        break;
+    case ES1370_REG_UART_CONTROL:
+        if ((val & UCTRL_CNTRL) == UCTRL_CNTRL_SWR) {
+            es1370_uart_reset(s, false);
+        } else {
+            s->uart_control = val & (UCTRL_RXINTEN | UCTRL_TXINTEN);
+        }
+        break;
+    default:
+        /* Reserved/test clock mode is not implemented. */
+        break;
+    }
+    es1370_uart_irq(s);
+}
+
+static const MemoryRegionOps es1370_uart_ops = {
+    .read = es1370_uart_read,
+    .write = es1370_uart_write,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+    .endianness = DEVICE_LITTLE_ENDIAN,
+};
+
 static void es1370_reset (ES1370State *s)
 {
     size_t i;
 
+    es1370_uart_reset(s, true);
     s->ctl = 1;
     s->status = 0x60;
     s->mempage = 0;
@@ -480,10 +680,20 @@ static void es1370_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
     addr = es1370_fixup (s, addr);
 
     switch (addr) {
-    case ES1370_REG_CONTROL:
+    case ES1370_REG_CONTROL: {
+        bool was_enabled = s->ctl & CTRL_UART_EN;
+
         es1370_update_voices (s, val, s->sctl);
+        if (was_enabled && !(s->ctl & CTRL_UART_EN)) {
+            es1370_uart_reset(s, false);
+        }
+        es1370_uart_irq(s);
+        if (!was_enabled && (s->ctl & CTRL_UART_EN)) {
+            qemu_chr_fe_accept_input(&s->midi);
+        }
         print_ctl (val);
         break;
+    }
 
     case ES1370_REG_MEMPAGE:
         s->mempage = val & 0xf;
@@ -816,17 +1026,33 @@ static int es1370_post_load (void *opaque, int version_id)
         }
     }
 
+    if (version_id < 3) {
+        es1370_uart_reset(s, true);
+    } else if (s->uart_rx_head >= MIDI_HOST_TX_SIZE ||
+               s->uart_rx_count > MIDI_HOST_TX_SIZE ||
+               s->uart_host.head >= MIDI_HOST_TX_SIZE ||
+               s->uart_host.count > MIDI_HOST_TX_SIZE ||
+               (s->uart_control & ~(UCTRL_RXINTEN | UCTRL_TXINTEN)) ||
+               (!!timer_pending(s->uart_tx_timer) != s->uart_tx_busy) ||
+               (!!timer_pending(s->uart_rx_timer) != !!s->uart_rx_count) ||
+               (!!timer_pending(s->uart_host_timer) != !!s->uart_host.count) ||
+               (!(s->ctl & CTRL_UART_EN) &&
+                (s->uart_tx_busy || s->uart_rx_count || s->uart_rx_ready))) {
+        return -EINVAL;
+    }
+
     ctl = s->ctl;
     sctl = s->sctl;
     s->ctl = 0;
     s->sctl = 0;
     es1370_update_voices (s, ctl, sctl);
+    es1370_uart_irq(s);
     return 0;
 }
 
 static const VMStateDescription vmstate_es1370 = {
     .name = "es1370",
-    .version_id = 2,
+    .version_id = 3,
     .minimum_version_id = 2,
     .post_load = es1370_post_load,
     .fields = (const VMStateField[]) {
@@ -838,6 +1064,23 @@ static const VMStateDescription vmstate_es1370 = {
         VMSTATE_UINT32 (mempage, ES1370State),
         VMSTATE_UINT32 (codec, ES1370State),
         VMSTATE_UINT32 (sctl, ES1370State),
+        VMSTATE_UINT8_V(uart_control, ES1370State, 3),
+        VMSTATE_UINT8_V(uart_tx, ES1370State, 3),
+        VMSTATE_UINT8_V(uart_rx, ES1370State, 3),
+        VMSTATE_BOOL_V(uart_tx_busy, ES1370State, 3),
+        VMSTATE_BOOL_V(uart_rx_ready, ES1370State, 3),
+        VMSTATE_UINT8_ARRAY_V(uart_rx_queue, ES1370State, MIDI_HOST_TX_SIZE, 3),
+        VMSTATE_UINT32_V(uart_rx_head, ES1370State, 3),
+        VMSTATE_UINT32_V(uart_rx_count, ES1370State, 3),
+        VMSTATE_INT64_V(uart_rx_deadline, ES1370State, 3),
+        VMSTATE_UINT8_ARRAY_V(uart_host.bytes, ES1370State,
+                              MIDI_HOST_TX_SIZE, 3),
+        VMSTATE_UINT32_V(uart_host.head, ES1370State, 3),
+        VMSTATE_UINT32_V(uart_host.count, ES1370State, 3),
+        VMSTATE_BOOL_V(uart_host.overflow_logged, ES1370State, 3),
+        VMSTATE_TIMER_PTR_V(uart_tx_timer, ES1370State, 3),
+        VMSTATE_TIMER_PTR_V(uart_rx_timer, ES1370State, 3),
+        VMSTATE_TIMER_PTR_V(uart_host_timer, ES1370State, 3),
         VMSTATE_END_OF_LIST ()
     }
 };
@@ -870,16 +1113,34 @@ static void es1370_realize(PCIDevice *dev, Error **errp)
     c[PCI_MIN_GNT] = 0x0c;
     c[PCI_MAX_LAT] = 0x80;
 
+    s->uart_tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                    es1370_uart_tx_complete, s);
+    s->uart_rx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                    es1370_uart_rx_complete, s);
+    s->uart_host_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                      es1370_uart_host_retry, s);
     memory_region_init_io (&s->io, OBJECT(s), &es1370_io_ops, s, "es1370", 256);
+    memory_region_init_io(&s->uart_io, OBJECT(s), &es1370_uart_ops, s,
+                          "es1370-uart", 4);
+    memory_region_add_subregion(&s->io, ES1370_REG_UART_DATA, &s->uart_io);
     pci_register_bar (&s->dev, 0, PCI_BASE_ADDRESS_SPACE_IO, &s->io);
 
     es1370_reset (s);
+    qemu_chr_fe_set_handlers(&s->midi, es1370_uart_can_receive,
+                             es1370_uart_receive, NULL, NULL, s, NULL, true);
 }
 
 static void es1370_exit(PCIDevice *dev)
 {
     ES1370State *s = ES1370(dev);
     int i;
+
+    qemu_chr_fe_set_handlers(&s->midi, NULL, NULL, NULL, NULL, NULL, NULL,
+                             false);
+    timer_free(s->uart_tx_timer);
+    timer_free(s->uart_rx_timer);
+    timer_free(s->uart_host_timer);
+    memory_region_del_subregion(&s->io, &s->uart_io);
 
     for (i = 0; i < 2; ++i) {
         audio_be_close_out(s->audio_be, s->dac_voice[i]);
@@ -890,6 +1151,7 @@ static void es1370_exit(PCIDevice *dev)
 
 static const Property es1370_properties[] = {
     DEFINE_AUDIO_PROPERTIES(ES1370State, audio_be),
+    DEFINE_PROP_CHR("midi-chardev", ES1370State, midi),
 };
 
 static void es1370_class_init(ObjectClass *klass, const void *data)
