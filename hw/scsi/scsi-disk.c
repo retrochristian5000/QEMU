@@ -2009,6 +2009,35 @@ static int32_t scsi_disk_emulate_command(SCSIRequest *req, uint8_t *buf)
             goto illegal_request;
         }
         break;
+    case READ_HEADER: {
+        uint64_t lba = req->cmd.lba;
+
+        /* Cooked CD images expose Mode 1 user data, not raw sectors. */
+        if (s->qdev.type != TYPE_ROM) {
+            scsi_check_condition(r, SENSE_CODE(INVALID_OPCODE));
+            return 0;
+        }
+        if (!media_is_cd(s) || s->qdev.blocksize != CD_FRAMESIZE ||
+            (req->cmd.buf[1] & 0x1d) || req->cmd.buf[6]) {
+            goto illegal_request;
+        }
+        blk_get_geometry(s->qdev.conf.blk, &nb_sectors);
+        if (lba >= nb_sectors / (CD_FRAMESIZE / BDRV_SECTOR_SIZE)) {
+            goto illegal_lba;
+        }
+        outbuf[0] = 1; /* Mode 1 */
+        if (req->cmd.buf[1] & 2) {
+            /* Absolute MSF uses binary fields and a 150-frame lead-in. */
+            uint64_t frames = lba + 2 * CD_FRAMES;
+
+            outbuf[5] = frames / (CD_FRAMES * CD_SECS);
+            outbuf[6] = (frames / CD_FRAMES) % CD_SECS;
+            outbuf[7] = frames % CD_FRAMES;
+        } else {
+            stl_be_p(outbuf + 4, lba);
+        }
+        break;
+    }
     case RESERVE:
         if (req->cmd.buf[1] & 1) {
             goto illegal_request;
@@ -2194,6 +2223,9 @@ static int32_t scsi_disk_emulate_command(SCSIRequest *req, uint8_t *buf)
     }
     assert(!r->req.aiocb);
     r->iov.iov_len = MIN(r->buflen, req->cmd.xfer);
+    if (req->cmd.buf[0] == READ_HEADER) {
+        r->iov.iov_len = MIN(r->iov.iov_len, 8);
+    }
     if (r->iov.iov_len == 0) {
         scsi_req_complete(&r->req, GOOD);
     }
@@ -2600,6 +2632,7 @@ static const SCSIReqOps *const scsi_disk_reqops_dispatch[256] = {
     [ALLOW_MEDIUM_REMOVAL]            = &scsi_disk_emulate_reqops,
     [READ_CAPACITY_10]                = &scsi_disk_emulate_reqops,
     [READ_TOC]                        = &scsi_disk_emulate_reqops,
+    [READ_HEADER]                     = &scsi_disk_emulate_reqops,
     [READ_DVD_STRUCTURE]              = &scsi_disk_emulate_reqops,
     [READ_DISC_INFORMATION]           = &scsi_disk_emulate_reqops,
     [GET_CONFIGURATION]               = &scsi_disk_emulate_reqops,

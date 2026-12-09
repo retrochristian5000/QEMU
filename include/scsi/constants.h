@@ -90,6 +90,7 @@
 #define UNMAP                 0x42
 #define READ_TOC              0x43
 #define REPORT_DENSITY_SUPPORT 0x44
+#define READ_HEADER           0x44 /* MMC CD-ROM; shares tape opcode */
 #define GET_CONFIGURATION     0x46
 #define SANITIZE              0x48
 #define GET_EVENT_STATUS_NOTIFICATION 0x4a

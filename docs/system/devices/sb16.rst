@@ -253,6 +253,33 @@ SSTAT0/1, SIMODE0/1 and STCNT), chapter 5 (selection sequence).
 QTest /aic6360/selection covers all timeout codes, IRQ masks, software
 IRQ independence, transfer count storage and reset cancellation.
 
+Optical target sector headers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The shared SCSI CD-ROM target supports READ HEADER (44h) for the
+existing 2048-byte cooked CD data model. It returns an eight-byte
+Mode 1 header with either a big-endian LBA or binary absolute MSF
+(LBA 0 = 00:02:00); allocation length truncates the response.
+Current backend geometry bounds the requested address, and the
+existing no-medium check applies. Non-CD media and unsupported
+sector sizes are rejected; direct-access disks reject this opcode.
+The opcode is also REPORT DENSITY SUPPORT on sequential devices;
+the tape command is not changed.
+
+This is synthetic sector metadata, not a physical laser or optical
+servo model. The underlying image contains no raw sector headers,
+CIRC/EDC/ECC, focus or tracking-error information. No random
+read errors or additional latency are introduced. The CD-versus-DVD
+decision uses the existing size heuristic. The virtio-scsi
+cd-read-header test exercises LBA, MSF, short/zero allocations,
+out-of-range LBA and reserved flags using a synthetic backend.
+AIC-6360 command transport remains unimplemented; the target is
+tested through an existing SCSI transport.
+
+Reference: Pioneer CD-ROM SCSI-2 Command Reference Manual V3.1
+(OB-U0077C, 26 June 1997), section 2.26:
+https://bitsavers.org/pdf/pioneer/cdrom/OB-U0077C_CD-ROM_SCSI-2_Command_Set_V3.1_19970626.pdf
+
 References:
 
 * https://www.bitsavers.org/pdf/adaptec/asic/AIC-6360_Data_Book.pdf

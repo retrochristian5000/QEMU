@@ -61,7 +61,7 @@ static uint64_t qvirtio_scsi_alloc(QVirtioSCSIQueues *vs, size_t alloc_size,
 
 static uint8_t virtio_scsi_do_command(QVirtioSCSIQueues *vs,
                                       const uint8_t *cdb,
-                                      const uint8_t *data_in,
+                                      uint8_t *data_in,
                                       size_t data_in_len,
                                       uint8_t *data_out, size_t data_out_len,
                                       struct virtio_scsi_cmd_resp *resp_out)
@@ -109,6 +109,9 @@ static uint8_t virtio_scsi_do_command(QVirtioSCSIQueues *vs,
 
     if (resp_out) {
         memread(resp_addr, resp_out, sizeof(*resp_out));
+    }
+    if (data_in_len) {
+        memread(data_in_addr, data_in, data_in_len);
     }
 
     guest_free(alloc, req_addr);
@@ -365,11 +368,70 @@ static void *virtio_scsi_setup_4k(GString *cmd_line, void *arg)
     return arg;
 }
 
+static void test_cd_read_header(void *obj, void *data,
+                                QGuestAllocator *t_alloc)
+{
+    QVirtioSCSI *scsi = obj;
+    QVirtioSCSIQueues *vs;
+    struct virtio_scsi_cmd_resp resp;
+    uint8_t cdb[VIRTIO_SCSI_CDB_SIZE] = { READ_HEADER };
+    uint8_t header[12];
+    const uint8_t lba_header[] = { 1, 0, 0, 0, 0, 0, 0, 75 };
+    const uint8_t msf_header[] = { 1, 0, 0, 0, 0, 0, 3, 0 };
+
+    alloc = t_alloc;
+    vs = qvirtio_scsi_init(scsi->vdev);
+    cdb[5] = 75;
+    cdb[8] = sizeof(header);
+    memset(header, 0xaa, sizeof(header));
+    virtio_scsi_do_command(vs, cdb, header, sizeof(header), NULL, 0, &resp);
+    g_assert_cmphex(resp.response, ==, 0);
+    g_assert_cmphex(resp.status, ==, GOOD);
+    g_assert_cmpmem(header, 8, lba_header, sizeof(lba_header));
+    g_assert_cmphex(header[8], ==, 0xaa);
+
+    cdb[1] = 2;
+    cdb[8] = 8;
+    virtio_scsi_do_command(vs, cdb, header, 8, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, GOOD);
+    g_assert_cmpmem(header, 8, msf_header, sizeof(msf_header));
+
+    cdb[8] = 3;
+    memset(header, 0xaa, sizeof(header));
+    virtio_scsi_do_command(vs, cdb, header, 3, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, GOOD);
+    g_assert_cmpmem(header, 3, msf_header, 3);
+
+    cdb[8] = 0;
+    virtio_scsi_do_command(vs, cdb, NULL, 0, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, GOOD);
+
+    /* The synthetic image is 1 MiB = 512 cooked sectors. */
+    cdb[4] = 1;
+    cdb[5] = 255;
+    cdb[8] = 8;
+    virtio_scsi_do_command(vs, cdb, header, 8, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, GOOD);
+    cdb[4] = 2;
+    cdb[5] = 0;
+    virtio_scsi_do_command(vs, cdb, header, 8, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, CHECK_CONDITION);
+    g_assert_cmphex(resp.sense[2], ==, ILLEGAL_REQUEST);
+    g_assert_cmphex(resp.sense[12], ==, 0x21);
+
+    cdb[4] = 0;
+    cdb[1] = 1;
+    virtio_scsi_do_command(vs, cdb, header, 8, NULL, 0, &resp);
+    g_assert_cmphex(resp.status, ==, CHECK_CONDITION);
+    g_assert_cmphex(resp.sense[12], ==, 0x24);
+    qvirtio_scsi_pci_free(vs);
+}
+
 static void *virtio_scsi_setup_cd(GString *cmd_line, void *arg)
 {
     g_string_append(cmd_line,
                     " -drive file=null-co://,"
-                    "file.read-zeroes=on,"
+                    "file.read-zeroes=on,file.size=1048576,"
                     "if=none,id=dr1,format=raw "
                     "-device scsi-cd,drive=dr1,lun=0,scsi-id=1");
     return arg;
@@ -401,6 +463,7 @@ static void register_virtio_scsi_test(void)
 
     opts.before = virtio_scsi_setup_cd;
     qos_add_test("write-to-cdrom", "virtio-scsi", test_write_to_cdrom, &opts);
+    qos_add_test("cd-read-header", "virtio-scsi", test_cd_read_header, &opts);
 
     opts.before = virtio_scsi_setup_iothread;
     opts.edge = (QOSGraphEdgeOptions) {
