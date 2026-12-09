@@ -795,13 +795,21 @@ For example, observe both outputs without sound synthesis::
     -chardev ringbuf,id=wave,size=4096 \\
     -device sb16,audiodev=snd,midi-chardev=external,waveblaster-chardev=wave
 
-A host backend that temporarily cannot accept a byte can delay completion
-of the UART holding register, as in the existing external MIDI transport.
-Each sink has independent completion tracking so retries never duplicate
-bytes already delivered to the other sink. Reset cancels an outstanding
-frame, but cannot retract bytes already delivered. The daughterboard
-endpoint does not provide MIDI input or generate IRQs. Unconnected
-endpoints discard output.
+MIDI has no receiver-driven serial flow control. UART completion and
+internal synthesis follow the 320 us serial deadline even when either
+host character backend is blocked. Each raw output has its own bounded
+256-byte host queue; retries run on a separate virtual timer and preserve
+order. If a host queue fills, its newest byte is dropped and an overflow
+is logged once per machine reset. A blocked external MIDI backend does
+not delay the daughterboard and vice versa. This queue is a host adapter,
+not a hardware FIFO; it also applies to the standalone MPU UART.
+UART/DSP reset cancels its in-flight frame but leaves completed host
+bytes queued. Machine reset/unrealize clears both queues and timers;
+already delivered bytes cannot be retracted. Unconnected endpoints
+discard output. The daughterboard endpoint does not provide MIDI input
+or generate IRQs. POSIX QTests blocked-midi and blocked-wave fill
+nonblocking FIFOs to verify independent timing, bounded overflow,
+ordered retry and completed-frame retention across UART reset.
 
 Motherboard PC speaker input
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

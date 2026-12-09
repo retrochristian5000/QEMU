@@ -22,10 +22,18 @@
 OBJECT_DECLARE_SIMPLE_TYPE(MPU401UARTState, MPU401_UART)
 
 #define MPU_RX_SIZE 256
+#define MPU_HOST_TX_SIZE 256
 #define MPU_BYTE_NS 320000 /* 31.25 kbaud, 8 data bits + start/stop. */
 #define MPU_RX_EMPTY 0x80
 #define MPU_TX_BUSY 0x40
 #define MPU_ACK 0xfe
+
+typedef struct MPUHostTx {
+    uint8_t bytes[MPU_HOST_TX_SIZE];
+    unsigned int head;
+    unsigned int count;
+    bool overflow_logged;
+} MPUHostTx;
 
 struct MPU401UARTState {
     ISADevice parent_obj;
@@ -36,6 +44,9 @@ struct MPU401UARTState {
     qemu_irq irq_out;
     QEMUTimer *tx_timer;
     QEMUTimer *rx_timer;
+    QEMUTimer *host_tx_timer;
+    MPUHostTx midi_tx;
+    MPUHostTx wave_tx;
     int64_t rx_deadline;
     uint32_t iobase;
     uint32_t irq;
@@ -52,9 +63,6 @@ struct MPU401UARTState {
     bool tx_dsp;
     bool dsp_pending;
     uint8_t dsp_byte;
-    bool tx_midi_done;
-    bool tx_wave_done;
-    bool tx_synth_done;
     bool uart;
     bool dsp_poll;
     bool ack_pending;
@@ -68,9 +76,6 @@ static void mpu_update_irq(MPU401UARTState *s)
 static void mpu_tx_start(MPU401UARTState *s, uint8_t value, bool dsp)
 {
     s->tx_byte = value;
-    s->tx_midi_done = false;
-    s->tx_wave_done = false;
-    s->tx_synth_done = false;
     s->tx_busy = true;
     s->tx_dsp = dsp;
     timer_mod(s->tx_timer,
@@ -102,6 +107,9 @@ static void mpu_reset(DeviceState *dev, bool whole_board)
 
     if (whole_board) {
         s->dsp_pending = false;
+        timer_del(s->host_tx_timer);
+        memset(&s->midi_tx, 0, sizeof(s->midi_tx));
+        memset(&s->wave_tx, 0, sizeof(s->wave_tx));
     }
     if (whole_board || !s->tx_dsp) {
         timer_del(s->tx_timer);
@@ -180,9 +188,8 @@ static void mpu_receive(void *opaque, const uint8_t *buf, int size)
 }
 
 /*
- * Each completed serial frame is delivered once to each connected sink.
- * Character backends may apply backpressure; never repeat a byte on a
- * sink which already accepted it while retrying the other sink.
+ * MIDI wire timing has no receiver flow control. Host character queues
+ * are independent, bounded adapters, not extra guest UART registers.
  */
 static bool mpu_tx_sink(CharFrontend *chr, const uint8_t *byte,
                         const char *name)
@@ -204,6 +211,50 @@ static bool mpu_tx_sink(CharFrontend *chr, const uint8_t *byte,
     return true;
 }
 
+static void mpu_host_drain(CharFrontend *chr, MPUHostTx *q,
+                           const char *name)
+{
+    while (q->count && mpu_tx_sink(chr, &q->bytes[q->head], name)) {
+        q->head = (q->head + 1) % MPU_HOST_TX_SIZE;
+        q->count--;
+    }
+}
+
+static void mpu_host_enqueue(CharFrontend *chr, MPUHostTx *q,
+                             const char *name, uint8_t value)
+{
+    if (!qemu_chr_fe_backend_connected(chr) ||
+        !qemu_chr_fe_backend_open(chr)) {
+        q->head = q->count = 0;
+        return;
+    }
+    if (q->count == MPU_HOST_TX_SIZE) {
+        if (!q->overflow_logged) {
+            qemu_log_mask(LOG_GUEST_ERROR,
+                          "MPU-401 UART: %s host queue full; dropping byte\n",
+                          name);
+            q->overflow_logged = true;
+        }
+        return;
+    }
+    q->bytes[(q->head + q->count) % MPU_HOST_TX_SIZE] = value;
+    q->count++;
+}
+
+static void mpu_host_tx_retry(void *opaque)
+{
+    MPU401UARTState *s = opaque;
+
+    mpu_host_drain(&s->chr, &s->midi_tx, "MIDI");
+    mpu_host_drain(&s->waveblaster, &s->wave_tx, "Wave Blaster");
+    if (s->midi_tx.count || s->wave_tx.count) {
+        timer_mod(s->host_tx_timer,
+                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS);
+    } else {
+        timer_del(s->host_tx_timer);
+    }
+}
+
 static void mpu_tx_complete(void *opaque)
 {
     MPU401UARTState *s = opaque;
@@ -211,22 +262,15 @@ static void mpu_tx_complete(void *opaque)
     if (!s->tx_busy) {
         return;
     }
-    if (!s->tx_synth_done) {
-        waveblaster_synth_write(s->synth, s->tx_byte);
-        s->tx_synth_done = true;
-    }
-    if (!s->tx_midi_done) {
-        s->tx_midi_done = mpu_tx_sink(&s->chr, &s->tx_byte, "MIDI");
-    }
-    if (!s->tx_wave_done) {
-        s->tx_wave_done = mpu_tx_sink(&s->waveblaster, &s->tx_byte,
-                                      "Wave Blaster");
-    }
-    if (!s->tx_midi_done || !s->tx_wave_done) {
-        timer_mod(s->tx_timer,
-                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MPU_BYTE_NS);
-        return;
-    }
+
+    waveblaster_synth_write(s->synth, s->tx_byte);
+    /* Drain older frames first, then enqueue this completed wire byte. */
+    mpu_host_drain(&s->chr, &s->midi_tx, "MIDI");
+    mpu_host_drain(&s->waveblaster, &s->wave_tx, "Wave Blaster");
+    mpu_host_enqueue(&s->chr, &s->midi_tx, "MIDI", s->tx_byte);
+    mpu_host_enqueue(&s->waveblaster, &s->wave_tx, "Wave Blaster",
+                     s->tx_byte);
+    mpu_host_tx_retry(s);
     mpu_tx_next(s);
 }
 
@@ -399,6 +443,7 @@ static void mpu_init(Object *obj)
     memory_region_init_io(&s->io, obj, &mpu_io_ops, s, TYPE_MPU401_UART, 2);
     s->tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mpu_tx_complete, s);
     s->rx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mpu_rx_complete, s);
+    s->host_tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mpu_host_tx_retry, s);
 }
 
 static void mpu_finalize(Object *obj)
@@ -407,6 +452,7 @@ static void mpu_finalize(Object *obj)
 
     timer_free(s->tx_timer);
     timer_free(s->rx_timer);
+    timer_free(s->host_tx_timer);
 }
 
 static void mpu_realize(DeviceState *dev, Error **errp)

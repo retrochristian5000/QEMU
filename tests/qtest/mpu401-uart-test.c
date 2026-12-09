@@ -109,6 +109,94 @@ static void test_sb16_waveblaster(gconstpointer opaque)
     qtest_quit(s);
 }
 
+#ifndef _WIN32
+/* Fill an actual nonblocking FIFO before launch: deterministic EAGAIN. */
+static void test_waveblaster_backpressure(gconstpointer data)
+{
+    bool block_wave = GPOINTER_TO_UINT(data);
+    const char *fast = block_wave ? "midi" : "wave";
+    g_autofree char *dir = g_dir_make_tmp("qemu-wave-pipe-XXXXXX", NULL);
+    g_autofree char *path = NULL;
+    g_autofree char *in_path = NULL;
+    g_autofree char *out_path = NULL;
+    g_autofree char *arg = NULL;
+    uint8_t fill[4096] = { 0 };
+    uint8_t expected[256];
+    uint8_t received[256];
+    size_t filled = 0;
+    size_t got = 0;
+    ssize_t n;
+    int fd;
+    QTestState *s;
+
+    g_assert_nonnull(dir);
+    path = g_build_filename(dir, "blocked", NULL);
+    in_path = g_strconcat(path, ".in", NULL);
+    out_path = g_strconcat(path, ".out", NULL);
+    g_assert_cmpint(mkfifo(in_path, 0600), ==, 0);
+    g_assert_cmpint(mkfifo(out_path, 0600), ==, 0);
+    fd = open(out_path, O_RDWR | O_NONBLOCK);
+    g_assert_cmpint(fd, >=, 0);
+    while ((n = write(fd, fill, sizeof(fill))) > 0) {
+        filled += n;
+    }
+    g_assert_cmpint(errno, ==, EAGAIN);
+    /* A short write might fit when a PIPE_BUF-sized write cannot. */
+    while ((n = write(fd, fill, 1)) == 1) {
+        filled++;
+    }
+    g_assert_cmpint(errno, ==, EAGAIN);
+    g_assert_cmpuint(filled, >, 0);
+
+    arg = g_shell_quote(path);
+    s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                    "-chardev pipe,id=blocked,path=%s "
+                    "-chardev ringbuf,id=%s,size=4096 "
+                    "-device sb16-ct1740,audiodev=snd,"
+                    "midi-chardev=%s,waveblaster-chardev=%s",
+                    arg, fast, block_wave ? fast : "blocked",
+                    block_wave ? "blocked" : fast);
+    enter_uart(s, 0x330);
+    for (unsigned int i = 0; i < ARRAY_SIZE(expected) + 2; i++) {
+        uint8_t byte = i & 0x7f;
+        g_autofree char *encoded = g_base64_encode(&byte, 1);
+
+        if (i < ARRAY_SIZE(expected)) {
+            expected[i] = byte;
+        }
+        qtest_outb(s, 0x330, byte);
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0xc0);
+        qtest_clock_step(s, MIDI_FRAME_NS);
+        g_assert_cmphex(qtest_inb(s, 0x331), ==, 0x80);
+        check_midi_capture(s, fast, encoded);
+    }
+
+    /* UART reset does not retract completed frames from host queues. */
+    qtest_outb(s, 0x331, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0x330), ==, 0xfe);
+    while (filled) {
+        n = read(fd, fill, MIN(filled, sizeof(fill)));
+        g_assert_cmpint(n, >, 0);
+        filled -= n;
+    }
+    qtest_clock_step(s, MIDI_FRAME_NS);
+    while (got < sizeof(received)) {
+        n = read(fd, received + got, sizeof(received) - got);
+        g_assert_cmpint(n, >, 0);
+        got += n;
+    }
+    g_assert_cmpmem(received, sizeof(received), expected, sizeof(expected));
+    g_assert_cmpint(read(fd, fill, 1), ==, -1);
+    g_assert_cmpint(errno, ==, EAGAIN);
+
+    qtest_quit(s);
+    close(fd);
+    unlink(in_path);
+    unlink(out_path);
+    rmdir(dir);
+}
+#endif
+
 static void test_sb16_soundfont_error(void)
 {
     if (g_test_subprocess()) {
@@ -770,6 +858,12 @@ int main(int argc, char **argv)
             qtest_add_data_func("/mpu401/sb16/waveblaster-alias", "sb16",
                                 test_sb16_waveblaster);
 #ifndef _WIN32
+            qtest_add_data_func("/mpu401/sb16/blocked-midi",
+                                GUINT_TO_POINTER(0),
+                                test_waveblaster_backpressure);
+            qtest_add_data_func("/mpu401/sb16/blocked-wave",
+                                GUINT_TO_POINTER(1),
+                                test_waveblaster_backpressure);
             qtest_add_func("/mpu401/sb16/receive", test_sb16_midi_receive);
             qtest_add_data_func("/mpu401/sb16/firmware-midi-poll",
                                 GUINT_TO_POINTER(0x30),
