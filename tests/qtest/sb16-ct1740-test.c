@@ -1712,9 +1712,75 @@ static void test_sb16_pcspk(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_aic6360_probe(gconstpointer data)
+{
+    bool alternate = GPOINTER_TO_UINT(data);
+    unsigned int base = alternate ? 0x140 : 0x340;
+    unsigned int irq = alternate ? 10 : 11;
+    QTestState *s = qtest_initf("-M pc,chipset-controllers=on -nodefaults "
+                               "-audiodev none,id=snd "
+                               "-device sb16-ct1770,audiodev=snd "
+                               "-device aic6360-isa,iobase=0x%x,irq=%u",
+                               base, irq);
+
+    qtest_irq_intercept_in(s, "ioapic");
+    g_assert_cmphex(qtest_inb(s, base + 0x1c), ==, 1);
+    qtest_outb(s, base + 0x1c, 0xff);
+    g_assert_cmphex(qtest_inb(s, base + 0x1c), ==, 1);
+
+    /* Legacy driver stack test, followed by native 32-byte mode. */
+    for (unsigned int mode = 0; mode < 2; mode++) {
+        unsigned int ctrl = mode ? 0x40 : 0;
+        unsigned int count = mode ? 32 : 16;
+
+        qtest_outb(s, base + 0x13, ctrl);
+        for (unsigned int i = 0; i < count; i++) {
+            qtest_outb(s, base + 0x1d, 0xa0 + i);
+        }
+        qtest_outb(s, base + 0x13, ctrl);
+        for (unsigned int i = 0; i < count; i++) {
+            g_assert_cmphex(qtest_inb(s, base + 0x1d), ==, 0xa0 + i);
+        }
+        g_assert_cmphex(qtest_inb(s, base + 0x1d), ==, 0xa0);
+    }
+    qtest_outb(s, base + 0x13, 0x50);
+    g_assert_cmphex(qtest_inb(s, base + 0x13), ==, 0x40);
+    g_assert_cmphex(qtest_inb(s, base + 0x1d), ==, 0xb0);
+
+    qtest_outb(s, base + 0x12, 1);
+    g_assert_false(qtest_get_irq(s, irq));
+    g_assert_cmphex(qtest_inb(s, base + 0x14) & 0x20, ==, 0x20);
+    qtest_outb(s, base + 0x12, 5);
+    g_assert_true(qtest_get_irq(s, irq));
+    g_assert_false(qtest_get_irq(s, 5));
+    qtest_outb(s, 0x22c, 0xf2);
+    g_assert_true(qtest_get_irq(s, 5));
+    qtest_outb(s, base + 0x12, 4);
+    g_assert_false(qtest_get_irq(s, irq));
+    g_assert_true(qtest_get_irq(s, 5));
+    qtest_inb(s, 0x22e);
+    g_assert_false(qtest_get_irq(s, 5));
+
+    qtest_outb(s, base + 0x12, 7);
+    g_assert_cmphex(qtest_inb(s, base + 0x12), ==, 5);
+    qtest_system_reset(s);
+    g_assert_false(qtest_get_irq(s, irq));
+    g_assert_cmphex(qtest_inb(s, base + 0x12), ==, 0);
+    g_assert_cmphex(qtest_inb(s, base + 0x13), ==, 0);
+    g_assert_cmphex(qtest_inb(s, base + 0x1d), ==, 0);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    if (qtest_has_machine("pc") && qtest_has_device("aic6360-isa") &&
+        qtest_has_device("sb16-ct1770")) {
+        qtest_add_data_func("/aic6360/default", GUINT_TO_POINTER(0),
+                            test_aic6360_probe);
+        qtest_add_data_func("/aic6360/alternate", GUINT_TO_POINTER(1),
+                            test_aic6360_probe);
+    }
     if (qtest_has_machine("pc")) {
         for (size_t i = 0; i < ARRAY_SIZE(chipset_probes); i++) {
             if (qtest_has_device(chipset_probes[i].type)) {

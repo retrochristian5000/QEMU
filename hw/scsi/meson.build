@@ -1,3 +1,6 @@
+# The CT1770 probe does not yet require the SCSI target framework.
+system_ss.add(when: 'CONFIG_SB16', if_true: files('aic6360.c'))
+
 scsi_ss = ss.source_set()
 specific_scsi_ss = ss.source_set()
 virtio_scsi_ss = ss.source_set()

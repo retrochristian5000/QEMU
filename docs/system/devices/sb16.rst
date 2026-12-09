@@ -173,7 +173,7 @@ All six use CT1741 DSPs. Exact suffixes and populations vary by PCB
 revision; CT1730 attribution is less certain than the photographed
 CT1770 and CT2230 specimens. Optional CT1748/CT1748A CSP population is
 not asserted by this inventory. The existing DSP, mixer and silent
-OPL3 probe behavior is unchanged. AIC-6360L and the proprietary
+OPL3 probe behavior is unchanged. AIC-6360L storage transfers and the proprietary
 CD-ROM interfaces remain unimplemented; do not substitute an unrelated
 SCSI controller or expose a fictitious guest device. CT2230's existing
 software resource policy is now selected from the board table, not its
@@ -190,6 +190,47 @@ References:
 * https://blog.purplepa.ws/the-legendary-sound-blaster/
 * https://gist.github.com/Pibben/60be4fc868d610203eea72ca3a1edd12
   (secondary chip-family inventory).
+
+CT1770 AIC-6360 register probe
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An experimental, explicitly instantiated ISA companion, ``aic6360-isa``,
+provides the Adaptec AIC-6360 register probe. It does not attach to the
+audio model automatically, expose a SCSI bus, or claim storage support.
+For driver development only::
+
+    -audiodev none,id=snd -device sb16-ct1770,audiodev=snd
+    -device aic6360-isa,iobase=0x340,irq=11
+
+Pass both lines as options to the same QEMU invocation.
+Creative's CT1770/CT1779 specification permits base 340h (default) or
+140h, a 32-port window, and IRQ 9, 10, 11 (default) or 12. It specifies
+no ISA DMA for this interface. Instantiate audio first; the companion
+checks existing I/O owners and realized ISA devices with an IRQ
+property. This is not a global IRQ allocator and does not prevent
+later unrelated devices from claiming the same route.
+
+The revision register reports 1. The write-only stack offset in
+DMACNTRL1 selects a 16-byte compatibility stack or the native
+32-byte stack; accesses advance and wrap within the selected range.
+DMACNTRL0 supports software interrupt assertion, master masking, and
+self-clearing FIFO reset; DMASTAT exposes the software interrupt
+independently of master masking. The FIFO stays empty. Power-down
+suppresses I/O (except DMACNTRL1) and IRQ output as a provisional
+convention. Machine reset clears stack contents as a deterministic
+emulation policy. Other register reads return FFh, writes are ignored
+and logged. No SCSI selection, arbitration, target transfers, FIFO
+data, or board configuration strap values are implemented; actual
+Windows storage driver initialization may fail. Migration is disabled.
+
+References:
+
+* https://www.bitsavers.org/pdf/adaptec/asic/AIC-6360_Data_Book.pdf
+  (sections 3 and 4, DMA controls, revision and stack).
+* https://ftp.braindrainlan.nu/Drivers/Sound%20Cards/Awe%2064/Awe64gold%20skivan/CREATIVE.WWW/TEMP/W0004884.HTM
+  (Creative CT1770/CT1779 hardware settings).
+* https://codebrowser.dev/linux/linux/drivers/scsi/aha152x.c.html
+  (stack and software interrupt probes).
 
 CT1730 and CT1740 identity
 ~~~~~~~~~~~~~~~~~~~~~~~~~
