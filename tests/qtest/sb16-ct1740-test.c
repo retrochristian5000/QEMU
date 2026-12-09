@@ -1286,6 +1286,90 @@ static void test_ct1740_alias(void)
     }
 }
 
+static void test_generic_probe_command_stream(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                               "-audiodev none,id=snd "
+                               "-device sb16-generic,audiodev=snd");
+
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    probe_dsp_expect(s, 0x220, false, 0xaa);
+
+    /* Unsupported DMA identification must still consume its argument. */
+    for (unsigned int i = 0; i < 3; i++) {
+        probe_dsp_write(s, 0x220, false, 0xe2);
+        probe_dsp_write(s, 0x220, false, 0x96 + i);
+        probe_dsp_write(s, 0x220, false, 0xe0);
+        probe_dsp_write(s, 0x220, false, 0x55);
+        probe_dsp_expect(s, 0x220, false, 0xaa);
+        g_assert_cmphex(qtest_inb(s, 0x22e) & 0x80, ==, 0);
+        probe_dsp_write(s, 0x220, false, 0xe4);
+        probe_dsp_write(s, 0x220, false, 0x30 + i);
+        probe_dsp_write(s, 0x220, false, 0xe8);
+        probe_dsp_expect(s, 0x220, false, 0x30 + i);
+    }
+    probe_windows_identification(s, 0x220, false);
+    qtest_quit(s);
+}
+
+static void test_generic_irq_ack(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                               "-audiodev none,id=snd "
+                               "-device sb16-generic,audiodev=snd");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    probe_dsp_expect(s, 0x220, false, 0xaa);
+
+    for (unsigned int i = 0; i < 2; i++) {
+        qtest_outb(s, 0x22c, 0xf2);
+        qtest_outb(s, 0x22c, 0xf3);
+        g_assert_true(qtest_get_irq(s, 5));
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 3);
+        qtest_inb(s, i ? 0x22f : 0x22e);
+        g_assert_true(qtest_get_irq(s, 5));
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, i ? 1 : 2);
+        qtest_inb(s, i ? 0x22e : 0x22f);
+        g_assert_false(qtest_get_irq(s, 5));
+        g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    }
+
+    /* Short and timer-backed DAC pauses both signal the 8-bit IRQ. */
+    qtest_outb(s, 0x22c, 0x41);
+    qtest_outb(s, 0x22c, 0x27);
+    qtest_outb(s, 0x22c, 0x10);
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0);
+    qtest_outb(s, 0x22c, 0);
+    g_assert_true(qtest_get_irq(s, 5));
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22e);
+    g_assert_false(qtest_get_irq(s, 5));
+
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0xe7);
+    qtest_outb(s, 0x22c, 3);
+    g_assert_false(qtest_get_irq(s, 5));
+    qtest_clock_step(s, 100000000);
+    g_assert_true(qtest_get_irq(s, 5));
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 1);
+    qtest_inb(s, 0x22e);
+    g_assert_false(qtest_get_irq(s, 5));
+
+    qtest_outb(s, 0x22c, 0x80);
+    qtest_outb(s, 0x22c, 0xe7);
+    qtest_outb(s, 0x22c, 3);
+    qtest_outb(s, 0x226, 1);
+    qtest_outb(s, 0x226, 0);
+    qtest_clock_step(s, 100000000);
+    g_assert_false(qtest_get_irq(s, 5));
+    g_assert_cmphex(mixer_read(s, 0x220, 0x82) & 3, ==, 0);
+    qtest_quit(s);
+}
+
 static void test_generic_isa_resources(void)
 {
     QTestState *s = qtest_init("-M pc -nodefaults -audiodev none,id=snd "
@@ -1679,6 +1763,9 @@ int main(int argc, char **argv)
     }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-generic")) {
         qtest_add_func("/sb16-generic/isa-resources", test_generic_isa_resources);
+        qtest_add_func("/sb16-generic/probe-command-stream",
+                       test_generic_probe_command_stream);
+        qtest_add_func("/sb16-generic/irq-ack", test_generic_irq_ack);
         qtest_add_data_func("/sb16-generic/dma-conflict/low",
                             GINT_TO_POINTER(0), test_generic_dma_conflict);
         qtest_add_data_func("/sb16-generic/dma-conflict/high",

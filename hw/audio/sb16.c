@@ -326,9 +326,7 @@ static void aux_timer (void *opaque)
 {
     SB16State *s = opaque;
     s->can_write = 1;
-    if (s->legacy_board) {
-        s->mixer_regs[0x82] |= 1;
-    }
+    s->mixer_regs[0x82] |= 1;
     qemu_irq_raise (s->pic);
 }
 
@@ -1404,6 +1402,7 @@ static void complete (SB16State *s)
                 bytes = samples << s->fmt_stereo << (s->fmt_bits == 16);
                 ticks = muldiv64(bytes, NANOSECONDS_PER_SECOND, freq);
                 if (ticks < NANOSECONDS_PER_SECOND / 1024) {
+                    s->mixer_regs[0x82] |= 1;
                     qemu_irq_raise (s->pic);
                 }
                 else {
@@ -1426,15 +1425,12 @@ static void complete (SB16State *s)
             break;
 
         case 0xe2:
+            d0 = dsp_get_data(s);
             if (s->legacy_board) {
-                ct1741_compat_dma_id(s, dsp_get_data(s));
+                ct1741_compat_dma_id(s, d0);
+            } else {
+                ldebug("E2 = 0x%x", d0);
             }
-#if DEBUG
-            else {
-                d0 = dsp_get_data(s);
-                warn_report("sb16: E2 = 0x%x", d0);
-            }
-#endif
             break;
 
         case 0xe4:
@@ -1503,6 +1499,7 @@ static void legacy_reset (SB16State *s)
 
 static void reset (SB16State *s)
 {
+    timer_del(s->aux_ts);
     if (s->legacy_board) {
         sb16_capture_stop(s);
         ct1741_stop_direct(s);
@@ -1517,7 +1514,6 @@ static void reset (SB16State *s)
         s->dsp_midi_irq = false;
         s->mixer_regs[0x82] &= 4;
         qemu_set_irq(s->pic, !!(s->mixer_regs[0x82] & 4));
-        timer_del(s->aux_ts);
         s->can_write = 1;
     } else {
         qemu_irq_lower (s->pic);
@@ -1725,7 +1721,7 @@ static uint32_t dsp_read(void *opaque, uint32_t nport)
             ack = 1;
             s->dsp_midi_irq = false;
             s->mixer_regs[0x82] &= ~1;
-            if (!s->legacy_board || !(sb16_irq_status(s) & 7)) {
+            if (!(sb16_irq_status(s) & 7)) {
                 qemu_irq_lower(s->pic);
             }
         }
@@ -1736,7 +1732,7 @@ static uint32_t dsp_read(void *opaque, uint32_t nport)
         if (s->mixer_regs[0x82] & 2) {
             ack = 1;
             s->mixer_regs[0x82] &= ~2;
-            if (!s->legacy_board || !(sb16_irq_status(s) & 7)) {
+            if (!(sb16_irq_status(s) & 7)) {
                 qemu_irq_lower(s->pic);
             }
         }
