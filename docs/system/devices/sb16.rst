@@ -195,8 +195,8 @@ CT1770 AIC-6360 register probe
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 An experimental, explicitly instantiated ISA companion, ``aic6360-isa``,
-provides the Adaptec AIC-6360 register probe. It does not attach to the
-audio model automatically, expose a SCSI bus, or claim storage support.
+provides the Adaptec AIC-6360 register and selection probe. It does not
+attach to the audio model automatically or claim storage support.
 For driver development only::
 
     -audiodev none,id=snd -device sb16-ct1770,audiodev=snd
@@ -226,7 +226,7 @@ initialization may fail. Migration is disabled.
 Empty-bus selection and command prerequisites
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The controller models initiator selection on an empty bus.
+The controller models initiator selection on a narrow logical SCSI bus.
 SCSIID stores initiator and target IDs; SCSISEQ starts selection with
 optional ATN, SSTAT0 reports selection in progress, and SCSISIG and
 SCSIBUS reflect the selection signals and ID mask. Arbitration is
@@ -244,14 +244,50 @@ STCNT0/1/2 provide 24-bit transfer count storage; SXFRCTL0 clear-count
 and clear-channel bits clear it. No REQ/ACK handshakes or counter
 increment on transfer are implemented. Rate and expected-phase writes
 are stored, but synchronous negotiation and manual bus drive are absent.
-No target is ever falsely reported selected. The next layer must connect
-the existing QEMU SCSI bus/request engine and transport CDB bytes rather
-than implement INQUIRY, REQUEST SENSE or READ commands in the adapter.
+Only a present target with an ID different from the initiator may
+complete selection. The next layer must transport CDB bytes to the
+existing QEMU SCSI request engine rather than implement INQUIRY,
+REQUEST SENSE or READ commands in the adapter.
 
 Reference: Adaptec AIC-6360 Data Book, chapter 4 (SCSISEQ, SXFRCTL1,
 SSTAT0/1, SIMODE0/1 and STCNT), chapter 5 (selection sequence).
 QTest /aic6360/selection covers all timeout codes, IRQ masks, software
 IRQ independence, transfer count storage and reset cancellation.
+
+SCSI connector and target attachment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The CT1770 has an internal narrow SCSI-2 interface, independent of the
+audio CD input and ISA audio DMA channels. The companion exposes one
+QEMU SCSI bus, channel 0, IDs 0--7 and LUNs 0--7. For an experimental
+selection-only setup (no read/write commands), use::
+
+    -device aic6360-isa,id=hba
+    -drive if=none,id=cd,file=null-co://,format=raw,readonly=on
+    -device scsi-cd,bus=hba.0,drive=cd,scsi-id=2,lun=0
+
+Selection latches the initiator/target ID mask so rewriting SCSIID
+cannot alter an outstanding selection's data lines. A realized target
+other than the initiator completes selection immediately, asserts BSY,
+and latches SELDO. No command-phase REQ is generated yet. Clearing
+SELDO acknowledges the interrupt without releasing BSY; a SCSI reset
+releases the connection and resets the child bus. Removal of a selected
+target is noticed on subsequent register access, not asynchronously.
+SCSIDAT has a byte latch distinct from the read-only SCSIBUS wire value;
+it does not transfer data or change STCNT. Writing ATNO during selection
+or connection asserts ATN until CLRATNO or disconnect. The existing
+empty-bus timeout behavior remains available for absent IDs.
+
+This models logical connections, not cable voltages, termination,
+parity, propagation delay, or a complete REQ/ACK handshake.
+Do not use it for guest storage until command transport is implemented.
+QTest /aic6360/connected-target uses a read-only synthetic CD backend
+to exercise selection, IRQ, BSY, ATN, latch isolation, reset and an
+absent target. The older selection test also checks stable wire IDs.
+
+References: Creative CT1770/CT1779 hardware specifications; AIC-6360
+Data Book, register map and selection sequence; Linux aha152x.h
+(https://codebrowser.dev/linux/linux/drivers/scsi/aha152x.h.html).
 
 Optical target sector headers
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

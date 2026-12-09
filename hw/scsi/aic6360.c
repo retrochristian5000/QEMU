@@ -1,5 +1,5 @@
 /*
- * Adaptec AIC-6360 ISA register probe (no SCSI targets).
+ * Adaptec AIC-6360 ISA selection and register probe.
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Adaptec AIC-6360 Data Book, sections 3 and 4.
@@ -13,6 +13,7 @@
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/isa/isa.h"
+#include "hw/scsi/scsi.h"
 #include "migration/vmstate.h"
 
 #define TYPE_AIC6360 "aic6360-isa"
@@ -25,6 +26,7 @@ enum {
     AIC_SCSISIG = 0x03,
     AIC_SCSIRATE = 0x04,
     AIC_SCSIID = 0x05,
+    AIC_SCSIDAT = 0x06,
     AIC_SCSIBUS = 0x07,
     AIC_STCNT0 = 0x08,
     AIC_STCNT1 = 0x09,
@@ -50,12 +52,14 @@ enum {
 #define AIC_CLRCH 0x02
 #define AIC_ENSTIMER 0x04
 #define AIC_STIMESEL 0x18
+#define AIC_SELDO 0x40
 #define AIC_SELINGO 0x10
 #define AIC_SELTO 0x80
 #define AIC_SCSIRSTI 0x20
 #define AIC_BUSFREE 0x08
 #define AIC_ATN 0x10
 #define AIC_SEL 0x08
+#define AIC_BSY 0x04
 #define AIC_SEMPTY 0x10
 
 #define AIC_INTEN 0x04
@@ -68,6 +72,7 @@ enum {
 struct AIC6360State {
     ISADevice parent_obj;
     MemoryRegion io;
+    SCSIBus bus;
     qemu_irq irq_out;
     uint32_t iobase;
     uint32_t irq;
@@ -77,12 +82,17 @@ struct AIC6360State {
     uint8_t xfrctl1;
     uint8_t rate;
     uint8_t scsi_id;
+    uint8_t selection_ids;
+    uint8_t selected_id;
+    uint8_t data_latch;
     uint8_t expected_phase;
     uint8_t simode0;
     uint8_t simode1;
     uint8_t status1;
     uint32_t transfer_count;
     bool selecting;
+    bool connected;
+    bool selection_done;
     bool atn;
     uint8_t control0;
     uint8_t control1;
@@ -92,7 +102,8 @@ struct AIC6360State {
 
 static uint8_t aic6360_status0(AIC6360State *s)
 {
-    return s->selecting ? AIC_SELINGO : 0;
+    return (s->selecting ? AIC_SELINGO : 0) |
+           (s->selection_done ? AIC_SELDO : 0);
 }
 
 static bool aic6360_irq_pending(AIC6360State *s)
@@ -117,6 +128,27 @@ static void aic6360_end_selection(AIC6360State *s)
     s->atn = false;
 }
 
+static void aic6360_disconnect(AIC6360State *s)
+{
+    aic6360_end_selection(s);
+    s->connected = false;
+    s->selection_done = false;
+    s->selection_ids = 0;
+    s->expected_phase = 0;
+    s->data_latch = 0;
+}
+
+/* Selection owns only the ID, never a borrowed SCSIDevice pointer. */
+static void aic6360_check_connection(AIC6360State *s)
+{
+    if (s->connected &&
+        !scsi_device_find(&s->bus, 0, s->selected_id, 0)) {
+        aic6360_disconnect(s);
+        s->status1 |= AIC_BUSFREE;
+        aic6360_update_irq(s);
+    }
+}
+
 static void aic6360_selection_timeout(void *opaque)
 {
     AIC6360State *s = opaque;
@@ -124,7 +156,7 @@ static void aic6360_selection_timeout(void *opaque)
     if (!s->selecting || !(s->xfrctl1 & AIC_ENSTIMER)) {
         return;
     }
-    aic6360_end_selection(s);
+    aic6360_disconnect(s);
     s->status1 |= AIC_SELTO | AIC_BUSFREE;
     aic6360_update_irq(s);
 }
@@ -143,18 +175,37 @@ static void aic6360_arm_selection(AIC6360State *s)
 
 static void aic6360_write_sequence(AIC6360State *s, uint8_t value)
 {
+    bool was_reset = s->sequence & AIC_SCSIRSTO;
+
     s->sequence = value;
     if (value & AIC_SCSIRSTO) {
-        aic6360_end_selection(s);
+        aic6360_disconnect(s);
         s->sequence = AIC_SCSIRSTO;
-        s->status1 = AIC_SCSIRSTI;
+        if (!was_reset) {
+            bus_cold_reset(BUS(&s->bus));
+            s->status1 = AIC_SCSIRSTI;
+        }
     } else if ((value & (AIC_ENSELO | AIC_TEMODEO)) == AIC_ENSELO &&
-               !s->selecting) {
-        /* No targets are attached: arbitration is instantaneous. */
-        s->selecting = true;
+               !s->selecting && !s->connected) {
+        unsigned int initiator = s->scsi_id >> 4;
+        unsigned int target = s->scsi_id & 7;
+
+        /* Latch the wire IDs at arbitration, not on subsequent reads. */
+        s->selection_ids = (1U << initiator) | (1U << target);
+        s->selection_done = false;
         s->atn = !!(value & AIC_AUTOATNO);
         s->sequence &= ~AIC_ENSELO;
-        aic6360_arm_selection(s);
+        if (initiator != target &&
+            scsi_device_find(&s->bus, 0, target, 0)) {
+            /* Selection only: the target asserts BSY, not a fake REQ. */
+            s->selected_id = target;
+            s->connected = true;
+            s->selection_done = true;
+            s->selection_ids = 0;
+        } else {
+            s->selecting = true;
+            aic6360_arm_selection(s);
+        }
     }
     aic6360_update_irq(s);
 }
@@ -183,6 +234,7 @@ static uint64_t aic6360_read(void *opaque, hwaddr addr, unsigned size)
         return 0xff;
     }
 
+    aic6360_check_connection(s);
     switch (addr) {
     case AIC_SCSISEQ:
         return s->sequence;
@@ -191,14 +243,16 @@ static uint64_t aic6360_read(void *opaque, hwaddr addr, unsigned size)
     case AIC_SXFRCTL1:
         return s->xfrctl1;
     case AIC_SCSISIG:
-        return (s->selecting ? AIC_SEL : 0) | (s->atn ? AIC_ATN : 0);
+        return (s->selecting ? AIC_SEL : 0) |
+               (s->connected ? AIC_BSY : 0) | (s->atn ? AIC_ATN : 0);
     case AIC_SCSIRATE:
         return s->rate;
-    case AIC_SCSIID: /* SELID is read-only, no completed selection. */
+    case AIC_SCSIID: /* SELID captures incoming selection/reselection only. */
         return 0;
+    case AIC_SCSIDAT:
+        return s->data_latch;
     case AIC_SCSIBUS:
-        return s->selecting ?
-            (1U << (s->scsi_id >> 4)) | (1U << (s->scsi_id & 7)) : 0;
+        return s->selecting ? s->selection_ids : 0;
     case AIC_STCNT0:
     case AIC_STCNT1:
     case AIC_STCNT2:
@@ -240,7 +294,7 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
         s->control1 = value & (AIC_PWRDWN | AIC_ENSTK32);
         s->stack_pos = value & aic6360_stack_mask(s);
         if (s->control1 & AIC_PWRDWN) {
-            aic6360_end_selection(s);
+            aic6360_disconnect(s);
         }
         aic6360_update_irq(s);
         return;
@@ -249,6 +303,7 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
         return;
     }
 
+    aic6360_check_connection(s);
     switch (addr) {
     case AIC_SCSISEQ:
         aic6360_write_sequence(s, value);
@@ -267,13 +322,22 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
         break;
     case AIC_SCSISIG:
         s->expected_phase = value & 0xe0;
-        /* Manual bus signal driving is not implemented. */
+        if ((s->selecting || s->connected) && (value & AIC_ATN)) {
+            s->atn = true;
+        }
+        /* Manual SEL/BSY/REQ/ACK driving is not implemented. */
         break;
     case AIC_SCSIRATE:
         s->rate = value & 0x7f;
         break;
     case AIC_SCSIID:
         s->scsi_id = value & 0x77;
+        break;
+    case AIC_SCSIDAT:
+        /* Storage only: no data transfer or handshake without REQ. */
+        s->data_latch = value;
+        break;
+    case AIC_SCSIBUS:
         break;
     case AIC_STCNT0:
     case AIC_STCNT1:
@@ -286,8 +350,11 @@ static void aic6360_write(void *opaque, hwaddr addr, uint64_t value,
     }
     case AIC_SSTAT0:
         if ((value & AIC_SELINGO) && s->selecting) {
-            aic6360_end_selection(s);
+            aic6360_disconnect(s);
             s->status1 |= AIC_BUSFREE;
+        }
+        if (value & AIC_SELDO) {
+            s->selection_done = false;
         }
         aic6360_update_irq(s);
         break;
@@ -340,7 +407,7 @@ static void aic6360_reset(DeviceState *dev)
 {
     AIC6360State *s = AIC6360(dev);
 
-    aic6360_end_selection(s);
+    aic6360_disconnect(s);
     s->sequence = 0;
     s->xfrctl0 = 0;
     s->xfrctl1 = 0;
@@ -357,6 +424,14 @@ static void aic6360_reset(DeviceState *dev)
     memset(s->stack, 0, sizeof(s->stack));
     aic6360_update_irq(s);
 }
+
+/* No CDBs are submitted yet; target transport callbacks are not used. */
+static const SCSIBusInfo aic6360_scsi_info = {
+    .tcq = false,
+    .max_channel = 0,
+    .max_target = 7,
+    .max_lun = 7,
+};
 
 static void aic6360_realize(DeviceState *dev, Error **errp)
 {
@@ -391,6 +466,7 @@ static void aic6360_realize(DeviceState *dev, Error **errp)
     if (!isa_ioport_range_available(isa, s->iobase, 0x20, errp)) {
         return;
     }
+    scsi_bus_init(&s->bus, sizeof(s->bus), dev, &aic6360_scsi_info);
     s->selection_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                        aic6360_selection_timeout, s);
     memory_region_init_io(&s->io, OBJECT(s), &aic6360_ops, s,
@@ -423,7 +499,7 @@ static void aic6360_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
-    dc->desc = "Adaptec AIC-6360 ISA (experimental register probe only)";
+    dc->desc = "Adaptec AIC-6360 ISA (experimental selection only)";
     dc->realize = aic6360_realize;
     dc->unrealize = aic6360_unrealize;
     dc->hotpluggable = false;

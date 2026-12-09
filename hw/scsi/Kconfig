@@ -1,6 +1,12 @@
 config SCSI
     bool
 
+config AIC6360
+    bool
+    default y if SB16
+    depends on ISA_BUS
+    select SCSI
+
 config LSI_SCSI_PCI
     bool
     default y if PCI_DEVICES

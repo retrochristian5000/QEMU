@@ -1789,6 +1789,9 @@ static void test_aic6360_selection(void)
         g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0x10);
         g_assert_cmphex(qtest_inb(s, 0x343), ==, 0x18);
         g_assert_cmphex(qtest_inb(s, 0x347), ==, 0x84);
+        qtest_outb(s, 0x345, 0x73);
+        g_assert_cmphex(qtest_inb(s, 0x347), ==, 0x84);
+        qtest_outb(s, 0x345, 0x72);
         g_assert_true(qtest_get_irq(s, 11));
         qtest_outb(s, 0x340, 0);
         qtest_outb(s, 0x350, 0);
@@ -1855,11 +1858,64 @@ static void test_aic6360_selection(void)
     qtest_quit(s);
 }
 
+static void test_aic6360_connected_target(void)
+{
+    QTestState *s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                              "-device aic6360-isa,id=hba "
+                              "-drive if=none,id=cd,file=null-co://,"
+                              "format=raw,readonly=on "
+                              "-device scsi-cd,bus=hba.0,drive=cd,"
+                              "scsi-id=2,lun=0");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outb(s, 0x345, 0x72);
+    qtest_outb(s, 0x342, 4);
+    qtest_outb(s, 0x350, 0x40);
+    qtest_outb(s, 0x352, 4);
+    qtest_outb(s, 0x340, 0x48);
+    g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0x40);
+    g_assert_cmphex(qtest_inb(s, 0x343), ==, 0x14);
+    g_assert_true(qtest_get_irq(s, 11));
+    qtest_clock_step(s, 300000000);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0);
+    qtest_outb(s, 0x34b, 0x40);
+    g_assert_false(qtest_get_irq(s, 11));
+    g_assert_cmphex(qtest_inb(s, 0x343), ==, 0x14);
+    qtest_outb(s, 0x34c, 0x40);
+    g_assert_cmphex(qtest_inb(s, 0x343), ==, 4);
+    qtest_outb(s, 0x343, 0x90);
+    g_assert_cmphex(qtest_inb(s, 0x343), ==, 0x14);
+    qtest_outb(s, 0x346, 0x12);
+    g_assert_cmphex(qtest_inb(s, 0x346), ==, 0x12);
+    g_assert_cmphex(qtest_inb(s, 0x347), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x348), ==, 0);
+
+    /* Reset releases BSY, cancels selection and resets the child bus. */
+    qtest_outb(s, 0x340, 1);
+    g_assert_cmphex(qtest_inb(s, 0x343), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x346), ==, 0);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0x20);
+    qtest_outb(s, 0x340, 0);
+    qtest_outb(s, 0x34c, 0x20);
+
+    /* Another ID on the same cable is still absent. */
+    qtest_outb(s, 0x345, 0x73);
+    qtest_outb(s, 0x340, 0x40);
+    g_assert_cmphex(qtest_inb(s, 0x34b), ==, 0x10);
+    qtest_clock_step(s, 256000000);
+    g_assert_cmphex(qtest_inb(s, 0x34c), ==, 0x88);
+    qtest_quit(s);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     if (qtest_has_machine("pc") && qtest_has_device("aic6360-isa")) {
         qtest_add_func("/aic6360/selection", test_aic6360_selection);
+        if (qtest_has_device("scsi-cd")) {
+            qtest_add_func("/aic6360/connected-target",
+                           test_aic6360_connected_target);
+        }
     }
     if (qtest_has_machine("pc") && qtest_has_device("aic6360-isa") &&
         qtest_has_device("sb16-ct1770")) {
