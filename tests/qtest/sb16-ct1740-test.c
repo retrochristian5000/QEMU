@@ -196,6 +196,48 @@ static const SB16BoardProbe board_probes[] = {
     { "sb16-ct1790", "", 11 },
 };
 
+typedef struct SB16ChipsetProbe {
+    const char *type;
+    const char *chipset;
+} SB16ChipsetProbe;
+
+static const SB16ChipsetProbe chipset_probes[] = {
+    { "sb16-ct1740",
+      "CT1746B; CT1741; CT1745/CT1745A; CT1701; YMF262" },
+    { "sb16-ct1730",
+      "CT1746 family; CT1741; CT1745 family; CT1701; YMF262" },
+    { "sb16-ct1750",
+      "CT1746B; CT1741; CT1745A; CT1701; YMF262" },
+    { "sb16-ct1770",
+      "CT1746B; CT1741; CT1745A; CT1701; YMF262; AIC-6360L" },
+    { "sb16-ct1790",
+      "CT1746B; CT1741; CT1745A; CT1701/CT1703; YMF262" },
+    { "sb16-ct2230",
+      "CT1747 (integrated YMF262); CT1741; CT1745 family; CT1703" },
+};
+
+static void test_sb16_chipset(gconstpointer data)
+{
+    const SB16ChipsetProbe *probe = data;
+    QTestState *s = qtest_initf("-M pc -nodefaults -audiodev none,id=snd "
+                               "-device %s,id=card,audiodev=snd", probe->type);
+    QDict *reply = qtest_qmp(s,
+        "{'execute':'qom-get','arguments':"
+        "{'path':'/machine/peripheral/card','property':'board-chipset'}}");
+
+    g_assert_false(qdict_haskey(reply, "error"));
+    g_assert_cmpstr(qdict_get_str(reply, "return"), ==, probe->chipset);
+    qobject_unref(reply);
+
+    reply = qtest_qmp(s,
+        "{'execute':'qom-set','arguments':"
+        "{'path':'/machine/peripheral/card','property':'board-chipset',"
+        "'value':'other'}}");
+    g_assert_true(qdict_haskey(reply, "error"));
+    qobject_unref(reply);
+    qtest_quit(s);
+}
+
 static void test_sb16_legacy_board(gconstpointer data)
 {
     const SB16BoardProbe *probe = data;
@@ -1673,6 +1715,16 @@ static void test_sb16_pcspk(gconstpointer opaque)
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    if (qtest_has_machine("pc")) {
+        for (size_t i = 0; i < ARRAY_SIZE(chipset_probes); i++) {
+            if (qtest_has_device(chipset_probes[i].type)) {
+                g_autofree char *path = g_strdup_printf("/%s/chipset",
+                                                       chipset_probes[i].type);
+                qtest_add_data_func(path, &chipset_probes[i],
+                                    test_sb16_chipset);
+            }
+        }
+    }
     if (qtest_has_machine("pc") && qtest_has_device("sb16-ct2230")) {
         qtest_add_func("/ct2230/resources", test_ct2230_resources);
         qtest_add_func("/ct2230/reassigned-wiring",

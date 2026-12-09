@@ -126,6 +126,71 @@ MPU-401 UART, without claiming any Plug and Play or EMU8000 identity:
      - None
      - Sony
 
+Board chip inventory
+~~~~~~~~~~~~~~~~~~~~
+
+Named profiles expose a read-only QOM string, ``board-chipset``, listing
+documented chip families for the board model. For example, use QMP
+``qom-get`` with property ``board-chipset`` on
+``/machine/peripheral/card`` after assigning ``id=card``. The string is
+host-side descriptive metadata, not an ISA enumeration mechanism or a
+claim that every chip is emulated. Slash-separated markings indicate
+reported alternatives, not simultaneously installed parts.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Board
+     - Bus and FM
+     - PCM conversion and mixer
+     - Additional storage chip
+   * - CT1730
+     - CT1746 family, discrete YMF262
+     - CT1701, CT1745 family
+     - Not identified
+   * - CT1740
+     - CT1746B, discrete YMF262
+     - CT1701, CT1745/CT1745A
+     - Not identified
+   * - CT1750
+     - CT1746B, discrete YMF262
+     - CT1701, CT1745A
+     - Not identified
+   * - CT1770
+     - CT1746B, discrete YMF262
+     - CT1701, CT1745A
+     - Adaptec AIC-6360L
+   * - CT1790
+     - CT1746B, discrete YMF262
+     - CT1701/CT1703, CT1745A
+     - Not identified
+   * - CT2230
+     - CT1747 with integrated YMF262
+     - CT1703 family, CT1745 family
+     - Not identified
+
+All six use CT1741 DSPs. Exact suffixes and populations vary by PCB
+revision; CT1730 attribution is less certain than the photographed
+CT1770 and CT2230 specimens. Optional CT1748/CT1748A CSP population is
+not asserted by this inventory. The existing DSP, mixer and silent
+OPL3 probe behavior is unchanged. AIC-6360L and the proprietary
+CD-ROM interfaces remain unimplemented; do not substitute an unrelated
+SCSI controller or expose a fictitious guest device. CT2230's existing
+software resource policy is now selected from the board table, not its
+QOM type name. No generic migration fields or profile defaults change.
+
+References:
+
+* https://dosdays.co.uk/topics/Manufacturers/creative/ct1740.php
+* https://www.dosdays.co.uk/topics/Manufacturers/creative/ct1750.php
+* https://dosdays.co.uk/topics/Manufacturers/creative/ct1770.php
+* https://retronn.de/imports/hwgal/hw_soundblaster_16_asp_ct1740.html
+* https://retronn.de/imports/hwgal/hw_soundblaster16_scsi2_ct1770.html
+* https://retronn.de/imports/hwgal/hw_ct2230.html
+* https://blog.purplepa.ws/the-legendary-sound-blaster/
+* https://gist.github.com/Pibben/60be4fc868d610203eea72ca3a1edd12
+  (secondary chip-family inventory).
+
 CT1730 and CT1740 identity
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -2587,8 +2587,7 @@ static void sb16_realizefn (DeviceState *dev, Error **errp)
     IsaDmaClass *k;
 
     s->legacy_board = sb16_legacy_model(OBJECT(dev)) != NULL;
-    s->software_resources = !strcmp(object_get_typename(OBJECT(dev)),
-                                    "sb16-ct2230");
+    s->software_resources = sb16_legacy_software_resources(OBJECT(dev));
     if (s->software_resources && s->dsp_firmware) {
         error_setg(errp, "sb16: CT2230 requires the compatibility DSP");
         return;

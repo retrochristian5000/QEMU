@@ -16,6 +16,8 @@ typedef struct SB16LegacyBoard {
     const char *model;
     const char *desc;
     const char *fw_name;
+    const char *chipset; /* Documented chip families, not emulation claims. */
+    bool software_resources;
     uint32_t versions[3]; /* First entry is the default DSP revision. */
     VMStateDescription vmstate;
 } SB16LegacyBoard;
@@ -26,6 +28,7 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT1740",
         .desc = "Creative Sound Blaster 16 CT1740 (experimental PCM and MIDI)",
         .fw_name = "creative-ct1740",
+        .chipset = "CT1746B; CT1741; CT1745/CT1745A; CT1701; YMF262",
         .versions = { 0x0405, 0x0404, 0x040b },
         .vmstate = { .name = "creative-ct1740", .unmigratable = true },
     }, {
@@ -33,6 +36,7 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT1730",
         .desc = "Creative Sound Blaster 16 CT1730 (experimental PCM and MIDI)",
         .fw_name = "creative-ct1730",
+        .chipset = "CT1746 family; CT1741; CT1745 family; CT1701; YMF262",
         /* CT1730-labelled specimens have been documented with V405. */
         .versions = { 0x0405, 0x0404 },
         .vmstate = { .name = "creative-ct1730", .unmigratable = true },
@@ -41,6 +45,7 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT1750",
         .desc = "Creative Sound Blaster 16 MultiCD CT1750 (PCM and MIDI only)",
         .fw_name = "creative-ct1750",
+        .chipset = "CT1746B; CT1741; CT1745A; CT1701; YMF262",
         .versions = { 0x0405, 0x040b, 0x040c },
         .vmstate = { .name = "creative-ct1750", .unmigratable = true },
     }, {
@@ -48,6 +53,7 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT1770",
         .desc = "Creative Sound Blaster 16 SCSI-2 CT1770 (PCM and MIDI only)",
         .fw_name = "creative-ct1770",
+        .chipset = "CT1746B; CT1741; CT1745A; CT1701; YMF262; AIC-6360L",
         .versions = { 0x0405, 0x040b, 0x040c },
         .vmstate = { .name = "creative-ct1770", .unmigratable = true },
     }, {
@@ -55,6 +61,7 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT1790",
         .desc = "Creative Sound Blaster 16 Sony CT1790 (PCM and MIDI only)",
         .fw_name = "creative-ct1790",
+        .chipset = "CT1746B; CT1741; CT1745A; CT1701/CT1703; YMF262",
         .versions = { 0x040b },
         .vmstate = { .name = "creative-ct1790", .unmigratable = true },
     }, {
@@ -62,6 +69,8 @@ static const SB16LegacyBoard boards[] = {
         .model = "CT2230",
         .desc = "Creative Sound Blaster 16 MultiCD CT2230 (experimental PCM/MIDI)",
         .fw_name = "creative-ct2230",
+        .chipset = "CT1747 (integrated YMF262); CT1741; CT1745 family; CT1703",
+        .software_resources = true,
         .versions = { 0x040d, 0x040b },
         .vmstate = { .name = "creative-ct2230", .unmigratable = true },
     },
@@ -84,6 +93,21 @@ const char *sb16_legacy_model(Object *obj)
     const SB16LegacyBoard *board = sb16_legacy_board(obj);
 
     return board ? board->model : NULL;
+}
+
+bool sb16_legacy_software_resources(Object *obj)
+{
+    const SB16LegacyBoard *board = sb16_legacy_board(obj);
+
+    return board && board->software_resources;
+}
+
+static char *sb16_legacy_chipset(Object *obj, Error **errp)
+{
+    const SB16LegacyBoard *board = sb16_legacy_board(obj);
+
+    assert(board);
+    return g_strdup(board->chipset);
 }
 
 bool sb16_legacy_validate(Object *obj, uint32_t base, uint32_t irq,
@@ -161,6 +185,10 @@ static void sb16_legacy_class_init(ObjectClass *klass, const void *data)
     dc->hotpluggable = false;
     dc->vmsd = &board->vmstate;
     sb16_legacy_add_midi_properties(dc);
+    object_class_property_add_str(klass, "board-chipset",
+                                  sb16_legacy_chipset, NULL);
+    object_class_property_set_description(klass, "board-chipset",
+        "Documented board chip families (not emulated feature status)");
 
     if (!strcmp(board->type, TYPE_CREATIVE_SB16)) {
         for (size_t i = 0; i < ARRAY_SIZE(ct1740_output_specs); i++) {
