@@ -37,7 +37,9 @@ The vector artwork in ``ui/icons/qemu.svg`` is the single source for
 the desktop icon family. System-emulator builds require a build-machine
 installation of Inkscape 1.0 or later, or the ``rsvg-convert`` utility
 from librsvg. These are build tools, not target runtime dependencies.
-User-mode-only and documentation-only builds do not need them for icons.
+User-mode-only and documentation-only builds do not need them for icons,
+except for Windows executable resources, which need the native renderer
+even when building only tools.
 
 Meson generates the eight PNG sizes and the SDL fallback BMP in its
 build tree, with the established hicolor installation paths. Generate
@@ -47,6 +49,14 @@ images back to Git. Documentation references the SVG directly, so
 standalone Sphinx builds do not require the raster icon targets.
 Different renderer versions can produce different antialiasing; this
 does not change the vector artwork or installed image dimensions.
+
+Windows builds also generate a multi-image DIB-based ICO containing
+16, 32 and 48 pixel 32-bit images. The existing resource compiler and
+NSIS installer both depend on the generated file. The old indexed
+4/8-bit images are replaced by full-alpha images with an AND mask.
+The installer welcome screenshot is a separate asset and is unchanged.
+Direct invocations of the NSIS script must define ``QEMU_ICON_FILE``
+to the generated ICO; the Meson installer target supplies it automatically.
 
 Stage 1: configure
 ==================

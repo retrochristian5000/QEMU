@@ -73,8 +73,11 @@ RequestExecutionLevel admin
 ; Interface Settings.
 ;!define MUI_HEADERIMAGE "qemu-nsis.bmp"
 ; !define MUI_SPECIALBITMAP "qemu.bmp"
-!define MUI_ICON "${SRCDIR}\pc-bios\qemu-nsis.ico"
-!define MUI_UNICON "${SRCDIR}\pc-bios\qemu-nsis.ico"
+!ifndef QEMU_ICON_FILE
+!error "QEMU_ICON_FILE must identify the generated installer icon"
+!endif
+!define MUI_ICON "${QEMU_ICON_FILE}"
+!define MUI_UNICON "${QEMU_ICON_FILE}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${SRCDIR}\pc-bios\qemu-nsis.bmp"
 ; !define MUI_HEADERIMAGE_BITMAP "qemu-install.bmp"
 ; !define MUI_HEADERIMAGE_UNBITMAP "qemu-uninstall.bmp"

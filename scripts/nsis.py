@@ -49,6 +49,7 @@ def main():
     parser.add_argument("srcdir")
     parser.add_argument("dlldir")
     parser.add_argument("cpu")
+    parser.add_argument("icon")
     parser.add_argument("nsisargs", nargs="*")
     args = parser.parse_args()
 
@@ -113,6 +114,7 @@ def main():
             "-NOCD",
             "-DSRCDIR=" + args.srcdir,
             "-DBINDIR=" + destdir + prefix,
+            "-DQEMU_ICON_FILE=" + os.path.abspath(args.icon),
         ]
         if args.cpu == "aarch64" or args.cpu == "x86_64":
             makensis += ["-DW64"]

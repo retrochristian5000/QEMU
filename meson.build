@@ -360,6 +360,13 @@ widl = not_found
 pathcch = not_found
 synchronization = not_found
 host_dsosuf = '.so'
+
+# Windows resource compilation also needs the generated icon in tools-only
+# builds. Define artwork targets before version_res is constructed.
+if have_system or host_os == 'windows'
+  subdir('ui/icons')
+endif
+
 if host_os == 'windows'
   midl = find_program('midl', required: false)
   widl = find_program('widl', required: false)
@@ -371,8 +378,14 @@ if host_os == 'windows'
   winmm = cc.find_library('winmm', required: true)
 
   win = import('windows')
-  version_res = win.compile_resources('version.rc',
-                                      depend_files: files('pc-bios/qemu-nsis.ico'),
+  # Use a configured resource file with the generated ICO's absolute path.
+  # Forward slashes work for both MinGW windres and Windows RC.
+  version_rc = configure_file(input: 'version.rc',
+                              output: 'version-icon.rc',
+                              configuration: {'QEMU_ICON_PATH':
+                                qemu_windows_icon.full_path().replace('\\', '/')})
+  version_res = win.compile_resources(version_rc,
+                                      depends: qemu_windows_icon,
                                       include_directories: include_directories('.'))
   host_dsosuf = '.dll'
 elif host_os == 'darwin'
@@ -4358,6 +4371,7 @@ if host_machine.system() == 'windows'
     meson.current_source_dir(),
     glib_pc.get_variable('bindir'),
     host_machine.cpu(),
+    '@INPUT1@',
     '--',
     '-DDISPLAYVERSION=' + meson.project_version(),
   ]
@@ -4370,9 +4384,9 @@ if host_machine.system() == 'windows'
 
   nsis = custom_target('nsis',
                        output: 'qemu-setup-' + meson.project_version() + '.exe',
-                       input: files('qemu.nsi'),
+                       input: [files('qemu.nsi'), qemu_windows_icon],
                        build_always_stale: true,
-                       command: nsis_cmd + ['@INPUT@'])
+                       command: nsis_cmd + ['@INPUT0@'])
   alias_target('installer', nsis)
 endif
 
