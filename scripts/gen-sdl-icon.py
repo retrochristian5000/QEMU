@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Generate the SDL fallback BMP from the checked-in 32x32 RGBA PNG.
+"""Generate the SDL fallback BMP from the generated 32x32 RGBA PNG.
 
 Only the fixed, non-interlaced RGBA8 icon format is accepted. Use the
 standard library so cross builds do not need a native image converter.
