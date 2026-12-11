@@ -918,16 +918,19 @@ SOURCE
             -ffreestanding -DWHP_X86 -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
             -c "$smoke_dir/smoke.c" -o "$smoke_dir/default32.o" || return 1
         validate_target_elf "$readelf" "$smoke_dir/default32.o" || return 1
-        local fold_test="$gcc_src/gcc/testsuite/gcc.dg/whp-fold-string-initializer.c"
-        local mode
-        if [[ "$gcc_source_mode" == fork && -f "$fold_test" ]]; then
-            for mode in -m16 -m32; do
-                env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
-                    -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
-                    PATH="$safe_path" "$gcc" "$mode" -march=i386 \
-                    -std=gnu11 -Os -ffreestanding -fno-pie -fno-stack-protector \
-                    -c "$fold_test" -o "$smoke_dir/fold${mode}.o" || return 1
-                validate_target_elf "$readelf" "$smoke_dir/fold${mode}.o" || return 1
+        local fold_test mode
+        if [[ "$gcc_source_mode" == fork ]]; then
+            for fold_test in whp-fold-string-initializer whp-fold-missing-component; do
+                local source="$gcc_src/gcc/testsuite/gcc.dg/$fold_test.c"
+                [[ -f "$source" ]] || continue
+                for mode in -m16 -m32; do
+                    env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+                        -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+                        PATH="$safe_path" "$gcc" "$mode" -march=i386 \
+                        -std=gnu11 -Os -ffreestanding -fno-pie -fno-stack-protector \
+                        -c "$source" -o "$smoke_dir/$fold_test${mode}.o" || return 1
+                    validate_target_elf "$readelf" "$smoke_dir/$fold_test${mode}.o" || return 1
+                done
             done
         fi
     fi
