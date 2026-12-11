@@ -352,6 +352,52 @@ require(build, 'whp_publish_tool_path "$NATIVE_LLVM_DIR/bin" managed',
 require(host_tools, 'whp_publish_tool_path "$WHP_MAKE_BIN_DIR" managed',
         "managed Make executable promotion")
 
+# Executable PATH normalization is independent of metadata search paths.
+if not (build.index('PATH=$(whp_normalize_tool_path')
+        < build.index('WHP_AWK_SEED=$("$SEEDS_DIR/awk.sh" --print-seed)')):
+    raise SystemExit("error: PATH normalization must precede first seed selection")
+with tempfile.TemporaryDirectory(prefix="whp-path-normalization-") as directory:
+    base = pathlib.Path(directory).resolve()
+    for name in ("bin", "child/bin", "with space", "managed", "fallback", "-"):
+        (base / name).mkdir(parents=True)
+    for name, label in (("bin", "original"), ("child/bin", "wrong"),
+                        ("managed", "managed"), ("fallback", "fallback")):
+        exe = base / name / "whp-path-probe"
+        exe.write_text("#!/bin/sh\nprintf '%s\\n' " + label + "\n", encoding="utf-8")
+        exe.chmod(0o700)
+    for shell in ("/bin/sh", "/bin/bash"):
+        def run_path(script, *args):
+            return subprocess.run(
+                [shell, "-c", 'set -eu\n. "$1"\nshift\n' + script,
+                 "path-test", str(shell_helpers), *args],
+                cwd=base, text=True, capture_output=True, check=False,
+            )
+
+        for value, expected in (
+            (":/usr/bin::/bin:/usr/bin:", "/usr/bin:/bin"),
+            ("bin:./bin:/usr/bin", f"{base}/bin:/usr/bin"),
+            ("with space:/usr/bin", f"{base}/with space:/usr/bin"),
+            ("future:/bin", f"{base}/future:/bin"),
+            (".:/bin", f"{base}:/bin"),
+            ("-:/bin", f"{base}/-:/bin"),
+        ):
+            result = run_path('whp_normalize_tool_path "$1"', value)
+            if result.returncode or result.stdout.rstrip("\n") != expected:
+                raise SystemExit(f"error: PATH normalization: {shell}: {result}")
+        for value in ("", ":::", "/bad\npath"):
+            if run_path('whp_normalize_tool_path "$1"', value).returncode == 0:
+                raise SystemExit(f"error: invalid executable PATH accepted: {value!r}")
+        result = run_path('PATH=$(whp_normalize_tool_path "bin:/usr/bin:/bin"); '
+                          'export PATH; cd child; whp-path-probe')
+        if result.returncode or result.stdout != "original\n":
+            raise SystemExit("error: tool lookup changed after chdir")
+        result = run_path('WHP_ACTIVE_TOOL_DIRS=; PATH=bin:/usr/bin:/bin; '
+                          'whp_publish_tool_path managed managed; '
+                          'whp_publish_tool_path fallback; cd child; whp-path-probe; '
+                          'printf "%s\\n" "$WHP_ACTIVE_TOOL_DIRS"')
+        if result.returncode or result.stdout != f"managed\n{base}/managed\n":
+            raise SystemExit("error: relative managed PATH promotion lost precedence")
+
 # Package-manager discovery runs after artifact-library staging.
 shell_helpers = ROOT / "scripts/whp-build/shell-functions.sh"
 for current, defaults, expected in (

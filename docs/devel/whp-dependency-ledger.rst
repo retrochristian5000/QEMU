@@ -6634,3 +6634,21 @@ output and command failure. The full Homebrew/MacPorts refresh regression
 and native macOS build still require validation. Switching the active opt
 link without changing the installed-version inventory is a separate
 cache identity issue; escaped whitespace paths are not newly supported.
+
+Executable search path stability
+--------------------------------
+
+The POSIX launcher normalizes executable PATH before seed selection. Empty
+components are removed, explicit relative directories are anchored to the
+caller's physical working directory, and exact duplicates are removed in
+first-occurrence order. Explicit dot is anchored rather than treated as a
+moving current directory. Absolute entries retain their spelling, including
+Homebrew opt symlinks. An empty-only PATH fails with a diagnostic; an unset
+PATH uses /usr/bin:/bin. Tool publication applies the same normalization
+while preserving the managed-tool registry's priority. QEMU's configure
+identity now records the effective PATH. This does not change the meaning
+of PKG_CONFIG_PATH or other dependency metadata lists. Local isolated shell
+fixtures passed 11 cases each under /bin/sh and /bin/bash, including a
+nested directory change and managed-tool precedence. Full CI and native
+macOS compilation remain outstanding. Standalone bootstraps not reached
+through this launcher may require separate PATH admission.

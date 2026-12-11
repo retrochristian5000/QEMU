@@ -51,6 +51,10 @@ unset whp_entry whp_entry_dir whp_entry_depth whp_link
 # Seeds belong to this source checkout, not the caller's current directory
 # or the build/output prefix. Reject an incomplete checkout before probing.
 . "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+# Stabilize executable search before any seed selection.
+PATH=$(whp_normalize_tool_path "${PATH-/usr/bin:/bin}") || exit 1
+export PATH
+hash -r
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 if [ ! -d "$SEEDS_DIR" ]; then
     printf 'error: QEMU seed directory is missing: %s\n' "$SEEDS_DIR" >&2

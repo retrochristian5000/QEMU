@@ -30,6 +30,49 @@ whp_append_dependency_paths()
     printf '%s\n' "$whp_result"
 )
 
+# Freeze executable search paths before nested configure/make changes cwd.
+# Empty components are implicit cwd lookups; discard them. Preserve explicit
+# relative entries by anchoring them to the current physical directory.
+# Keep absolute paths (including opt symlinks) and precedence unchanged.
+whp_normalize_tool_path()
+(
+    whp_paths=$1
+    whp_result=
+    whp_base=$(pwd -P) || exit 1
+    while [ -n "$whp_paths" ]; do
+        whp_item=${whp_paths%%:*}
+        case "$whp_paths" in
+            *:*) whp_paths=${whp_paths#*:} ;;
+            *) whp_paths= ;;
+        esac
+        [ -n "$whp_item" ] || continue
+        case "$whp_item" in
+            /*) ;;
+            *)
+                # Resolve existing relative directories, but retain an
+                # absolute spelling for paths a later stage will create.
+                if [ -d "$whp_item" ]; then
+                    whp_item=$(CDPATH= cd -P -- "./$whp_item" && pwd -P) || exit 1
+                else
+                    whp_item=${whp_base%/}/$whp_item
+                fi ;;
+        esac
+        case "$whp_item" in
+            *:*|*'
+'*) printf 'error: tool PATH entry cannot be represented: %s\n' "$whp_item" >&2; exit 1 ;;
+        esac
+        case ":$whp_result:" in
+            *":$whp_item:"*) ;;
+            *) whp_result=${whp_result:+$whp_result:}$whp_item ;;
+        esac
+    done
+    [ -n "$whp_result" ] || {
+        printf '%s\n' 'error: executable PATH has no explicit directories' >&2
+        exit 1
+    }
+    printf '%s\n' "$whp_result"
+)
+
 # Publish validated managed tool directories independently of host discovery.
 # Later seed or package-manager directories must not shadow a promoted tool.
 # The launcher resets the session list; the builder inherits it on exec.
@@ -38,6 +81,9 @@ whp_publish_tool_path()
     case "$1" in
         ""|*:*) printf 'error: invalid tool directory: %s\n' "$1" >&2; return 1 ;;
     esac
+    whp_published_dir=$(whp_normalize_tool_path "$1") || return 1
+    set -- "$whp_published_dir" "${2:-fallback}"
+    unset whp_published_dir
     case "${2:-fallback}" in
         managed)
             WHP_ACTIVE_TOOL_DIRS=$(whp_append_dependency_paths "$1" "${WHP_ACTIVE_TOOL_DIRS:-}") || return 1
@@ -46,6 +92,7 @@ whp_publish_tool_path()
         *) printf 'error: invalid tool path role: %s\n' "$2" >&2; return 1 ;;
     esac
     PATH=$(whp_append_dependency_paths "${WHP_ACTIVE_TOOL_DIRS:-}" "$1${PATH:+:$PATH}") || return 1
+    PATH=$(whp_normalize_tool_path "$PATH") || return 1
     export PATH
     hash -r
 }

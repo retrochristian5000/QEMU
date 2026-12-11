@@ -773,6 +773,7 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
     printf 'MACOS_SDK_VERSION_RAW=%s\n' "${MACOS_SDK_VERSION_RAW:-}"
     printf 'MACOS_SDK_BUILD_VERSION=%s\n' "${MACOS_SDK_BUILD_VERSION:-}"
     printf 'MACOSX_DEPLOYMENT_TARGET=%s\n' "${MACOSX_DEPLOYMENT_TARGET:-}"
+    printf 'WHP_TOOL_SEARCH_PATH=%s\n' "${PATH-<unset>}"
     printf 'PKG_CONFIG=%s\n' "${PKG_CONFIG:-pkg-config}"
     printf 'PKG_CONFIG_PATH=%s\n' "${PKG_CONFIG_PATH:-}"
     printf 'WHP_LIBISOFS_PREFIX=%s\n' "${WHP_LIBISOFS_PREFIX:-}"
