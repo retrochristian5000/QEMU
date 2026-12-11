@@ -456,7 +456,7 @@ printf 'GCC host math: %s\n' "$gcc_math_identity"
 
 marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=14
+BOOTSTRAP_SCHEMA=15
 GCC_HOST_MATH=$gcc_math_identity
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
@@ -858,6 +858,9 @@ validate_final_toolchain()
     rm -rf "$smoke_dir"
     mkdir -p "$smoke_dir"
     cat > "$smoke_dir/smoke.c" <<'SOURCE'
+#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ != 0
+#error compiler did not honor -ffreestanding
+#endif
 #ifdef WHP_X86
 #ifndef __i386__
 #error compiler is not targeting 32-bit x86
@@ -920,6 +923,45 @@ SOURCE
         validate_target_elf "$readelf" "$smoke_dir/default32.o" || return 1
         local fold_test mode
         if [[ "$gcc_source_mode" == fork ]]; then
+            # Compile the pinned contract with both equivalent options and
+            # the actual x86 firmware ABI.  The test deliberately leaves
+            # strlen undefined to detect accidental hosted builtin folding.
+            local contract="$gcc_src/gcc/testsuite/gcc.dg/whp-freestanding-contract.c"
+            local nm="$prefix_dir/bin/${TOOLCHAIN_TARGET}-nm"
+            local opt dialect symbols macros
+            if [[ ! -f "$contract" ]]; then
+                printf 'error: pinned GCC lacks the freestanding contract test\n' >&2
+                return 1
+            fi
+            for mode in -m16 -m32; do
+                for opt in -Os -O2; do
+                    for dialect in -ffreestanding -fno-hosted; do
+                        env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+                            -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+                            PATH="$safe_path" "$gcc" "$mode" -march=i386 "$opt" \
+                            "$dialect" -std=gnu11 -Wall -Wextra -Werror \
+                            -fno-pie -fno-stack-protector \
+                            -c "$contract" -o "$smoke_dir/freestanding.o" || return 1
+                        validate_target_elf "$readelf" "$smoke_dir/freestanding.o" || return 1
+                        symbols="$("$nm" -u "$smoke_dir/freestanding.o")" || return 1
+                        if [[ "$(awk 'NF {print $NF}' <<< "$symbols")" != strlen ]]; then
+                            printf 'error: unexpected freestanding symbols (%s %s %s)\n%s\n' \
+                                "$mode" "$opt" "$dialect" "$symbols" >&2
+                            return 1
+                        fi
+                    done
+                done
+                # The final dialect option must restore hosted semantics.
+                macros="$(env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+                    -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+                    PATH="$safe_path" "$gcc" "$mode" -march=i386 \
+                    -ffreestanding -fhosted -dM -E -x c /dev/null)" || return 1
+                if ! grep -Fxq '#define __STDC_HOSTED__ 1' <<< "$macros"; then
+                    printf 'error: GCC did not restore hosted mode after -fhosted\n' >&2
+                    return 1
+                fi
+            done
+
             for fold_test in whp-fold-string-initializer whp-fold-missing-component; do
                 local source="$gcc_src/gcc/testsuite/gcc.dg/$fold_test.c"
                 [[ -f "$source" ]] || continue
