@@ -359,8 +359,54 @@ def test_libtool_environment_boundary() -> None:
     }
 
 
+def test_libtool_probe_cache_identity() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libtool-cache-") as tmp:
+        root = Path(tmp)
+        binary = root / "tool"
+        alias = root / "llvm-ranlib"
+        body = (
+            "#!/bin/sh\n"
+            'if test -n "${LT_SYS_LIBRARY_PATH+set}${LT_MULTI_MODULE+set}'
+            '${_lt_pkgdatadir+set}${lt_cv_apple_cc_single_mod+set}'
+            '${LTCC+set}${LTCFLAGS+set}"; then\n'
+            '  echo "foreign configure state"; exit 2\n'
+            'fi\n'
+            "printf '%s\\n' 'tool (GNU libtool) 2.5.4'\n"
+        )
+        binary.write_text(body, encoding="utf-8")
+        binary.chmod(0o755)
+        alias.symlink_to(binary)
+        foreign = {
+            "LT_SYS_LIBRARY_PATH": "/foreign/lib",
+            "LT_MULTI_MODULE": "yes",
+            "_lt_pkgdatadir": "/foreign/data",
+            "lt_cv_apple_cc_single_mod": "yes",
+            "LTCC": "/foreign/cc",
+            "LTCFLAGS": "-arch ppc",
+        }
+        args = ("revision", {}, str(binary), "", "", "", str(binary),
+                {"RANLIB": str(alias)}, None)
+        with mock.patch.dict(os.environ, foreign):
+            assert helper.gnu_libtool_version(str(binary)) == "tool (GNU libtool) 2.5.4"
+            assert helper.compiler_version(str(binary)) == "tool (GNU libtool) 2.5.4"
+            assert helper.tool_identity(str(alias)) == str(alias) + "|tool (GNU libtool) 2.5.4"
+            assert helper.shell_identity(str(binary)).endswith("|tool (GNU libtool) 2.5.4")
+            marker = helper.marker_text(*args)
+            assert "RANLIB=" + str(alias) + "|" in marker
+            assert helper.marker_text(*args) == marker
+            os.environ["LT_SYS_LIBRARY_PATH"] = "/another/foreign/lib"
+            assert helper.marker_text(*args) == marker
+            before = binary.stat()
+            binary.write_text(body + "# rebuilt with the same version\n", encoding="utf-8")
+            os.utime(binary, ns=(before.st_atime_ns, before.st_mtime_ns))
+            assert helper.gnu_libtool_version(str(binary)) == "tool (GNU libtool) 2.5.4"
+            assert helper.marker_text(*args) != marker
+
+
 def main() -> int:
     test_libtool_environment_boundary()
+    test_libtool_probe_cache_identity()
     test_host_libtool_selection()
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
@@ -500,7 +546,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "13"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "14"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',
@@ -545,7 +591,8 @@ def main() -> int:
         "PATH-independent LLVM archive fallback",
     )
     require(helper, "def select_gnu_m4(", "GNU M4 capability selector")
-    require(helper, '"--gnu", "--version"', "GNU M4 capability probe")
+    gnum4_seed = (ROOT / "seeds/gnum4.sh").read_text(encoding="utf-8")
+    require(gnum4_seed, "--gnu", "GNU M4 capability probe")
     require(helper, '"M4": select_gnu_m4()', "GNU M4 bootstrap selection")
     require(helper, '"SED": select_sed()', "verified sed bootstrap selection")
     require(

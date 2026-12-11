@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
+import json
 import os
 import pathlib
 import platform
@@ -28,7 +29,7 @@ NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "13"
+LIBTOOL_BOOTSTRAP_SCHEMA = "14"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections
@@ -282,7 +283,8 @@ def command_path(
 
 
 def gnu_libtool_version(path: str) -> str:
-    output = run_text([path, "--version"])
+    output = run_text([path, "--version"],
+                      env=clean_host_environment(os.environ))
     if "GNU libtool" not in output:
         raise RuntimeError(f"not GNU Libtool: {path}")
     return output.splitlines()[0] if output else ""
@@ -312,7 +314,8 @@ def select_gnu_make() -> str:
 
     for path in candidates:
         try:
-            output = run_text([path, "--version"])
+            output = run_text([path, "--version"],
+                              env=clean_host_environment(os.environ))
         except RuntimeError:
             continue
         if "GNU Make" in output:
@@ -401,7 +404,8 @@ def select_c_compiler() -> str:
 
 
 def compiler_version(cc: str) -> str:
-    output = run_text([cc, "--version"])
+    output = run_text([cc, "--version"],
+                      env=clean_host_environment(os.environ))
     return output.splitlines()[0] if output else ""
 
 
@@ -439,8 +443,13 @@ def select_gnu_m4() -> str:
     adapter = seed_directory(ROOT) / "gnum4.sh"
     if not adapter.is_file():
         raise RuntimeError(f"QEMU GNU M4 seed is unavailable: {adapter}")
+    env = clean_host_environment(os.environ)
+    # M4 is an explicit seed selector, not cached configure state.
+    if "M4" in os.environ:
+        env["M4"] = os.environ["M4"]
     completed = subprocess.run(
         ["/bin/sh", str(adapter), "--print-seed"],
+        env=env,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -698,6 +707,7 @@ def select_config_shell() -> str:
 def shell_identity(path: str) -> str:
     completed = subprocess.run(
         [path, "--version"],
+        env=clean_host_environment(os.environ),
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -736,9 +746,11 @@ def macos_settings() -> tuple[str, str, str]:
 
 
 def tool_identity(path: str) -> str:
+    env = clean_host_environment(os.environ)
     for option in ("--version", "-v", "-V"):
         completed = subprocess.run(
             [path, option],
+            env=env,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -748,6 +760,17 @@ def tool_identity(path: str) -> str:
         if output:
             return f"{path}|{output.splitlines()[0]}"
     return f"{path}|<version unavailable>"
+
+
+def tool_file_identity(path: str) -> str:
+    """Identify replaced tools without changing their invoked filename."""
+    real = pathlib.Path(path).resolve(strict=True)
+    info = real.stat()
+    return json.dumps({
+        "realpath": str(real),
+        "file": [info.st_dev, info.st_ino, info.st_size,
+                 info.st_mtime_ns, info.st_ctime_ns],
+    }, sort_keys=True)
 
 
 def marker_text(
@@ -780,6 +803,7 @@ def marker_text(
         f"WHP_MACOS_ARCH={arch}",
         f"MACOSX_DEPLOYMENT_TARGET={deployment}",
         f"CONFIG_SHELL={shell_identity(config_shell)}",
+        f"TOOL_FILE_CONFIG_SHELL={tool_file_identity(config_shell)}",
         "LTDL_INSTALL=disabled",
         "INSTALL_LAYOUT=bin,lib,share/aclocal,share/libtool/build-aux",
     ]
@@ -787,6 +811,7 @@ def marker_text(
         lines.append(f"ARFLAGS={arflags}")
     for name in sorted(tools):
         lines.append(f"{name}={tool_identity(tools[name])}")
+        lines.append(f"TOOL_FILE_{name}={tool_file_identity(tools[name])}")
     return "\n".join(lines) + "\n"
 
 
