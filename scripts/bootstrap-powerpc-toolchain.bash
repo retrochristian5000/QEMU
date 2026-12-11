@@ -1047,6 +1047,11 @@ else
     extract_archive "$gcc_tar" "$gcc_src"
 fi
 validate_source_triplets "$gcc_src" GCC
+# Exercise the pinned downloader with synthetic archives and no network.
+if [[ "$gcc_source_mode" == fork && -f "$gcc_src/contrib/test-download-prerequisites.sh" ]]; then
+    bootstrap_stage="validating GCC prerequisite cache handling"
+    sh "$gcc_src/contrib/test-download-prerequisites.sh"
+fi
 
 bootstrap_stage="preparing GCC prerequisites"
 gcc_prereq_args=(--no-isl)
