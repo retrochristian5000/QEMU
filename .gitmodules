@@ -246,3 +246,9 @@
 	url = https://github.com/retrochristian5000/binutils-gdb.git
 	branch = master
 	shallow = true
+
+[submodule "toolchains/mpc"]
+	path = toolchains/mpc
+	url = https://github.com/retrochristian5000/MPC.git
+	branch = master
+	shallow = true

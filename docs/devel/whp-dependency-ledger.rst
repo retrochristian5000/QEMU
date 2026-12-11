@@ -1225,6 +1225,13 @@ is therefore a *conditional cross-toolchain source dependency*, not a
 universal native LLVM prerequisite or a reason to introduce a new
 fork before demonstrating a missing provider.
 
+The GCC fork lane also pins GNU MPC at ``toolchains/mpc``. It is a
+native host compiler prerequisite (LGPL-3.0-or-later), not a QEMU guest
+or runtime dependency. The existing GCC prerequisite downloader supplies
+GMP and MPFR; the pinned MPC source is regenerated with native Autotools
+in the private build tree only. System and release math remain explicit
+alternatives. See ``powerpc-toolchain-bootstrap.rst`` for mode selection.
+
 LLVM deeper seed-candidate scan
 ------------------------------
 

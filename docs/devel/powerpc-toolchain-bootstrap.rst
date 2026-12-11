@@ -379,7 +379,18 @@ other consumers requiring libgcc must qualify it separately.
 Host math prerequisites
 -----------------------
 
-The GNU bootstrap defaults to ``POWERPC_GCC_MATH_MODE=auto``. It probes
+GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
+math prefix is explicitly supplied. The MPC source is exported from the
+QEMU ``toolchains/mpc`` gitlink, then regenerated with native Autoconf,
+Automake, GNU M4 and GNU Libtool (``glibtoolize`` on macOS). Only the
+private work tree is modified. GCC downloads its checksum-verified GMP
+and MPFR archives, skips the MPC archive, and builds MPC as a native
+host library after MPFR. The marker includes the MPC revision. A missing
+pin or source-generation tool fails explicitly rather than switching MPC
+providers. The pinned MPC fork requires GMP >= 5.0.0 and MPFR >= 4.1.0.
+
+Release mode (or an explicit math prefix) defaults to
+``POWERPC_GCC_MATH_MODE=auto``. This mode probes
 native GMP, MPFR and MPC together using the host C++ compiler, headers,
 linker and a runnable executable. On macOS it checks Homebrew's gmp, mpfr
 and libmpc prefixes before the compiler's default paths. A successful probe
@@ -395,4 +406,6 @@ available for the resulting compiler to run.
 
 For standalone GCC fork builds, ``contrib/download_prerequisites --no-math``
 skips the three math archives while leaving other optional package choices
-unchanged. GCC configure still validates the installed prerequisites.
+unchanged. ``--no-mpc`` skips just the MPC archive when separately supplied
+MPC sources are available. GCC configure still validates the installed
+prerequisites when system libraries are selected.

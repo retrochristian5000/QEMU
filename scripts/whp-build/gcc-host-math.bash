@@ -79,18 +79,41 @@ SOURCE
 
 whp_gcc_math_select()
 {
-    local mode="${POWERPC_GCC_MATH_MODE:-auto}"
+    local mode="${POWERPC_GCC_MATH_MODE:-}"
     local prefix="${POWERPC_GCC_MATH_PREFIX:-}"
+    local gitlink
+    if [[ -z "$mode" ]]; then
+        if [[ "${gcc_source_mode:-release}" == fork && -z "$prefix" ]]; then
+            mode=fork
+        else
+            mode=auto
+        fi
+    fi
     local gmp_prefix mpfr_prefix mpc_prefix versions p
     gcc_math_kind=bundled
     gcc_math_identity=bundled
     gcc_math_args=()
+    mpc_revision=
     case "$mode" in
+        fork)
+            [[ "${gcc_source_mode:-release}" == fork && -z "$prefix" ]] || {
+                printf 'error: fork math requires GCC fork mode and no explicit math prefix\n' >&2
+                return 1
+            }
+            gitlink=$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpc) || return 1
+            if [[ ! "$gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpc$ ]]; then
+                printf 'error: missing pinned MPC gitlink at toolchains/mpc\n' >&2
+                return 1
+            fi
+            mpc_revision="${BASH_REMATCH[1]}"
+            gcc_math_kind=fork
+            gcc_math_identity="fork-mpc=$mpc_revision; bundled-gmp-mpfr"
+            return 0 ;;
         auto|system) ;;
         bundled)
             [[ -z "$prefix" ]] || { printf 'error: bundled math conflicts with an explicit prefix\n' >&2; return 1; }
             return 0 ;;
-        *) printf 'error: POWERPC_GCC_MATH_MODE must be auto, system or bundled\n' >&2; return 1 ;;
+        *) printf 'error: POWERPC_GCC_MATH_MODE must be fork, auto, system or bundled\n' >&2; return 1 ;;
     esac
     if [[ -n "$prefix" ]]; then
         gmp_prefix="$prefix"; mpfr_prefix="$prefix"; mpc_prefix="$prefix"
@@ -126,3 +149,49 @@ whp_gcc_math_select()
     fi
     printf 'GCC host math libraries unavailable; using bundled prerequisites\n' >&2
 }
+
+# Generate only in the private build tree, never in the MPC checkout.
+whp_gcc_mpc_prepare()
+(
+    local submodule="$SOURCE_DIR/toolchains/mpc"
+    local work="$TOOLCHAIN_WORK_DIR/mpc-$mpc_revision"
+    if [[ ! -e "$submodule/.git" ]]; then
+        git -C "$SOURCE_DIR" submodule update --init -- toolchains/mpc || exit 1
+    fi
+    if ! git -C "$submodule" cat-file -e "$mpc_revision:configure.ac" 2>/dev/null; then
+        printf 'error: MPC submodule lacks pinned revision %s; initialize/fetch the gitlink\n' "$mpc_revision" >&2
+        exit 1
+    fi
+    AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autoconf) || exit 1
+    AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autom4te) || exit 1
+    AUTORECONF="${AUTOCONF%/*}/autoreconf"
+    AUTOHEADER="${AUTOCONF%/*}/autoheader"
+    AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-automake) || exit 1
+    ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal) || exit 1
+    M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed) || exit 1
+    if [[ -z "${LIBTOOLIZE:-}" ]]; then
+        if [[ "$(uname -s)" == Darwin ]]; then
+            LIBTOOLIZE=$(command -v glibtoolize || command -v libtoolize) || exit 1
+        else
+            LIBTOOLIZE=$(command -v libtoolize) || exit 1
+        fi
+    fi
+    case "$("$LIBTOOLIZE" --version)" in
+        *'GNU libtool'*) ;;
+        *) printf 'error: MPC requires GNU libtoolize\n' >&2; exit 1 ;;
+    esac
+    export AUTOCONF AUTOM4TE AUTORECONF AUTOHEADER AUTOMAKE ACLOCAL M4 LIBTOOLIZE
+    [[ -x "$AUTORECONF" && -x "$AUTOHEADER" ]] || exit 1
+    if [[ -L "$gcc_src/mpc" ]]; then
+        rm -f "$gcc_src/mpc" || exit 1
+    elif [[ -e "$gcc_src/mpc" ]]; then
+        printf 'error: unexpected in-tree GCC MPC source: %s\n' "$gcc_src/mpc" >&2
+        exit 1
+    fi
+    rm -rf "$work" || exit 1
+    mkdir -p "$work" || exit 1
+    git -C "$submodule" archive "$mpc_revision" | tar -xf - -C "$work" || exit 1
+    (cd "$work" && "$AUTORECONF" -fi) || exit 1
+    [[ -f "$work/configure" && -f "$work/src/mpc.h.in" ]] || exit 1
+    ln -s "$work" "$gcc_src/mpc" || exit 1
+)

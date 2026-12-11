@@ -281,7 +281,7 @@ openbios_cache_signature="$({
     printf 'OPENBIOS_TOKE_SIGNATURE=%s\n' "$tokenizer_signature"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "${OPENBIOS_CROSS_COMPILE:-}"
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%s\n' "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
-    printf 'POWERPC_GCC_MATH_MODE=%s\n' "${POWERPC_GCC_MATH_MODE:-auto}"
+    printf 'POWERPC_GCC_MATH_MODE=%s\n' "${POWERPC_GCC_MATH_MODE:-}"
     printf 'POWERPC_GCC_MATH_PREFIX=%s\n' "${POWERPC_GCC_MATH_PREFIX:-}"
     printf 'POWERPC_TOOLCHAIN_SOURCE_MODE=%s\n' "$source_mode"
     printf 'POWERPC_TOOLCHAIN_COMPILER=%s\n' "$compiler_mode"
@@ -320,6 +320,7 @@ openbios_cache_signature="$({
               "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
             printf 'BINUTILS_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/binutils-gdb)"
             printf 'GCC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
+            printf 'MPC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpc)"
         fi
         for script in bootstrap-powerpc-toolchain.bash \
                       bootstrap-powerpc-toolchain-host.bash \
@@ -349,7 +350,7 @@ cross_prefix="${OPENBIOS_CROSS_COMPILE:-}"
 if [[ -z "$cross_prefix" && "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}" == 1 ]]; then
     printf 'PowerPC firmware compiler: %s\n' "$compiler_mode"
     "${openbios_clean_env[@]}" \
-        POWERPC_GCC_MATH_MODE="${POWERPC_GCC_MATH_MODE:-auto}" \
+        POWERPC_GCC_MATH_MODE="${POWERPC_GCC_MATH_MODE:-}" \
         POWERPC_GCC_MATH_PREFIX="${POWERPC_GCC_MATH_PREFIX:-}" \
         POWERPC_TOOLCHAIN_SOURCE_MODE="$source_mode" \
         POWERPC_TOOLCHAIN_TARGET="$POWERPC_TOOLCHAIN_TARGET" \
