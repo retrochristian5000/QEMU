@@ -101,6 +101,9 @@ def run_llvm_preflight(llvm: str, lld: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["BOOTSTRAP_NATIVE_LLVM"] = llvm
     env["WHP_ARM64E_USE_LLD"] = lld
+    # Exercise policy validation only. The real launcher has a separate
+    # C++ seed selection stage inside this fragment for non-probe builds.
+    env["WHP_SHELL_PROBE_ONLY"] = "1"
     return subprocess.run(
         ["/bin/sh", "-c", preflight_script, "llvm-preflight", str(shell_helpers)],
         env=env, text=True, capture_output=True, check=False,
