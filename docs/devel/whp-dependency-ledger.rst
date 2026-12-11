@@ -6673,3 +6673,24 @@ same fixture using explicitly selected GNU glibtoolize. Full fork builds
 and native library linking are not yet verified. This is not a change to
 Libtool bundle version arbitration, dirlist globbing, or other Automake
 shell command paths.
+
+Automake variable-definition value transfer
+------------------------------------------
+
+The Automake fork now tests string length rather than Perl truthiness when
+inserting a separator in ``Automake::VarDef::append``. A literal zero is a
+nonempty Makefile variable value: ``0`` followed by ``+= 1`` must produce
+``0 1``, not ``01``. The same method serves ordinary and conditional
+appends in ``Automake::Variable``. Per-Makefile variable/rule resets and
+repopulation of configure substitutions remain unchanged. A local fixture
+using installed Automake 1.17, Autoconf 2.72 and GNU Make reproduced
+concatenated zero-prefixed values in top-level and subdirectory Makefiles,
+including both direct and conditional appends. The same patch on a local
+copy passed Perl syntax checking and all 16 value comparisons across two
+out-of-tree configure runs (conditional enabled and disabled). The test
+normalizes trailing horizontal whitespace for value comparisons. It also
+checks that an AC_SUBST value is preserved in each Makefile and that a
+local append does not leak into a different Makefile. The new installed
+suite fixture is wired into the macOS smoke workflow. The actual fork
+build and macOS runs are pending; other variable hooks, condition handling
+and output writing have not been exhaustively validated.
