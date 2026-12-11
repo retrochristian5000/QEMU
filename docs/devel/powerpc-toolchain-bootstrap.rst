@@ -389,6 +389,16 @@ Autoconf 2.72 comparison produced identical generated scripts and successful
 C probes; complete GCC regeneration under 2.69 remains unverified.
 MPFR and MPC have their own source-generation requirements.
 
+The libstdc++ maintainer source uses ``LT_INIT([dlopen])`` with a local
+``LT_OPTION_DEFINE`` preserving the existing Newlib, Picolibc, AVR libc
+and headerless-target exclusions. Do not replace this with unconditional
+dlopen probing or overwrite GCC's bundled Libtool macros with host copies.
+An isolated Autoconf 2.72 / GNU Libtool 2.5.4 fixture compared the old and
+new probe results for all five configurations, with identical outcomes
+and no obsolete-macro warning in the replacement. This is not full GCC
+regeneration: checked-in configure scripts and the 2.69 version lock
+remain unchanged pending a complete maintainer-toolchain validation.
+
 GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
 math prefix is explicitly supplied. MPFR and MPC are exported from the
 QEMU ``toolchains/mpfr`` and ``toolchains/mpc`` gitlinks, then regenerated
