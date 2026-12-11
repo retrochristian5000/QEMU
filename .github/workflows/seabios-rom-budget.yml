@@ -63,6 +63,9 @@ jobs:
       - name: Verify firmware cache invalidation on toolchain replacement
         run: python3 scripts/tests/test-seabios-config.py SeaBiosConfigTests.test_clang_profile_change_invalidates_cached_firmware
 
+      - name: Verify ROM geometry, reset vector and capacity boundaries
+        run: python3 roms/seabios/scripts/test-layoutrom.py
+
       - name: Verify source-based firmware version metadata
         run: python3 roms/seabios/scripts/test-buildversion.py
 
