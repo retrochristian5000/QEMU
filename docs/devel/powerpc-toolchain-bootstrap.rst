@@ -422,6 +422,17 @@ revisions are in the toolchain and OpenBIOS cache identities. A missing
 pin or source-generation tool fails explicitly rather than switching
 providers. Both forks require GMP >= 5.0.0; MPC requires MPFR >= 4.1.0.
 
+MPC now shares MPFR's Automake 1.13 minimum for maintainer-source
+regeneration. It declares its macro directory with ``AC_CONFIG_MACRO_DIRS``
+instead of ``ACLOCAL_AMFLAGS``, requires ``AM_PROG_AR`` before ``LT_INIT``,
+and retains the ``win32-dll`` option. Autoconf 2.69 remains the declared MPC
+minimum. Isolated old/new fixtures passed autoreconf, out-of-tree configure,
+local macro discovery, and make check with shared-only and static-only
+libraries under Autoconf 2.72, Automake 1.17 and Libtool 2.5.4. These are
+not full MPC or native macOS build results; older tool versions remain
+unverified.
+
+
 Release mode (or an explicit math prefix) defaults to
 ``POWERPC_GCC_MATH_MODE=auto``. This mode probes
 native GMP, MPFR and MPC together using the host C++ compiler, headers,
