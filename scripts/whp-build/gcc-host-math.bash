@@ -182,17 +182,9 @@ whp_gcc_math_prepare()
     AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-automake) || exit 1
     ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal) || exit 1
     M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed) || exit 1
-    if [[ -z "${LIBTOOLIZE:-}" ]]; then
-        if [[ "$(uname -s)" == Darwin ]]; then
-            LIBTOOLIZE=$(command -v glibtoolize || command -v libtoolize) || exit 1
-        else
-            LIBTOOLIZE=$(command -v libtoolize) || exit 1
-        fi
-    fi
-    case "$("$LIBTOOLIZE" --version)" in
-        *'GNU libtool'*) ;;
-        *) printf 'error: %s requires GNU libtoolize\n' "$library" >&2; exit 1 ;;
-    esac
+    LIBTOOLIZE=$(/bin/sh "$SEEDS_DIR/libtoolize.sh") || exit 1
+    # Each configure must generate its own libtool for its compiler and ABI.
+    unset LIBTOOL _lt_pkgdatadir LIBTOOLIZE_OPTIONS
     export AUTOCONF AUTOM4TE AUTORECONF AUTOHEADER AUTOMAKE ACLOCAL M4 LIBTOOLIZE
     [[ -x "$AUTORECONF" && -x "$AUTOHEADER" ]] || exit 1
     if [[ -L "$gcc_src/$library" ]]; then

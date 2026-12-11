@@ -20,6 +20,44 @@ def require(text: str, needle: str, label: str) -> None:
         raise SystemExit(f"error: missing {label}: {needle}")
 
 
+def test_early_libtoolize_seed() -> None:
+    seed = ROOT / "seeds/libtoolize.sh"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        def fake(name, body):
+            path = root / name
+            path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+            path.chmod(0o755)
+            return str(path)
+
+        good = fake("glibtoolize", 'printf "%s\\n" "libtoolize (GNU libtool) 2.5.4"')
+        bad = fake("libtoolize", 'printf "%s\\n" "Apple libtool"')
+        failed = fake("failed", 'printf "%s\\n" "GNU libtool"; exit 1')
+        fake("uname", 'printf "%s\\n" Darwin')
+
+        def run(**overrides):
+            return subprocess.run(
+                ["/bin/sh", str(seed)], text=True, capture_output=True,
+                env={"PATH": tmp, **overrides},
+            )
+
+        assert run().stdout.strip() == good
+        assert run(LIBTOOLIZE=bad).returncode != 0
+        assert run(LIBTOOLIZE=failed).returncode != 0
+        assert run(LIBTOOLIZE=bad, WHP_LIBTOOLIZE_SEED=good).stdout.strip() == good
+        fake("uname", 'printf "%s\\n" Linux')
+        assert run().stdout.strip() == good
+
+    for path in ("scripts/whp-build/python-libffi.sh",
+                 "scripts/whp-build/gcc-host-math.bash"):
+        source = (ROOT / path).read_text(encoding="utf-8")
+        require(source, 'LIBTOOLIZE=$(/bin/sh "$SEEDS_DIR/libtoolize.sh")',
+                "shared early Libtool generator")
+        require(source, "unset LIBTOOL _lt_pkgdatadir LIBTOOLIZE_OPTIONS",
+                "project-local Libtool generation")
+
+
 def load_helper_module():
     path = ROOT / "scripts/ensure-libtool.py"
     spec = importlib.util.spec_from_file_location("whp_ensure_libtool", path)
@@ -781,6 +819,7 @@ def main() -> int:
             "empty ARFLAGS archive regression test",
         )
 
+    test_early_libtoolize_seed()
     test_gnu_m4_selector()
     test_archive_tool_selection_is_compiler_coherent()
     test_autotools_utility_isolation()

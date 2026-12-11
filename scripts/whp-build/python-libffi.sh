@@ -99,18 +99,9 @@ whp_python_libffi_build()
     AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-automake) || exit 1
     ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal) || exit 1
     M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed) || exit 1
-    if [ -z "${LIBTOOLIZE:-}" ]; then
-        if [ "$host_kernel" = Darwin ]; then
-            LIBTOOLIZE=$(command -v glibtoolize || command -v libtoolize) ||
-                fail 'install GNU Libtool (glibtoolize on macOS)'
-        else
-            LIBTOOLIZE=$(command -v libtoolize) || fail 'install GNU Libtool'
-        fi
-    fi
-    case "$("$LIBTOOLIZE" --version)" in
-        *'GNU libtool'*) ;;
-        *) fail 'libffi requires GNU libtoolize (glibtoolize on macOS)' ;;
-    esac
+    LIBTOOLIZE=$(/bin/sh "$SEEDS_DIR/libtoolize.sh") || exit 1
+    # Each configure must generate its own libtool for its compiler and ABI.
+    unset LIBTOOL _lt_pkgdatadir LIBTOOLIZE_OPTIONS
     [ -n "${CXX:-}" ] || fail 'the libffi maintainer build requires a native C++ seed'
     make_cmd=$(resolve_bootstrap_make) || exit 1
     MAKE=$make_cmd
