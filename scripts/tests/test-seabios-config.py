@@ -220,6 +220,79 @@ class SeaBiosConfigTests(unittest.TestCase):
             nm.write_text('#!/bin/sh\nexit 1\n')
             self.assertNotEqual(subprocess.check_output(command), first)
 
+    def test_managed_gnu_pin_and_cc1_cache_identity(self):
+        helper = ROOT / 'roms/seabios-toolchain-id.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            roms = root / 'roms'
+            roms.mkdir()
+            script = roms / helper.name
+            shutil.copyfile(helper, script)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+
+            def pin(gcc, binutils):
+                for module, revision in (('toolchains/gcc', gcc),
+                                         ('toolchains/binutils-gdb', binutils)):
+                    subprocess.run(
+                        ['git', '-C', str(root), 'update-index', '--add',
+                         '--cacheinfo', '160000,' + revision + ',' + module],
+                        check=True)
+                subprocess.run(
+                    ['git', '-C', str(root), '-c', 'user.name=WHP Test',
+                     '-c', 'user.email=whp@example.invalid', 'commit',
+                     '-qm', 'pin update'], check=True)
+
+            gcc_rev, binutils_rev, next_gcc = '1' * 40, '2' * 40, '3' * 40
+            pin(gcc_rev, binutils_rev)
+            prefix = root / 'suite'
+            bindir = prefix / 'bin'
+            bindir.mkdir(parents=True)
+            cc1 = prefix / 'cc1'
+            cc1.write_text('#!/bin/sh\nexit 0\n')
+            cc1.chmod(0o755)
+            cross = str(bindir / 'i386-none-elf-')
+            driver = pathlib.Path(cross + 'gcc')
+            driver.write_text('#!/bin/sh\nprintf "%s\\n" "' + str(cc1) + '"\n')
+            driver.chmod(0o755)
+            marker = prefix / '.whp-i386-gnu-toolchain'
+
+            def mark(gcc, binutils):
+                marker.write_text('GCC_SOURCE_MODE=fork\n'
+                                  'GCC_SOURCE_REVISION=' + gcc + '\n'
+                                  'BINUTILS_SOURCE_REVISION=' + binutils + '\n')
+
+            mark(gcc_rev, binutils_rev)
+            command = ['python3', str(script), cross, 'cc']
+            first = subprocess.check_output(command)
+            self.assertEqual(first, subprocess.check_output(command))
+            cc1.write_text('#!/bin/sh\nexit 1\n')
+            changed = subprocess.check_output(command)
+            self.assertNotEqual(first, changed)
+            pin(next_gcc, binutils_rev)
+            stale = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn('toolchains/gcc pin changed', stale.stderr)
+            mark(next_gcc, binutils_rev)
+            current = subprocess.check_output(command)
+            self.assertNotEqual(changed, current)
+            self.assertEqual(current, subprocess.check_output(command))
+            pin(next_gcc, '4' * 40)
+            stale = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn('toolchains/binutils-gdb pin changed', stale.stderr)
+            mark(next_gcc, '4' * 40)
+            subprocess.check_output(command)
+            env = dict(os.environ, SEABIOS_MANAGED_GNU='1')
+            marker.unlink()
+            missing_marker = subprocess.run(command, env=env, capture_output=True,
+                                            text=True)
+            self.assertNotEqual(missing_marker.returncode, 0)
+            self.assertIn('marker is missing', missing_marker.stderr)
+            mark(next_gcc, '4' * 40)
+            cc1.unlink()
+            self.assertNotEqual(subprocess.run(command, capture_output=True)
+                                .returncode, 0)
+
     def test_seabios_options_are_firmware_tristates(self):
         mod = load_module()
         build = mod.OPTION_BY_KEY['BUILD_SEABIOS']

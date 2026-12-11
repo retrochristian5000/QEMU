@@ -143,6 +143,7 @@ trap 'rm -f "$tmp"' EXIT
     printf 'SEABIOS_DIR=%q\n' "$SEABIOS_DIR"
     printf 'SEABIOS_BUILD_ROOT=%q\n' "$SEABIOS_BUILD_ROOT"
     printf 'SEABIOS_CROSS_COMPILE=%q\n' "$SEABIOS_CROSS_COMPILE"
+    printf 'SEABIOS_MANAGED_GNU=%q\n' "$BOOTSTRAP_I386_GNU_TOOLCHAIN"
     printf 'SEABIOS_HOSTCC=%q\n' "$SEABIOS_HOSTCC"
     printf 'BIOS_IRQ_ASM=%q\n' "$BIOS_IRQ_ASM"
     printf 'BIOS_DEBUG_INFO=%q\n' "$BIOS_DEBUG_INFO"

@@ -8,7 +8,7 @@ fi
 config_file="$1"
 shift
 [[ -f "$config_file" ]] || { echo "error: SeaBIOS config is missing: $config_file" >&2; exit 1; }
-unset SEABIOS_PREBUILT_ARCHIVE BIOS_DEBUG_INFO
+unset SEABIOS_PREBUILT_ARCHIVE BIOS_DEBUG_INFO SEABIOS_MANAGED_GNU
 # shellcheck disable=SC1090
 source "$config_file"
 
@@ -20,6 +20,7 @@ fi
 
 # Older configuration files remain usable. Export the saved choices
 # before hashing the environment or launching Make.
+export SEABIOS_MANAGED_GNU="${SEABIOS_MANAGED_GNU:-0}"
 export BIOS_IRQ_ASM="${BIOS_IRQ_ASM:-gas}"
 export BIOS_DEBUG_INFO="${BIOS_DEBUG_INFO:-0}"
 case "$BIOS_DEBUG_INFO" in
@@ -187,6 +188,12 @@ cache_record()
 }
 
 cache="$SEABIOS_BUILD_ROOT/.whp-$mode-output-cache"
+# Reject stale managed pins before returning a cached ROM.
+if ! python3 "$SOURCE_DIR/roms/seabios-toolchain-id.py" \
+        "$SEABIOS_CROSS_COMPILE" "${SEABIOS_HOSTCC:-cc}" >/dev/null; then
+    rm -f -- "$cache"
+    exit 1
+fi
 signature="$(cache_signature)" || signature=
 if [[ "${WHP_SEABIOS_FORCE_REBUILD:-0}" != 0 ]]; then
     reason='forced rebuild'
@@ -252,8 +259,13 @@ for name in "${expected[@]}"; do
     }
 done
 
-# Do not cache outputs if inputs changed while Make was running.
-if [[ -n "$signature" && "$(cache_signature)" == "$signature" ]] &&
+# Do not report success for a build whose known input signature changed.
+final_signature="$(cache_signature)" || final_signature=
+if [[ -n "$signature" && "$final_signature" != "$signature" ]]; then
+    printf 'error: SeaBIOS %s inputs changed during compilation; rebuild with stable inputs\n' "$mode" >&2
+    exit 1
+fi
+if [[ -n "$signature" && "$final_signature" == "$signature" ]] &&
    record="$(cache_record "$signature")"; then
     mkdir -p "$SEABIOS_BUILD_ROOT"
     tmp="$(mktemp "$cache.new.XXXXXX")"

@@ -28,6 +28,27 @@ def identify_file(path):
     return identity
 
 
+def validate_managed_gnu(marker, root):
+    """Reject a fork-built suite whose recorded pins no longer match HEAD."""
+    fields = dict(line.split('=', 1) for line in marker.read_text().splitlines()
+                  if '=' in line)
+    if fields.get('GCC_SOURCE_MODE') != 'fork':
+        raise ValueError('managed GNU x86 marker lacks fork provenance')
+    if not (root / '.git').exists():
+        raise ValueError('cannot verify managed GNU x86 pins without QEMU Git metadata')
+    git_env = {key: value for key, value in os.environ.items()
+               if not key.startswith('GIT_')}
+    for module, field in (('toolchains/gcc', 'GCC_SOURCE_REVISION'),
+                          ('toolchains/binutils-gdb', 'BINUTILS_SOURCE_REVISION')):
+        entry = subprocess.check_output(
+            ['git', '-C', str(root), 'ls-tree', 'HEAD', '--', module],
+            env=git_env, text=True).split()
+        if (len(entry) != 4 or entry[:2] != ['160000', 'commit']
+                or entry[3] != module or fields.get(field) != entry[2]):
+            raise ValueError(f'{module} pin changed or is unavailable; '
+                             'rerun QEMU build.sh to refresh the managed GNU toolchain')
+
+
 def fingerprint(cross_prefix, hostcc):
     compiler = cross_prefix + 'gcc'
     tools = [compiler, *(cross_prefix + name for name in
@@ -44,9 +65,12 @@ def fingerprint(cross_prefix, hostcc):
     if os.environ.get('SEABIOS_LINKER', 'toolchain') != 'toolchain':
         tools.extend(shlex.split(os.environ.get('SEABIOS_LINKER_PATH', ''))[:1])
     identities = {}
+    checked_gnu = set()
     for tool in tools:
         selected = shutil.which(tool)
         if selected is None:
+            if tool == compiler and os.environ.get('SEABIOS_MANAGED_GNU') == '1':
+                raise ValueError('managed GNU x86 driver is missing; rerun QEMU build.sh')
             identities[tool] = None
             continue
         # Preserve the invocation path: llvm-strip and llvm-objcopy can be
@@ -54,6 +78,26 @@ def fingerprint(cross_prefix, hostcc):
         path = Path(os.path.abspath(selected))
         identities[tool] = [str(path), identify_file(path)]
         prefix = path.parent.parent
+        gnu_marker = prefix / '.whp-i386-gnu-toolchain'
+        if (tool == compiler and os.environ.get('SEABIOS_MANAGED_GNU') == '1'
+                and not gnu_marker.is_file()):
+            raise ValueError('managed GNU x86 marker is missing; rerun QEMU build.sh')
+        if gnu_marker.is_file() and gnu_marker not in checked_gnu:
+            validate_managed_gnu(gnu_marker, Path(__file__).resolve().parent.parent)
+            identities[str(gnu_marker)] = identify_file(gnu_marker)
+            checked_gnu.add(gnu_marker)
+        if tool == compiler and gnu_marker.is_file():
+            # A GCC driver may remain unchanged while cc1 is replaced.
+            cc1 = subprocess.check_output(
+                [str(path), '-print-prog-name=cc1'], text=True,
+                stderr=subprocess.DEVNULL).strip()
+            selected_cc1 = shutil.which(cc1) if cc1 else None
+            if not selected_cc1:
+                raise ValueError('managed GNU x86 cc1 is missing; rerun QEMU build.sh')
+            frontend = Path(selected_cc1).resolve(strict=True)
+            if prefix.resolve() not in frontend.parents:
+                raise ValueError('managed GNU x86 cc1 resolves outside its installation')
+            identities['gcc-cc1'] = identify_file(frontend)
         marker = prefix / '.whp-i386-toolchain'
         if marker.is_file():
             for dependency in (
@@ -159,6 +203,9 @@ if __name__ == '__main__':
             print(f'SeaBIOS cache unavailable: {type(exc).__name__}', file=sys.stderr)
             print('')
     elif len(sys.argv) == 3:
-        print(fingerprint(sys.argv[1], sys.argv[2]))
+        try:
+            print(fingerprint(sys.argv[1], sys.argv[2]))
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            sys.exit(f'SeaBIOS toolchain validation failed: {exc}')
     else:
         sys.exit('usage: seabios-toolchain-id.py CROSS_PREFIX HOSTCC')

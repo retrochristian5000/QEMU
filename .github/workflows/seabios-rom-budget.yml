@@ -66,6 +66,9 @@ jobs:
       - name: Verify ROM geometry, reset vector and capacity boundaries
         run: python3 roms/seabios/scripts/test-layoutrom.py
 
+      - name: Verify GNU toolchain pin and frontend cache identity
+        run: python3 scripts/tests/test-seabios-config.py SeaBiosConfigTests.test_managed_gnu_pin_and_cc1_cache_identity
+
       - name: Verify C compiler probes use the firmware target ABI
         run: python3 roms/seabios/scripts/test-compiler-probes.py
 
