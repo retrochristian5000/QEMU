@@ -23,7 +23,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-NINJA_BOOTSTRAP_SCHEMA='8'
+NINJA_BOOTSTRAP_SCHEMA='9'
 
 
 def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
@@ -521,6 +521,11 @@ def resolve_build_archiver(value: str) -> str:
     return os.path.abspath(candidate)
 
 
+def select_host_re2c() -> str:
+    adapter = seed_directory(ROOT) / 're2c.sh'
+    return run_text(['/bin/sh', str(adapter), '--print-optional'])
+
+
 def bootstrap_environment(
     cxx: str,
     sdkroot: str,
@@ -655,6 +660,8 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
     if marker.is_file():
         print('WHP Ninja: cached helper identity or runtime validation changed; '
               'rebuilding bundled Ninja', file=sys.stderr)
+    # Resolve only when rebuilding; a usable installed Ninja needs no re2c.
+    re2c = select_host_re2c()
     host_tools_root.mkdir(parents=True, exist_ok=True)
     staging = host_tools_root / f'{final_dir.name}.new.{os.getpid()}'
     shutil.rmtree(staging, ignore_errors=True)
@@ -677,6 +684,9 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
         compiler_cache_dir,
         macos_arch,
     )
+
+    bootstrap_env['RE2C'] = re2c
+    print(f'Bundled Ninja re2c: {re2c or "checked-in sources"}', file=sys.stderr)
 
     print(
         f'Bootstrapping bundled Ninja {revision[:12]} with {cxx_version}',

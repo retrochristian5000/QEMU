@@ -31,11 +31,15 @@ NONEXECUTABLE_PROBES = {
     "yacc.sh": ("--whp-yacc-adapter-probe", "whp-qemu-yacc-seed-adapter"),
     "bison.sh": ("--whp-bison-adapter-probe", "whp-qemu-bison-seed-adapter"),
     "flex.sh": ("--whp-flex-adapter-probe", "whp-qemu-flex-seed-adapter"),
+    "re2c.sh": ("--whp-re2c-adapter-probe", "whp-qemu-re2c-seed-adapter"),
 }
 
 # Critical downstream edges: each 100644 seed must be executed via /bin/sh,
 # never directly because its shebang does not grant executable permission.
 SHELL_CALL_CONTRACTS = {
+    "scripts/ensure-ninja.py": (
+        "['/bin/sh', str(adapter), '--print-optional']",
+    ),
     "scripts/ensure-cmake.py": (
         "[\"/bin/sh\", str(adapter), option]",
     ),
