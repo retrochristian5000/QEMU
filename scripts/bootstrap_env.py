@@ -202,10 +202,25 @@ DROP_PREFIXES = (
 )
 
 
+# Libtool has public configure/runtime overrides and private generated
+# variables. A native bootstrap must derive these from its own compiler,
+# linker and platform, not inherit another project's generated settings.
+# WHP_* seed identities remain independent of this namespace.
+LIBTOOL_ENV_NAMES = frozenset((
+    "LTCC", "LTCFLAGS", "LIBTOOL", "LIBTOOLIZE", "LIBTOOLIZE_OPTIONS",
+))
+LIBTOOL_ENV_PREFIXES = ("LT_", "_lt_", "lt_cv_")
+
+
+def is_libtool_environment(name: str) -> bool:
+    return name in LIBTOOL_ENV_NAMES or name.startswith(LIBTOOL_ENV_PREFIXES)
+
+
 def clean_host_environment(source: Mapping[str, str]) -> dict[str, str]:
     return {
         key: val for key, val in source.items()
         if key not in DROP and not key.startswith(DROP_PREFIXES)
+        and not is_libtool_environment(key)
     }
 
 

@@ -289,6 +289,14 @@ def test_libisofs_triple_cache_boundary() -> None:
         "CONFIG_SITE": "/foreign/config.site",
         "ac_cv_host": "aarch64-unknown-linux-gnu",
         "lt_cv_sys_global_symbol_pipe": "foreign",
+        "LT_SYS_LIBRARY_PATH": "/foreign/runtime",
+        "LT_MULTI_MODULE": "yes",
+        "LT_CYGPATH": "/foreign/cygpath",
+        "LTCC": "/foreign/cc",
+        "LTCFLAGS": "-arch ppc",
+        "LIBTOOL": "/foreign/libtool",
+        "LIBTOOLIZE": "/foreign/libtoolize",
+        "_lt_private_test": "foreign",
         "libisofs_cv_cc_arm64e": "no",
     }
     selected_flags = env["CFLAGS"], env["CPPFLAGS"]
@@ -807,7 +815,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "26"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "27"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")

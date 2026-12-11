@@ -48,6 +48,10 @@ poison = {
     "CMAKE_OSX_ARCHITECTURES": "ppc",
     "AR_FLAGS": "rcT", "LIBTOOLIZE_OPTIONS": "--force",
     "_lt_pkgdatadir": "/foreign/libtool",
+    "LT_SYS_LIBRARY_PATH": "/foreign/runtime/lib",
+    "LT_MULTI_MODULE": "yes", "LT_CYGPATH": "/foreign/cygpath",
+    "LTCC": "/foreign/cc", "LTCFLAGS": "-arch ppc",
+    "LT_OBJDIR": "/foreign/objects", "_lt_private_test": "foreign",
     "CC_LD": "/cross/ld", "CXX_LD": "/cross/ld",
     "OBJC_LD": "/cross/ld", "OBJCXX_LD": "/cross/ld", "FC_LD": "/cross/ld",
     "ARCHFLAGS": "-arch ppc", "ASFLAGS": "-m32", "ASMFLAGS": "-m32",
@@ -71,6 +75,15 @@ for key in poison:
                    "WHP_GREP_SEED", "WHP_SED_SEED", "WHP_HOST_OS", "WHP_HOST_ARCH"):
         assert key not in env, key
 assert poison["CC"] == "/target/cc"
+assert module.clean_host_environment({
+    "WHP_LIBTOOL_SEED": "/native/libtool",
+    "WHP_LIBTOOLIZE_SEED": "/native/libtoolize",
+    "LIBTOOLISH": "unrelated",
+}) == {
+    "WHP_LIBTOOL_SEED": "/native/libtool",
+    "WHP_LIBTOOLIZE_SEED": "/native/libtoolize",
+    "LIBTOOLISH": "unrelated",
+}
 
 with tempfile.TemporaryDirectory(prefix="whp-bootstrap-env-") as td:
     base = pathlib.Path(td)

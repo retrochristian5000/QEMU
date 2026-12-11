@@ -340,7 +340,27 @@ def test_host_libtool_selection() -> None:
                 raise AssertionError("accepted mismatched GNU Libtool pair")
 
 
+def test_libtool_environment_boundary() -> None:
+    helper = load_helper_module()
+    env = {
+        "LT_SYS_LIBRARY_PATH": "/foreign/runtime",
+        "LT_MULTI_MODULE": "yes",
+        "LT_CYGPATH": "/foreign/cygpath",
+        "LTCC": "/foreign/cc",
+        "LTCFLAGS": "-arch ppc",
+        "_lt_pkgdatadir": "/foreign/libtool",
+        "lt_cv_apple_cc_single_mod": "yes",
+        "WHP_LIBTOOL_SEED": "/native/libtool",
+        "SDKROOT": "/native/SDK",
+    }
+    assert helper.clean_host_environment(env) == {
+        "WHP_LIBTOOL_SEED": "/native/libtool",
+        "SDKROOT": "/native/SDK",
+    }
+
+
 def main() -> int:
+    test_libtool_environment_boundary()
     test_host_libtool_selection()
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
@@ -480,7 +500,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "12"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "13"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',

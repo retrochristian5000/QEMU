@@ -20,10 +20,10 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix_context
-from bootstrap_env import compiler_target_marker
+from bootstrap_env import compiler_target_marker, is_libtool_environment
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "26"
+LIBISOFS_BOOTSTRAP_SCHEMA = "27"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -427,7 +427,8 @@ def isolate_autotools_utility_env(env: dict[str, str]) -> None:
 def isolate_dependency_flag_env(env: dict[str, str]) -> None:
     """Keep QEMU host/compiler policy out of the private libisofs build."""
     for name in tuple(env):
-        if name in DEPENDENCY_FLAG_ENV or name.startswith(AUTOCONF_CACHE_PREFIXES):
+        if (name in DEPENDENCY_FLAG_ENV or name.startswith(AUTOCONF_CACHE_PREFIXES)
+                or is_libtool_environment(name)):
             env.pop(name, None)
 
 def libtoolize_data_marker(libtoolize: str) -> str:
