@@ -379,6 +379,16 @@ other consumers requiring libgcc must qualify it separately.
 Host math prerequisites
 -----------------------
 
+GCC's checked-in configure scripts are generated with Autoconf 2.69.
+The fork's ``config/override.m4`` requires that exact maintainer version;
+normal builds use the shipped scripts rather than regenerating with the
+managed host Autoconf. The two obsolete ``AC_TRY_COMPILE`` calls in
+``config/acx.m4``'s C boolean probes now use ``AC_COMPILE_IFELSE`` and
+``AC_LANG_PROGRAM`` without changing cache keys or probe bodies. An isolated
+Autoconf 2.72 comparison produced identical generated scripts and successful
+C probes; complete GCC regeneration under 2.69 remains unverified.
+MPFR and MPC have their own source-generation requirements.
+
 GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
 math prefix is explicitly supplied. MPFR and MPC are exported from the
 QEMU ``toolchains/mpfr`` and ``toolchains/mpc`` gitlinks, then regenerated
