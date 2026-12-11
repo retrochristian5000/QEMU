@@ -6694,3 +6694,21 @@ local append does not leak into a different Makefile. The new installed
 suite fixture is wired into the macOS smoke workflow. The actual fork
 build and macOS runs are pending; other variable hooks, condition handling
 and output writing have not been exhaustively validated.
+
+GNU M4 decimal argument parsing
+-------------------------------
+
+The GNU M4 fork now reads decimal argument references within the macro
+text length and bounds the integer conversion before multiplication or
+addition. References outside the available argument range expand to empty
+text. GNU multi-digit references and traditional single-digit semantics
+remain distinct; no new argument-reference grammar is introduced. The
+fork's manual and existing Autotest macro suite cover the intended
+behavior. An isolated C99 fixture of the replacement numeric branch
+passed 12 checks with address and undefined-behavior sanitizers, including
+ordinary and missing arguments, leading zeros, integer bounds, trailing
+text, traditional mode and a non-NUL-terminated final digit. This is not
+a complete M4 build or an execution of the fork's Autotest suite. Native
+macOS and downstream Autoconf/Automake integration remain unverified.
+Other syntax-table, delimiter and custom argument-signature handling
+remain separate audit targets.
