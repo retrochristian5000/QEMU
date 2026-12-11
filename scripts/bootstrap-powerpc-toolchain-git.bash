@@ -41,7 +41,7 @@ if [[ ! -f "$CORE_BOOTSTRAP" ]]; then
     exit 1
 fi
 
-for required in git tar xz shasum awk sed cut rm mkdir mv flex; do
+for required in git tar xz shasum awk sed cut rm mkdir mv; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: official-Git bootstrap dependency not found: %s\n' \
             "$required" >&2
@@ -55,11 +55,9 @@ done
 BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
 YACC="$BISON -y"
 export YACC BISON
-
-if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
-    printf 'error: official GCC Git sources require Flex 2.x\n' >&2
-    exit 1
-fi
+FLEX="$(/bin/sh "$SEEDS_DIR/flex.sh" --print-seed)" || exit 1
+LEX="$FLEX"
+export FLEX LEX
 
 for path in "$GIT_CACHE_DIR" "$GIT_EXPORT_DIR"; do
     case "$path" in

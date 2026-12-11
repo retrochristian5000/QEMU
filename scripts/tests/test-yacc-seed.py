@@ -40,7 +40,8 @@ with tempfile.TemporaryDirectory(prefix="whp-yacc-seed-") as temporary:
     good = root / "bison-good"
     fake_bison(good)
     env = {**os.environ, "WHP_YACC_SEED": str(good)}
-    env.pop("YACC", None)
+    for key in ("YACC", "BISON", "WHP_BISON_SEED"):
+        env.pop(key, None)
 
     result = invoke(["--print-seed"], env)
     assert result.returncode == 0, result.stderr
@@ -97,20 +98,58 @@ with tempfile.TemporaryDirectory(prefix="whp-yacc-seed-") as temporary:
     )
     assert result.returncode != 0
 
+    # Bison-specific overrides use the same validated provider.
+    for key in ("WHP_BISON_SEED", "BISON"):
+        result = invoke(["--print-bison"], {**env, "WHP_YACC_SEED": "", key: str(good)})
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == str(good)
+        rejected = invoke(["--print-bison"], {**env, "WHP_YACC_SEED": "", key: str(old)})
+        assert rejected.returncode != 0
+        assert key in rejected.stderr
+    direct = subprocess.run(
+        ["/bin/sh", str(SEED.with_name("bison.sh")), "--print-bison"],
+        env=env, capture_output=True, text=True, check=True)
+    assert direct.stdout.strip() == str(good)
+
+    flex = root / "flex-good"
+    flex.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '    --version) printf "flex 2.6.4\\n"; exit 0 ;;\n'
+        '    --whp-flex-adapter-probe) exit 2 ;;\n'
+        'esac\n'
+        'printf "lexer:%s\\n" "$*"\n', encoding="utf-8")
+    flex.chmod(0o755)
+    flex_seed = SEED.with_name("flex.sh")
+    for key in ("WHP_FLEX_SEED", "FLEX", "WHP_LEX_SEED", "LEX"):
+        flex_env = {k: v for k, v in env.items()
+                    if k not in ("WHP_FLEX_SEED", "FLEX", "WHP_LEX_SEED", "LEX")}
+        flex_env[key] = str(flex)
+        selected = subprocess.run(
+            ["/bin/sh", str(flex_seed), "--print-flex"], env=flex_env,
+            capture_output=True, text=True, check=True)
+        assert selected.stdout.strip() == str(flex)
+        rejected = subprocess.run(
+            ["/bin/sh", str(flex_seed), "--print-seed"],
+            env={**flex_env, key: str(fake)}, capture_output=True, text=True)
+        assert rejected.returncode != 0 and key in rejected.stderr
+    env["WHP_FLEX_SEED"] = str(flex)
+
     # Both GNU lanes must pass Yacc mode only through YACC.
     for bootstrap in (POWERPC, ROOT / "scripts/bootstrap-powerpc-toolchain.bash"):
         lines = bootstrap.read_text(encoding="utf-8").splitlines()
         start = next(i for i, line in enumerate(lines)
                      if 'BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)"' in line)
-        commands = "\n".join(line.strip() for line in lines[start:start + 3])
+        commands = "\n".join(line.strip() for line in lines[start:start + 6])
         result = subprocess.run(
-            ["/bin/sh", "-ec", commands + '\n"$BISON" grammar.y\n$YACC -d grammar.y'],
+            ["/bin/sh", "-ec", commands + '\n"$BISON" grammar.y\n$YACC -d grammar.y\n"$FLEX" scan.l\n"$LEX" scan.l'],
             env={**env, "SEEDS_DIR": str(SEED.parent)},
             capture_output=True, text=True, check=False,
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout.splitlines() == [
             "forwarded:grammar.y", "forwarded:-y -d grammar.y",
+            "lexer:scan.l", "lexer:scan.l",
         ]
 
     # A keg-only Homebrew Bison can be selected without linking it into PATH.
@@ -140,7 +179,7 @@ with tempfile.TemporaryDirectory(prefix="whp-yacc-seed-") as temporary:
     uname.write_text("#!/bin/sh\nprintf 'Darwin\n'", encoding="utf-8")
     uname.chmod(0o755)
     brew_env = os.environ.copy()
-    for key in ("WHP_YACC_SEED", "YACC", "WHP_HOMEBREW_BREW"):
+    for key in ("WHP_YACC_SEED", "YACC", "WHP_BISON_SEED", "BISON", "WHP_HOMEBREW_BREW"):
         brew_env.pop(key, None)
     brew_env.update({
         "PATH": f"{root}:{prefix / 'bin'}:/usr/bin:/bin",

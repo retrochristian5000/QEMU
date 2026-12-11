@@ -12,6 +12,10 @@ on:
       - 'seeds/gnum4.sh'
       - 'seeds/brew.sh'
       - 'seeds/yacc.sh'
+      - 'seeds/bison.sh'
+      - 'seeds/flex.sh'
+      - 'scripts/bootstrap-powerpc-toolchain.bash'
+      - 'scripts/bootstrap-powerpc-toolchain-git.bash'
       - 'scripts/tests/test-brew-seed.py'
       - 'scripts/tests/test-yacc-seed.py'
       - 'seeds/automake.sh'
@@ -49,6 +53,10 @@ on:
       - 'seeds/gnum4.sh'
       - 'seeds/brew.sh'
       - 'seeds/yacc.sh'
+      - 'seeds/bison.sh'
+      - 'seeds/flex.sh'
+      - 'scripts/bootstrap-powerpc-toolchain.bash'
+      - 'scripts/bootstrap-powerpc-toolchain-git.bash'
       - 'scripts/tests/test-brew-seed.py'
       - 'scripts/tests/test-yacc-seed.py'
       - 'seeds/automake.sh'
@@ -110,9 +118,9 @@ jobs:
             sudo apt-get install --no-install-recommends -y autoconf m4 texinfo
           fi
 
-      - name: Test Homebrew, GNU M4 and Bison seed boundaries
+      - name: Test Homebrew, GNU M4 and parser generator seed boundaries
         run: |
-          /bin/sh -n seeds/brew.sh seeds/m4.sh seeds/gnum4.sh seeds/yacc.sh
+          for seed in brew m4 gnum4 yacc bison flex; do /bin/sh -n "seeds/$seed.sh"; done
           python3 scripts/tests/test-brew-seed.py
           python3 scripts/tests/test-m4-seed.py
           python3 scripts/tests/test-gnum4-seed.py

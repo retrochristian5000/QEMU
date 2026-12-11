@@ -1008,10 +1008,9 @@ if [[ "$gcc_source_mode" == fork ]]; then
     BISON="$(/bin/sh "$SEEDS_DIR/yacc.sh" --print-seed)" || exit 1
     YACC="$BISON -y"
     export YACC BISON
-    if ! flex --version 2>/dev/null | sed -n '1p' | grep -Eq '[[:space:]]2\.'; then
-        printf 'error: GNU forks require Flex 2.x\n' >&2
-        exit 1
-    fi
+    FLEX="$(/bin/sh "$SEEDS_DIR/flex.sh" --print-seed)" || exit 1
+    LEX="$FLEX"
+    export FLEX LEX
     bootstrap_stage="exporting pinned Binutils-GDB fork"
     if [[ ! -f "$binutils_src/.whp-extracted" ]]; then
         rm -rf "$binutils_src"

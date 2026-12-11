@@ -45,9 +45,12 @@ resolve_yacc()
 
 select_yacc()
 {
-    for name in WHP_YACC_SEED YACC; do
+    # Preserve the legacy explicit WHP Yacc override, then prefer Bison.
+    for name in WHP_YACC_SEED WHP_BISON_SEED BISON YACC; do
         case "$name" in
             WHP_YACC_SEED) value=${WHP_YACC_SEED:-} ;;
+            WHP_BISON_SEED) value=${WHP_BISON_SEED:-} ;;
+            BISON) value=${BISON:-} ;;
             YACC)
                 value=${YACC:-}
                 # Accept Bison Yacc mode, not arbitrary flags.
@@ -92,7 +95,7 @@ select_yacc()
 }
 
 case "${1:-}" in
-    --print-seed|--print-yacc)
+    --print-seed|--print-yacc|--print-bison)
         select_yacc ;;
     --check)
         selected=$(select_yacc) || exit 1

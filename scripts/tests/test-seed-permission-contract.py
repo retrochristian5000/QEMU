@@ -29,6 +29,8 @@ NONEXECUTABLE_PROBES = {
     "rustc.sh": ("--whp-rustc-adapter-probe", "whp-qemu-rustc-seed-adapter"),
     "xcrun.sh": ("--whp-xcrun-adapter-probe", "whp-qemu-xcrun-seed-adapter"),
     "yacc.sh": ("--whp-yacc-adapter-probe", "whp-qemu-yacc-seed-adapter"),
+    "bison.sh": ("--whp-bison-adapter-probe", "whp-qemu-bison-seed-adapter"),
+    "flex.sh": ("--whp-flex-adapter-probe", "whp-qemu-flex-seed-adapter"),
 }
 
 # Critical downstream edges: each 100644 seed must be executed via /bin/sh,
@@ -72,6 +74,17 @@ SHELL_CALL_CONTRACTS = {
     ),
     "scripts/bootstrap-powerpc-toolchain-git.bash": (
         "/bin/sh \"$SEEDS_DIR/yacc.sh\"",
+        "/bin/sh \"$SEEDS_DIR/flex.sh\"",
+    ),
+    "scripts/bootstrap-powerpc-toolchain.bash": (
+        "/bin/sh \"$SEEDS_DIR/yacc.sh\"",
+        "/bin/sh \"$SEEDS_DIR/flex.sh\"",
+    ),
+    "seeds/bison.sh": (
+        "exec /bin/sh \"$seed_dir/yacc.sh\"",
+    ),
+    "seeds/flex.sh": (
+        "/bin/sh \"$seed_dir/brew.sh\"",
     ),
     "seeds/yacc.sh": (
         "/bin/sh \"$seed_dir/brew.sh\"",
