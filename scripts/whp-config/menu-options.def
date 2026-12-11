@@ -101,7 +101,9 @@ BIOS_IRQ_ASM|Firmware|SeaBIOS assembly backend (NASM migrated sources or GAS syn
 SEABIOS_LINKER|Firmware|SeaBIOS ELF linker (not the QEMU host linker)|choice|toolchain|toolchain,lld,gnu|
 BUILD_SEABIOS_GRUB|Firmware|Build GRUB-loadable SeaBIOS|bool|n||
 BUILD_SEABIOS_HYBRID_ISO|Firmware|Build hybrid x86 UEFI SeaBIOS ISO|bool|n||
-BOOTSTRAP_I386_TOOLCHAIN|Firmware|SeaBIOS LLVM bootstrap (auto uses GNU)|choice|auto|auto,y,n|
+BOOTSTRAP_I386_GNU_TOOLCHAIN|Firmware|Bootstrap pinned GCC + Binutils for SeaBIOS|bool|n||x86 cross-toolchain (SeaBIOS)
+I386_GNU_TOOLCHAIN_TARGET|Firmware|GNU bare-metal x86 cross target|choice|i386-none-elf|i386-none-elf,i486-none-elf,i586-none-elf,i686-none-elf|x86 cross-toolchain (SeaBIOS)
+BOOTSTRAP_I386_TOOLCHAIN|Firmware|SeaBIOS LLVM bootstrap (auto uses GNU)|choice|auto|auto,y,n|x86 cross-toolchain (SeaBIOS)
 BOOTSTRAP_WIN9X_TOOLCHAIN|Windows 9x cross-tools|Bootstrap i386-pc-win9x LLVM toolchain|bool|n||
 PREFIX|Build behavior|Install prefix|string|auto||
 WHP_INCREMENTAL_BUILD|Build behavior|Incremental builds|bool|y||

@@ -236,6 +236,20 @@ menu_value_or_default()
 
 validate_saved_configuration()
 {
+    if [ "$(menu_value_or_default BOOTSTRAP_I386_GNU_TOOLCHAIN n)" = y ]; then
+        if [ "$(menu_value_or_default BOOTSTRAP_I386_TOOLCHAIN auto)" = y ]; then
+            printf '%s\n' 'Cannot save: choose only one SeaBIOS toolchain (GNU or LLVM)' >&2
+            return 1
+        fi
+        if [ "$(menu_value_or_default BUILD_SEABIOS auto)" = n ]; then
+            printf '%s\n' 'Cannot save: GNU SeaBIOS bootstrap requires BUILD_SEABIOS=auto or y' >&2
+            return 1
+        fi
+        if [ "$(menu_value_or_default SEABIOS_PROVIDER auto)" = github ]; then
+            printf '%s\n' 'Cannot save: GNU SeaBIOS bootstrap requires a source ROM build' >&2
+            return 1
+        fi
+    fi
     case "$(menu_value_or_default POWERPC_TOOLCHAIN_COMPILER gcc):$(menu_value_or_default POWERPC_TOOLCHAIN_TARGET auto)" in
         clang:powerpc-none-elf)
             printf '%s\n' 'Cannot save: LLVM firmware lane requires target auto or powerpc-elf' >&2

@@ -45,6 +45,14 @@ sccache or ccache launcher, not just the launcher binary.
 
 ## Build the pinned GNU x86 cross suite
 
+Run `./build.sh menuconfig`, open **Firmware → x86 cross-toolchain (SeaBIOS)**,
+enable **Bootstrap pinned GCC + Binutils for SeaBIOS**, and select a GNU
+bare-metal x86 cross target (default `i386-none-elf`). Leave the SeaBIOS LLVM
+bootstrap at auto or n and the ROM provider at auto or source. This is an
+opt-in paired build of Binutils and GCC, not a host compiler installation.
+Both the Python and POSIX shell menus save the same settings. The portable
+Python-only build core does not execute this Bash firmware adapter.
+
 The same staged GNU Binutils/GCC engine used for PowerPC now supports the
 32-bit bare-metal targets `i386-none-elf`, `i486-none-elf`,
 `i586-none-elf` and `i686-none-elf`. Each target has its own install and

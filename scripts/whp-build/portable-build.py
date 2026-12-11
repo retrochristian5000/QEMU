@@ -832,6 +832,11 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
         )
 
     declines: List[str] = []
+    if values['BOOTSTRAP_I386_GNU_TOOLCHAIN'] == 'y':
+        raise RuntimeError(
+            'GNU SeaBIOS bootstrap was explicitly requested, but the portable '
+            'core does not run the Bash firmware adapter'
+        )
     if values['BUILD_OPENBIOS'] == 'y':
         raise RuntimeError(
             'OpenBIOS was explicitly requested, but the portable core does not run '

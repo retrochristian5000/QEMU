@@ -70,6 +70,10 @@ whp_prepare_sources()
             ;;
     esac
 
+    if [[ "$i386_gnu_bootstrap" == 1 && "$BUILD_SEABIOS" != 1 ]]; then
+        printf '%s\n' 'error: GNU SeaBIOS bootstrap requires BUILD_SEABIOS=1 or an enabled i386/x86_64 system target' >&2
+        return 1
+    fi
     if [[ "$BUILD_SEABIOS" == 1 ]]; then
         case "$i386_gnu_bootstrap" in
             0|1) ;;

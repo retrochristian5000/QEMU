@@ -598,6 +598,54 @@ class WhpConfigTests(unittest.TestCase):
                          [option.section, option.label, option.kind,
                           option.default, '', option.group])
 
+    def test_seabios_gnu_toolchain_menu(self):
+        mod = load_module()
+        values = mod.default_values()
+        schema = {
+            row.split('|')[0]: row.split('|')
+            for row in (CONFIG_DIR / 'menu-options.def').read_text().splitlines()
+        }
+        keys = ('BOOTSTRAP_I386_GNU_TOOLCHAIN', 'I386_GNU_TOOLCHAIN_TARGET',
+                'BOOTSTRAP_I386_TOOLCHAIN')
+        for key in keys:
+            option = mod.OPTION_BY_KEY[key]
+            self.assertEqual(option.group, 'x86 cross-toolchain (SeaBIOS)')
+            self.assertEqual(schema[key][1:],
+                             [option.section, option.label, option.kind,
+                              option.default, ','.join(option.choices), option.group])
+        self.assertEqual(values[keys[0]], 'n')
+        self.assertEqual(values[keys[1]], 'i386-none-elf')
+        self.assertEqual(values[keys[2]], 'auto')
+        self.assertEqual(mod.OPTION_BY_KEY[keys[1]].choices,
+                         ('i386-none-elf', 'i486-none-elf',
+                          'i586-none-elf', 'i686-none-elf'))
+        values[keys[0]] = 'y'
+        values[keys[1]] = 'i586-none-elf'
+        with tempfile.TemporaryDirectory() as td:
+            path = pathlib.Path(td) / '.whpconfig'
+            mod.save_config(path, mod.ConfigState(values))
+            state = mod.load_config(path)
+            assignments = mod.shell_assignments(state, {})
+            self.assertIn("BOOTSTRAP_I386_GNU_TOOLCHAIN='1'", assignments)
+            self.assertIn("I386_GNU_TOOLCHAIN_TARGET='i586-none-elf'", assignments)
+            self.assertIn("POWERPC_TOOLCHAIN_COMPILER='gcc'", assignments)
+            dump = subprocess.check_output(
+                ['sh', str(CONFIG_DIR / 'menuconfig.sh'), str(path), '--dump'],
+                text=True)
+            self.assertIn('x86 cross-toolchain (SeaBIOS)', dump)
+            self.assertIn('I386_GNU_TOOLCHAIN_TARGET', dump)
+            for key, value in (('BOOTSTRAP_I386_TOOLCHAIN', '1'),
+                               ('BUILD_SEABIOS', '0'),
+                               ('SEABIOS_PROVIDER', 'github')):
+                with self.assertRaisesRegex(ValueError, 'SeaBIOS'):
+                    mod.shell_assignments(state, {key: value})
+            assignments = mod.shell_assignments(
+                state, {'BOOTSTRAP_I386_GNU_TOOLCHAIN': '0',
+                        'BOOTSTRAP_I386_TOOLCHAIN': '1'})
+            self.assertNotIn('BOOTSTRAP_I386_GNU_TOOLCHAIN=', assignments)
+            with self.assertRaisesRegex(ValueError, 'I386_GNU_TOOLCHAIN_TARGET'):
+                mod.shell_assignments(state, {'I386_GNU_TOOLCHAIN_TARGET': 'x86_64-none-elf'})
+
     def test_powerpc_toolchain_menu(self):
         mod = load_module()
         values = mod.default_values()

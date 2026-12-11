@@ -298,7 +298,16 @@ OPTIONS = (
            'choice', 'toolchain', ('toolchain', 'lld', 'gnu')),
     Option('BUILD_SEABIOS_GRUB', 'Firmware', 'Build GRUB-loadable SeaBIOS', 'bool', 'n'),
     Option('BUILD_SEABIOS_HYBRID_ISO', 'Firmware', 'Build hybrid x86 UEFI SeaBIOS ISO', 'bool', 'n'),
-    Option('BOOTSTRAP_I386_TOOLCHAIN', 'Firmware', 'SeaBIOS LLVM bootstrap (auto uses GNU)', 'choice', 'auto', ('auto', 'y', 'n')),
+    Option('BOOTSTRAP_I386_GNU_TOOLCHAIN', 'Firmware',
+           'Bootstrap pinned GCC + Binutils for SeaBIOS', 'bool', 'n',
+           group='x86 cross-toolchain (SeaBIOS)'),
+    Option('I386_GNU_TOOLCHAIN_TARGET', 'Firmware',
+           'GNU bare-metal x86 cross target', 'choice', 'i386-none-elf',
+           ('i386-none-elf', 'i486-none-elf', 'i586-none-elf', 'i686-none-elf'),
+           group='x86 cross-toolchain (SeaBIOS)'),
+    Option('BOOTSTRAP_I386_TOOLCHAIN', 'Firmware',
+           'SeaBIOS LLVM bootstrap (auto uses GNU)', 'choice', 'auto', ('auto', 'y', 'n'),
+           group='x86 cross-toolchain (SeaBIOS)'),
     Option('BOOTSTRAP_WIN9X_TOOLCHAIN', 'Windows 9x cross-tools', 'Bootstrap i386-pc-win9x LLVM toolchain', 'bool', 'n'),
     Option('PREFIX', 'Build behavior', 'Install prefix', 'string', 'auto'),
     Option('WHP_INCREMENTAL_BUILD', 'Build behavior', 'Incremental builds', 'bool', 'y'),
@@ -421,6 +430,13 @@ def validate_combinations(values: Dict[str, str]) -> None:
     Keep this host-neutral: platform-specific and guest configurations are
     evaluated by their actual toolchain adapters after menu validation.
     """
+    if values['BOOTSTRAP_I386_GNU_TOOLCHAIN'] == 'y':
+        if values['BOOTSTRAP_I386_TOOLCHAIN'] == 'y':
+            raise ValueError('Choose only one SeaBIOS toolchain: GNU or LLVM')
+        if values['BUILD_SEABIOS'] == 'n':
+            raise ValueError('GNU SeaBIOS bootstrap requires BUILD_SEABIOS=auto or y')
+        if values['SEABIOS_PROVIDER'] == 'github':
+            raise ValueError('GNU SeaBIOS bootstrap requires a source ROM build')
     if (values['POWERPC_TOOLCHAIN_COMPILER'] == 'clang' and
             values['POWERPC_TOOLCHAIN_TARGET'] == 'powerpc-none-elf'):
         raise ValueError(
@@ -605,6 +621,8 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
                 'QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD',
                 'POWERPC_TOOLCHAIN_COMPILER', 'POWERPC_TOOLCHAIN_TARGET',
                 'POWERPC_TOOLCHAIN_SOURCE_MODE',
+                'BUILD_SEABIOS', 'SEABIOS_PROVIDER', 'BOOTSTRAP_I386_TOOLCHAIN',
+                'BOOTSTRAP_I386_GNU_TOOLCHAIN', 'I386_GNU_TOOLCHAIN_TARGET',
                 'BOOTSTRAP_GLIB', 'BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO',
                 'BOOTSTRAP_NATIVE_LLVM', 'NATIVE_LLVM_ENABLE_LLDB',
                 'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG'):
@@ -613,7 +631,9 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
             effective[key] = {'1': 'y', '0': 'n'}.get(raw, raw)
             if key in ('QEMU_HOST_LINKER', 'BOOTSTRAP_MOLD',
                         'POWERPC_TOOLCHAIN_COMPILER', 'POWERPC_TOOLCHAIN_TARGET',
-                        'POWERPC_TOOLCHAIN_SOURCE_MODE'):
+                        'POWERPC_TOOLCHAIN_SOURCE_MODE',
+                        'BUILD_SEABIOS', 'SEABIOS_PROVIDER', 'BOOTSTRAP_I386_TOOLCHAIN',
+                        'BOOTSTRAP_I386_GNU_TOOLCHAIN', 'I386_GNU_TOOLCHAIN_TARGET'):
                 validate_value(OPTION_BY_KEY[key], effective[key])
     validate_combinations(effective)
     lines: List[str] = []
