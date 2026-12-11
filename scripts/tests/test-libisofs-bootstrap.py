@@ -50,6 +50,57 @@ exit 1
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
 
 
+def test_standalone_libtoolize_call() -> None:
+    import subprocess
+
+    bootstrap = ROOT / "toolchains/libisofs/bootstrap"
+    if not bootstrap.is_file():
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        tools = root / "bin"
+        tools.mkdir()
+
+        def fake(name, body):
+            path = tools / name
+            path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+            path.chmod(0o755)
+            return str(path)
+
+        for name in ("aclocal", "automake", "autoconf"):
+            fake(name, 'printf "%s\\n" "GNU automake 1.17"')
+        bad = fake("glibtoolize", 'printf "%s\\n" "GNU libtool"; exit 1')
+        good = fake("libtoolize", '''
+if [ "$1" = --version ]; then
+    printf '%s\\n' 'libtoolize (GNU libtool) 2.5.4'
+    exit 0
+fi
+[ "$1" = --copy ] && [ "$2" = --force ] || exit 2
+[ -z "$LIBTOOL$_lt_pkgdatadir$LIBTOOLIZE_OPTIONS" ] || exit 3
+printf '%s\\n' called > invoked
+for f in libtool.m4 ltoptions.m4 ltsugar.m4 ltversion.m4 'lt~obsolete.m4' ltmain.sh
+do
+    printf '%s\\n' generated > "$f"
+done
+''')
+        env = {"PATH": str(tools) + os.pathsep + os.defpath,
+               "LIBTOOL": "foreign", "_lt_pkgdatadir": "foreign",
+               "LIBTOOLIZE_OPTIONS": "foreign"}
+
+        def run(**overrides):
+            return subprocess.run(
+                ["/bin/sh", str(bootstrap)], cwd=root, text=True,
+                capture_output=True, env={**env, **overrides},
+            )
+
+        assert run().returncode == 0
+        assert (root / "invoked").is_file()
+        (root / "invoked").unlink()
+        assert run(LIBTOOLIZE=bad).returncode != 0
+        assert not (root / "invoked").exists()
+        assert run(LIBTOOLIZE=good).returncode == 0
+
+
 def test_gnu_m4_selector() -> None:
     helper = load_helper_module()
     with tempfile.TemporaryDirectory(prefix="whp-libisofs-m4-") as tmp:
@@ -1368,6 +1419,7 @@ def main() -> int:
             "of exercising the pinned WHP fork"
         )
 
+    test_standalone_libtoolize_call()
     test_gnu_m4_selector()
     test_command_failure_diagnostics()
     test_consumer_probe_materializes_source()

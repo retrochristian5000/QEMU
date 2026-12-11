@@ -4047,6 +4047,26 @@ exports ``LIBTOOL``, ``LIBTOOLIZE``, and its aclocal macro directory so
 libisofs and future Autotools consumers see one coherent Libtool revision.
 Apple's unrelated ``/usr/bin/libtool`` is never accepted as GNU Libtool.
 
+Libtool consumer call sites
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``scripts/whp-build/python-libffi.sh`` and
+  ``scripts/whp-build/gcc-host-math.bash`` use the independent
+  ``seeds/libtoolize.sh`` before regenerating libffi, MPFR and MPC.
+  Their pinned ``configure.ac`` files declare ``LT_INIT``.
+* ``scripts/ensure-libisofs.py`` passes a selected GNU ``LIBTOOLIZE``
+  to libisofs' ``bootstrap``. The child checks the generator's identity
+  and exit status before copying macros and running aclocal. Its
+  configure generates the library-specific ``libtool``.
+* The pinned GNU M4 source declares ``LT_INIT`` and ``LT_LIB_DLLOAD``;
+  gettext-runtime and gettext-tools also declare ``LT_INIT``. These
+  are future maintainer-source generator edges, not requirements for
+  the currently installed M4/gettext seeds. Do not move the managed
+  Libtool bootstrap ahead of its own M4 and Autotools prerequisites.
+
+Keep native Darwin archive tools separate from GNU Libtool and avoid
+adding Libtool to Meson/CMake consumers solely because they build libraries.
+
 libisofs bootstrap boundary
 ----------------------------
 
