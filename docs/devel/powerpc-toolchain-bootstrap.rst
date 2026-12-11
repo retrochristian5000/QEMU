@@ -380,14 +380,16 @@ Host math prerequisites
 -----------------------
 
 GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
-math prefix is explicitly supplied. The MPC source is exported from the
-QEMU ``toolchains/mpc`` gitlink, then regenerated with native Autoconf,
-Automake, GNU M4 and GNU Libtool (``glibtoolize`` on macOS). Only the
-private work tree is modified. GCC downloads its checksum-verified GMP
-and MPFR archives, skips the MPC archive, and builds MPC as a native
-host library after MPFR. The marker includes the MPC revision. A missing
-pin or source-generation tool fails explicitly rather than switching MPC
-providers. The pinned MPC fork requires GMP >= 5.0.0 and MPFR >= 4.1.0.
+math prefix is explicitly supplied. MPFR and MPC are exported from the
+QEMU ``toolchains/mpfr`` and ``toolchains/mpc`` gitlinks, then regenerated
+with native Autoconf, Automake, GNU M4 and GNU Libtool (``glibtoolize``
+on macOS). MPFR uses its documented ``autoreconf -i`` path to preserve
+tracked documentation. Only the private work tree is modified. GCC
+downloads its checksum-verified GMP archive, skips the MPFR and MPC
+archives, and builds native GMP, MPFR and MPC in that order. Both fork
+revisions are in the toolchain and OpenBIOS cache identities. A missing
+pin or source-generation tool fails explicitly rather than switching
+providers. Both forks require GMP >= 5.0.0; MPC requires MPFR >= 4.1.0.
 
 Release mode (or an explicit math prefix) defaults to
 ``POWERPC_GCC_MATH_MODE=auto``. This mode probes
@@ -406,6 +408,6 @@ available for the resulting compiler to run.
 
 For standalone GCC fork builds, ``contrib/download_prerequisites --no-math``
 skips the three math archives while leaving other optional package choices
-unchanged. ``--no-mpc`` skips just the MPC archive when separately supplied
-MPC sources are available. GCC configure still validates the installed
+unchanged. ``--no-mpfr`` and ``--no-mpc`` skip their respective archives
+when separately supplied sources are available. GCC configure still validates the installed
 prerequisites when system libraries are selected.

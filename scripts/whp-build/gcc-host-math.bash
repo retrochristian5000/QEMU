@@ -94,6 +94,7 @@ whp_gcc_math_select()
     gcc_math_identity=bundled
     gcc_math_args=()
     mpc_revision=
+    mpfr_revision=
     case "$mode" in
         fork)
             [[ "${gcc_source_mode:-release}" == fork && -z "$prefix" ]] || {
@@ -106,8 +107,14 @@ whp_gcc_math_select()
                 return 1
             fi
             mpc_revision="${BASH_REMATCH[1]}"
+            gitlink=$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpfr) || return 1
+            if [[ ! "$gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpfr$ ]]; then
+                printf 'error: missing pinned MPFR gitlink at toolchains/mpfr\n' >&2
+                return 1
+            fi
+            mpfr_revision="${BASH_REMATCH[1]}"
             gcc_math_kind=fork
-            gcc_math_identity="fork-mpc=$mpc_revision; bundled-gmp-mpfr"
+            gcc_math_identity="fork-mpfr=$mpfr_revision; fork-mpc=$mpc_revision; bundled-gmp"
             return 0 ;;
         auto|system) ;;
         bundled)
@@ -150,16 +157,22 @@ whp_gcc_math_select()
     printf 'GCC host math libraries unavailable; using bundled prerequisites\n' >&2
 }
 
-# Generate only in the private build tree, never in the MPC checkout.
-whp_gcc_mpc_prepare()
+# Generate only in the private build tree, never in a math checkout.
+whp_gcc_math_prepare()
 (
-    local submodule="$SOURCE_DIR/toolchains/mpc"
-    local work="$TOOLCHAIN_WORK_DIR/mpc-$mpc_revision"
+    local library="$1" revision="$2" header
+    case "$library" in
+        mpfr) header=src/mpfr.h ;;
+        mpc) header=src/mpc.h.in ;;
+        *) printf 'error: unsupported math source: %s\n' "$library" >&2; exit 1 ;;
+    esac
+    local submodule="$SOURCE_DIR/toolchains/$library"
+    local work="$TOOLCHAIN_WORK_DIR/$library-$revision"
     if [[ ! -e "$submodule/.git" ]]; then
-        git -C "$SOURCE_DIR" submodule update --init -- toolchains/mpc || exit 1
+        git -C "$SOURCE_DIR" submodule update --init -- "toolchains/$library" || exit 1
     fi
-    if ! git -C "$submodule" cat-file -e "$mpc_revision:configure.ac" 2>/dev/null; then
-        printf 'error: MPC submodule lacks pinned revision %s; initialize/fetch the gitlink\n' "$mpc_revision" >&2
+    if ! git -C "$submodule" cat-file -e "$revision:configure.ac" 2>/dev/null; then
+        printf 'error: %s submodule lacks pinned revision %s; initialize/fetch the gitlink\n' "$library" "$revision" >&2
         exit 1
     fi
     AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autoconf) || exit 1
@@ -178,20 +191,25 @@ whp_gcc_mpc_prepare()
     fi
     case "$("$LIBTOOLIZE" --version)" in
         *'GNU libtool'*) ;;
-        *) printf 'error: MPC requires GNU libtoolize\n' >&2; exit 1 ;;
+        *) printf 'error: %s requires GNU libtoolize\n' "$library" >&2; exit 1 ;;
     esac
     export AUTOCONF AUTOM4TE AUTORECONF AUTOHEADER AUTOMAKE ACLOCAL M4 LIBTOOLIZE
     [[ -x "$AUTORECONF" && -x "$AUTOHEADER" ]] || exit 1
-    if [[ -L "$gcc_src/mpc" ]]; then
-        rm -f "$gcc_src/mpc" || exit 1
-    elif [[ -e "$gcc_src/mpc" ]]; then
-        printf 'error: unexpected in-tree GCC MPC source: %s\n' "$gcc_src/mpc" >&2
+    if [[ -L "$gcc_src/$library" ]]; then
+        rm -f "$gcc_src/$library" || exit 1
+    elif [[ -e "$gcc_src/$library" ]]; then
+        printf 'error: unexpected in-tree GCC math source: %s\n' "$gcc_src/$library" >&2
         exit 1
     fi
     rm -rf "$work" || exit 1
     mkdir -p "$work" || exit 1
-    git -C "$submodule" archive "$mpc_revision" | tar -xf - -C "$work" || exit 1
-    (cd "$work" && "$AUTORECONF" -fi) || exit 1
-    [[ -f "$work/configure" && -f "$work/src/mpc.h.in" ]] || exit 1
-    ln -s "$work" "$gcc_src/mpc" || exit 1
+    git -C "$submodule" archive "$revision" | tar -xf - -C "$work" || exit 1
+    # MPFR documents autoreconf -i; forcing it can replace tracked docs.
+    if [[ "$library" == mpfr ]]; then
+        (cd "$work" && "$AUTORECONF" -i) || exit 1
+    else
+        (cd "$work" && "$AUTORECONF" -fi) || exit 1
+    fi
+    [[ -f "$work/configure" && -f "$work/$header" ]] || exit 1
+    ln -s "$work" "$gcc_src/$library" || exit 1
 )

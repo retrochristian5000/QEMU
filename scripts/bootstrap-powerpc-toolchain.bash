@@ -456,7 +456,7 @@ printf 'GCC host math: %s\n' "$gcc_math_identity"
 
 marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=16
+BOOTSTRAP_SCHEMA=17
 GCC_HOST_MATH=$gcc_math_identity
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
@@ -1126,13 +1126,19 @@ else
     rm -f "$gcc_src/contrib/download_prerequisites.bak"
 fi
 if [[ "$gcc_math_kind" == fork ]]; then
+    bootstrap_stage="generating pinned MPFR fork build inputs"
+    whp_gcc_math_prepare mpfr "$mpfr_revision"
     bootstrap_stage="generating pinned MPC fork build inputs"
-    whp_gcc_mpc_prepare
-    gcc_prereq_args+=(--no-mpc)
+    whp_gcc_math_prepare mpc "$mpc_revision"
+    gcc_prereq_args+=(--no-mpfr --no-mpc)
     bootstrap_stage="preparing GCC prerequisites"
-elif [[ "$gcc_math_kind" == bundled && -L "$gcc_src/mpc" ]]; then
-    # The downloader must install its own archive link in bundled mode.
-    rm -f "$gcc_src/mpc"
+elif [[ "$gcc_math_kind" == bundled ]]; then
+    # The downloader must install its own archive links in bundled mode.
+    for library in mpfr mpc; do
+        if [[ -L "$gcc_src/$library" ]]; then
+            rm -f "$gcc_src/$library"
+        fi
+    done
 fi
 if [[ "$gcc_math_kind" == system ]]; then
     # Only remove downloader-created links in the private exported tree.

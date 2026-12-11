@@ -252,3 +252,9 @@
 	url = https://github.com/retrochristian5000/MPC.git
 	branch = master
 	shallow = true
+
+[submodule "toolchains/mpfr"]
+	path = toolchains/mpfr
+	url = https://github.com/retrochristian5000/MPFR.git
+	branch = master
+	shallow = true

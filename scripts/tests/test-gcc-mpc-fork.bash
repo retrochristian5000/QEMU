@@ -18,12 +18,28 @@ pin=d5ef182c460907d5b67e801a5e9c40f051a179d1
 git -C "$SOURCE_DIR" update-index --add --cacheinfo "160000,$pin,toolchains/mpc"
 git -C "$SOURCE_DIR" -c user.name=Test -c user.email=test@example.invalid \
     commit -q -m 'pin MPC'
+if whp_gcc_math_select; then
+    printf 'missing MPFR pin accepted\n' >&2
+    exit 1
+fi
+mpfr_pin=445b79acaf0ca77aa52ac1c1c3ebef73f9f82264
+git -C "$SOURCE_DIR" update-index --add --cacheinfo "160000,$mpfr_pin,toolchains/mpfr"
+git -C "$SOURCE_DIR" -c user.name=Test -c user.email=test@example.invalid \
+    commit -q -m 'pin MPFR'
 whp_gcc_math_select
 [[ "$gcc_math_kind" == fork && "$mpc_revision" == "$pin" ]]
-[[ "$gcc_math_identity" == "fork-mpc=$pin; bundled-gmp-mpfr" ]]
+[[ "$mpfr_revision" == "$mpfr_pin" ]]
+[[ "$gcc_math_identity" == "fork-mpfr=$mpfr_pin; fork-mpc=$pin; bundled-gmp" ]]
+# Moving MPFR alone must invalidate the math identity.
+old_identity="$gcc_math_identity"
+git -C "$SOURCE_DIR" update-index --cacheinfo "160000,$pin,toolchains/mpfr"
+git -C "$SOURCE_DIR" -c user.name=Test -c user.email=test@example.invalid \
+    commit -q -m 'change synthetic MPFR pin'
+whp_gcc_math_select
+[[ "$gcc_math_identity" != "$old_identity" && "$mpfr_revision" == "$pin" ]]
 POWERPC_GCC_MATH_MODE=bundled
 whp_gcc_math_select
-[[ "$gcc_math_kind" == bundled && -z "$mpc_revision" ]]
+[[ "$gcc_math_kind" == bundled && -z "$mpc_revision" && -z "$mpfr_revision" ]]
 POWERPC_GCC_MATH_MODE=fork
 POWERPC_GCC_MATH_PREFIX=/explicit
 if whp_gcc_math_select; then
@@ -36,4 +52,4 @@ if whp_gcc_math_select; then
     printf 'fork math accepted with release GCC\n' >&2
     exit 1
 fi
-printf 'MPC fork selection regression passed\n'
+printf 'MPFR/MPC fork selection regression passed\n'

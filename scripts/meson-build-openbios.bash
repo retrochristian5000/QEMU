@@ -321,6 +321,7 @@ openbios_cache_signature="$({
             printf 'BINUTILS_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/binutils-gdb)"
             printf 'GCC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
             printf 'MPC_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpc)"
+            printf 'MPFR_PIN=%s\n' "$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpfr)"
         fi
         for script in bootstrap-powerpc-toolchain.bash \
                       bootstrap-powerpc-toolchain-host.bash \
