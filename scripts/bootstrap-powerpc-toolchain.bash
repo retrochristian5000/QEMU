@@ -918,6 +918,18 @@ SOURCE
             -ffreestanding -DWHP_X86 -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
             -c "$smoke_dir/smoke.c" -o "$smoke_dir/default32.o" || return 1
         validate_target_elf "$readelf" "$smoke_dir/default32.o" || return 1
+        local fold_test="$gcc_src/gcc/testsuite/gcc.dg/whp-fold-string-initializer.c"
+        local mode
+        if [[ "$gcc_source_mode" == fork && -f "$fold_test" ]]; then
+            for mode in -m16 -m32; do
+                env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+                    -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+                    PATH="$safe_path" "$gcc" "$mode" -march=i386 \
+                    -std=gnu11 -Os -ffreestanding -fno-pie -fno-stack-protector \
+                    -c "$fold_test" -o "$smoke_dir/fold${mode}.o" || return 1
+                validate_target_elf "$readelf" "$smoke_dir/fold${mode}.o" || return 1
+            done
+        fi
     fi
 
     sysroot="$("$gcc" -print-sysroot)"
