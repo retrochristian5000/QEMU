@@ -60,6 +60,35 @@ class AutomakeRecoveryTest(unittest.TestCase):
             run_logged=runner,
         )
 
+    def test_archive_cache_tracks_macro_content(self):
+        source = self.root / "archive"
+        for name in ("bootstrap", "configure.ac", "Makefile.am",
+                     "bin/automake.in", "bin/aclocal.in", "m4/python.m4",
+                     "lib/am/test.am"):
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("old")
+        macro = source / "m4/python.m4"
+        with patch.object(helper, "SUBMODULE_DIR", source):
+            first = helper.archive_source_signature()
+            self.assertEqual(first, helper.archive_source_signature())
+            before = macro.stat()
+            macro.write_text("new")
+            helper.os.utime(macro, ns=(before.st_atime_ns, before.st_mtime_ns))
+            second = helper.archive_source_signature()
+            self.assertNotEqual(first, second)
+            (source / ".git").mkdir()
+            (source / ".git" / "ignored").write_text("metadata")
+            self.assertEqual(second, helper.archive_source_signature())
+            fragment = source / "lib/am/test.am"
+            fragment.unlink()
+            third = helper.archive_source_signature()
+            self.assertNotEqual(second, third)
+            fragment.write_text("old")
+            self.assertEqual(second, helper.archive_source_signature())
+            fragment.chmod(0o755)
+            self.assertNotEqual(second, helper.archive_source_signature())
+
     def test_failed_install_restores_previous(self):
         self.old_install(self.prefix)
 
@@ -121,7 +150,7 @@ class AutomakeRecoveryTest(unittest.TestCase):
         self.assertEqual(installed, self.prefix)
         self.assertEqual((self.prefix / "healthy").read_text(), "new-suite")
         marker = (self.prefix / ".whp-automake-bootstrap").read_text()
-        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=8\n", marker)
+        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=9\n", marker)
         self.assertIn("BUILD_DOCS=0\nMAKEINFO=disabled\n", marker)
         self.assertIn("PERL_RUNTIME=archname=darwin-thread-multi-2level;ptrsize=8\n", marker)
         self.assertIn("M4_PATH=/dummy/gnu-m4\n", marker)

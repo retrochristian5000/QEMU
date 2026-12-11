@@ -35,7 +35,7 @@ from bootstrap_env import (clean_host_environment, select_native_cc,
 SUBMODULE_REL = pathlib.Path("toolchains/automake")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-AUTOMAKE_BOOTSTRAP_SCHEMA = "8"
+AUTOMAKE_BOOTSTRAP_SCHEMA = "9"
 
 
 def run_text(
@@ -334,12 +334,31 @@ def archive_source_signature() -> str:
             raise RuntimeError(
                 f"bundled Automake source is unavailable: {SUBMODULE_DIR}"
             )
+    # The archive fallback must cover the same source inputs as copy_source,
+    # including M4 macros, Perl modules and Makefile fragments.
     digest = hashlib.sha256()
-    for path in candidates:
-        digest.update(str(path.relative_to(SUBMODULE_DIR)).encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
+    for root, dirs, files in os.walk(SUBMODULE_DIR):
+        directory = pathlib.Path(root)
+        dirs[:] = sorted(name for name in dirs if name != ".git")
+        for name in dirs:
+            path = directory / name
+            if path.is_symlink():
+                raise RuntimeError(f"unsupported Automake archive directory symlink: {path}")
+        for name in sorted(files):
+            if name == ".git":
+                continue
+            path = directory / name
+            if not path.is_file():
+                raise RuntimeError(f"unsupported Automake archive input: {path}")
+            digest.update(os.fsencode(path.relative_to(SUBMODULE_DIR)))
+            digest.update(b"\0")
+            digest.update(str(path.stat().st_mode & 0o777).encode("ascii"))
+            digest.update(b"\0")
+            content = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    content.update(chunk)
+            digest.update(content.digest())
     return "archive-" + digest.hexdigest()
 
 
