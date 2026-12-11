@@ -29,7 +29,7 @@ NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "14"
+LIBTOOL_BOOTSTRAP_SCHEMA = "15"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections

@@ -35,7 +35,7 @@ from bootstrap_env import (clean_host_environment, select_native_cc,
 SUBMODULE_REL = pathlib.Path("toolchains/automake")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-AUTOMAKE_BOOTSTRAP_SCHEMA = "9"
+AUTOMAKE_BOOTSTRAP_SCHEMA = "10"
 
 
 def run_text(

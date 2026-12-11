@@ -6712,3 +6712,23 @@ a complete M4 build or an execution of the fork's Autotest suite. Native
 macOS and downstream Autoconf/Automake integration remain unverified.
 Other syntax-table, delimiter and custom argument-signature handling
 remain separate audit targets.
+
+Native Python bootstrap Autotools data isolation
+-----------------------------------------------
+
+The shared Python child-environment filter now removes M4PATH,
+AC_MACRODIR, autom4te_perllibdir, trailer_m4, AUTOM4TE_NO_FATAL,
+AUTOMAKE_UNINSTALLED, AUTOMAKE_LIBDIR and ACLOCAL_AUTOMAKE_DIR. These
+settings can redirect macro inputs or tool data independently of the
+selected executable. Presence-sensitive overrides are removed even if
+empty. Explicit seed identities, PATH, SDK settings and the caller's
+original environment remain intact. Individual build stages still set
+their selected tools and in-tree settings after sanitization. Managed
+Autoconf, Automake and Libtool marker schemas advance once to invalidate
+artifacts produced before the policy change. The existing environment
+regression covers the new keys and preservation of explicit inputs.
+Local isolated tests of the filter policy excerpt with installed GNU M4,
+Autoconf 2.72 and Automake 1.17 passed six real-tool checks and one mapping
+check. Full repository tests and native macOS builds remain unverified.
+This does not isolate per-user .autom4te.cfg files, change shell-only
+bootstrap consumers or force every other dependency cache to rebuild.

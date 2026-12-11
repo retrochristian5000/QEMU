@@ -27,6 +27,11 @@ poison = {
     "LDFLAGS": "-Wl,--bad", "MAKEFLAGS": "--bad",
     "MAKEOVERRIDES": "CC=/target/cc", "CONFIG_SITE": "/target/site",
     "ACLOCAL_PATH": "/target/m4", "PKG_CONFIG_SYSROOT_DIR": "/target/sysroot",
+    "M4PATH": "/foreign/m4", "AC_MACRODIR": "/foreign/autoconf",
+    "autom4te_perllibdir": "/foreign/autom4te/perl",
+    "trailer_m4": "/foreign/trailer.m4", "AUTOM4TE_NO_FATAL": "",
+    "AUTOMAKE_UNINSTALLED": "", "AUTOMAKE_LIBDIR": "/foreign/automake",
+    "ACLOCAL_AUTOMAKE_DIR": "/foreign/aclocal",
     "LD_LIBRARY_PATH": "/target/lib", "DYLD_INSERT_LIBRARIES": "/target/lib",
     "ASAN_OPTIONS": "detect_leaks=0", "ac_cv_func_malloc_0_nonnull": "yes",
     "gl_cv_func_test": "poison", "make_cv_jobserver": "bad",
@@ -75,6 +80,25 @@ for key in poison:
                    "WHP_GREP_SEED", "WHP_SED_SEED", "WHP_HOST_OS", "WHP_HOST_ARCH"):
         assert key not in env, key
 assert poison["CC"] == "/target/cc"
+# Some Autotools overrides are presence-sensitive, including empty values.
+macro_overrides = (
+    "M4PATH", "AC_MACRODIR", "autom4te_perllibdir", "trailer_m4",
+    "AUTOM4TE_NO_FATAL", "AUTOMAKE_UNINSTALLED", "AUTOMAKE_LIBDIR",
+    "ACLOCAL_AUTOMAKE_DIR",
+)
+explicit = {
+    "PATH": "/native/bin:/usr/bin:/bin", "HOME": "/native/home",
+    "WHP_M4_SEED": "/native/m4", "WHP_ACLOCAL_SEED": "/native/aclocal",
+    "WHP_AUTOMAKE_SEED": "/native/automake",
+    "BUILD_SEEDS_DIR": "/native/seeds",
+    "PKG_CONFIG_FOR_BUILD": "/native/pkg-config",
+    "ACLOCAL_CUSTOM_SETTING": "unrelated",
+}
+for value in ("", "/foreign/tool-data"):
+    source = {**explicit, **dict.fromkeys(macro_overrides, value)}
+    original = source.copy()
+    assert module.clean_host_environment(source) == explicit
+    assert source == original
 assert module.clean_host_environment({
     "WHP_LIBTOOL_SEED": "/native/libtool",
     "WHP_LIBTOOLIZE_SEED": "/native/libtoolize",

@@ -155,7 +155,8 @@ def reconcile_submodule(parent: pathlib.Path, relpath: pathlib.Path,
 # Never erase the caller's environment. Preserve PATH, HOME, SDKROOT,
 # DEVELOPER_DIR, CC_FOR_BUILD and WHP seed identities. Tool-specific
 # executables are restored explicitly by each native bootstrap stage.
-# Ignore local Perl startup/library injections when bootstrapping native tools.
+# Ignore local Perl startup/library injections and foreign Autotools data
+# directory overrides. Each native bootstrap selects its own macro producer.
 DROP = frozenset("""
 BASH_ENV ENV POSIXLY_CORRECT MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES
 MAKEOVERRIDES MAKELEVEL MAKE MAKE_CMD CC CXX CPP CXXCPP OBJC OBJCXX FC F77 F90
@@ -174,6 +175,8 @@ LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
 PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
 CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH
 CONFIG_SITE CONFIG_CACHE CACHE_FILE ACLOCAL_PATH
+M4PATH AC_MACRODIR autom4te_perllibdir trailer_m4 AUTOM4TE_NO_FATAL
+AUTOMAKE_UNINSTALLED AUTOMAKE_LIBDIR ACLOCAL_AUTOMAKE_DIR
 CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_FIND_ROOT_PATH
 CMAKE_C_COMPILER_TARGET CMAKE_CXX_COMPILER_TARGET CMAKE_ASM_COMPILER_TARGET
 CMAKE_OBJC_COMPILER_TARGET CMAKE_OBJCXX_COMPILER_TARGET

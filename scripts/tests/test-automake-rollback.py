@@ -150,7 +150,7 @@ class AutomakeRecoveryTest(unittest.TestCase):
         self.assertEqual(installed, self.prefix)
         self.assertEqual((self.prefix / "healthy").read_text(), "new-suite")
         marker = (self.prefix / ".whp-automake-bootstrap").read_text()
-        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=9\n", marker)
+        self.assertIn("AUTOMAKE_BOOTSTRAP_SCHEMA=10\n", marker)
         self.assertIn("BUILD_DOCS=0\nMAKEINFO=disabled\n", marker)
         self.assertIn("PERL_RUNTIME=archname=darwin-thread-multi-2level;ptrsize=8\n", marker)
         self.assertIn("M4_PATH=/dummy/gnu-m4\n", marker)

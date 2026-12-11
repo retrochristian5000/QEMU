@@ -36,7 +36,7 @@ from bootstrap_env import (clean_host_environment, select_native_cc,
 SUBMODULE_REL = pathlib.Path("toolchains/autoconf")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-AUTOCONF_BOOTSTRAP_SCHEMA = "7"
+AUTOCONF_BOOTSTRAP_SCHEMA = "8"
 
 # Installed scripts to inspect individually before using or caching a prefix.
 # A successful install target does not prove every executable was installed.
