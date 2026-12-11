@@ -350,9 +350,89 @@ class HostTripletAdmission(unittest.TestCase):
         self.assertEqual(
             SOURCE.count('--host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET"'), 2,
         )
-        self.assertIn("BOOTSTRAP_SCHEMA=8", SOURCE)
+        self.assertIn("BOOTSTRAP_SCHEMA=18", SOURCE)
         self.assertIn("TOOLCHAIN_TARGET=", SOURCE)
         self.assertIn("powerpc-elf", SOURCE)
+
+
+class SourceCacheIdentity(unittest.TestCase):
+    def test_compiler_identity(self):
+        script = (
+            "set -euo pipefail\n" + source_function("set_command") + "\n"
+            + source_function("compiler_cache_identity")
+            + '\ncompiler_cache_identity cc\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bins = [root / "one", root / "two"]
+            for directory in bins:
+                directory.mkdir()
+
+            def write_compiler(directory, version):
+                path = directory / "cc"
+                path.write_text(
+                    '#!/bin/sh\ncase "$1" in\n'
+                    f' --version) echo compiler-{version};;\n'
+                    ' -dumpmachine) echo x86_64-test-linux;;\n'
+                    ' *) exit 1;;\nesac\n'
+                )
+                path.chmod(0o755)
+
+            def probe(directory):
+                env = dict(os.environ, PATH=str(directory) + os.pathsep + os.defpath)
+                return subprocess.run(["/bin/bash", "-c", script], env=env,
+                                      capture_output=True, text=True, check=False)
+
+            write_compiler(bins[0], 1)
+            write_compiler(bins[1], 1)
+            first = probe(bins[0])
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout, probe(bins[0]).stdout)
+            self.assertNotEqual(first.stdout, probe(bins[1]).stdout)
+            write_compiler(bins[0], 2)
+            self.assertNotEqual(first.stdout, probe(bins[0]).stdout)
+            (bins[0] / "cc").write_text("#!/bin/sh\nexit 1\n")
+            self.assertNotEqual(probe(bins[0]).returncode, 0)
+
+    def test_archive_stamp(self):
+        import tarfile
+
+        script = (
+            "set -euo pipefail\n" + source_function("extract_archive")
+            + '\nTOOLCHAIN_WORK_DIR="$1"\nextract_archive "$2" "$1/src" "$3"\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            source = root / "input" / "src"
+            source.mkdir(parents=True)
+            work.mkdir()
+            for name in ("one", "two"):
+                (source / "data").write_text(name)
+                with tarfile.open(root / (name + ".tar"), "w") as archive:
+                    archive.add(source, arcname="src")
+
+            def extract(name):
+                return subprocess.run(
+                    ["/bin/bash", "-c", script, "--", str(work),
+                     str(root / (name + ".tar")), "digest-" + name],
+                    capture_output=True, text=True, check=False,
+                )
+
+            dest = work / "src"
+            dest.mkdir()
+            (dest / ".whp-extracted").touch()
+            (dest / "data").write_text("stale")
+            self.assertEqual(extract("one").returncode, 0)
+            self.assertEqual((dest / "data").read_text(), "one")
+            (dest / "reuse").touch()
+            self.assertEqual(extract("one").returncode, 0)
+            self.assertTrue((dest / "reuse").exists())
+            self.assertEqual(extract("two").returncode, 0)
+            self.assertEqual((dest / "data").read_text(), "two")
+            self.assertFalse((dest / "reuse").exists())
+            self.assertNotEqual(extract("missing").returncode, 0)
+            self.assertFalse((dest / ".whp-extracted").exists())
 
 
 if __name__ == "__main__":

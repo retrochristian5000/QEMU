@@ -146,7 +146,7 @@ if [[ ! -x "$config_shell" ]]; then
 fi
 
 # Only tools used by host identity/probes are required before cache reuse.
-for required in sed grep awk mkdir; do
+for required in sed grep awk mkdir cksum; do
     if ! command -v "$required" >/dev/null 2>&1; then
         printf 'error: PowerPC toolchain bootstrap dependency not found: %s\n' \
             "$required" >&2
@@ -183,6 +183,17 @@ compiler_dumpmachine()
     set_command "$command_string"
     result="$("${COMMAND_ARRAY[@]}" -dumpmachine 2>/dev/null || true)"
     printf '%s\n' "$result" | sed -n '1p'
+}
+
+compiler_cache_identity()
+{
+    local command_string="$1" executable version target
+    set_command "$command_string" || return 1
+    executable=$(command -v "${COMMAND_ARRAY[0]}") || return 1
+    version=$("${COMMAND_ARRAY[@]}" --version 2>/dev/null) || return 1
+    target=$("${COMMAND_ARRAY[@]}" -dumpmachine 2>/dev/null) || return 1
+    [[ -n "$version" && -n "$target" ]] || return 1
+    printf '%s\n%s\n%s\n' "$executable" "$version" "$target"
 }
 
 compiler_family()
@@ -454,9 +465,24 @@ source "$SCRIPT_DIR/whp-build/gcc-host-math.bash"
 whp_gcc_math_select
 printf 'GCC host math: %s\n' "$gcc_math_identity"
 
+# A compiler can change in place or through PATH without a command change.
+host_cc_identity=$(compiler_cache_identity "$TOOLCHAIN_HOST_CC") || {
+    printf 'error: cannot identify native C compiler: %s\n' "$TOOLCHAIN_HOST_CC" >&2
+    exit 1
+}
+host_cxx_identity=$(compiler_cache_identity "$TOOLCHAIN_HOST_CXX") || {
+    printf 'error: cannot identify native C++ compiler: %s\n' "$TOOLCHAIN_HOST_CXX" >&2
+    exit 1
+}
+sdk_settings_identity=
+if [[ -n "${SDKROOT:-}" && -f "$SDKROOT/SDKSettings.json" ]]; then
+    sdk_settings_identity=$(cksum < "$SDKROOT/SDKSettings.json")
+elif [[ -n "${SDKROOT:-}" && -f "$SDKROOT/SDKSettings.plist" ]]; then
+    sdk_settings_identity=$(cksum < "$SDKROOT/SDKSettings.plist")
+fi
 marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=17
+BOOTSTRAP_SCHEMA=18
 GCC_HOST_MATH=$gcc_math_identity
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
@@ -477,6 +503,11 @@ GCC_SOURCE_REVISION=$gcc_revision
 GCC_SHA256=$GCC_SHA256
 HOST_CC=$TOOLCHAIN_HOST_CC
 HOST_CXX=$TOOLCHAIN_HOST_CXX
+HOST_CC_IDENTITY=$host_cc_identity
+HOST_CXX_IDENTITY=$host_cxx_identity
+SDKROOT=${SDKROOT:-}
+SDK_SETTINGS_IDENTITY=$sdk_settings_identity
+MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-}
 HOST_AR=$TOOLCHAIN_HOST_AR
 HOST_NM=$TOOLCHAIN_HOST_NM
 HOST_RANLIB=$TOOLCHAIN_HOST_RANLIB
@@ -705,12 +736,16 @@ extract_archive()
 {
     local archive="$1"
     local source_dir="$2"
+    local expected="$3"
+    local stamp="$source_dir/.whp-extracted"
 
-    if [[ ! -f "$source_dir/.whp-extracted" ]]; then
-        rm -rf "$source_dir"
-        tar -xf "$archive" -C "$TOOLCHAIN_WORK_DIR"
-        touch "$source_dir/.whp-extracted"
+    if [[ -f "$stamp" && "$(cat "$stamp")" == "$expected" ]]; then
+        return 0
     fi
+    rm -rf "$source_dir" || return 1
+    tar -xf "$archive" -C "$TOOLCHAIN_WORK_DIR" || return 1
+    [[ -d "$source_dir" ]] || return 1
+    printf '%s\n' "$expected" > "$stamp"
 }
 
 validate_source_triplets()
@@ -1023,7 +1058,7 @@ else
     bootstrap_stage="downloading and verifying binutils"
     download_and_verify "$BINUTILS_URL" "$binutils_tar" "$BINUTILS_SHA256"
     bootstrap_stage="extracting binutils"
-    extract_archive "$binutils_tar" "$binutils_src"
+    extract_archive "$binutils_tar" "$binutils_src" "$BINUTILS_SHA256"
 fi
 validate_source_triplets "$binutils_src" binutils
 # Check the pinned fork's target configuration before compiling host tools.
@@ -1100,7 +1135,7 @@ else
     bootstrap_stage="downloading and verifying GCC"
     download_and_verify "$GCC_URL" "$gcc_tar" "$GCC_SHA256"
     bootstrap_stage="extracting GCC"
-    extract_archive "$gcc_tar" "$gcc_src"
+    extract_archive "$gcc_tar" "$gcc_src" "$GCC_SHA256"
 fi
 validate_source_triplets "$gcc_src" GCC
 # Exercise the pinned downloader with synthetic archives and no network.

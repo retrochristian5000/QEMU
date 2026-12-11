@@ -214,10 +214,17 @@ Force a new bootstrap with::
 
   POWERPC_TOOLCHAIN_FORCE_REBUILD=1 ./build.sh whp-openbios-ppc
 
-The GNU bootstrap marker schema is ``13`` and the LLVM-only foundation schema is
+The GNU bootstrap marker schema is ``18`` and the LLVM-only foundation schema is
 ``11``. A schema or input change invalidates older cached toolchains instead of
 trying to reinterpret them. LLVM stages maintain their own marker schemas
 alongside the foundation marker.
+The GNU marker records the resolved C/C++ compiler command path, version
+and reported target, plus SDK path, SDK settings checksum when available,
+and deployment target. Release-source extraction stamps now record the
+verified archive SHA-256; an old empty stamp or changed digest causes
+re-extraction of that managed workspace only. Installed-cache reuse does
+not require Autotools or network tools. MPFR/MPC pins remain part of the
+math identity; source generation is repeated on a cache miss.
 
 Validation boundary
 -------------------
