@@ -970,6 +970,11 @@ else
     extract_archive "$binutils_tar" "$binutils_src"
 fi
 validate_source_triplets "$binutils_src" binutils
+# Check the pinned fork's target configuration before compiling host tools.
+if [[ "$target_family" == x86 && -f "$binutils_src/bfd/test-x86-elf-targets.sh" ]]; then
+    bootstrap_stage="validating bare-metal x86 BFD target configurations"
+    sh "$binutils_src/bfd/test-x86-elf-targets.sh"
+fi
 
 stage_root="$TOOLCHAIN_WORK_DIR/install-root.$$"
 staged_toolchain="$stage_root$TOOLCHAIN_DIR"
