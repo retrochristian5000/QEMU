@@ -96,26 +96,30 @@ class SeaBiosClangAbiTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             prefix = self.make_prefix(root)
             i386 = prefix / 'bin' / 'i386-none-elf-gcc'
-            i586 = prefix / 'bin' / 'i586-none-elf-gcc'
-            i586.symlink_to(i386.name)
+            compilers = [i386]
+            for cpu in ('i486', 'i586', 'i686'):
+                compiler = prefix / 'bin' / (cpu + '-none-elf-gcc')
+                compiler.symlink_to(i386.name)
+                compilers.append(compiler)
             source = root / 'cpu.c'
             source.write_text(
                 '#if defined(__SSE__) || defined(__SSE2__)\n'
                 '#error Unexpected SIMD baseline\n#endif\n'
-                '#ifdef EXPECT_I586\n#ifndef __i586__\n'
-                '#error Missing i586 baseline\n#endif\n'
-                '#else\n#ifdef __i586__\n#error Unexpected i586\n'
-                '#endif\n#endif\n'
+                '#if defined(__i486__) != defined(EXPECT_I486) || '
+                'defined(__i586__) != defined(EXPECT_I586) || '
+                'defined(__i686__) != defined(EXPECT_I686)\n'
+                '#error Wrong default CPU generation\n#endif\n'
                 '_Static_assert(__SIZEOF_POINTER__ == 4, "ELF32 ABI");\n'
                 'const char *probe(void) { return "CPU profile"; }\n',
                 encoding='utf-8')
-            for compiler in (i386, i586):
+            for compiler in compilers:
                 for mode in ('-m16', '-m32'):
                     for split in (False, True):
                         with self.subTest(compiler=compiler.name, mode=mode,
                                           split=split):
                             output = root / 'cpu.o'
-                            extra = ['-DEXPECT_I586'] if compiler == i586 else []
+                            cpu = compiler.name.split('-')[0]
+                            extra = ['-DEXPECT_' + cpu.upper()]
                             if split:
                                 extra += ['-fno-merge-constants']
                             result = subprocess.run(
@@ -127,7 +131,7 @@ class SeaBiosClangAbiTests(unittest.TestCase):
                             self.assertIn('.text', elf32_sections(output))
             for flag in ('-m64', '--target=x86_64-none-elf', '-march=native'):
                 result = subprocess.run(
-                    [str(i586), flag, '-c', str(source),
+                    [str(compilers[-1]), flag, '-c', str(source),
                      '-o', str(root / 'bad.o')],
                     capture_output=True, text=True, check=False)
                 self.assertNotEqual(result.returncode, 0)

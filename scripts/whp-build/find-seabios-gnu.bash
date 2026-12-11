@@ -40,7 +40,10 @@ fi
 # Bare-metal suites first; a GNU Linux cross or native suite is also usable
 # because the probe requires freestanding i386 ELF, not the host ABI.
 IFS=: read -r -a dirs <<< "$PATH"
-for name in i386-none-elf- i486-none-elf- i586-none-elf- i686-none-elf- i386-elf- i486-elf- i586-elf- i686-elf- i386-linux-gnu- i486-linux-gnu- i586-linux-gnu- i686-linux-gnu- x86_64-linux-gnu- ''; do
+# Canonical vendor spellings and short aliases are both used in packages.
+# Keep deterministic preference for bare-metal suites; every candidate must
+# still pass the actual compiler, linker and ELF32 probes above.
+for name in i{3,4,5,6}86-none-elf- i{3,4,5,6}86-unknown-elf- i{3,4,5,6}86-pc-elf- i{3,4,5,6}86-elf- i{3,4,5,6}86-linux-gnu- i{3,4,5,6}86-pc-linux-gnu- x86_64-linux-gnu- ''; do
     for dir in "${dirs[@]}"; do
         dir="$(cd -- "${dir:-.}" 2>/dev/null && pwd -P)" || continue
         prefix="$dir/$name"

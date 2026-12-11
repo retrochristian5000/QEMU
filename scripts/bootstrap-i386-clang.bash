@@ -40,10 +40,11 @@ cleanup()
 }
 trap cleanup EXIT
 
-[[ "$TOOLCHAIN_TARGET" == i386-none-elf ]] || {
-    printf 'error: i386 LLVM firmware lane requires i386-none-elf\n' >&2
-    exit 1
-}
+case "$TOOLCHAIN_TARGET" in
+    i[3456]86-none-elf) ;;
+    *) printf 'error: LLVM firmware target must be i386, i486, i586 or i686 with -none-elf\n' >&2; exit 1 ;;
+esac
+firmware_targets=(i386-none-elf i486-none-elf i586-none-elf i686-none-elf)
 case "$TOOLCHAIN_FORCE_REBUILD" in
     0|1) ;;
     *)
@@ -131,8 +132,8 @@ fi
 
 marker="$TOOLCHAIN_DIR/.whp-i386-toolchain"
 expected_marker="$(cat <<EOF
-BOOTSTRAP_SCHEMA=16
-COMPANION_TARGET=i586-none-elf
+BOOTSTRAP_SCHEMA=17
+FIRMWARE_TARGETS=i386-none-elf;i486-none-elf;i586-none-elf;i686-none-elf
 TARGET=$TOOLCHAIN_TARGET
 LLVM_GIT_COMMIT=$llvm_revision
 LLVM_TARGETS_TO_BUILD=X86
@@ -170,8 +171,11 @@ usable()
         [[ -x "$prefix/bin/$TOOLCHAIN_TARGET-$tool" ]] || return 1
     done
     [[ -f "$prefix/libexec/seabios-llvm-objdump.py" ]] || return 1
-    for tool in gcc cpp as ld objcopy objdump strip; do
-        [[ -x "$prefix/bin/i586-none-elf-$tool" ]] || return 1
+    local target
+    for target in "${firmware_targets[@]}"; do
+        for tool in gcc cpp as ld objcopy objdump strip; do
+            [[ -x "$prefix/bin/$target-$tool" ]] || return 1
+        done
     done
     for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-strip; do
         [[ -x "$prefix/llvm/bin/$tool" ]] || return 1
@@ -197,27 +201,34 @@ SOURCE
         return 1
     fi
 
-    # Verify the companion's implicit CPU baseline and object ABI.
-    if ! printf '%s\n' '#ifndef __i586__' '#error wrong i586 CPU baseline' \
-            '#endif' '#ifdef __SSE__' '#error unexpected SSE' '#endif' \
-            '_Static_assert(__SIZEOF_POINTER__ == 4, "pointer ABI");' | \
-            "$prefix/bin/i586-none-elf-gcc" -m32 -ffreestanding -x c -c - \
-                -o "$cache_smoke_dir/i586.o" >/dev/null 2>&1; then
-        rm -rf "$cache_smoke_dir"
-        return 1
-    fi
-    if ! "$prefix/bin/i586-none-elf-ld" -r "$cache_smoke_dir/i586.o" \
-            -o "$cache_smoke_dir/i586-linked.o" >/dev/null 2>&1; then
-        rm -rf "$cache_smoke_dir"
-        return 1
-    fi
-    object_format="$("$prefix/bin/i586-none-elf-objdump" -f \
-        "$cache_smoke_dir/i586-linked.o" 2>/dev/null)" || return 1
-    if ! grep -Eq 'file format elf32-i386|architecture:[[:space:]]*i386' \
-            <<<"$object_format"; then
-        rm -rf "$cache_smoke_dir"
-        return 1
-    fi
+    # Every prefix has its own default CPU, but the same ELF32 object ABI.
+    local cpu macros expected
+    for target in "${firmware_targets[@]}"; do
+        cpu="${target%%-*}"
+        macros="$("$prefix/bin/$target-cpp" -m32 -dM -x c /dev/null)" || return 1
+        expected="^#define __${cpu}__ 1$"
+        grep -Eq "$expected" <<< "$macros" || return 1
+        if [[ "$cpu" == i386 ]]; then
+            ! grep -Eq '^#define __i[456]86__ 1$' <<< "$macros" || return 1
+        fi
+        if ! printf '%s\n' "#ifndef __${cpu}__" '#error wrong CPU baseline' \
+                '#endif' '#ifdef __SSE__' '#error unexpected SSE' '#endif' \
+                '_Static_assert(__SIZEOF_POINTER__ == 4, "pointer ABI");' |
+                "$prefix/bin/$target-gcc" -m32 -ffreestanding -x c -c - \
+                    -o "$cache_smoke_dir/$cpu.o" >/dev/null 2>&1 ||
+           ! "$prefix/bin/$target-ld" -r "$cache_smoke_dir/$cpu.o" \
+                    -o "$cache_smoke_dir/$cpu-linked.o" >/dev/null 2>&1; then
+            rm -rf "$cache_smoke_dir"
+            return 1
+        fi
+        object_format="$("$prefix/bin/$target-objdump" -f \
+            "$cache_smoke_dir/$cpu-linked.o" 2>/dev/null)" || return 1
+        if ! grep -Eq 'file format elf32-i386|architecture:[[:space:]]*i386' \
+                <<<"$object_format"; then
+            rm -rf "$cache_smoke_dir"
+            return 1
+        fi
+    done
 
     cat >"$cache_smoke_dir/cache.s" <<'ASSEMBLY'
 .text
@@ -421,7 +432,9 @@ set -euo pipefail
 prefix="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${0##*/}" in
     i386-none-elf-cpp) target=i386-none-elf; cpu=i386 ;;
+    i486-none-elf-cpp) target=i486-none-elf; cpu=i486 ;;
     i586-none-elf-cpp) target=i586-none-elf; cpu=i586 ;;
+    i686-none-elf-cpp) target=i686-none-elf; cpu=i686 ;;
     *) printf 'error: unknown firmware preprocessor entry point\n' >&2; exit 2 ;;
 esac
 exec "$prefix/llvm/bin/clang" --target="$target" -march="$cpu" -E "$@"
@@ -498,7 +511,9 @@ done
 }
 case "${0##*/}" in
     i386-none-elf-as) target=i386-none-elf; cpu=i386 ;;
+    i486-none-elf-as) target=i486-none-elf; cpu=i486 ;;
     i586-none-elf-as) target=i586-none-elf; cpu=i586 ;;
+    i686-none-elf-as) target=i686-none-elf; cpu=i686 ;;
     *) printf 'error: unknown firmware assembler entry point\n' >&2; exit 2 ;;
 esac
 tmp="$(mktemp "${TMPDIR:-/tmp}/whp-x86-as.XXXXXX")"
@@ -524,11 +539,14 @@ for pair in objcopy:llvm-objcopy strip:llvm-strip; do
     ln -sfn "../llvm/bin/$target" "$bin/$TOOLCHAIN_TARGET-$name"
 done
 
-# Both legacy architecture prefixes use the same host LLVM binaries and
-# ELF32/i386 linker ABI. The compiler/preprocessor/assembler distinguish
-# their invocation names; object tools need no separate implementation.
-for tool in gcc cpp as ld objcopy objdump strip; do
-    ln -s "$TOOLCHAIN_TARGET-$tool" "$bin/i586-none-elf-$tool"
+# All four legacy architecture prefixes share the host LLVM binaries and
+# ELF32/i386 linker ABI. Compiler, preprocessor and assembler select the CPU
+# from their invocation names; the object tools share implementations.
+for target in "${firmware_targets[@]}"; do
+    [[ "$target" != "$TOOLCHAIN_TARGET" ]] || continue
+    for tool in gcc cpp as ld objcopy objdump strip; do
+        ln -s "$TOOLCHAIN_TARGET-$tool" "$bin/$target-$tool"
+    done
 done
 
 # SeaBIOS probes -fwhole-program before enabling its whole-file optimization.
@@ -672,4 +690,4 @@ printf '%s\n' \
     'Objdump: LLVM with GNU SeaBIOS -thr compatibility' \
     'Object tools: llvm-objcopy, llvm-objdump, llvm-strip' \
     "Compatibility prefix: $TOOLCHAIN_DIR/bin/$TOOLCHAIN_TARGET-" \
-    "Companion prefix: $TOOLCHAIN_DIR/bin/i586-none-elf-"
+    "Available prefixes: ${firmware_targets[*]}"

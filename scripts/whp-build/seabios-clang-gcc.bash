@@ -6,8 +6,10 @@ clang="$prefix/llvm/bin/clang"
 # The installed entry point determines the bare-metal architecture.
 # Explicit -march selects a CPU within that architecture.
 case "${0##*/}" in
-    i586-none-elf-gcc) target=i586-none-elf; baseline=i586 ;;
     i386-none-elf-gcc|seabios-clang-gcc.bash) target=i386-none-elf; baseline=i386 ;;
+    i486-none-elf-gcc) target=i486-none-elf; baseline=i486 ;;
+    i586-none-elf-gcc) target=i586-none-elf; baseline=i586 ;;
+    i686-none-elf-gcc) target=i686-none-elf; baseline=i686 ;;
     *) printf 'error: unrecognized SeaBIOS compiler entry point: %s\n' "${0##*/}" >&2; exit 2 ;;
 esac
 assembly_cpu="$baseline"

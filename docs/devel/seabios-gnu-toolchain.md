@@ -23,6 +23,17 @@ The existing SeaBIOS build stamps track the selected cross tools; a change
 from LLVM to GNU invalidates the affected firmware build state. No guest ABI,
 ROM sizes or machine profiles are changed.
 
+## x86 target identities
+
+The managed LLVM suite installs all four bare-metal prefixes
+`i386-none-elf-`, `i486-none-elf-`, `i586-none-elf-`, and
+`i686-none-elf-` in the same installation. The compiler, preprocessor
+and assembler select their CPU baseline from the invoked prefix, while
+all object tools share the little-endian ELF32/EM_386 ABI. Managed
+SeaBIOS continues to select i386 by default. The GNU discovery probe
+also accepts common short and canonical vendor spellings of these targets;
+a name alone is never sufficient to establish firmware compatibility.
+
 ## Firmware metadata policy
 
 Source builds default to `BIOS_DEBUG_INFO=0` (`-g0`) and suppress both
