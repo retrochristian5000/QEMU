@@ -432,6 +432,18 @@ libraries under Autoconf 2.72, Automake 1.17 and Libtool 2.5.4. These are
 not full MPC or native macOS build results; older tool versions remain
 unverified.
 
+The MPFR and MPC maintainer configuration and Makefile sources use
+``LT_INIT([win32-dll])`` and retain supported Libtool link flags. Neither
+pinned tree carries generated Libtool macros or scripts. The bootstrap
+regenerates those inputs with its selected GNU libtoolize. MPC optional
+logging now checks ``dlfcn.h`` and uses ``AC_SEARCH_LIBS([dlsym], [dl])``
+so a separate libdl is linked only when needed. A standalone Autoconf
+2.72 fixture passed the native lookup (no extra library), a cached -ldl
+lookup, cached missing-symbol and missing-header rejection, and disabled
+logging. The cached cases exercise control flow, not actual foreign-host
+linkers. Full MPC logging builds and native Darwin execution are untested.
+MPFR's supported Libtool calls and existing pin remain unchanged.
+
 
 Release mode (or an explicit math prefix) defaults to
 ``POWERPC_GCC_MATH_MODE=auto``. This mode probes
