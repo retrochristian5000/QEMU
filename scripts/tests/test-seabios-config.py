@@ -850,7 +850,9 @@ class SeaBiosConfigTests(unittest.TestCase):
                 '$(OUT)bios.bin: payload\n'
                 '\t@mkdir -p $(dir $@)\n'
                 '\t@printf "%s\\n%s\\n" '
-                '"$(SEABIOS_CLANG_SIZE_OPT)" "$(CROSS_PREFIX)" > $@\n',
+                '"$(SEABIOS_CLANG_SIZE_OPT)" "$(CROSS_PREFIX)" > $@\n'
+                '\t@printf "%s\\n" "$(ROM_FLAT_SIZE_PROFILE)" '
+                '> "$(OUT)flat-profile"\n',
                 encoding='utf-8')
             (firmware / 'payload').write_text('source\n', encoding='utf-8')
             for cmd in (
@@ -913,6 +915,24 @@ class SeaBiosConfigTests(unittest.TestCase):
             build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode')
             self.assertEqual(output.read_text(), 'Os\nalternate-\n')
             self.assertIn('clang_inline_profile=RequiredOnlyFlat', stamp.read_text().splitlines())
+
+            # Changing the flat-code size experiment must invalidate the
+            # outer variant cache and reach the nested firmware make.
+            flat = output.parent / 'flat-profile'
+            self.assertEqual(flat.read_text(), 'default\n')
+            output.write_text('stale before flat size profile\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'SEABIOS_FLAT_SIZE_PROFILE=stringops')
+            self.assertEqual(output.read_text(), 'Os\nalternate-\n')
+            self.assertEqual(flat.read_text(), 'stringops\n')
+            self.assertIn('flat_size_profile=stringops', stamp.read_text().splitlines())
+            output.write_text('preserve flat experiment\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode',
+                  'SEABIOS_FLAT_SIZE_PROFILE=stringops')
+            self.assertEqual(output.read_text(), 'preserve flat experiment\n')
+            build('Os', 'alternate-', '1', 'RequiredOnlyFlat', 'CompactCode')
+            self.assertEqual(flat.read_text(), 'default\n')
+            self.assertEqual(output.read_text(), 'Os\nalternate-\n')
 
             # Debug-policy changes and explicit force rebuilds must reach
             # the variant object cache, not just the Meson output cache.

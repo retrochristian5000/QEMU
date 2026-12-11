@@ -145,6 +145,35 @@ jobs:
           done
           exit "$failed"
 
+      - name: Measure GCC string-operation expansion with unchanged features
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          WHP_ROM_SIZE_REPORT: '1'
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/whp-seabios-gcc-stringops"
+          baseline="$RUNNER_TEMP/whp-seabios-rom-budget/seabios-128k"
+          out="$root/seabios-128k"
+          log="$RUNNER_TEMP/seabios-gcc-stringops.log"
+          if make -C roms build-seabios-config-seabios-128k \
+              SEABIOS_CROSS_PREFIX= SEABIOS_FLAT_SIZE_PROFILE=stringops \
+              "SEABIOS_BUILD_ROOT=$root" >"$log" 2>&1; then
+            test "$(wc -c < "$out/bios.bin")" -eq 131072
+          elif ! test -s "$out/bios.bin.raw" ||
+               ! grep -Fq "ROM doesn't fit (" "$log" ||
+               test "$(wc -c < "$out/bios.bin.raw")" -le 131072; then
+            tail -n 90 "$log" >&2
+            exit 1
+          fi
+          cmp "$baseline/.config" "$out/.config"
+          grep -Fx 'flat_size_profile=stringops' "$out/.whp-seabios-source"
+          grep -Fx -- '-mno-inline-all-stringops' "$out/rom-flat-cflags.profile"
+          before="$(wc -c < "$baseline/bios.bin.raw")"
+          bytes="$(wc -c < "$out/bios.bin.raw")"
+          printf 'GCC stringops: baseline=%d raw=%d saved=%d headroom=%d bytes\n' \
+            "$before" "$bytes" "$((before - bytes))" "$((131072 - bytes))"
+          grep -E '^(16bit size:|32bit |ROM size audit:|ROM alignment audit:|Total size:|Error!)' "$log" || true
+
       - name: Compare Clang -Os code generation against GCC
         env:
           WHP_ROM_SIZE_REPORT: '1'

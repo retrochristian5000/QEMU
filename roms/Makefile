@@ -210,6 +210,9 @@ export SEABIOS_CLANG_ELF_SPLIT ?= 0
 export SEABIOS_CLANG_INLINE_PROFILE ?= Default
 export SEABIOS_CLANG_PADDING_PROFILE ?= Default
 SEABIOS_LAYOUT_PACK ?= 0
+# Size experiments are restricted to the standard 128 KiB isapc ROM.
+SEABIOS_FLAT_SIZE_PROFILE ?= default
+seabios_flat_size_profile = $(if $(filter seabios-128k,$*),$(SEABIOS_FLAT_SIZE_PROFILE),default)
 # Share the same IRQ assembler selection with the nested SeaBIOS build.
 export BIOS_IRQ_ASM ?= gas
 export BIOS_DEBUG_INFO ?= 0
@@ -290,6 +293,7 @@ build-seabios-config-%: config.%
 			"nasmflags=$(NASMFLAGS)" \
 			"linker=$(SEABIOS_LINKER)" \
 			"build_ld=$(SEABIOS_BUILD_LD)" \
+			"flat_size_profile=$(seabios_flat_size_profile)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" | cmp -s - "$$stamp"; then \
 			exit 0; \
 		fi; \
@@ -319,6 +323,7 @@ build-seabios-config-%: config.%
 			"nasmflags=$(NASMFLAGS)" \
 			"linker=$(SEABIOS_LINKER)" \
 			"build_ld=$(SEABIOS_BUILD_LD)" \
+			"flat_size_profile=$(seabios_flat_size_profile)" \
 			"clang_padding_profile=$(SEABIOS_CLANG_PADDING_PROFILE)" > "$$tmp"; \
 		mv "$$tmp" "$$stamp"
 	+@if test ! -f "$(SEABIOS_BUILD_ROOT)/$*/.config" || \
@@ -330,6 +335,7 @@ build-seabios-config-%: config.%
 	+$(seabios_make) \
 		ROM_LAYOUT_VARIANT=$(if $(filter seabios-256k-pentium seabios-256k-pentium-mmx,$*),seabios-256k,$(if $(filter seabios-%,$*),$*,auto)) \
 		ROM_LAYOUT_PACK=$(if $(filter seabios-128k seabios-microvm,$*),$(SEABIOS_LAYOUT_PACK),0) \
+		ROM_FLAT_SIZE_PROFILE="$(seabios_flat_size_profile)" \
 		"$(if $(filter vga-%,$*),$(SEABIOS_BUILD_ROOT)/$*/vgabios.bin,all)"
 
 
