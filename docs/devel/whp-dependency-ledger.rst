@@ -6652,3 +6652,24 @@ fixtures passed 11 cases each under /bin/sh and /bin/bash, including a
 nested directory change and managed-tool precedence. Full CI and native
 macOS compilation remain outstanding. Standalone bootstraps not reached
 through this launcher may require separate PATH admission.
+
+Automake Libtool macro pathname discovery
+----------------------------------------
+
+The pinned Automake fork now quotes candidate M4 filenames, its internal
+macro-directory compatibility input and the configure input as individual
+shell arguments to Autom4te. An existing executable selected by AUTOM4TE
+is likewise quoted; historical command strings containing options retain
+their existing interpretation. Search precedence is unchanged: local macro
+directories, Automake macros, then ACLOCAL_PATH and system macro directories.
+An isolated local regression with GNU Automake 1.17, Autoconf 2.72 and GNU
+Libtool 2.5.4 generated the five Libtool macros using libtoolize and selected
+them through ACLOCAL_PATH with the system macro directory empty. Stock
+aclocal passed the spaces-only case but failed on an apostrophe in the
+macro directory. A patched installed aclocal passed ordinary, quoted macro
+and quoted Autom4te path cases, with LT_INIT present and configure passing
+shell syntax validation. The fork's macOS smoke workflow now exercises the
+same fixture using explicitly selected GNU glibtoolize. Full fork builds
+and native library linking are not yet verified. This is not a change to
+Libtool bundle version arbitration, dirlist globbing, or other Automake
+shell command paths.
