@@ -6586,3 +6586,20 @@ An invalid override fails rather than falling back to the built-in seeds.
 Override directories must supply compatible adapters for the requested build;
 internal adapter dependencies may still refer to their own source checkout.
 Neither ``SEEDS_DIR`` nor ``WHP_SEED_DIR`` is an independent user override.
+
+Autom4te M4 execution-context cache
+-----------------------------------
+
+The pinned Autoconf fork now qualifies the autom4te request index with
+its effective M4 command, M4 version output, working directory, PATH and
+M4PATH. The old index is cleared under the existing index lock before
+reusing cache file IDs on a context mismatch. Old headers are invalidated
+once; unchanged contexts retain normal dependency and timestamp checks.
+This does not change the generated configure interface or GCC's exact
+Autoconf 2.69 maintainer requirement. A local copy of installed Autoconf
+2.72 with the same patch passed a real GNU M4 1.4.19 wrapper regression
+for stable reuse and three context changes. The fork adds the fixture to
+its Ubuntu/macOS installed-suite workflow; full fork builds remain to be
+verified. In-place M4 replacements reporting identical versions, changed
+include file contents with preserved timestamps, and configure-level
+``config.cache`` are outside this change.
