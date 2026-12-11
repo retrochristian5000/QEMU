@@ -66,6 +66,9 @@ jobs:
       - name: Verify ROM geometry, reset vector and capacity boundaries
         run: python3 roms/seabios/scripts/test-layoutrom.py
 
+      - name: Verify C compiler probes use the firmware target ABI
+        run: python3 roms/seabios/scripts/test-compiler-probes.py
+
       - name: Verify source-based firmware version metadata
         run: python3 roms/seabios/scripts/test-buildversion.py
 
