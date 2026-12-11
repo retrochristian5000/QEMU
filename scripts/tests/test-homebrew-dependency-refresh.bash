@@ -22,30 +22,58 @@ export WHP_HOMEBREW_BREW="$fake_brew"
 
 source "$ROOT/scripts/whp-build/homebrew-deps.bash"
 
-# pkg-config metadata often embeds the versioned Cellar keg. QEMU must see the
-# stable opt symlink instead so a formula upgrade cannot strand build.ninja.
+# Verify the actual opt relationship; a different installed keg must
+# not be silently substituted for the one selected by pkg-config.
+fake_prefix="$TMP_ROOT/brew[fixture]"
+active="$fake_prefix/Cellar/libslirp/4.10.0"
+inactive="$fake_prefix/Cellar/libslirp/4.9.3"
+ssl="$fake_prefix/Cellar/openssl@3/3.6.0"
+unlinked="$fake_prefix/Cellar/unlinked/1"
+mkdir -p "$active" "$inactive" "$ssl" "$unlinked" "$fake_prefix/opt"
+ln -s "$active" "$fake_prefix/opt/libslirp"
+ln -s "$ssl" "$fake_prefix/opt/openssl@3"
 fake_pkg_config="$TMP_ROOT/pkg-config"
 cat > "$fake_pkg_config" <<'EOF'
 #!/bin/sh
-printf '%s\n' \
-  '-I/opt/homebrew/Cellar/libslirp/4.9.3/include -L/opt/homebrew/Cellar/libslirp/4.9.3/lib -lslirp' \
-  '/opt/homebrew/Cellar/openssl@3/3.6.0/lib/pkgconfig'
+printf '%s\n' "$WHP_TEST_PC_OUTPUT"
+exit "${WHP_TEST_PC_EXIT:-0}"
 EOF
 chmod +x "$fake_pkg_config"
-normalized="$(
-    HOMEBREW_PREFIX=/opt/homebrew \
-    WHP_REAL_PKG_CONFIG="$fake_pkg_config" \
-    "$ROOT/scripts/whp-build/pkg-config-homebrew.bash" --cflags --libs libslirp
-)"
-case "$normalized" in
-    *'/opt/homebrew/Cellar/'*)
-        printf 'error: pkg-config output still contains a versioned Homebrew Cellar path\n' >&2
-        exit 1
-        ;;
-esac
-grep -Fq '/opt/homebrew/opt/libslirp/include' <<< "$normalized"
-grep -Fq '/opt/homebrew/opt/libslirp/lib' <<< "$normalized"
-grep -Fq '/opt/homebrew/opt/openssl@3/lib/pkgconfig' <<< "$normalized"
+wrapper="$ROOT/scripts/whp-build/pkg-config-homebrew.bash"
+normalize()
+(
+    unset PKG_CONFIG_SYSROOT_DIR
+    HOMEBREW_PREFIX="$fake_prefix" WHP_REAL_PKG_CONFIG="$fake_pkg_config" \
+        WHP_TEST_PC_OUTPUT="$1" "$wrapper" --cflags --libs libslirp
+)
+assert_paths()
+{
+    local actual
+    actual=$(normalize "$1")
+    [[ "$actual" == "$2" ]] || {
+        printf 'unexpected pkg-config result:\n%s\nexpected:\n%s\n' "$actual" "$2" >&2
+        return 1
+    }
+}
+opt="$fake_prefix/opt/libslirp"
+assert_paths "-I$active/include -L$active/lib -lslirp" "-I$opt/include -L$opt/lib -lslirp"
+assert_paths "-I$inactive/include" "-I$inactive/include"
+assert_paths "-I$inactive/include -L$active/lib"$'\n'"$ssl/lib/pkgconfig" \
+             "-I$inactive/include -L$opt/lib"$'\n'"$fake_prefix/opt/openssl@3/lib/pkgconfig"
+assert_paths "$unlinked/lib" "$unlinked/lib"
+assert_paths "-I/sysroot$active/include" "-I/sysroot$active/include"
+assert_paths "-I/usr/include -L/custom/lib" "-I/usr/include -L/custom/lib"
+assert_paths '' ''
+scoped=$(HOMEBREW_PREFIX="$fake_prefix" WHP_REAL_PKG_CONFIG="$fake_pkg_config" \
+    PKG_CONFIG_SYSROOT_DIR=/sysroot WHP_TEST_PC_OUTPUT="-I$active/include" "$wrapper" --cflags)
+[[ "$scoped" == "-I$active/include" ]]
+if failed=$(HOMEBREW_PREFIX="$fake_prefix" WHP_REAL_PKG_CONFIG="$fake_pkg_config" \
+        WHP_TEST_PC_OUTPUT=bad WHP_TEST_PC_EXIT=7 "$wrapper" --cflags); then
+    printf 'error: wrapper accepted a failing pkg-config\n' >&2
+    exit 1
+else
+    [[ "$?" == 7 && -z "$failed" ]]
+fi
 
 # QEMU's Homebrew path normalization must not replace the separately
 # selected build-machine pkg-config used by firmware/bootstrap tools.

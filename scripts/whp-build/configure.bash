@@ -787,6 +787,9 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
     printf 'PKG_CONFIG_SYSROOT_DIR=%s\n' "${PKG_CONFIG_SYSROOT_DIR-<unset>}"
     printf 'CMAKE_PREFIX_PATH=%s\n' "${CMAKE_PREFIX_PATH:-}"
     printf 'WHP_REAL_PKG_CONFIG=%s\n' "${WHP_REAL_PKG_CONFIG:-}"
+    if [[ "${PKG_CONFIG:-}" == */whp-build/pkg-config-homebrew.bash ]]; then
+        printf 'WHP_HOMEBREW_PKG_CONFIG_POLICY=active-keg-v2\n'
+    fi
     printf 'WHP_MACOS_DEPENDENCY_PROVIDER=%s\n' "${WHP_MACOS_DEPENDENCY_PROVIDER:-}"
     printf 'MACPORTS_PREFIX=%s\n' "${MACPORTS_PREFIX:-}"
     printf 'HOMEBREW_PREFIX=%s\n' "${HOMEBREW_PREFIX:-}"

@@ -15,13 +15,41 @@ if [[ -z "$output" ]]; then
     exit 0
 fi
 
-if [[ -z "$homebrew_prefix" ]]; then
+# A sysroot is an explicit foreign filesystem scope. Do not rewrite it.
+if [[ -z "$homebrew_prefix" || -n "${PKG_CONFIG_SYSROOT_DIR:-}" ]]; then
     printf '%s\n' "$output"
     exit 0
 fi
 
-# Homebrew installs versioned kegs under Cellar but maintains /opt/<formula>
-# as the stable symlink to the active keg, including keg-only formulae.
-# Rewriting only Homebrew Cellar prefixes leaves system and custom paths alone.
-printf '%s\n' "$output" | sed -E \
-    "s#${homebrew_prefix}/Cellar/([^/[:space:]]+)/[^/[:space:]]+#${homebrew_prefix}/opt/\\1#g"
+# Only alias a keg to opt when they are the same directory. An older keg
+# may have been selected deliberately by the caller's metadata search path.
+# Keep the prefix literal (not a regex), including metacharacters.
+cellar="${homebrew_prefix%/}/Cellar/"
+rest=$output
+normalized=
+pattern='^([A-Za-z0-9@+_.-]+)/([A-Za-z0-9@+_.-]+)(/|[[:space:]]|$)'
+while [[ "$rest" == *"$cellar"* ]]; do
+    before=${rest%%"$cellar"*}
+    rest=${rest#*"$cellar"}
+    normalized+="$before"
+    # Restrict rewrites to standalone paths and ordinary compiler/linker
+    # path arguments, not a Cellar substring inside a different prefix.
+    case "$normalized" in
+        ''|*[[:space:]]|*-I|*-L|*-F|*-isystem|*-iquote|*-Wl,-rpath,) ;;
+        *) normalized+="$cellar"; continue ;;
+    esac
+    if [[ "$rest" =~ $pattern ]]; then
+        formula=${BASH_REMATCH[1]}
+        version=${BASH_REMATCH[2]}
+        keg="$cellar$formula/$version"
+        opt="${homebrew_prefix%/}/opt/$formula"
+        if [[ "$formula" != . && "$formula" != .. && "$version" != . && "$version" != .. &&
+              -d "$keg" && -d "$opt" && "$keg" -ef "$opt" ]]; then
+            normalized+="$opt"
+            rest=${rest#"$formula/$version"}
+            continue
+        fi
+    fi
+    normalized+="$cellar"
+done
+printf '%s\n' "$normalized$rest"

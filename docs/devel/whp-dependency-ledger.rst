@@ -6618,3 +6618,19 @@ patched copy passed using Autoconf 2.72. The macOS source bootstrap smoke
 now runs the same fixture against the installed fork. Full fork build
 and macOS execution are not yet verified. Other timestamp-only cache
 checks and concurrent generated-output writes remain separate work.
+
+Homebrew package metadata search identity
+----------------------------------------
+
+The pkg-config wrapper rewrites a Cellar path to an opt path only when
+both name the same existing directory. Inactive or unlinked kegs, foreign
+prefixes and explicit sysroot output remain untouched. Literal Homebrew
+prefix matching avoids interpreting prefix metacharacters as a regular
+expression. The configure identity records the new wrapper policy, so
+existing wrapped builds reconfigure once without deleting artifacts.
+Nine isolated local shell fixture cases passed, covering active, inactive,
+mixed, unlinked, foreign prefix, explicit sysroot, ordinary paths, empty
+output and command failure. The full Homebrew/MacPorts refresh regression
+and native macOS build still require validation. Switching the active opt
+link without changing the installed-version inventory is a separate
+cache identity issue; escaped whitespace paths are not newly supported.
