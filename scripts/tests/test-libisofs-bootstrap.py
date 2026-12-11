@@ -230,12 +230,28 @@ def test_libtoolize_data_handoff() -> None:
         tool = prefix / "bin/libtoolize"
         macro = prefix / "share/aclocal/libtool.m4"
         aux = prefix / "share/libtool/build-aux/ltmain.sh"
-        for path in (tool, macro, aux, prefix / ".whp-libtool-bootstrap"):
+        companions = [macro.parent / name for name in (
+            "ltoptions.m4", "ltsugar.m4", "ltversion.m4", "lt~obsolete.m4",
+            "ltargz.m4", "ltdl.m4",
+        )]
+        for path in (tool, macro, aux, prefix / ".whp-libtool-bootstrap",
+                     *companions):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("initial")
         initial = helper.libtoolize_data_marker(str(tool))
-        macro.write_text("updated")
-        assert helper.libtoolize_data_marker(str(tool)) != initial
+        for path in (macro, *companions):
+            path.write_text("updated")
+            assert helper.libtoolize_data_marker(str(tool)) != initial
+            path.write_text("initial")
+            assert helper.libtoolize_data_marker(str(tool)) == initial
+        companions[0].write_text("")
+        try:
+            helper.libtoolize_data_marker(str(tool))
+        except RuntimeError as exc:
+            assert str(companions[0]) in str(exc)
+        else:
+            raise SystemExit("error: empty Libtool companion macro accepted")
+        companions[0].write_text("initial")
         aux.unlink()
         try:
             helper.libtoolize_data_marker(str(tool))
@@ -815,7 +831,7 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "27"', "bootstrap schema")
+    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "28"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -1027,7 +1043,12 @@ def main() -> int:
         require(libisofs_bootstrap, 'AUTOCONF=${AUTOCONF:-autoconf}', "explicit Autoconf selection")
         require(libisofs_bootstrap, 'AUTOMAKE=${AUTOMAKE:-automake}', "explicit Automake selection")
         require(libisofs_bootstrap, "ACLOCAL_PATH=", "aclocal macro-path isolation")
-        require(libisofs_bootstrap, '"$ACLOCAL" -I .', "selected aclocal invocation")
+        require(libisofs_bootstrap, '"$ACLOCAL" -I . --force || exit 1',
+                "selected aclocal regeneration and failure handling")
+        require(libisofs_bootstrap, '"$AUTOCONF" --force || exit 1',
+                "selected Autoconf regeneration and failure handling")
+        require(libisofs_bootstrap, "selected libtoolize did not provide",
+                "required local Libtool macro set")
         require(libisofs_bootstrap, '"$AUTOCONF"', "selected Autoconf invocation")
         require(libisofs_bootstrap, '"$AUTOMAKE" --foreign', "selected Automake invocation")
         if "\naclocal -I .\n" in libisofs_bootstrap:

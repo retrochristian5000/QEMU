@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker, is_libtool_environment
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "27"
+LIBISOFS_BOOTSTRAP_SCHEMA = "28"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -440,12 +440,18 @@ def libtoolize_data_marker(libtoolize: str) -> str:
     if not marker.is_file():
         return ""
     digest = hashlib.sha256()
-    for path in (marker, tool, prefix / "share/aclocal/libtool.m4",
-                 prefix / "share/libtool/build-aux/ltmain.sh"):
-        if not path.is_file():
+    macro_dir = prefix / "share/aclocal"
+    aux_dir = prefix / "share/libtool/build-aux"
+    paths = (marker, tool, *(macro_dir / name for name in (
+        "libtool.m4", "ltoptions.m4", "ltsugar.m4", "ltversion.m4",
+        "lt~obsolete.m4", "ltargz.m4", "ltdl.m4",
+    )), aux_dir / "ltmain.sh")
+    for path in paths:
+        if not path.is_file() or not path.stat().st_size:
             raise RuntimeError(f"incomplete managed Libtool data handoff: {path}")
-        digest.update(path.read_bytes())
+        digest.update(os.fsencode(path.relative_to(prefix)))
         digest.update(b"\x00")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
     return f"LIBTOOLIZE_DATA_SHA256={digest.hexdigest()}\n"
 
 
