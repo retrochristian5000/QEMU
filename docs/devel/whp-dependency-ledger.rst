@@ -6603,3 +6603,18 @@ its Ubuntu/macOS installed-suite workflow; full fork builds remain to be
 verified. In-place M4 replacements reporting identical versions, changed
 include file contents with preserved timestamps, and configure-level
 ``config.cache`` are outside this change.
+
+Automake forced macro discovery
+------------------------------
+
+The Automake fork now propagates ``aclocal --force`` into its Autom4te
+trace command. Previously the option forced the aclocal output rewrite
+but left Autom4te free to reuse its trace cache. Ordinary aclocal runs
+retain the existing trace-cache and content-comparison behavior. The
+regression wraps a real autom4te invocation, checks the force option on
+all trace passes and confirms that the local macro is present in the
+result. Stock installed Automake 1.17 failed the fixture; a locally
+patched copy passed using Autoconf 2.72. The macOS source bootstrap smoke
+now runs the same fixture against the installed fork. Full fork build
+and macOS execution are not yet verified. Other timestamp-only cache
+checks and concurrent generated-output writes remain separate work.
