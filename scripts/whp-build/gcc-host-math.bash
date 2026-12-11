@@ -20,23 +20,50 @@ whp_gcc_math_probe()
 #if MPFR_VERSION < MPFR_VERSION_NUM(3,1,0)
 #error MPFR too old
 #endif
-#if MPC_VERSION < MPC_VERSION_NUM(0,8,0)
-#error MPC too old
+#if MPC_VERSION < MPC_VERSION_NUM(1,0,1)
+#error MPC 1.0.1 or later required
 #endif
 int main () {
+    const char *mpc_runtime = mpc_get_version ();
+    unsigned major, minor, patch;
+    if (!mpc_runtime || sscanf (mpc_runtime, "%u.%u.%u", &major, &minor, &patch) != 3
+        || major < 1 || (major == 1 && minor == 0 && patch < 1))
+        return 1;
     mpz_t z;
     mpfr_t r;
-    mpc_t c;
+    mpc_t c, exponent;
     mpz_init_set_ui (z, 2);
     mpfr_init2 (r, 53);
     mpfr_set_z (r, z, MPFR_RNDN);
     mpc_init2 (c, 53);
     mpc_set_fr (c, r, MPC_RNDNN);
-    mpc_cosh (c, c, MPC_RNDNN);
-    printf ("GMP=%s MPFR=%s MPC=%s\n", gmp_version, mpfr_get_version (), mpc_get_version ());
+    bool ok = mpfr_cmp_ui (mpc_realref (c), 2) == 0
+              && mpfr_zero_p (mpc_imagref (c));
+    mpc_init2 (exponent, 53);
+    mpc_set_ui_ui (c, 1, 1, MPC_RNDNN);
+    mpc_set_ui (exponent, 2, MPC_RNDNN);
+    ok &= mpc_pow (c, c, exponent, MPC_RNDNN) == 0
+          && mpfr_zero_p (mpc_realref (c))
+          && mpfr_cmp_ui (mpc_imagref (c), 2) == 0;
+    mpc_set_ui (c, 0, MPC_RNDNN);
+    ok &= mpc_cosh (c, c, MPC_RNDNN) == 0
+          && mpfr_cmp_ui (mpc_realref (c), 1) == 0
+          && mpfr_zero_p (mpc_imagref (c));
+    ok &= mpc_acosh (c, c, MPC_RNDNN) == 0
+          && mpfr_zero_p (mpc_realref (c))
+          && mpfr_zero_p (mpc_imagref (c));
+    mpfr_set_si (mpc_realref (c), -4, MPFR_RNDN);
+    mpfr_set_zero (mpc_imagref (c), -1);
+    ok &= mpc_sqrt (c, c, MPC_RNDNN) == 0
+          && mpfr_zero_p (mpc_realref (c))
+          && mpfr_cmp_si (mpc_imagref (c), -2) == 0;
+    mpc_clear (exponent);
     mpc_clear (c);
     mpfr_clear (r);
     mpz_clear (z);
+    if (!ok)
+        return 1;
+    printf ("GMP=%s MPFR=%s MPC=%s\n", gmp_version, mpfr_get_version (), mpc_runtime);
     return 0;
 }
 SOURCE
