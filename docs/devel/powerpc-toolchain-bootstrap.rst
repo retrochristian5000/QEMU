@@ -399,6 +399,17 @@ and no obsolete-macro warning in the replacement. This is not full GCC
 regeneration: checked-in configure scripts and the 2.69 version lock
 remain unchanged pending a complete maintainer-toolchain validation.
 
+The shared GCC Libtool macro now reads the native ``/etc/ld.so.conf`` only
+when canonical build and host triples agree. This prevents the build
+machine's loader paths from entering a cross-library configuration.
+The C++ whole-archive capability check uses the selected ``LD`` rather
+than rediscovering a linker through the compiler. Isolated shell fixtures
+passed four native/cross triple cases and two selected-linker cases.
+The generated GCC configure scripts still require regeneration using the
+exact maintainer Autoconf version; normal builds using the shipped scripts
+will not yet exercise these macro changes. Same-triple custom sysroots
+and full native Mach-O/PE link behavior require separate validation.
+
 GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
 math prefix is explicitly supplied. MPFR and MPC are exported from the
 QEMU ``toolchains/mpfr`` and ``toolchains/mpc`` gitlinks, then regenerated
