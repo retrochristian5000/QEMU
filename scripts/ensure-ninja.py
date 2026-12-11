@@ -20,10 +20,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
-from bootstrap_env import reconcile_submodule, select_native_sdk
+from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-NINJA_BOOTSTRAP_SCHEMA='7'
+NINJA_BOOTSTRAP_SCHEMA='8'
 
 
 def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
@@ -42,7 +42,7 @@ def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
 
 
 def git_checkout_available() -> bool:
-    return shutil.which('git') is not None and (ROOT / '.git').exists()
+    return shutil.which(os.environ.get('WHP_GIT_SEED') or 'git') is not None and (ROOT / '.git').exists()
 
 
 def archive_source_signature() -> str:
@@ -63,13 +63,16 @@ def archive_source_signature() -> str:
 
 
 def ensure_ninja_source() -> str:
+    git = os.environ.get('WHP_GIT_SEED') or 'git'
+    if os.environ.get('WHP_GIT_SEED') and not shutil.which(git):
+        raise RuntimeError(f'Ninja Git seed is not executable: {git}')
     if not git_checkout_available():
         return archive_source_signature()
 
-    revision = reconcile_submodule(ROOT, SUBMODULE_REL)
+    revision = reconcile_submodule(ROOT, SUBMODULE_REL, git=git)
 
     dirty = run_text(
-        ['git', '-C', str(SUBMODULE_DIR), 'status', '--porcelain', '--untracked-files=no']
+        [git, '-C', str(SUBMODULE_DIR), 'status', '--porcelain', '--untracked-files=no']
     )
     if dirty:
         raise RuntimeError(
@@ -525,7 +528,7 @@ def bootstrap_environment(
     compiler_cache_dir: pathlib.Path | None = None,
     macos_arch: str = '',
 ) -> dict[str, str]:
-    bootstrap_env = os.environ.copy()
+    bootstrap_env = clean_host_environment(os.environ)
     # Ninja is a host build helper. Do not let ambient target/search-path state
     # choose headers, libraries, architectures, or CMake/pkg-config prefixes
     # before the platform wrapper has a chance to sanitize the main QEMU build.

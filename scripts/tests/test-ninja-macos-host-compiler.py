@@ -156,6 +156,47 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
         self.assertEqual(driver_flags.count('-arch'), 1)
         self.assertEqual(driver_flags.count('-isysroot'), 1)
 
+    def test_bootstrap_environment_preserves_native_seed_roles(self):
+        mod = load_bootstrap_module()
+        native = {
+            'CC_FOR_BUILD': '/native/cc', 'CXX_FOR_BUILD': '/native/c++',
+            'WHP_GIT_SEED': '/native/git', 'WHP_AWK_SEED': '/native/awk',
+            'WHP_SED_SEED': '/native/sed', 'BUILD_SEEDS_DIR': '/native/seeds',
+            'JOBS': '2',
+        }
+        foreign = {
+            'CC_LD': '/cross/ld', 'CXX_LD': '/cross/ld',
+            'TARGET_TRIPLE': 'powerpc-apple-darwin9', 'CC_FOR_TARGET': '/cross/cc',
+            'CCC_OVERRIDE_OPTIONS': '^--target=powerpc-apple-darwin9',
+            'CMAKE_TOOLCHAIN_FILE': '/cross/toolchain.cmake',
+            'CMAKE_OBJCXX_COMPILER_TARGET': 'powerpc-apple-darwin9',
+            'MAKEFLAGS': '--bad', 'LD_PRELOAD': '/cross/lib.so',
+            'CARGO_BUILD_TARGET': 'powerpc-apple-darwin9', 'ARCHFLAGS': '-arch ppc',
+        }
+        with mock.patch.dict(os.environ, {**native, **foreign}, clear=True):
+            env = mod.bootstrap_environment('/native/c++', '')
+            for key, value in native.items():
+                self.assertEqual(env[key], value, key)
+            for key in foreign:
+                self.assertNotIn(key, env)
+                self.assertEqual(os.environ[key], foreign[key])
+
+    def test_ninja_source_uses_selected_git_seed(self):
+        mod = load_bootstrap_module()
+        git = '/native/git'
+        with mock.patch.dict(os.environ, {'WHP_GIT_SEED': git}, clear=True), \
+             mock.patch.object(mod.shutil, 'which', return_value=git), \
+             mock.patch.object(mod, 'git_checkout_available', return_value=True), \
+             mock.patch.object(mod, 'reconcile_submodule', return_value='revision') as reconcile, \
+             mock.patch.object(mod, 'run_text', return_value='') as run:
+            self.assertEqual(mod.ensure_ninja_source(), 'revision')
+            reconcile.assert_called_once_with(mod.ROOT, mod.SUBMODULE_REL, git=git)
+            self.assertEqual(run.call_args.args[0][0], git)
+        with mock.patch.dict(os.environ, {'WHP_GIT_SEED': git}, clear=True), \
+             mock.patch.object(mod.shutil, 'which', return_value=None):
+            with self.assertRaisesRegex(RuntimeError, 'Git seed is not executable'):
+                mod.ensure_ninja_source()
+
     def test_ninja_configure_flag_channels(self):
         configure = ROOT / 'toolchains/ninja-builder/configure.py'
         if not configure.is_file():
