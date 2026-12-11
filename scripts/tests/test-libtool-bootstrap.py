@@ -3,6 +3,10 @@
 
 from pathlib import Path
 import ast
+import contextlib
+import io
+import subprocess
+from unittest import mock
 import importlib.util
 import os
 import stat
@@ -284,7 +288,60 @@ def test_fortran_environment_isolation() -> None:
             )
 
 
+def test_host_libtool_selection() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libtool-pair-") as tmp:
+        directory = Path(tmp) / "tools with spaces"
+        directory.mkdir()
+        tool, toolize = directory / "glibtool", directory / "glibtoolize"
+
+        def fixture(path, version):
+            path.write_text("#!/bin/sh\nprintf '%s\\n' '" + path.name +
+                            " (GNU libtool) " + version + "'\n", encoding="utf-8")
+            path.chmod(0o755)
+
+        fixture(tool, "2.5.4")
+        fixture(toolize, "2.5.4")
+        selected = {"WHP_LIBTOOL_SEED": str(tool), "WHP_LIBTOOLIZE_SEED": str(toolize)}
+        with mock.patch.dict(os.environ, selected, clear=True):
+            assert helper.system_libtool_pair() == (str(tool), str(toolize))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                assert helper.main(["--build-dir", tmp, "--report-host-pair"]) == 0
+            report = out.getvalue().rstrip("\n")
+            assert report.splitlines() == ["host", str(tool), str(toolize)]
+            with contextlib.redirect_stdout(io.StringIO()) as old:
+                assert helper.main(["--build-dir", tmp]) == 0
+            assert old.getvalue() == ""
+            build = (ROOT / "build.sh").read_text(encoding="utf-8")
+            start = build.index('    case "$WHP_LIBTOOL_PREFIX" in', build.index("--report-host-pair"))
+            end = build.index("\n    esac", start) + len("\n    esac")
+            shell = build[start:end] + """
+[ -z "$WHP_LIBTOOL_PREFIX" ] || exit 1
+/bin/sh -c 'printf "%s\\n" "$LIBTOOL" "$LIBTOOLIZE"'
+"""
+            result = subprocess.run(["/bin/sh", "-e", "-c", shell], text=True,
+                                    env={**os.environ, "WHP_LIBTOOL_PREFIX": report},
+                                    capture_output=True, check=True)
+            assert result.stdout.splitlines() == [str(tool), str(toolize)]
+            spec = importlib.util.spec_from_file_location(
+                "whp_libisofs_pair_test", ROOT / "scripts/ensure-libisofs.py")
+            consumer = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(consumer)
+            with mock.patch.dict(os.environ, {"LIBTOOLIZE": str(toolize)}):
+                assert consumer.select_gnu_libtool(
+                    "LIBTOOLIZE", ("glibtoolize", "libtoolize")) == str(toolize)
+            fixture(toolize, "2.4.7")
+            try:
+                helper.system_libtool_pair()
+            except RuntimeError as exc:
+                assert "versions do not match" in str(exc)
+            else:
+                raise AssertionError("accepted mismatched GNU Libtool pair")
+
+
 def main() -> int:
+    test_host_libtool_selection()
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
     menu = (ROOT / "scripts/whp-config/menu-options.def").read_text(

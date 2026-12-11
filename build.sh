@@ -1184,9 +1184,36 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
     fi
     WHP_LIBTOOL_PREFIX=$(
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-libtool.py" \
-            --build-dir "$BUILD_DIR" --mode "$LIBTOOL_BOOTSTRAP_MODE"
+            --build-dir "$BUILD_DIR" --mode "$LIBTOOL_BOOTSTRAP_MODE" --report-host-pair
     ) || exit 1
     unset LIBTOOL_BOOTSTRAP_MODE
+
+    case "$WHP_LIBTOOL_PREFIX" in
+        "host
+"*)
+            # The host pair has no managed prefix or bootstrap marker.
+            if ! {
+                IFS= read -r whp_libtool_kind &&
+                IFS= read -r LIBTOOL &&
+                IFS= read -r LIBTOOLIZE &&
+                ! IFS= read -r whp_libtool_extra
+            } <<EOF
+$WHP_LIBTOOL_PREFIX
+EOF
+            then
+                printf '%s\n' 'error: invalid GNU Libtool host report' >&2
+                exit 1
+            fi
+            if [ ! -f "$LIBTOOL" ] || [ ! -x "$LIBTOOL" ] ||
+               [ ! -f "$LIBTOOLIZE" ] || [ ! -x "$LIBTOOLIZE" ]; then
+                printf '%s\n' 'error: invalid GNU Libtool host selection' >&2
+                exit 1
+            fi
+            WHP_LIBTOOL_PREFIX=
+            export LIBTOOL LIBTOOLIZE
+            unset whp_libtool_kind whp_libtool_extra
+            ;;
+    esac
 
     if [ -n "$WHP_LIBTOOL_PREFIX" ]; then
         LIBTOOL="$WHP_LIBTOOL_PREFIX/bin/libtool"

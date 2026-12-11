@@ -46,6 +46,8 @@ poison = {
     "CMAKE_TOOLCHAIN_FILE": "/foreign/target.cmake",
     "CMAKE_CXX_COMPILER_TARGET": "powerpc-apple-darwin9",
     "CMAKE_OSX_ARCHITECTURES": "ppc",
+    "AR_FLAGS": "rcT", "LIBTOOLIZE_OPTIONS": "--force",
+    "_lt_pkgdatadir": "/foreign/libtool",
     "CC_LD": "/cross/ld", "CXX_LD": "/cross/ld",
     "OBJC_LD": "/cross/ld", "OBJCXX_LD": "/cross/ld", "FC_LD": "/cross/ld",
     "ARCHFLAGS": "-arch ppc", "ASFLAGS": "-m32", "ASMFLAGS": "-m32",

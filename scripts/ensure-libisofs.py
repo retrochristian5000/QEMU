@@ -562,14 +562,12 @@ def select_gnu_libtool(env_name: str, names: tuple[str, ...]) -> str:
     candidates: list[str] = []
 
     if requested:
-        argv = shlex.split(requested)
-        if len(argv) != 1:
-            raise RuntimeError(f"{env_name} must name exactly one executable")
-        candidate = argv[0]
-        path = candidate if pathlib.Path(candidate).is_absolute() else shutil.which(candidate)
-        if not path or not pathlib.Path(path).exists():
+        # Honor the absolute GNU Libtool path published by build.sh.
+        candidate = requested
+        path = candidate if os.path.sep in candidate else shutil.which(candidate)
+        if not path or not pathlib.Path(path).is_file() or not os.access(path, os.X_OK):
             raise RuntimeError(f"{env_name} is not executable: {candidate}")
-        candidates.append(str(path))
+        candidates.append(os.path.abspath(path))
     else:
         for name in names:
             path = shutil.which(name)

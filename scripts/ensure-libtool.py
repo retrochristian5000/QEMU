@@ -321,27 +321,19 @@ def select_gnu_make() -> str:
 
 
 def system_libtool_pair() -> tuple[str, str] | None:
-    requested_tool = os.environ.get("LIBTOOL", "")
-    requested_toolize = os.environ.get("LIBTOOLIZE", "")
+    requested_tool = os.environ.get("WHP_LIBTOOL_SEED") or os.environ.get("LIBTOOL", "")
+    requested_toolize = os.environ.get("WHP_LIBTOOLIZE_SEED") or os.environ.get("LIBTOOLIZE", "")
 
     def resolve(
         requested: str, names: tuple[str, ...], env_name: str
     ) -> str | None:
         if requested:
-            argv = shlex.split(requested)
-            if len(argv) != 1:
-                raise RuntimeError(
-                    f"{env_name} must name exactly one executable"
-                )
-            candidate = argv[0]
-            path = (
-                candidate
-                if pathlib.Path(candidate).is_absolute()
-                else shutil.which(candidate)
-            )
-            if not path or not pathlib.Path(path).exists():
+            # Treat paths with spaces as filenames, not shell commands.
+            candidate = requested
+            path = candidate if os.path.sep in candidate else shutil.which(candidate)
+            if not path or not pathlib.Path(path).is_file() or not os.access(path, os.X_OK):
                 raise RuntimeError(f"{env_name} is not executable: {candidate}")
-            return str(path)
+            return os.path.abspath(path)
         for name in names:
             path = shutil.which(name)
             if path:
@@ -370,7 +362,14 @@ def system_libtool_pair() -> tuple[str, str] | None:
     if requested_toolize and toolize:
         gnu_libtool_version(toolize)
     if tool and toolize:
-        return tool, toolize
+        if gnu_libtool_version(tool).split()[-1] == gnu_libtool_version(toolize).split()[-1]:
+            pair = (os.path.abspath(tool), os.path.abspath(toolize))
+            if any("\n" in path or "\r" in path for path in pair):
+                raise RuntimeError("GNU Libtool paths must not contain line breaks")
+            return pair
+        if requested_tool or requested_toolize:
+            raise RuntimeError("LIBTOOL and LIBTOOLIZE GNU versions do not match")
+        return None
     if requested_tool or requested_toolize:
         raise RuntimeError(
             "LIBTOOL and LIBTOOLIZE must resolve to a complete GNU Libtool pair"
@@ -1127,10 +1126,13 @@ def main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", required=True)
     parser.add_argument("--mode", choices=("auto", "force"), default="auto")
+    parser.add_argument("--report-host-pair", action="store_true",
+                        help="report selected host pair instead of empty stdout")
     args = parser.parse_args(argv)
 
     requested_pair = bool(
         os.environ.get("LIBTOOL") or os.environ.get("LIBTOOLIZE")
+        or os.environ.get("WHP_LIBTOOL_SEED") or os.environ.get("WHP_LIBTOOLIZE_SEED")
     )
     try:
         if args.mode == "auto":
@@ -1141,6 +1143,8 @@ def main(argv: List[str]) -> int:
                     f"({pair[0]}, {pair[1]})",
                     file=sys.stderr,
                 )
+                if args.report_host_pair:
+                    print("host", *pair, sep="\n")
                 return 0
 
         prefix = bootstrap(
