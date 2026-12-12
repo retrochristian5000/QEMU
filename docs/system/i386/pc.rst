@@ -60,6 +60,66 @@ board-local. The ``pc-generic`` compatibility profile is also distinct:
 it preserves older virtual controller choices rather than defining
 the full set of possible 440FX-family hardware.
 
+AMI BIOS fan and thermal interfaces
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The 1999 AMIBIOS user's guide, section 3.8, describes hardware
+monitoring for processor and system temperatures and three separate
+fan speed readings (CPU, power supply and system). This establishes
+a period-appropriate firmware interface, not a universal register
+map or proof of programmable speed on all three headers.
+
+The July 1999 Winbond W83627HF data sheet, section 11, describes
+three tachometer inputs, two PWM outputs and LPC and I2C access.
+It is a candidate for a separately selectable legacy hardware monitor.
+Controller identity, index/data port decoding, register banks,
+tachometer divisors, PWM encoding and board wiring must be established
+before adding a device. Do not assume the W83627HF is fitted to
+every 440FX board or to the VS440FX.
+
+The 2019 DFI CH960 Aptio setup documentation describes independent
+CPU and system fan policies. Its automatic mode uses four temperature
+thresholds with corresponding speed percentages; its manual mode
+uses a fixed percentage. These are board-specific firmware settings,
+not an AMI-wide hardware ABI or evidence of 1990s functionality.
+
+Implementation boundaries:
+
+* The hardware monitor owns virtual sensor values, tachometer counts,
+  PWM state and documented reset behavior. A firmware setup page
+  configures the same device registers a supported guest driver reads.
+* Keep board-specific I/O decoding and fan population out of the
+  generic i440FX/PIIX chipset. Do not claim that a monitored fan has
+  a writable speed control unless the controller and wiring support it.
+* Legacy DOS and Windows 9x utilities may use controller-specific
+  port I/O or SMBus drivers. ACPI 1.0 fan devices use D0/D3 power
+  states; later ACPI fan interfaces can expose ``_FIF``, ``_FPS``,
+  ``_FSL`` and ``_FST``. Only advertise methods backed by an actual
+  virtual controller and appropriate firmware tables. The fan device
+  identifier is ``PNP0C0B``.
+* Use virtual time or explicit sensor updates for cooling policy.
+  Keep duty, RPM and raw tachometer counts distinct. A stopped or
+  absent fan must use the chip's documented reading, not a fabricated
+  universal value. Never use guest writes to operate physical host fans.
+* Preserve legacy machine defaults and migration compatibility.
+  Test register access, independent channels, stopped and absent fans,
+  divisor boundaries, reset, save/restore and unsupported accesses.
+  Check firmware and guest-driver access against the same device model.
+
+This section records design evidence only; it does not add a fan
+controller, BIOS menu, ACPI device or proprietary AMI firmware.
+
+References:
+
+* AMIBIOS user's guide, section 3.8, 1999 setup screen:
+  https://manualzz.com/doc/1652197/ami-bios-user%E2%80%99s-guide
+* Winbond W83627HF, July 1999, section 11:
+  https://dtsheet.com/doc/85990/winbond-w83627hf-aw
+* DFI CH960 user's manual, chapter 4, 2019 Aptio setup:
+  https://manualzz.com/doc/o/140ejn/dfi-ch960-cm246-qm370-ch960-hm370-manual-ami-bios-setup-utility
+* ACPI 6.4, section 11.3, including the legacy fan device:
+  https://uefi.org/htmlspecs/ACPI_Spec_6_4_html/11_Thermal_Management/fan-device.html
+
 PIC electrical boundary
 ^^^^^^^^^^^^^^^^^^^^^^^
 
