@@ -117,6 +117,24 @@ static void kill_channel(DBDMA_channel *ch)
     qemu_irq_raise(ch->irq);
 }
 
+/* Stop a failed stream transfer without advancing its descriptor. */
+void DBDMA_fail(DBDMA_io *io)
+{
+    DBDMA_channel *ch = io->channel;
+
+    if (!io->processing) {
+        return;
+    }
+
+    ch->regs[DBDMA_STATUS] |= DEAD;
+    ch->regs[DBDMA_STATUS] &= ~ACTIVE;
+    ch->current.xfer_status = cpu_to_le16(ch->regs[DBDMA_STATUS]);
+    ch->current.res_count = cpu_to_le16(io->len);
+    dbdma_cmdptr_save(ch);
+    io->processing = false;
+    qemu_irq_raise(ch->irq);
+}
+
 static void conditional_interrupt(DBDMA_channel *ch)
 {
     dbdma_cmd *current = &ch->current;

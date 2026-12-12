@@ -785,6 +785,67 @@ static void test_sawtooth_dbdma_zero_address(void)
     qtest_quit(qts);
 }
 
+/* A stream bus error must leave the failed descriptor and residual visible. */
+static void test_sawtooth_screamer_dma_fault(void)
+{
+    const uint32_t descriptor_addr = 0x00106000;
+    const uint64_t channels[] = {
+        MACIO_DBDMA_TX, MACIO_BAR_BASE + 0x08000 + (0x12U << 7),
+    };
+    const uint16_t commands[] = { 0x1000, 0x3000 };
+    uint8_t descriptor[32] = { 0 };
+    uint8_t result[16];
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults -boot c -m 128");
+    map_sawtooth_keylargo(qts);
+    for (unsigned i = 0; i < ARRAY_SIZE(channels); i++) {
+        uint64_t chan = channels[i];
+
+        memset(descriptor, 0, sizeof(descriptor));
+        stw_le_p(descriptor, 4);
+        stw_le_p(descriptor + 2, commands[i]);
+        /* Beyond RAM and below the PCI aperture. */
+        stl_le_p(descriptor + 4, 0x40000000);
+        stw_le_p(descriptor + 18, 0x7000);
+        qtest_memwrite(qts, descriptor_addr, descriptor, sizeof(descriptor));
+        write_le32(qts, chan + 0x0c, descriptor_addr);
+        write_le32(qts, chan, 0x80008000U);
+        qtest_clock_step(qts, 1000000);
+        g_assert_cmphex(read_le32(qts, chan + 4) &
+                        (DBDMA_TEST_ACTIVE | DBDMA_TEST_DEAD),
+                        ==, DBDMA_TEST_DEAD);
+        g_assert_cmphex(read_le32(qts, chan + 0x0c), ==, descriptor_addr);
+        qtest_memread(qts, descriptor_addr, result, sizeof(result));
+        g_assert_cmphex(lduw_le_p(result + 12), ==, 4);
+        g_assert_cmphex(lduw_le_p(result + 14) &
+                        (DBDMA_TEST_ACTIVE | DBDMA_TEST_DEAD),
+                        ==, DBDMA_TEST_DEAD);
+
+        /* Reboot and exercise the same direction with valid memory. */
+        qtest_system_reset(qts);
+        map_sawtooth_keylargo(qts);
+        stl_le_p(descriptor + 4, 0x2000);
+        qtest_memwrite(qts, descriptor_addr, descriptor, sizeof(descriptor));
+        write_le32(qts, chan + 0x0c, descriptor_addr);
+        write_le32(qts, chan, 0x80008000U);
+        qtest_clock_step(qts, 1000000);
+        g_assert_cmphex(read_le32(qts, chan + 4) &
+                        (DBDMA_TEST_ACTIVE | DBDMA_TEST_DEAD), ==, 0);
+        g_assert_cmphex(read_le32(qts, chan + 0x0c), ==, descriptor_addr + 16);
+        qtest_memread(qts, descriptor_addr, result, sizeof(result));
+        g_assert_cmphex(lduw_le_p(result + 12), ==, 0);
+        qtest_system_reset(qts);
+        map_sawtooth_keylargo(qts);
+    }
+    qtest_quit(qts);
+}
+
 static void test_sawtooth_dbdma_fetch_and_fault(void)
 {
     const uint32_t addr = 0x00105000;
@@ -1318,6 +1379,8 @@ int main(int argc, char **argv)
                        test_sawtooth_fcr_reset);
         qtest_add_func("/ppc/macio/sawtooth-screamer-registers",
                        test_sawtooth_screamer_registers);
+        qtest_add_func("/ppc/macio/sawtooth-screamer-dma-fault",
+                       test_sawtooth_screamer_dma_fault);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-registers",
                        test_sawtooth_dbdma_registers);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-zero-address",

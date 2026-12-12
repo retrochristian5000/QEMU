@@ -156,9 +156,13 @@ static void screamer_tx_refill(ScreamerState *s, DBDMA_io *io)
         uint32_t contiguous = SCREAMER_BUFFER_SIZE - s->tx_wpos;
         uint32_t len = MIN((uint32_t)io->len, MIN(room, contiguous));
 
-        dma_memory_read(&address_space_memory, io->addr,
-                        &s->tx_buffer[s->tx_wpos], len,
-                        MEMTXATTRS_UNSPECIFIED);
+        if (dma_memory_read(&address_space_memory, io->addr,
+                            &s->tx_buffer[s->tx_wpos], len,
+                            MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
+            /* Do not publish failed bytes in the host playback queue. */
+            DBDMA_fail(io);
+            return;
+        }
         io->addr += len;
         io->len -= (int32_t)len;
         s->tx_wpos = (s->tx_wpos + len) % SCREAMER_BUFFER_SIZE;
@@ -284,27 +288,24 @@ static void screamer_rx_complete(void *opaque)
     ScreamerState *s = opaque;
     DBDMA_io *io = s->rx_io;
     static const uint8_t silence[4096];
-    uint32_t remaining;
-    hwaddr addr;
-
     if (!io || !io->processing) {
         s->rx_io = NULL;
         return;
     }
 
-    remaining = (uint32_t)io->len;
-    addr = io->addr;
-    while (remaining > 0) {
-        size_t len = MIN((size_t)remaining, sizeof(silence));
+    while (io->len > 0) {
+        size_t len = MIN((size_t)io->len, sizeof(silence));
 
-        dma_memory_write(&address_space_memory, addr, silence, len,
-                         MEMTXATTRS_UNSPECIFIED);
-        addr += len;
-        remaining -= (uint32_t)len;
+        if (dma_memory_write(&address_space_memory, io->addr, silence, len,
+                             MEMTXATTRS_UNSPECIFIED) != MEMTX_OK) {
+            s->rx_io = NULL;
+            DBDMA_fail(io);
+            return;
+        }
+        io->addr += len;
+        io->len -= (int)len;
     }
 
-    io->addr = addr;
-    io->len = 0;
     s->rx_io = NULL;
     io->dma_end(io);
 }

@@ -83,4 +83,11 @@ require(SCREAMER_C, "(s->tx_rpos + i) % SCREAMER_BUFFER_SIZE",
 require(SCREAMER_C, "written / SCREAMER_SAMPLE_BYTES",
         "frame-count readback in complete frames")
 require(QTEST, "0x2340", "Screamer selected codec readback runtime check")
+require(SCREAMER_C, "MEMTXATTRS_UNSPECIFIED) != MEMTX_OK)",
+        "DMA transaction failure checks")
+if SCREAMER_C.count("DBDMA_fail(io);") != 2:
+    raise SystemExit("both Screamer stream directions must report DMA faults")
+DBDMA_C = (ROOT / "hw/misc/macio/mac_dbdma.c").read_text()
+require(DBDMA_C, "void DBDMA_fail(DBDMA_io *io)", "DMA stream fault handler")
+require(QTEST, "test_sawtooth_screamer_dma_fault", "DMA fault runtime check")
 print("PowerMac3,1 Screamer contract: ok")
