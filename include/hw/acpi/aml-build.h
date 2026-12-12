@@ -388,6 +388,15 @@ Aml *aml_sleep(uint64_t msec);
 Aml *aml_i2c_serial_bus_device(uint16_t address, const char *resource_source);
 Aml *aml_error_device(void);
 
+/*
+ * Build _FST (ACPI 6.6, section 11.3.1.4).
+ * Control is the current _FSL level, or zero when not operating.
+ * Speed is a live RPM expression, or NULL if reporting is unsupported.
+ * Both expressions must produce DWORD values and must not use locals.
+ * The caller owns hardware synchronization and device exposure.
+ */
+Aml *aml_fan_status(Aml *control, Aml *speed);
+
 /* Block AML object primitives */
 Aml *aml_scope(const char *name_format, ...) G_GNUC_PRINTF(1, 2);
 Aml *aml_device(const char *name_format, ...) G_GNUC_PRINTF(1, 2);
