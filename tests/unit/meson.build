@@ -42,6 +42,7 @@ tests = {
   'test-ac97-codec': [meson.project_source_root() / 'hw/audio/ac97-codec.c'],
   'test-gus-playback': [],
   'test-sb600-smbus': [],
+  'test-sb600-fan': [],
   'test-div128': [],
   'test-shift128': [],
   'test-mul64': [],
