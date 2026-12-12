@@ -1171,6 +1171,30 @@ Aml *aml_method(const char *name, int arg_count, AmlSerializeFlag sflag)
     return var;
 }
 
+/* ACPI 6.6: 11.3.1.4 Fan Status (FST) */
+Aml *aml_fan_status(Aml *control, Aml *speed)
+{
+    Aml *method = aml_method("_FST", 0, AML_SERIALIZED);
+    Aml *status = aml_package(3);
+    Aml *result = aml_local(0);
+
+    assert(control);
+
+    aml_append(status, aml_int(0));
+    aml_append(status, aml_int(0));
+    aml_append(status, aml_int(UINT32_MAX));
+    aml_append(method, aml_store(status, result));
+
+    /* Evaluate the live values, not NameString references in a package. */
+    aml_append(method, aml_store(control, aml_index(result, aml_int(1))));
+    if (speed) {
+        aml_append(method, aml_store(speed, aml_index(result, aml_int(2))));
+    }
+    aml_append(method, aml_return(result));
+
+    return method;
+}
+
 /* ACPI 1.0b: 16.2.5.2 Named Objects Encoding: DefDevice */
 Aml *aml_device(const char *name_format, ...)
 {
