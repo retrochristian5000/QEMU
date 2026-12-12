@@ -350,6 +350,7 @@ qos_test_ss.add(
   'es1370-test.c',
   'lsm303dlhc-mag-test.c',
   'isl_pmbus_vr-test.c',
+  'max31785-test.c',
   'max34451-test.c',
   'megasas-test.c',
   'ne2000-test.c',
