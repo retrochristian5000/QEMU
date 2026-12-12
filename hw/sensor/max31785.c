@@ -166,32 +166,68 @@ typedef struct MAX31785State {
     uint16_t mfr_revision;
 } MAX31785State;
 
+/* MAX31785 datasheet, Rev 3, pp. 22, 29-30. */
+static void max31785_update_fan(PMBusDevice *pmdev, unsigned page)
+{
+    MAX31785State *s = MAX31785(pmdev);
+    uint16_t command = pmdev->pages[page].fan_command_1;
+    uint8_t config = pmdev->pages[page].fan_config_1_2;
+    uint16_t pwm, rpm;
+
+    if (!(config & MAX31785_FAN_CONFIG_ENABLE)) {
+        pwm = 0;
+        rpm = 0;
+    } else if (command & BIT(15)) {
+        /* Automatic temperature LUT is not modeled; use full speed. */
+        pwm = MAX31785_DEFAULT_FAN_MAX_PWM;
+        rpm = MAX31785_DEFAULT_FAN_SPEED;
+    } else if (config & MAX31785_FAN_CONFIG_RPM_PWM) {
+        rpm = command;
+        pwm = (uint32_t)rpm * MAX31785_DEFAULT_FAN_MAX_PWM /
+              MAX31785_DEFAULT_FAN_SPEED;
+    } else {
+        pwm = MIN(command, MAX31785_DEFAULT_FAN_MAX_PWM);
+        /* Retain the model's ideal linear PWM-to-RPM response. */
+        rpm = (uint32_t)pwm * MAX31785_DEFAULT_FAN_SPEED /
+              MAX31785_DEFAULT_FAN_MAX_PWM;
+    }
+
+    pmdev->pages[page].read_fan_speed_1 = rpm;
+    s->read_fan_pwm[page] = pwm;
+}
+
 static uint8_t max31785_read_byte(PMBusDevice *pmdev)
 {
     MAX31785State *s = MAX31785(pmdev);
+    unsigned page = pmdev->page == PB_ALL_PAGES ? 0 : pmdev->page;
+
+    if (page >= MAX31785_TOTAL_NUM_PAGES) {
+        return 0xFF;
+    }
+
     switch (pmdev->code) {
 
     case PMBUS_FAN_CONFIG_1_2:
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send8(pmdev, pmdev->pages[pmdev->page].fan_config_1_2);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send8(pmdev, pmdev->pages[page].fan_config_1_2);
         }
         break;
 
     case PMBUS_FAN_COMMAND_1:
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, pmdev->pages[pmdev->page].fan_command_1);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, pmdev->pages[page].fan_command_1);
         }
         break;
 
     case PMBUS_READ_FAN_SPEED_1:
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, pmdev->pages[pmdev->page].read_fan_speed_1);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, pmdev->pages[page].read_fan_speed_1);
         }
         break;
 
     case PMBUS_STATUS_FANS_1_2:
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, pmdev->pages[pmdev->page].status_fans_1_2);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send8(pmdev, pmdev->pages[page].status_fans_1_2);
         }
         break;
 
@@ -220,84 +256,84 @@ static uint8_t max31785_read_byte(PMBusDevice *pmdev)
         break;
 
     case MAX31785_MFR_MODE:
-        pmbus_send16(pmdev, s->mfr_mode[pmdev->page]);
+        pmbus_send16(pmdev, s->mfr_mode[page]);
         break;
 
     case MAX31785_MFR_VOUT_PEAK:
-        if ((pmdev->page >= MAX31785_MIN_ADC_VOLTAGE_PAGE) &&
-            (pmdev->page <= MAX31785_MAX_ADC_VOLTAGE_PAGE)) {
-            pmbus_send16(pmdev, s->vout_peak[pmdev->page]);
+        if ((page >= MAX31785_MIN_ADC_VOLTAGE_PAGE) &&
+            (page <= MAX31785_MAX_ADC_VOLTAGE_PAGE)) {
+            pmbus_send16(pmdev, s->vout_peak[page]);
         }
         break;
 
     case MAX31785_MFR_TEMPERATURE_PEAK:
-        if ((pmdev->page >= MAX31785_MIN_TEMP_PAGE) &&
-            (pmdev->page <= MAX31785_MAX_TEMP_PAGE)) {
-            pmbus_send16(pmdev, s->temperature_peak[pmdev->page]);
+        if ((page >= MAX31785_MIN_TEMP_PAGE) &&
+            (page <= MAX31785_MAX_TEMP_PAGE)) {
+            pmbus_send16(pmdev, s->temperature_peak[page]);
         }
         break;
 
     case MAX31785_MFR_VOUT_MIN:
-        if ((pmdev->page >= MAX31785_MIN_ADC_VOLTAGE_PAGE) &&
-            (pmdev->page <= MAX31785_MAX_ADC_VOLTAGE_PAGE)) {
-            pmbus_send16(pmdev, s->vout_min[pmdev->page]);
+        if ((page >= MAX31785_MIN_ADC_VOLTAGE_PAGE) &&
+            (page <= MAX31785_MAX_ADC_VOLTAGE_PAGE)) {
+            pmbus_send16(pmdev, s->vout_min[page]);
         }
         break;
 
     case MAX31785_MFR_FAULT_RESPONSE:
-        pmbus_send8(pmdev, s->fault_response[pmdev->page]);
+        pmbus_send8(pmdev, s->fault_response[page]);
         break;
 
     case MAX31785_MFR_TIME_COUNT: /* R/W 32 */
-        pmbus_send32(pmdev, s->time_count[pmdev->page]);
+        pmbus_send32(pmdev, s->time_count[page]);
         break;
 
     case MAX31785_MFR_TEMP_SENSOR_CONFIG: /* R/W 16 */
-        if ((pmdev->page >= MAX31785_MIN_TEMP_PAGE) &&
-            (pmdev->page <= MAX31785_MAX_TEMP_PAGE)) {
-            pmbus_send16(pmdev, s->temp_sensor_config[pmdev->page]);
+        if ((page >= MAX31785_MIN_TEMP_PAGE) &&
+            (page <= MAX31785_MAX_TEMP_PAGE)) {
+            pmbus_send16(pmdev, s->temp_sensor_config[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_CONFIG: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->fan_config[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->fan_config[page]);
         }
         break;
 
     case MAX31785_MFR_READ_FAN_PWM: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->read_fan_pwm[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->read_fan_pwm[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_FAULT_LIMIT: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->fan_fault_limit[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->fan_fault_limit[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_WARN_LIMIT: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->fan_warn_limit[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->fan_warn_limit[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_RUN_TIME: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->fan_run_time[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->fan_run_time[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_PWM_AVG: /* R/W 16 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send16(pmdev, s->fan_pwm_avg[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send16(pmdev, s->fan_pwm_avg[page]);
         }
         break;
 
     case MAX31785_MFR_FAN_PWM2RPM: /* R/W 64 */
-        if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmbus_send64(pmdev, s->fan_pwm2rpm[pmdev->page]);
+        if (page <= MAX31785_MAX_FAN_PAGE) {
+            pmbus_send64(pmdev, s->fan_pwm2rpm[page]);
         }
         break;
 
@@ -334,16 +370,16 @@ static int max31785_write_data(PMBusDevice *pmdev, const uint8_t *buf,
 
     case PMBUS_FAN_CONFIG_1_2:
         if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
-            pmdev->pages[pmdev->page].fan_config_1_2 = pmbus_receive8(pmdev);
+            pmdev->pages[pmdev->page].fan_config_1_2 = pmbus_receive8(pmdev) &
+                                                      0xf0;
+            max31785_update_fan(pmdev, pmdev->page);
         }
         break;
 
     case PMBUS_FAN_COMMAND_1:
         if (pmdev->page <= MAX31785_MAX_FAN_PAGE) {
             pmdev->pages[pmdev->page].fan_command_1 = pmbus_receive16(pmdev);
-            pmdev->pages[pmdev->page].read_fan_speed_1 =
-                ((MAX31785_DEFAULT_FAN_SPEED / MAX31785_DEFAULT_FAN_MAX_PWM) *
-                pmdev->pages[pmdev->page].fan_command_1);
+            max31785_update_fan(pmdev, pmdev->page);
         }
         break;
 
@@ -456,7 +492,7 @@ static void max31785_exit_reset(Object *obj, ResetType type)
         pmdev->pages[i].fan_command_1 = MAX31785_DEFAULT_FAN_COMMAND_1;
         pmdev->pages[i].revision = MAX31785_DEFAULT_PMBUS_REVISION;
         pmdev->pages[i].fan_config_1_2 = MAX31785_DEFAULT_FAN_CONFIG_1_2(0);
-        pmdev->pages[i].read_fan_speed_1 = MAX31785_DEFAULT_FAN_SPEED;
+        max31785_update_fan(pmdev, i);
         pmdev->pages[i].status_fans_1_2 = MAX31785_DEFAULT_FAN_STATUS;
     }
 
