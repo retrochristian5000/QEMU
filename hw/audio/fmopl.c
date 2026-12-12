@@ -207,7 +207,6 @@ static int32_t RATE_0[16]=
 static int num_lock = 0;
 
 /* work table */
-static void *cur_chip = NULL;	/* current chip point */
 /* currenct chip state */
 /* static OPLSAMPLE  *bufL,*bufR; */
 static OPL_CH *S_CH;
@@ -954,7 +953,6 @@ static int OPL_LockTable(void)
 	num_lock++;
 	if(num_lock>1) return 0;
 	/* first time */
-	cur_chip = NULL;
 	/* allocate total level table (128kb space) */
 	if( !OPLOpenTable() )
 	{
@@ -969,7 +967,6 @@ static void OPL_UnLockTable(void)
 	if(num_lock) num_lock--;
 	if(num_lock) return;
 	/* last time */
-	cur_chip = NULL;
 	OPLCloseTable();
 }
 
@@ -988,22 +985,17 @@ void YM3812UpdateOne(FM_OPL *OPL, int16_t *buffer, int length)
 	uint8_t rhythm = OPL->rhythm&0x20;
 	OPL_CH *CH,*R_CH;
 
-	if( (void *)OPL != cur_chip ){
-		cur_chip = (void *)OPL;
-		/* channel pointers */
-		S_CH = OPL->P_CH;
-		E_CH = &S_CH[9];
-		/* rhythm slot */
-		SLOT7_1 = &S_CH[7].SLOT[SLOT1];
-		SLOT7_2 = &S_CH[7].SLOT[SLOT2];
-		SLOT8_1 = &S_CH[8].SLOT[SLOT1];
-		SLOT8_2 = &S_CH[8].SLOT[SLOT2];
-		/* LFO state */
-		amsIncr = OPL->amsIncr;
-		vibIncr = OPL->vibIncr;
-		ams_table = OPL->ams_table;
-		vib_table = OPL->vib_table;
-	}
+	/* Refresh render state: register BDh can change the LFO tables. */
+	S_CH = OPL->P_CH;
+	E_CH = &S_CH[9];
+	SLOT7_1 = &S_CH[7].SLOT[SLOT1];
+	SLOT7_2 = &S_CH[7].SLOT[SLOT2];
+	SLOT8_1 = &S_CH[8].SLOT[SLOT1];
+	SLOT8_2 = &S_CH[8].SLOT[SLOT2];
+	amsIncr = OPL->amsIncr;
+	vibIncr = OPL->vibIncr;
+	ams_table = OPL->ams_table;
+	vib_table = OPL->vib_table;
 	R_CH = rhythm ? &S_CH[6] : E_CH;
     for( i=0; i < length ; i++ )
 	{
