@@ -333,7 +333,7 @@ static void tsb12lv23_ohci_write(void *opaque, hwaddr addr, uint64_t value,
         s->self_id_buffer = val;
         break;
     case OHCI_SELF_ID_COUNT:
-        s->self_id_count = val;
+        /* Hardware updates this read-only register after bus self-ID. */
         break;
     case OHCI_IR_MULTI_CHAN_MASK_HI_SET:
         s->ir_mask_hi |= val;

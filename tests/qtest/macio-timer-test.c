@@ -569,6 +569,52 @@ static void test_sawtooth_rage128_firmware_mmio(void)
 }
 
 /* Verify the boot-ready FCR state through actual KeyLargo MMIO. */
+static void test_sawtooth_ohci_registers(void)
+{
+    const uint64_t usb = 0x80080000, firewire = 0x80090000;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+    qts = qtest_init("-M powermac3_1 -nodefaults -usb");
+    map_sawtooth_keylargo(qts);
+
+    /* USB and IEEE-1394 are separate PCI functions behind the bridge. */
+    uninorth_select_cfa1(qts, SAWTOOTH_SECONDARY_BUS, 8, PCI_BASE_ADDRESS_0);
+    write_le32(qts, UNINORTH_CONFIG_DATA, usb);
+    uninorth_select_cfa1(qts, SAWTOOTH_SECONDARY_BUS, 8, PCI_COMMAND);
+    write_le16(qts, UNINORTH_CONFIG_DATA + (PCI_COMMAND & 7),
+               PCI_COMMAND_MEMORY);
+    g_assert_cmphex(read_le32(qts, usb) & 0xff, ==, 0x10);
+    write_le32(qts, usb + 0x40, 0xffffffffU);
+    g_assert_cmphex(read_le32(qts, usb + 0x40), ==, 0x3fff);
+    write_le32(qts, usb + 0x40, 10799);
+    g_assert_cmphex(read_le32(qts, usb + 0x40), ==, 10799);
+    write_le32(qts, usb + 0x44, 0xffffffffU);
+    g_assert_cmphex(read_le32(qts, usb + 0x44), ==, 0xfff);
+    write_le32(qts, usb + 0x34, 0xa7782edfU);
+    g_assert_cmphex(read_le32(qts, usb + 0x34), ==, 0xa7782edfU);
+    write_le32(qts, usb + 0x34, 0x27782edfU);
+    g_assert_cmphex(read_le32(qts, usb + 0x34), ==, 0x27782edfU);
+
+    g_assert_cmphex(uninorth_read_cfa1(qts, SAWTOOTH_SECONDARY_BUS,
+                                     10, PCI_VENDOR_ID),
+                    ==, 0x8019104c);
+    uninorth_select_cfa1(qts, SAWTOOTH_SECONDARY_BUS, 10, PCI_BASE_ADDRESS_0);
+    write_le32(qts, UNINORTH_CONFIG_DATA, firewire);
+    uninorth_select_cfa1(qts, SAWTOOTH_SECONDARY_BUS, 10, PCI_COMMAND);
+    write_le16(qts, UNINORTH_CONFIG_DATA + (PCI_COMMAND & 7),
+               PCI_COMMAND_MEMORY);
+    g_assert_cmphex(read_le32(qts, firewire), ==, 0x00010000);
+    /* Without a PHY, no guest write can manufacture self-ID completion. */
+    write_le32(qts, firewire + 0x68, 0xffffffffU);
+    g_assert_cmphex(read_le32(qts, firewire + 0x68), ==, 0);
+    g_assert_cmphex(read_le32(qts, firewire + 0xec), ==, 0xffffffffU);
+    qtest_quit(qts);
+}
+
 static void test_sawtooth_gmac_reset(void)
 {
     const uint64_t cfg = 0xf4800000, data = 0xf4c00000;
@@ -1410,6 +1456,8 @@ int main(int argc, char **argv)
                             test_keylargo_ata_map);
         qtest_add_data_func("/ppc/macio/sawtooth-ata-map", GINT_TO_POINTER(1),
                             test_keylargo_ata_map);
+        qtest_add_func("/ppc/macio/sawtooth-ohci-registers",
+                       test_sawtooth_ohci_registers);
         qtest_add_func("/ppc/macio/sawtooth-gmac-reset",
                        test_sawtooth_gmac_reset);
         qtest_add_func("/ppc/macio/sawtooth-fcr-reset",

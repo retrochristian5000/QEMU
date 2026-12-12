@@ -179,7 +179,7 @@ struct ohci_iso_td {
 #define OHCI_EDPTR_MASK       0xfffffff0
 
 #define OHCI_FMI_FI           0x00003fff
-#define OHCI_FMI_FSMPS        0xffff0000
+#define OHCI_FMI_FSMPS        0x7fff0000
 #define OHCI_FMI_FIT          0x80000000
 
 #define OHCI_FR_RT            (1U << 31)
@@ -1336,7 +1336,7 @@ static void ohci_set_frame_interval(OHCIState *ohci, uint16_t val)
     val &= OHCI_FMI_FI;
 
     if (val != ohci->fi) {
-        trace_usb_ohci_set_frame_interval(ohci->name, ohci->fi, ohci->fi);
+        trace_usb_ohci_set_frame_interval(ohci->name, ohci->fi, val);
     }
 
     ohci->fi = val;
@@ -1606,7 +1606,9 @@ static uint64_t ohci_mem_read(void *opaque,
             break;
 
         case 13: /* HcFmInterretval */
-            retval = (ohci->fit << 31) | (ohci->fsmps << 16) | (ohci->fi);
+            retval = ((uint32_t)ohci->fit << 31) |
+                     (((uint32_t)ohci->fsmps << 16) & OHCI_FMI_FSMPS) |
+                     ohci->fi;
             break;
 
         case 14: /* HcFmRemaining */
@@ -1755,11 +1757,11 @@ static void ohci_mem_write(void *opaque,
         break;
 
     case 16: /* HcPeriodicStart */
-        ohci->pstart = val & 0xffff;
+        ohci->pstart = val & 0x3fff;
         break;
 
     case 17: /* HcLSThreshold */
-        ohci->lst = val & 0xffff;
+        ohci->lst = val & 0x0fff;
         break;
 
     case 18: /* HcRhDescriptorA */
