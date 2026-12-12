@@ -137,6 +137,48 @@ References:
 * ACPI 6.6, sections 11.3 and 11.3.1.4:
   https://uefi.org/specs/ACPI/6.6/11_Thermal_Management.html
 
+Award BIOS fan detection
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Award BIOS setup documentation for the 2A69HM4C BIOS, section 3.10,
+distinguishes three fan readings and per-channel POST display
+selection. The latter controls reporting, not the physical fan
+output. Later Gigabyte Award BIOS boards document fan-failure
+warnings and selection of voltage control or PWM according to the
+fan wiring. Do not backport those later controls to all legacy boards.
+
+The W83627HF/F preliminary data sheet (July 1999, rev. 0.53),
+sections 11.4 and 11.7, supplies the chip-specific arithmetic:
+tachometer counts at bank 0 indices 28h through 2Ah represent
+1350000 divided by RPM and the programmed divisor (1 through 128).
+The separate fan-count limits at indices 3Bh through 3Dh are inverse
+speed limits: a count above the limit indicates a low-speed condition.
+An all-ones limit disables the comparison. Two PWM registers
+(5Ah and 5Bh) reset to FFh (full duty).
+
+The new ``include/hw/sensor/w83627hf-fan.h`` helper implements bounded,
+rounded tachometer conversion and count-limit comparison. Following
+the Linux driver interpretation, FFh reports zero measurable RPM,
+whereas a zero counter is invalid. Slow speeds outside the selected
+divisor's range also produce FFh; this is not proof of a physical
+stall. The helper does not generate an interrupt, implement PWM,
+map I/O registers or change a machine's defaults. A future controller
+must handle masks, latches, reset, channel wiring and migration
+separately.
+
+References:
+
+* Award setup manual, section 3.10:
+  https://www.manualzz.com/doc/48814456/award-motherboard-user-manual
+* Gigabyte GA-X58A-OC specifications:
+  https://www.gigabyte.com/ca/Motherboard/GA-X58A-OC-rev-10/sp
+* Gigabyte GA-A75-D3H user's manual, p. 50:
+  https://www.manualowl.com/m/Gigabyte/GA-A75-D3H/Manual/239699?page=50
+* Winbond W83627HF/F, rev. 0.53, sections 11.4 and 11.7:
+  https://dtsheet.com/doc/85990/winbond-w83627hf-aw
+* Linux W83627HF driver, fan count decoding:
+  https://code.googlesource.com/linux/torvalds/linux/+/de03b17ec046d81c4713bc54306579b9024fc513/drivers/hwmon/w83627hf.c
+
 PIC electrical boundary
 ^^^^^^^^^^^^^^^^^^^^^^^
 
