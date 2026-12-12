@@ -568,6 +568,44 @@ static void test_sawtooth_rage128_firmware_mmio(void)
     qtest_quit(qts);
 }
 
+/* Verify the boot-ready FCR state through actual KeyLargo MMIO. */
+static void test_sawtooth_fcr_reset(void)
+{
+    const uint64_t fcr = MACIO_BAR_BASE + 0x38;
+    const uint32_t ata_mask = 0x6d800000U;
+    const uint32_t sawtooth_ata = 0x61800000U;
+    uint32_t initial[5];
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+
+    qts = qtest_init("-M powermac3_1 -nodefaults");
+    map_sawtooth_keylargo(qts);
+    for (unsigned i = 0; i < ARRAY_SIZE(initial); i++) {
+        initial[i] = read_le32(qts, fcr + i * 4);
+    }
+    g_assert_cmphex(initial[1] & ata_mask, ==, sawtooth_ata);
+    g_assert_cmphex(initial[1] & 0x68U, ==, 0x68U);
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        /* Simulate guest power-management writes before a reboot. */
+        for (unsigned i = 0; i < ARRAY_SIZE(initial); i++) {
+            write_le32(qts, fcr + i * 4, i == 4 ? 1 : 0);
+            g_assert_cmphex(read_le32(qts, fcr + i * 4), ==,
+                            i == 4 ? 1 : 0);
+        }
+        qtest_system_reset(qts);
+        map_sawtooth_keylargo(qts);
+        for (unsigned i = 0; i < ARRAY_SIZE(initial); i++) {
+            g_assert_cmphex(read_le32(qts, fcr + i * 4), ==, initial[i]);
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_keylargo_ata_map(gconstpointer opaque)
 {
     bool sawtooth = GPOINTER_TO_INT(opaque);
@@ -1276,6 +1314,8 @@ int main(int argc, char **argv)
                             test_keylargo_ata_map);
         qtest_add_data_func("/ppc/macio/sawtooth-ata-map", GINT_TO_POINTER(1),
                             test_keylargo_ata_map);
+        qtest_add_func("/ppc/macio/sawtooth-fcr-reset",
+                       test_sawtooth_fcr_reset);
         qtest_add_func("/ppc/macio/sawtooth-screamer-registers",
                        test_sawtooth_screamer_registers);
         qtest_add_func("/ppc/macio/sawtooth-dbdma-registers",

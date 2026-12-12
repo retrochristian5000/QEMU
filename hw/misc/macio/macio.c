@@ -32,6 +32,7 @@
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
 #include "hw/core/qdev.h"
+#include "hw/core/resettable.h"
 #include "migration/vmstate.h"
 #include "hw/char/escc.h"
 #include "hw/misc/macio/macio.h"
@@ -376,20 +377,36 @@ static void keylargo_fcr_set_defaults(NewWorldMacIOState *ns)
                  KL_FCR0_SCC_CELL_ENABLE |
                  KL_FCR0_USB0_CELL_ENABLE |
                  KL_FCR0_USB1_CELL_ENABLE;
-    /*
-     * QEMU currently exposes two KeyLargo IDE channels.  Leave the third
-     * UltraIDE cell disabled until that controller is modeled.
-     */
-    ns->fcr[1] = KL_FCR1_EIDE0_ENABLE |
-                 KL_FCR1_EIDE0_RESET_N |
-                 KL_FCR1_EIDE1_ENABLE |
-                 KL_FCR1_EIDE1_RESET_N;
+    /* Sawtooth maps its disk controller to the Ultra IDE cell. */
+    ns->fcr[1] = KL_FCR1_EIDE0_ENABLE | KL_FCR1_EIDE0_RESET_N;
+    if (ns->sawtooth_ata_map) {
+        ns->fcr[1] |= KL_FCR1_UIDE_ENABLE | KL_FCR1_UIDE_RESET_N;
+    } else {
+        ns->fcr[1] |= KL_FCR1_EIDE1_ENABLE | KL_FCR1_EIDE1_RESET_N;
+    }
     if (ns->has_screamer) {
         ns->fcr[1] |= KL_FCR1_SCREAMER_DEFAULT_MASK;
     }
     ns->fcr[2] = KL_FCR2_IOBUS_ENABLE | KL_FCR2_MPIC_ENABLE;
     ns->fcr[3] = KL_FCR3_TIMER_CLK18_ENABLE | KL_FCR3_VIA_CLK16_ENABLE;
     ns->fcr[4] = 0;
+}
+
+static ResettablePhases macio_newworld_parent_reset;
+
+static void macio_newworld_reset_hold(Object *obj, ResetType type)
+{
+    NewWorldMacIOState *ns = NEWWORLD_MACIO(obj);
+
+    if (macio_newworld_parent_reset.hold) {
+        macio_newworld_parent_reset.hold(obj, type);
+    }
+
+    /* Restore the same boot-ready state on reset as at realization. */
+    if (ns->has_keylargo_fcr && ns->sawtooth_ata_map) {
+        keylargo_fcr_set_defaults(ns);
+        keylargo_update_screamer(ns);
+    }
 }
 
 static uint64_t keylargo_fcr_read(void *opaque, hwaddr addr, unsigned size)
@@ -665,6 +682,9 @@ static void macio_newworld_class_init(ObjectClass *oc, const void *data)
     PCIDeviceClass *pdc = PCI_DEVICE_CLASS(oc);
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    resettable_class_set_parent_phases(RESETTABLE_CLASS(oc), NULL,
+                                       macio_newworld_reset_hold, NULL,
+                                       &macio_newworld_parent_reset);
     pdc->realize = macio_newworld_realize;
     pdc->device_id = PCI_DEVICE_ID_APPLE_UNI_N_KEYL;
     dc->vmsd = &vmstate_macio_newworld;
