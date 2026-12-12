@@ -569,6 +569,41 @@ static void test_sawtooth_rage128_firmware_mmio(void)
 }
 
 /* Verify the boot-ready FCR state through actual KeyLargo MMIO. */
+static void test_sawtooth_gmac_reset(void)
+{
+    const uint64_t cfg = 0xf4800000, data = 0xf4c00000;
+    const uint64_t bar = 0xf5000000, swrst = bar + 0x1010;
+    const uint32_t slot = 1U << 15;
+    QTestState *qts;
+
+    if (g_str_equal(qtest_get_arch(), "ppc64")) {
+        g_test_skip("PowerMac3,1 is a 32-bit NewWorld machine");
+        return;
+    }
+    qts = qtest_init("-M powermac3_1 -nodefaults "
+                     "-nic user,model=sungem,mac=52:54:00:12:34:56");
+    write_le32(qts, cfg, slot);
+    g_assert_cmphex(read_le32(qts, data), ==, 0x0021106b);
+    write_le32(qts, cfg, slot | PCI_BASE_ADDRESS_0);
+    write_le32(qts, data, bar);
+    write_le32(qts, cfg, slot);
+    write_le16(qts, data + PCI_COMMAND, PCI_COMMAND_MEMORY);
+    g_assert_cmphex(read_le32(qts, bar + 0x6080), ==, 0x3456);
+    g_assert_cmphex(read_le32(qts, bar + 0x6084), ==, 0x0012);
+    g_assert_cmphex(read_le32(qts, bar + 0x6088), ==, 0x5254);
+
+    /* TX, RX and combined software reset requests must all complete. */
+    for (unsigned cmd = 1; cmd <= 3; cmd++) {
+        write_le32(qts, swrst, cmd);
+        g_assert_cmphex(read_le32(qts, swrst) & 3, ==, 0);
+        write_le32(qts, swrst, cmd | 4);
+        g_assert_cmphex(read_le32(qts, swrst), ==, 4);
+    }
+    write_le32(qts, swrst, 0);
+    g_assert_cmphex(read_le32(qts, bar + 0x6080), ==, 0x3456);
+    qtest_quit(qts);
+}
+
 static void test_sawtooth_fcr_reset(void)
 {
     const uint64_t fcr = MACIO_BAR_BASE + 0x38;
@@ -1375,6 +1410,8 @@ int main(int argc, char **argv)
                             test_keylargo_ata_map);
         qtest_add_data_func("/ppc/macio/sawtooth-ata-map", GINT_TO_POINTER(1),
                             test_keylargo_ata_map);
+        qtest_add_func("/ppc/macio/sawtooth-gmac-reset",
+                       test_sawtooth_gmac_reset);
         qtest_add_func("/ppc/macio/sawtooth-fcr-reset",
                        test_sawtooth_fcr_reset);
         qtest_add_func("/ppc/macio/sawtooth-screamer-registers",

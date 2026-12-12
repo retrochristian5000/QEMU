@@ -941,6 +941,7 @@ static void sungem_reset_all(SunGEMState *s, bool pci_reset)
         s->gregs[GREG_SWRST >> 2] &= GREG_SWRST_RSTOUT;
     }
     s->mifregs[MIF_CFG >> 2] = MIF_CFG_MDI0;
+    sungem_eval_irq(s);
 }
 
 static void sungem_mii_write(SunGEMState *s, uint8_t phy_addr,
@@ -1167,9 +1168,11 @@ static void sungem_mmio_greg_write(void *opaque, hwaddr addr, uint64_t val,
         switch (val & (GREG_SWRST_TXRST | GREG_SWRST_RXRST)) {
         case GREG_SWRST_RXRST:
             sungem_reset_rx(s);
+            s->gregs[GREG_SWRST >> 2] &= ~GREG_SWRST_RXRST;
             break;
         case GREG_SWRST_TXRST:
             sungem_reset_tx(s);
+            s->gregs[GREG_SWRST >> 2] &= ~GREG_SWRST_TXRST;
             break;
         case GREG_SWRST_RXRST | GREG_SWRST_TXRST:
             sungem_reset_all(s, false);
