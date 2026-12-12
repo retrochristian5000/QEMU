@@ -106,8 +106,23 @@ Implementation boundaries:
   divisor boundaries, reset, save/restore and unsupported accesses.
   Check firmware and guest-driver access against the same device model.
 
-This section records design evidence only; it does not add a fan
-controller, BIOS menu, ACPI device or proprietary AMI firmware.
+The shared AML builder ``aml_fan_status()`` now generates a serialized,
+zero-argument ``_FST`` method. It returns revision zero, the current
+control level and RPM as a three-integer package. Each evaluation
+constructs a fresh package and evaluates the supplied live operands.
+Pass NULL for unsupported RPM reporting; this yields ``0xFFFFFFFF``,
+not zero RPM. The caller supplies the current control level (zero
+when not operating) and ensures coherent controller readings.
+
+ACPI 6.6 section 11.3.1.4 defines this contract. Section 11.3
+requires all four fan objects for advanced OS-directed control;
+a status method alone does not establish that capability. No fan
+namespace object is added by the builder itself. Attach it only
+when the controller, its ACPI access and the associated fan
+interfaces are implemented and tested.
+
+This section does not add a fan controller, BIOS menu, ACPI device
+or proprietary AMI firmware.
 
 References:
 
@@ -119,6 +134,8 @@ References:
   https://manualzz.com/doc/o/140ejn/dfi-ch960-cm246-qm370-ch960-hm370-manual-ami-bios-setup-utility
 * ACPI 6.4, section 11.3, including the legacy fan device:
   https://uefi.org/htmlspecs/ACPI_Spec_6_4_html/11_Thermal_Management/fan-device.html
+* ACPI 6.6, sections 11.3 and 11.3.1.4:
+  https://uefi.org/specs/ACPI/6.6/11_Thermal_Management.html
 
 PIC electrical boundary
 ^^^^^^^^^^^^^^^^^^^^^^^
