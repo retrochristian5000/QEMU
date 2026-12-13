@@ -12,6 +12,16 @@ typedef struct ISADMASpan {
 } ISADMASpan;
 
 /*
+ * A disabled high-page decoder must not contribute address bits, even
+ * if a migrated register image contains a nonzero high-page value.
+ */
+static inline uint32_t isa_dma_page(uint8_t page, uint8_t pageh, bool linear)
+{
+    return ((uint32_t)page << 16) |
+           (linear ? (uint32_t)(pageh & 0x7f) << 24 : 0);
+}
+
+/*
  * Positions and lengths are bytes, even for word channels. In decrement
  * mode the units are reversed, never the byte lanes within a word.
  * Extended EISA addressing retains linear page carry.

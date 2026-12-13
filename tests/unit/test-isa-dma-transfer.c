@@ -5,6 +5,28 @@
 #include "qemu/osdep.h"
 #include "hw/dma/isa-dma-transfer.h"
 
+static void test_dma_page_decode(void)
+{
+    for (unsigned page = 0; page < 256; page++) {
+        for (unsigned pageh = 0; pageh < 256; pageh++) {
+            uint32_t legacy = isa_dma_page(page, pageh, false);
+            uint32_t extended = isa_dma_page(page, pageh, true);
+
+            g_assert_cmphex(legacy, ==, page << 16);
+            g_assert_cmphex(extended, ==,
+                            ((pageh & 0x7f) << 24) | (page << 16));
+            for (unsigned shift = 0; shift < 2; shift++) {
+                uint32_t mask = (0x10000U << shift) - 1;
+                ISADMASpan s = isa_dma_span(legacy, mask, shift,
+                                            false, false, 0, 1);
+
+                g_assert_cmphex(s.addr, <=, 0xffffff);
+                g_assert_cmpuint(s.len, ==, 1);
+            }
+        }
+    }
+}
+
 static void test_dma_boundaries(void)
 {
     ISADMASpan s;
@@ -87,6 +109,7 @@ static void test_dma_spans(void)
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/isa-dma/page-decode", test_dma_page_decode);
     g_test_add_func("/isa-dma/boundaries", test_dma_boundaries);
     g_test_add_func("/isa-dma/order", test_dma_order);
     g_test_add_func("/isa-dma/spans", test_dma_spans);

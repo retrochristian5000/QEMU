@@ -521,8 +521,7 @@ static int i8257_dma_memory(IsaDma *obj, int nchan, void *buf, int pos,
     unsigned shift = d->dshift;
     bool linear = d->pageh_base >= 0;
     bool decrement = r->mode & 0x20;
-    uint32_t page = ((uint32_t)(r->pageh & 0x7f) << 24) |
-                    ((uint32_t)r->page << 16);
+    uint32_t page = isa_dma_page(r->page, r->pageh, linear);
     uint32_t start = r->now[ADDR];
     uint8_t scratch[4096];
     uint8_t *data = buf;
