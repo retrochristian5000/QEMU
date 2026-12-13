@@ -2965,7 +2965,7 @@ static void test_gd5446_palette_scanout(gconstpointer opaque)
                             sizeof(pixels));
         }
     }
-    if (!strcmp(model, "gd5446b-pci")) {
+    {
         static const uint8_t black[] = { 0, 0, 0 };
         static const uint8_t power_down[] = { 0xc6, 0xc7, 0xe6, 0xf7 };
         static const uint8_t static_sync[] = { 2, 4, 6 };
@@ -4425,6 +4425,9 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-palette-scanout",
+                                "cirrus-vga-generic",
+                                test_gd5446_palette_scanout);
             qtest_add_data_func("/display/pci/cirrus-extended-palette",
                                 "cirrus-vga-generic",
                                 test_gd5446_extended_palette);
@@ -4754,6 +4757,11 @@ int main(int argc, char **argv)
                                 "gd5446-pci", test_gd5446_palette_reload);
             qtest_add_data_func("/display/pci/gd5446-palette-scanout",
                                 "gd5446-pci", test_gd5446_palette_scanout);
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-palette-scanout",
+                                    "gd5446a-pci",
+                                    test_gd5446_palette_scanout);
+            }
             qtest_add_data_func("/display/pci/cirrus-gd5446-profile",
                                 GINT_TO_POINTER(0),
                                 test_cirrus_named_pci_profile);
