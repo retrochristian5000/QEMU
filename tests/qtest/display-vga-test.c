@@ -2551,10 +2551,133 @@ static void test_cirrus_pci_solidfill_completion(void)
     qtest_quit(qts);
 }
 
-/*
- * GD5446 TRM 9.4.11: the driver decomposes a shape into scanline BLTs.
- * Check a filled circle against an independent integer pixel oracle.
- */
+/* Test screen-to-screen scrolls and post-ROP transparent key comparison. */
+static void test_gd5446_accel_copy(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t base = 0x4000;
+    enum { SIZE = 256, WIDTH = 12, ROWS = 3 };
+    uint8_t initial[SIZE], expected[SIZE], actual[SIZE];
+    static const struct {
+        unsigned src, dst, sp, dp;
+        bool backwards;
+    } moves[] = {
+        { 32, 34, 16, 16, true },
+        { 34, 32, 16, 16, false },
+        { 32, 48, 16, 16, true },
+        { 48, 32, 16, 16, false },
+        { 32, 44, 12, 12, true },
+        { 44, 32, 12, 12, false },
+        { 32, 128, 16, 20, false },
+        { 32, 34, 16, 16, false }, /* Deliberately wrong direction. */
+        { 34, 32, 16, 16, true },
+    };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    vga_gfx_write(qts, 0x20, WIDTH - 1);
+    vga_gfx_write(qts, 0x21, 0);
+    vga_gfx_write(qts, 0x22, ROWS - 1);
+    vga_gfx_write(qts, 0x23, 0);
+    vga_gfx_write(qts, 0x25, 0);
+    vga_gfx_write(qts, 0x27, 0);
+    vga_gfx_write(qts, 0x2f, 0);
+    vga_gfx_write(qts, 0x33, 0);
+
+    for (unsigned i = 0; i < SIZE; i++) {
+        initial[i] = (i * 37 + 11) & 0xff;
+    }
+    for (unsigned m = 0; m < ARRAY_SIZE(moves); m++) {
+        bool back = moves[m].backwards;
+        unsigned src = moves[m].src;
+        unsigned dst = moves[m].dst;
+        unsigned sp = moves[m].sp;
+        unsigned dp = moves[m].dp;
+
+        for (unsigned xor = 0; xor < 2; xor++) {
+            unsigned sa = base + src;
+            unsigned da = base + dst;
+
+            memcpy(expected, initial, SIZE);
+            /* Independent ordered-byte oracle, including overlap. */
+            for (unsigned y = 0; y < ROWS; y++) {
+                unsigned row = back ? ROWS - 1 - y : y;
+
+                for (unsigned x = 0; x < WIDTH; x++) {
+                    unsigned col = back ? WIDTH - 1 - x : x;
+                    unsigned d = dst + row * dp + col;
+                    unsigned s = src + row * sp + col;
+
+                    expected[d] = xor ? expected[d] ^ expected[s] :
+                                        expected[s];
+                }
+            }
+            if (back) {
+                sa += (ROWS - 1) * sp + WIDTH - 1;
+                da += (ROWS - 1) * dp + WIDTH - 1;
+            }
+            qtest_memwrite(qts, lfb + base, initial, SIZE);
+            vga_gfx_write(qts, 0x24, dp);
+            vga_gfx_write(qts, 0x26, sp);
+            for (unsigned b = 0; b < 3; b++) {
+                vga_gfx_write(qts, 0x28 + b, da >> (8 * b));
+                vga_gfx_write(qts, 0x2c + b, sa >> (8 * b));
+            }
+            vga_gfx_write(qts, 0x30, back ? 1 : 0);
+            vga_gfx_write(qts, 0x32, xor ? 0x59 : 0x0d);
+            vga_gfx_write(qts, 0x31, 2);
+            g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+            qtest_memread(qts, lfb + base, actual, SIZE);
+            g_assert_cmpmem(actual, SIZE, expected, SIZE);
+        }
+    }
+
+    /* GR34/35 compare the result of the ROP, not the original source. */
+    vga_gfx_write(qts, 0x34, 0x12);
+    vga_gfx_write(qts, 0x35, 0x34);
+    vga_gfx_write(qts, 0x20, 3);
+    vga_gfx_write(qts, 0x22, 0);
+    vga_gfx_write(qts, 0x24, 4);
+    vga_gfx_write(qts, 0x26, 4);
+    for (unsigned back = 0; back < 2; back++) {
+        for (unsigned xor = 0; xor < 2; xor++) {
+            unsigned sa = base + 32 + (back ? 3 : 0);
+            unsigned da = base + 128 + (back ? 3 : 0);
+
+            memset(initial, 0xa5, SIZE);
+            initial[32] = xor ? 0xb7 : 0x12;
+            initial[33] = xor ? 0x91 : 0x34;
+            initial[34] = 0x34;
+            initial[35] = 0x12;
+            memcpy(expected, initial, SIZE);
+            expected[130] = xor ? 0xa5 ^ 0x34 : 0x34;
+            expected[131] = xor ? 0xa5 ^ 0x12 : 0x12;
+            qtest_memwrite(qts, lfb + base, initial, SIZE);
+            for (unsigned b = 0; b < 3; b++) {
+                vga_gfx_write(qts, 0x28 + b, da >> (8 * b));
+                vga_gfx_write(qts, 0x2c + b, sa >> (8 * b));
+            }
+            vga_gfx_write(qts, 0x30, 0x18 | back);
+            vga_gfx_write(qts, 0x32, xor ? 0x59 : 0x0d);
+            vga_gfx_write(qts, 0x31, 2);
+            g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+            qtest_memread(qts, lfb + base, actual, SIZE);
+            g_assert_cmpmem(actual, SIZE, expected, SIZE);
+        }
+    }
+    qtest_quit(qts);
+}
+
 /* GDI PatBlt-like solid fills must respect the destination clipping mask. */
 static void test_gd5446_solid_clip(gconstpointer opaque)
 {
@@ -2634,6 +2757,10 @@ static void test_gd5446_solid_clip(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * GD5446 TRM 9.4.11: the driver decomposes a shape into scanline BLTs.
+ * Check a filled circle against an independent integer pixel oracle.
+ */
 static void test_gd5446_curve_spans(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -4819,6 +4946,20 @@ int main(int argc, char **argv)
                 qtest_add_data_func("/display/pci/gd5446b-color-mode-reset",
                                     "gd5446b-pci",
                                     test_gd5446_color_mode_reset);
+            }
+            qtest_add_data_func("/display/pci/cirrus-accel-copy",
+                                "cirrus-vga-generic", test_gd5446_accel_copy);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-accel-copy",
+                                    "gd5446-pci", test_gd5446_accel_copy);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-accel-copy",
+                                    "gd5446a-pci", test_gd5446_accel_copy);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-accel-copy",
+                                    "gd5446b-pci", test_gd5446_accel_copy);
             }
             qtest_add_data_func("/display/pci/cirrus-solid-clip",
                                 "cirrus-vga-generic", test_gd5446_solid_clip);

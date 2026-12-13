@@ -185,7 +185,9 @@ glue(glue(cirrus_bitblt_rop_fwd_transp_, ROP_NAME),_16)(CirrusVGAState *s,
                                                         int bltheight)
 {
     int x,y;
-    uint16_t transp = s->vga.gr[0x34] | (uint16_t)s->vga.gr[0x35] << 8;
+    /* TRM 5.13: GR34 is low byte, GR35 high; pixels are host-native. */
+    uint16_t transp = le16_to_cpu(s->vga.gr[0x34] |
+                                 (uint16_t)s->vga.gr[0x35] << 8);
     dstpitch -= bltwidth;
     srcpitch -= bltwidth;
 
@@ -214,7 +216,9 @@ glue(glue(cirrus_bitblt_rop_bkwd_transp_, ROP_NAME),_16)(CirrusVGAState *s,
                                                          int bltheight)
 {
     int x,y;
-    uint16_t transp = s->vga.gr[0x34] | (uint16_t)s->vga.gr[0x35] << 8;
+    /* TRM 5.13: GR34 is low byte, GR35 high; pixels are host-native. */
+    uint16_t transp = le16_to_cpu(s->vga.gr[0x34] |
+                                 (uint16_t)s->vga.gr[0x35] << 8);
     dstpitch += bltwidth;
     srcpitch += bltwidth;
     for (y = 0; y < bltheight; y++) {
