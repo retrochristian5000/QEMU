@@ -366,6 +366,8 @@ static void test_gd5446_cf9_strap(gconstpointer opaque)
         qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
         vga_seq_write(qts, 6, 0x12);
         g_assert_cmphex(vga_seq_read(qts, 0x0f), ==, 0x98 | strap);
+        g_assert_cmphex(vga_seq_read(qts, 0x1f), ==,
+                        standard ? 0x22 : 0x2d);
         g_assert_cmphex(vga_gfx_read(qts, 0x18) & 4, ==,
                         standard ? 0 : 4);
 
@@ -374,6 +376,15 @@ static void test_gd5446_cf9_strap(gconstpointer opaque)
             vga_seq_write(qts, 0x0f, val);
             g_assert_cmphex(vga_seq_read(qts, 0x0f), ==,
                             (val & ~4U) | strap);
+            /* Numerators/MCLK have seven bits; denominators have eight. */
+            for (unsigned i = 0; i < 4; i++) {
+                vga_seq_write(qts, 0x0b + i, val);
+                g_assert_cmphex(vga_seq_read(qts, 0x0b + i), ==, val & 0x7f);
+                vga_seq_write(qts, 0x1b + i, val);
+                g_assert_cmphex(vga_seq_read(qts, 0x1b + i), ==, val);
+            }
+            vga_seq_write(qts, 0x1f, val);
+            g_assert_cmphex(vga_seq_read(qts, 0x1f), ==, val & 0x7f);
         }
     }
     qtest_quit(qts);
@@ -4077,6 +4088,9 @@ static void test_cirrus_pci_timing(gconstpointer opaque)
     /* MCLK=57.27272 MHz; SR1E bit 0 controls its divide-by-two. */
     vga_seq_write(qts, 0x1e, 0x32);
     vga_seq_write(qts, 0x1f, 0x60);
+    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
+    vga_seq_write(qts, 0x1f, 0xe0);
+    g_assert_cmphex(vga_seq_read(qts, 0x1f), ==, 0x60);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 0);
     vga_seq_write(qts, 0x1e, 0x33);
     g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 9, ==, 9);

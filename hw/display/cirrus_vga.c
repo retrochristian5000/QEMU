@@ -1717,6 +1717,12 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
             /* Packed VRAM writes bypass the VGA font-plane update flag. */
             s->vga.plane_updated |= 1 << 2;
         }
+        /* TRM 8.5/8.18: bit 7 is reserved in N and MCLK registers. */
+        if (s->device_id == CIRRUS_ID_CLGD5446 &&
+            ((s->vga.sr_index >= 0x0b && s->vga.sr_index <= 0x0e) ||
+             s->vga.sr_index == 0x1f)) {
+            val &= 0x7f;
+        }
         s->vga.sr[s->vga.sr_index] = val;
         if (s->vga.sr_index == 0x07) {
             /* Bank aliases must reflect the newly written extended mode. */
@@ -3837,6 +3843,10 @@ static int cirrus_post_load(void *opaque, int version_id)
     s->vga.gr[0x01] = s->cirrus_shadow_gr1 & 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         s->vga.sr[0x16] &= 0x0f;
+        for (unsigned i = 0x0b; i <= 0x0e; i++) {
+            s->vga.sr[i] &= 0x7f;
+        }
+        s->vga.sr[0x1f] &= 0x7f;
         /* Older streams could contain a guest-written CF9 value. */
         s->vga.sr[0x0f] = (s->vga.sr[0x0f] & ~4) |
                           (s->dram_standard_ras ? 4 : 0);
@@ -3965,7 +3975,8 @@ static void cirrus_reset(void *opaque)
     s->vga.sr[0x06] = 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         /* 4MB 64 bit memory config, always PCI */
-        s->vga.sr[0x1F] = 0x2d;         // MemClock
+        /* Board defaults: 60.9 MHz FPM or 80.5 MHz EDO (TRM B3). */
+        s->vga.sr[0x1f] = s->dram_standard_ras ? 0x22 : 0x2d;
         /* EDO requires extended RAS timing (TRM Appendix B3). */
         s->vga.gr[0x18] = s->dram_standard_ras ? 0x0b : 0x0f;
         s->vga.sr[0x0f] = 0x98 | (s->dram_standard_ras ? 4 : 0);
