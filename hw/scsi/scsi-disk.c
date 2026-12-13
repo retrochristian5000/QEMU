@@ -1379,12 +1379,8 @@ static int scsi_disk_emulate_read_toc(SCSIRequest *req, uint8_t *outbuf)
         toclen = cdrom_read_toc(nb_sectors, outbuf, msf, start_track);
         break;
     case 1:
-        /* multi session : only a single session defined */
-        toclen = 12;
-        memset(outbuf, 0, 12);
-        outbuf[1] = 0x0a;
-        outbuf[2] = 0x01;
-        outbuf[3] = 0x01;
+        mmc_rom_session_information(outbuf, msf);
+        toclen = MMC_ROM_SESSION_INFO_SIZE;
         break;
     case 2:
         toclen = cdrom_read_toc_raw(nb_sectors, outbuf, msf, start_track);

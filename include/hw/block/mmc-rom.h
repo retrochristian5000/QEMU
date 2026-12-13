@@ -2,6 +2,7 @@
 #ifndef HW_BLOCK_MMC_ROM_H
 #define HW_BLOCK_MMC_ROM_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include "scsi/constants.h"
@@ -9,6 +10,7 @@
 enum {
     MMC_ROM_PROFILE_LIST_SIZE = 20,
     MMC_ROM_DISC_INFO_SIZE = 34,
+    MMC_ROM_SESSION_INFO_SIZE = 12,
 };
 
 /*
@@ -42,6 +44,31 @@ static inline void mmc_rom_disc_information(uint8_t *buf)
     buf[5] = 1;    /* First track of last session */
     buf[6] = 1;    /* Last track of last session */
     buf[7] = 0x20; /* Unrestricted use */
+}
+
+/*
+ * ATAPI historically used byte 9 bits 7:6. MMC uses byte 2 bits 3:0.
+ * Preserve legacy commands when the MMC format field is zero.
+ */
+static inline unsigned mmc_atapi_toc_format(uint8_t byte2, uint8_t byte9)
+{
+    unsigned format = byte2 & 0x0f;
+
+    return format ? format : byte9 >> 6;
+}
+
+/* Single finalized data session, beginning at LBA 0 (MSF 00:02:00). */
+static inline void mmc_rom_session_information(uint8_t *buf, bool msf)
+{
+    memset(buf, 0, MMC_ROM_SESSION_INFO_SIZE);
+    buf[1] = MMC_ROM_SESSION_INFO_SIZE - 2;
+    buf[2] = 1;    /* First complete session */
+    buf[3] = 1;    /* Last complete session */
+    buf[5] = 0x14; /* ADR 1, data track */
+    buf[6] = 1;    /* First track of last complete session */
+    if (msf) {
+        buf[10] = 2;
+    }
 }
 
 #endif

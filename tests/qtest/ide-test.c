@@ -2447,6 +2447,24 @@ static void test_xm6202b_legacy_boot_reads(void)
     xm6202b_secondary_packet(qts, toc, 32768, reply, 12, false);
     g_assert_cmphex(ldl_be_p(reply + 8), ==, 0x00000200);
 
+    /* MMC format in byte 2 must yield the same complete session reply. */
+    toc[2] = 1;
+    toc[9] = 0;
+    xm6202b_secondary_packet(qts, toc, 32768, reply, 12, false);
+    g_assert_cmphex(reply[1], ==, 10);
+    g_assert_cmphex(reply[5], ==, 0x14);
+    g_assert_cmphex(reply[6], ==, 1);
+    g_assert_cmphex(ldl_be_p(reply + 8), ==, 0x00000200);
+    toc[1] = 0;
+    xm6202b_secondary_packet(qts, toc, 32768, reply, 12, false);
+    g_assert_cmphex(ldl_be_p(reply + 8), ==, 0);
+    /* Unsupported MMC format must not silently become format zero. */
+    toc[2] = 0x0f;
+    xm6202b_secondary_packet(qts, toc, 32768, NULL, 0, true);
+    xm6202b_secondary_packet(qts, sense, 32768, reply, 18, false);
+    g_assert_cmphex(reply[2] & 0xf, ==, 5);
+    g_assert_cmphex(reply[12], ==, 0x24);
+
     /* Reject a wrapped READ(12), then demonstrate recovery with PIO. */
     xm6202b_secondary_packet(qts, bad_read, 32768, NULL, 0, true);
     xm6202b_secondary_packet(qts, sense, 32768, reply, 18, false);

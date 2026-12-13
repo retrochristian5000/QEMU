@@ -1272,7 +1272,7 @@ static void cmd_read_toc_pma_atip(IDEState *s, uint8_t* buf)
     uint64_t total_sectors = s->nb_sectors >> 2;
 
     max_len = lduw_be_p(buf + 7);
-    format = buf[9] >> 6;
+    format = mmc_atapi_toc_format(buf[2], buf[9]);
     msf = (buf[1] >> 1) & 1;
     start_track = buf[6];
 
@@ -1284,17 +1284,8 @@ static void cmd_read_toc_pma_atip(IDEState *s, uint8_t* buf)
         ide_atapi_cmd_reply(s, len, max_len);
         break;
     case 1:
-        /* multi session : only a single session defined */
-        memset(buf, 0, 12);
-        buf[1] = 0x0a;
-        buf[2] = 0x01;
-        buf[3] = 0x01;
-        buf[5] = 0x14; /* ADR 1, data track */
-        buf[6] = 0x01; /* First track of the last complete session */
-        if (msf) {
-            buf[10] = 2; /* LBA 0 is absolute MSF 00:02:00. */
-        }
-        ide_atapi_cmd_reply(s, 12, max_len);
+        mmc_rom_session_information(buf, msf);
+        ide_atapi_cmd_reply(s, MMC_ROM_SESSION_INFO_SIZE, max_len);
         break;
     case 2:
         len = cdrom_read_toc_raw(total_sectors, buf, msf, start_track);

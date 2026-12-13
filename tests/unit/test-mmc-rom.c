@@ -36,5 +36,27 @@ int main(void)
     assert(memcmp(buf + 1, disc_info, sizeof(disc_info)) == 0);
     assert(!(buf[3] & 0x10)); /* Erasable bit */
     assert(buf[0] == 0xa5 && buf[sizeof(buf) - 1] == 0xa5);
+    /* Exercise both selector fields, including conflicting encodings. */
+    for (unsigned byte2 = 0; byte2 < 256; byte2++) {
+        for (unsigned byte9 = 0; byte9 < 256; byte9++) {
+            unsigned expected = byte2 % 16;
+            if (!expected) {
+                expected = byte9 / 64;
+            }
+            assert(mmc_atapi_toc_format(byte2, byte9) == expected);
+        }
+    }
+    for (unsigned msf = 0; msf < 2; msf++) {
+        const uint8_t session[MMC_ROM_SESSION_INFO_SIZE] = {
+            0, 10, 1, 1, 0, 0x14, 1, 0, 0, 0, msf ? 2 : 0, 0,
+        };
+        memset(buf, 0xa5, sizeof(buf));
+        mmc_rom_session_information(buf + 1, msf);
+        assert(memcmp(buf + 1, session, sizeof(session)) == 0);
+        assert(buf[0] == 0xa5);
+        for (unsigned j = sizeof(session) + 1; j < sizeof(buf); j++) {
+            assert(buf[j] == 0xa5);
+        }
+    }
     return 0;
 }
