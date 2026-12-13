@@ -2061,6 +2061,87 @@ static void test_gd5446_vram_glyph_pitch(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/* GD5446 TRM 5.12: inversion selects zero bits, not the background color. */
+static void test_gd5446_inverted_mask(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t dst = 0x100;
+    const uint32_t src = 0x200;
+    static const uint8_t fg[] = { 0x12, 0x34, 0x56, 0x78 };
+    static const uint8_t bg[] = { 0x87, 0x65, 0x43, 0x21 };
+    static const uint8_t sr7[] = { 1, 7, 5, 9 };
+    static const uint8_t fg_reg[] = { 1, 0x11, 0x13, 0x15 };
+    static const uint8_t bg_reg[] = { 0, 0x10, 0x12, 0x14 };
+    uint8_t pixels[64];
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_gfx_write(qts, 0x0b, 0);
+    for (unsigned i = 0; i < 8; i++) {
+        qtest_writeb(qts, lfb + src + i, 0xa6);
+    }
+
+    for (unsigned bytes = 1; bytes <= 4; bytes++) {
+        vga_seq_write(qts, 7, sr7[bytes - 1]);
+        vga_gfx_write(qts, 0x20, 8 * bytes - 1);
+        vga_gfx_write(qts, 0x22, 0);
+        vga_gfx_write(qts, 0x24, 8 * bytes);
+        vga_gfx_write(qts, 0x28, dst & 0xff);
+        vga_gfx_write(qts, 0x29, dst >> 8);
+        vga_gfx_write(qts, 0x2c, src & 0xff);
+        vga_gfx_write(qts, 0x2d, src >> 8);
+        vga_gfx_write(qts, 0x2f, 0);
+
+        /* Host bitmap and video-memory pattern, with both bit senses. */
+        for (unsigned pattern = 0; pattern < 2; pattern++) {
+            for (unsigned invert = 0; invert < 2; invert++) {
+                for (unsigned use_xor = 0; use_xor < 2; use_xor++) {
+                    memset(pixels, 0xa5, sizeof(pixels));
+                    qtest_memwrite(qts, lfb + dst, pixels, sizeof(pixels));
+                    for (unsigned b = 0; b < bytes; b++) {
+                        vga_gfx_write(qts, fg_reg[b], fg[b]);
+                        vga_gfx_write(qts, bg_reg[b], bg[b]);
+                    }
+                    vga_gfx_write(qts, 0x30, (pattern ? 0xc8 : 0x8c) |
+                                  ((bytes - 1) << 4));
+                    vga_gfx_write(qts, 0x32, use_xor ? 0x59 : 0x0d);
+                    vga_gfx_write(qts, 0x33, (pattern ? 0 : 1) |
+                                  (invert << 1));
+                    vga_gfx_write(qts, 0x31, 2);
+                    if (!pattern) {
+                        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 1);
+                        qtest_writel(qts, lfb + 0x300, 0xa6);
+                    }
+                    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+                    qtest_memread(qts, lfb + dst, pixels, sizeof(pixels));
+                    for (unsigned i = 0; i < sizeof(pixels); i++) {
+                        unsigned x = i / bytes;
+                        bool draw = x < 8 &&
+                            (!!(0xa6 & (0x80 >> x)) != invert);
+                        uint8_t expected = 0xa5;
+
+                        if (draw) {
+                            expected = fg[i % bytes];
+                            if (use_xor) {
+                                expected ^= 0xa5;
+                            }
+                        }
+                        g_assert_cmphex(pixels[i], ==, expected);
+                    }
+                }
+            }
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_dword_expand(void)
 {
     const uint32_t config = 0x80000000U | (5U << 11);
@@ -4170,6 +4251,21 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-inverted-mask",
+                                "cirrus-vga-generic",
+                                test_gd5446_inverted_mask);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-inverted-mask",
+                                    "gd5446-pci", test_gd5446_inverted_mask);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-inverted-mask",
+                                    "gd5446a-pci", test_gd5446_inverted_mask);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-inverted-mask",
+                                    "gd5446b-pci", test_gd5446_inverted_mask);
+            }
             qtest_add_data_func("/display/pci/cirrus-pattern24-clip",
                                 "cirrus-vga-generic",
                                 test_gd5446_pattern24_clip);

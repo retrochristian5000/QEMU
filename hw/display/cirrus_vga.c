@@ -1167,8 +1167,7 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                 /* GD5446 TRM 5.12: inverted transparent expansion writes
                  * foreground, not background, for a zero source bit. */
                 if ((s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) &&
-                    !(s->device_id == CIRRUS_ID_CLGD5446 &&
-                      s->cirrus_blt_pixelwidth == 1)) {
+                    s->device_id != CIRRUS_ID_CLGD5446) {
                     cirrus_bitblt_bgcol(s);
                 } else {
                     cirrus_bitblt_fgcol(s);
@@ -1185,8 +1184,7 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                     /* GD5446 TRM 5.12: inverted transparent expansion writes
                      * foreground, not background, for a zero source bit. */
                     if ((s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) &&
-                        !(s->device_id == CIRRUS_ID_CLGD5446 &&
-                          s->cirrus_blt_pixelwidth == 1)) {
+                        s->device_id != CIRRUS_ID_CLGD5446) {
                         cirrus_bitblt_bgcol(s);
                     } else {
                         cirrus_bitblt_fgcol(s);
