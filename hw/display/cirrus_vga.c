@@ -1805,10 +1805,10 @@ static int cirrus_vga_read_palette(CirrusVGAState * s)
                                        s->vga.dac_sub_index];
     } else {
         val = s->vga.palette[s->vga.dac_read_index * 3 + s->vga.dac_sub_index];
-        /* GD5446 TRM 2.2.12: the main LUT stores 18-bit RGB entries. */
-        if (s->device_id == CIRRUS_ID_CLGD5446) {
-            val &= 0x3f;
-        }
+    }
+    /* GD5446 TRM 2.2.12 and 9.11: both LUT banks store six-bit RGB. */
+    if (s->device_id == CIRRUS_ID_CLGD5446) {
+        val &= 0x3f;
     }
     if (++s->vga.dac_sub_index == 3) {
         s->vga.dac_sub_index = 0;
@@ -1823,6 +1823,12 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
     if (++s->vga.dac_sub_index == 3) {
         bool hidden = s->vga.sr[0x12] & CIRRUS_CURSOR_HIDDENPEL;
 
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            /* Commit complete six-bit RGB entries in either LUT bank. */
+            for (unsigned i = 0; i < 3; i++) {
+                s->vga.dac_cache[i] &= 0x3f;
+            }
+        }
         trace_vga_cirrus_dac_palette(hidden ? s->vga.dac_write_index & 0xf :
                                              s->vga.dac_write_index,
                                     hidden, s->vga.dac_cache[0] & 0x3f,
@@ -1842,14 +1848,7 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
         } else {
             uint8_t *rgb = &s->vga.palette[s->vga.dac_write_index * 3];
 
-            if (s->device_id == CIRRUS_ID_CLGD5446) {
-                /* Commit the complete six-bit RGB triplet together. */
-                for (unsigned i = 0; i < 3; i++) {
-                    rgb[i] = s->vga.dac_cache[i] & 0x3f;
-                }
-            } else {
-                memcpy(rgb, s->vga.dac_cache, 3);
-            }
+            memcpy(rgb, s->vga.dac_cache, 3);
         }
         s->vga.dac_sub_index = 0;
         s->vga.dac_write_index++;
@@ -3663,6 +3662,10 @@ static int cirrus_pre_load(void *opaque)
     CirrusVGAState *s = opaque;
 
     s->vga.dac_pixel_mask = 0xff;
+    if (s->device_id == CIRRUS_ID_CLGD5446) {
+        /* Legacy streams omit the extended palette. */
+        memset(s->cirrus_hidden_palette, 0, sizeof(s->cirrus_hidden_palette));
+    }
     s->display_start_deadline = 0;
     cirrus_ddc_reset(s);
     return 0;
@@ -3682,6 +3685,46 @@ static const VMStateDescription vmstate_cirrus_pixel_mask = {
     .needed = cirrus_pixel_mask_needed,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(vga.dac_pixel_mask, CirrusVGAState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static bool cirrus_extended_palette_needed(void *opaque)
+{
+    CirrusVGAState *s = opaque;
+
+    if (s->device_id != CIRRUS_ID_CLGD5446) {
+        return false;
+    }
+    for (unsigned i = 0; i < sizeof(s->cirrus_hidden_palette); i++) {
+        if (s->cirrus_hidden_palette[i]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int cirrus_extended_palette_post_load(void *opaque, int version_id)
+{
+    CirrusVGAState *s = opaque;
+
+    if (s->device_id != CIRRUS_ID_CLGD5446) {
+        return -EINVAL;
+    }
+    for (unsigned i = 0; i < sizeof(s->cirrus_hidden_palette); i++) {
+        s->cirrus_hidden_palette[i] &= 0x3f;
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_cirrus_extended_palette = {
+    .name = "cirrus_vga/extended_palette",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = cirrus_extended_palette_needed,
+    .post_load = cirrus_extended_palette_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BUFFER(cirrus_hidden_palette, CirrusVGAState),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -3852,6 +3895,7 @@ const VMStateDescription vmstate_cirrus_vga = {
     },
     .subsections = (const VMStateDescription * const []) {
         &vmstate_cirrus_pixel_mask,
+        &vmstate_cirrus_extended_palette,
         &vmstate_cirrus_ddc,
         &vmstate_cirrus_display_start,
         NULL

@@ -2648,6 +2648,47 @@ static void gd5446_palette_expect(QTestState *qts, uint8_t index,
     g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==, b);
 }
 
+/* GD5446 TRM 8.9: cursor and overscan colors are independent LUT entries. */
+static void test_gd5446_extended_palette(gconstpointer opaque)
+{
+    const char *model = opaque;
+    static const uint8_t indices[] = { 0, 2, 15 };
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 0x12, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(indices); i++) {
+        gd5446_palette_entry(qts, indices[i], 1 + i, 4 + i, 7 + i);
+    }
+
+    vga_seq_write(qts, 0x12, 2);
+    for (unsigned i = 0; i < ARRAY_SIZE(indices); i++) {
+        gd5446_palette_entry(qts, indices[i], 0xc0 | (10 + i),
+                             0x80 | (20 + i), 0x40 | (30 + i));
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(indices); i++) {
+        /* The high address nibble does not select another extended entry. */
+        for (unsigned alias = 0; alias < 16; alias++) {
+            gd5446_palette_expect(qts, (alias << 4) | indices[i],
+                                  10 + i, 20 + i, 30 + i);
+        }
+        /* A partial triplet must not replace the stored RGB color. */
+        qtest_outb(qts, VGA_PEL_IW, indices[i]);
+        qtest_outb(qts, VGA_PEL_D, 0xff);
+        qtest_outb(qts, VGA_PEL_D, 0xff);
+        gd5446_palette_expect(qts, indices[i], 10 + i, 20 + i, 30 + i);
+    }
+
+    vga_seq_write(qts, 0x12, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(indices); i++) {
+        gd5446_palette_expect(qts, indices[i], 1 + i, 4 + i, 7 + i);
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446_palette_reload(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -4307,6 +4348,24 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-extended-palette",
+                                "cirrus-vga-generic",
+                                test_gd5446_extended_palette);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-extended-palette",
+                                    "gd5446-pci",
+                                    test_gd5446_extended_palette);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-extended-palette",
+                                    "gd5446a-pci",
+                                    test_gd5446_extended_palette);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-extended-palette",
+                                    "gd5446b-pci",
+                                    test_gd5446_extended_palette);
+            }
             qtest_add_data_func("/display/pci/cirrus-cursor-readback",
                                 "cirrus-vga-generic",
                                 test_gd5446_cursor_readback);
