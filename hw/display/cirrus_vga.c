@@ -193,6 +193,7 @@ struct PCICirrusVGAState {
     MemoryRegion swapped_blt;
     bool pci_legacy_decode;
     bool precise_timing;
+    bool vga_ddc;
     uint32_t reset_subsystem_id;
     uint32_t board_subsystem_id;
 };
@@ -4288,6 +4289,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         s->vga.vbe_size = 4 * MiB;
     }
+    if (d->vga_ddc && device_id != CIRRUS_ID_CLGD5446) {
+        error_setg(errp, "vga-ddc requires a GD5446 profile");
+        return;
+    }
     /* setup VGA */
     if (!vga_common_init(&s->vga, OBJECT(dev), errp)) {
         return;
@@ -4317,7 +4322,8 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
                          &d->legacy_io_lo, &d->legacy_io_hi);
     }
     s->vga.con = qemu_graphic_console_create(DEVICE(dev), 0, s->vga.hw_ops, &s->vga);
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
+    /* TRM 8.3: DDC2B is available on both GD5446 revisions. */
+    if (d->vga_ddc) {
         I2CBus *bus = i2c_init_bus(DEVICE(dev), "cirrus-ddc");
         I2CDDCState *ddc = I2CDDC(qdev_new(TYPE_I2CDDC));
 
@@ -4413,6 +4419,7 @@ static const Property pci_vga_cirrus_properties[] = {
                      cirrus_vga.strict_sr07_unchained, false),
     DEFINE_PROP_BOOL("precise-timing", PCICirrusVGAState,
                      precise_timing, false),
+    DEFINE_PROP_BOOL("vga-ddc", PCICirrusVGAState, vga_ddc, false),
     DEFINE_PROP_BOOL("latch-display-start", PCICirrusVGAState,
                      cirrus_vga.latch_display_start, false),
 };
@@ -4515,7 +4522,10 @@ static const TypeInfo cirrus_gd5434_pci_info = {
  */
 static void cirrus_gd5446_pci_init(Object *obj)
 {
-    PCI_CIRRUS_VGA(obj)->precise_timing = true;
+    PCICirrusVGAState *d = PCI_CIRRUS_VGA(obj);
+
+    d->precise_timing = true;
+    d->vga_ddc = true;
 }
 
 static void cirrus_gd5446_pci_class_init(ObjectClass *klass, const void *data)

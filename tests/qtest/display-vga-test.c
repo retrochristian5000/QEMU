@@ -3696,12 +3696,14 @@ static uint8_t cirrus_ddc_recv(QTestState *qts, bool last)
     return byte;
 }
 
-static void test_gd5446b_ddc(void)
+static void test_gd5446_ddc(gconstpointer opaque)
 {
+    const char *model = opaque;
     static const uint8_t header[] = { 0, 255, 255, 255, 255, 255, 255, 0 };
     uint8_t edid[128], sum = 0;
-    QTestState *qts = qtest_init("-M pc -vga none -nodefaults "
-                                "-device gd5446b-pci,addr=4,romfile=");
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
 
     cirrus_pci_command(qts, 0x80002000, 3);
     vga_seq_write(qts, 6, 0x12);
@@ -3738,11 +3740,27 @@ static void test_gd5446b_ddc(void)
     cirrus_ddc_start(qts);
     g_assert_true(cirrus_ddc_send(qts, 0xa0));
     qtest_system_reset(qts);
+    cirrus_pci_command(qts, 0x80002000, 3);
     vga_seq_write(qts, 6, 0x12);
     g_assert_cmphex(vga_seq_read(qts, 8), ==, 0);
     cirrus_ddc_start(qts);
     g_assert_true(cirrus_ddc_send(qts, 0xa0));
     cirrus_ddc_stop(qts);
+    qtest_quit(qts);
+}
+
+/* Generic compatibility keeps the legacy SR8 behavior unless opted in. */
+static void test_gd5446_ddc_disabled(gconstpointer opaque)
+{
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 8, 0x7f);
+    g_assert_cmphex(vga_seq_read(qts, 8), ==, 0x7f);
     qtest_quit(qts);
 }
 
@@ -4566,6 +4584,23 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-ddc-opt-in",
+                                "cirrus-vga-generic,vga-ddc=on",
+                                test_gd5446_ddc);
+            qtest_add_data_func("/display/pci/cirrus-ddc-compat",
+                                "cirrus-vga-generic",
+                                test_gd5446_ddc_disabled);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/cirrus-gd5446-ddc",
+                                    "gd5446-pci", test_gd5446_ddc);
+                qtest_add_data_func("/display/pci/cirrus-gd5446-ddc-off",
+                                    "gd5446-pci,vga-ddc=off",
+                                    test_gd5446_ddc_disabled);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/cirrus-gd5446a-ddc",
+                                    "gd5446a-pci", test_gd5446_ddc);
+            }
             qtest_add_data_func("/display/pci/cirrus-refresh-rates",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_gd5446_refresh_rates);
@@ -4690,8 +4725,8 @@ int main(int argc, char **argv)
                            test_gd5446b_vport);
             qtest_add_func("/display/pci/cirrus-gd5446b-display-line",
                            test_gd5446b_display_line);
-            qtest_add_func("/display/pci/cirrus-gd5446b-ddc",
-                           test_gd5446b_ddc);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-ddc",
+                                "gd5446b-pci", test_gd5446_ddc);
             qtest_add_data_func("/display/pci/gd5446b-mixed-rgb555-scanout",
                                 "gd5446b-pci",
                                 test_gd5446b_mixed_rgb555_scanout);
