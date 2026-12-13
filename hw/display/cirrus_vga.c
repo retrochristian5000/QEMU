@@ -1687,6 +1687,13 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
         s->vga.sr[0x16] = val &
                          (s->device_id == CIRRUS_ID_CLGD5446 ? 0x0f : 0xff);
         break;
+    case 0x0f:                  // DRAM Control
+        /* TRM 8.6: SR0F[2] reads the MD57 reset strap (CF9). */
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            val = (val & ~4) | (s->dram_standard_ras ? 4 : 0);
+        }
+        s->vga.sr[0x0f] = val;
+        break;
     case 0x07:                  // Extended Sequencer Mode
     case 0x09:                  // Scratch Register 0
     case 0x0a:                  // Scratch Register 1
@@ -1694,7 +1701,6 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
     case 0x0c:                  // VCLK 1
     case 0x0d:                  // VCLK 2
     case 0x0e:                  // VCLK 3
-    case 0x0f:                  // DRAM Control
     case 0x13:                  // Graphics Cursor Pattern Address
     case 0x14:                  // Scratch Register 2
     case 0x15:                  // Scratch Register 3
@@ -3831,6 +3837,9 @@ static int cirrus_post_load(void *opaque, int version_id)
     s->vga.gr[0x01] = s->cirrus_shadow_gr1 & 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         s->vga.sr[0x16] &= 0x0f;
+        /* Older streams could contain a guest-written CF9 value. */
+        s->vga.sr[0x0f] = (s->vga.sr[0x0f] & ~4) |
+                          (s->dram_standard_ras ? 4 : 0);
     }
 
     cirrus_update_bank_ptr(s, 0);
@@ -3957,8 +3966,9 @@ static void cirrus_reset(void *opaque)
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         /* 4MB 64 bit memory config, always PCI */
         s->vga.sr[0x1F] = 0x2d;         // MemClock
-        s->vga.gr[0x18] = 0x0f;             // fastest memory configuration
-        s->vga.sr[0x0f] = 0x98;
+        /* EDO requires extended RAS timing (TRM Appendix B3). */
+        s->vga.gr[0x18] = s->dram_standard_ras ? 0x0b : 0x0f;
+        s->vga.sr[0x0f] = 0x98 | (s->dram_standard_ras ? 4 : 0);
         if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
             PCICirrusVGAState *d = container_of(s, PCICirrusVGAState,
                                                cirrus_vga);
@@ -4289,6 +4299,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         s->vga.vbe_size = 4 * MiB;
     }
+    if (s->dram_standard_ras && device_id != CIRRUS_ID_CLGD5446) {
+        error_setg(errp, "dram-standard-ras requires a GD5446 profile");
+        return;
+    }
     if (d->vga_ddc && device_id != CIRRUS_ID_CLGD5446) {
         error_setg(errp, "vga-ddc requires a GD5446 profile");
         return;
@@ -4420,6 +4434,9 @@ static const Property pci_vga_cirrus_properties[] = {
     DEFINE_PROP_BOOL("precise-timing", PCICirrusVGAState,
                      precise_timing, false),
     DEFINE_PROP_BOOL("vga-ddc", PCICirrusVGAState, vga_ddc, false),
+    /* Default to the existing extended-RAS/EDO board configuration. */
+    DEFINE_PROP_BOOL("dram-standard-ras", PCICirrusVGAState,
+                     cirrus_vga.dram_standard_ras, false),
     DEFINE_PROP_BOOL("latch-display-start", PCICirrusVGAState,
                      cirrus_vga.latch_display_start, false),
 };

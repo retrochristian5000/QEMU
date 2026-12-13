@@ -89,6 +89,7 @@ typedef struct CirrusVGAState {
     MemoryRegion linear_vram_alias;
     bool strict_legacy_eram; /* Board configuration, not migrated. */
     bool strict_sr07_unchained; /* Board configuration, not migrated. */
+    bool dram_standard_ras; /* CF9: MD57 pull-up, board configuration. */
     MemoryRegion low_mem_container; /* container for 0xa0000-0xc0000 */
     MemoryRegion low_mem;           /* always mapped, overridden by: */
     MemoryRegion cirrus_bank[2];    /*   aliases at 0xa0000-0xb0000  */

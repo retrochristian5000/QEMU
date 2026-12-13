@@ -348,6 +348,37 @@ static void cirrus_dac_unlock(QTestState *qts, uint8_t mask)
     }
 }
 
+/* TRM 8.6 and Appendix B5: CF9 is sampled at reset, not writable. */
+static void test_gd5446_cf9_strap(gconstpointer opaque)
+{
+    const char *model = opaque;
+    bool standard = strstr(model, "dram-standard-ras=on") != NULL;
+    unsigned strap = standard ? 4 : 0;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    for (unsigned boot = 0; boot < 2; boot++) {
+        if (boot) {
+            qtest_system_reset(qts);
+        }
+        cirrus_pci_command(qts, 0x80002000, 3);
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        vga_seq_write(qts, 6, 0x12);
+        g_assert_cmphex(vga_seq_read(qts, 0x0f), ==, 0x98 | strap);
+        g_assert_cmphex(vga_gfx_read(qts, 0x18) & 4, ==,
+                        standard ? 0 : 4);
+
+        /* All possible writes must leave the strap unchanged. */
+        for (unsigned val = 0; val < 256; val++) {
+            vga_seq_write(qts, 0x0f, val);
+            g_assert_cmphex(vga_seq_read(qts, 0x0f), ==,
+                            (val & ~4U) | strap);
+        }
+    }
+    qtest_quit(qts);
+}
+
 /* GD5446 TRM 8.7-8.8: cursor coordinate bits are split across ports. */
 static void test_gd5446_cursor_readback(gconstpointer opaque)
 {
@@ -4584,6 +4615,33 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-cf9-extended",
+                                "cirrus-vga-generic",
+                                test_gd5446_cf9_strap);
+            qtest_add_data_func("/display/pci/cirrus-cf9-standard",
+                                "cirrus-vga-generic,dram-standard-ras=on",
+                                test_gd5446_cf9_strap);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-cf9-extended",
+                                    "gd5446-pci", test_gd5446_cf9_strap);
+                qtest_add_data_func("/display/pci/gd5446-cf9-standard",
+                                    "gd5446-pci,dram-standard-ras=on",
+                                    test_gd5446_cf9_strap);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-cf9-extended",
+                                    "gd5446a-pci", test_gd5446_cf9_strap);
+                qtest_add_data_func("/display/pci/gd5446a-cf9-standard",
+                                    "gd5446a-pci,dram-standard-ras=on",
+                                    test_gd5446_cf9_strap);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-cf9-extended",
+                                    "gd5446b-pci", test_gd5446_cf9_strap);
+                qtest_add_data_func("/display/pci/gd5446b-cf9-standard",
+                                    "gd5446b-pci,dram-standard-ras=on",
+                                    test_gd5446_cf9_strap);
+            }
             qtest_add_data_func("/display/pci/cirrus-ddc-opt-in",
                                 "cirrus-vga-generic,vga-ddc=on",
                                 test_gd5446_ddc);
