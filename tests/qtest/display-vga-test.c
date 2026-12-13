@@ -2117,6 +2117,81 @@ static void test_cirrus_pci_solidfill_completion(void)
     qtest_quit(qts);
 }
 
+/*
+ * GD5446 TRM 9.4.11: the driver decomposes a shape into scanline BLTs.
+ * Check a filled circle against an independent integer pixel oracle.
+ */
+static void test_gd5446_curve_spans(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80000000U | (5U << 11);
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t base = 0x3000;
+    static const uint8_t halfwidth[] = { 0, 2, 3, 3, 4, 3, 3, 2, 0 };
+    static const uint8_t color[] = { 0x56, 0x78, 0x9a, 0xbc };
+    enum { WIDTH = 16, HEIGHT = 11 };
+    uint8_t pixels[WIDTH * HEIGHT * 4];
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=05.0", model);
+
+    cirrus_pci_command(qts, config, 0);
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    vga_seq_write(qts, 0x06, 0x12);
+    vga_seq_write(qts, 0x07, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+
+    for (unsigned bpp = 1; bpp <= 4; bpp++) {
+        unsigned pitch = WIDTH * bpp;
+        unsigned size = HEIGHT * pitch;
+
+        memset(pixels, 0xa5, size);
+        qtest_memwrite(qts, lfb + base, pixels, size);
+        vga_gfx_write(qts, 0x01, color[0]);
+        vga_gfx_write(qts, 0x11, color[1]);
+        vga_gfx_write(qts, 0x13, color[2]);
+        vga_gfx_write(qts, 0x15, color[3]);
+        vga_gfx_write(qts, 0x22, 0);
+        vga_gfx_write(qts, 0x23, 0);
+        vga_gfx_write(qts, 0x24, pitch);
+        vga_gfx_write(qts, 0x25, 0);
+        vga_gfx_write(qts, 0x2f, 0);
+        vga_gfx_write(qts, 0x30, 0xc0 | ((bpp - 1) << 4));
+        vga_gfx_write(qts, 0x32, 0x0d);
+        vga_gfx_write(qts, 0x33, 4);
+
+        for (unsigned row = 0; row < ARRAY_SIZE(halfwidth); row++) {
+            unsigned radius = halfwidth[row];
+            unsigned addr = base + (row + 1) * pitch + (7 - radius) * bpp;
+            unsigned width = (2 * radius + 1) * bpp - 1;
+
+            vga_gfx_write(qts, 0x20, width);
+            vga_gfx_write(qts, 0x21, 0);
+            vga_gfx_write(qts, 0x28, addr & 0xff);
+            vga_gfx_write(qts, 0x29, (addr >> 8) & 0xff);
+            vga_gfx_write(qts, 0x2a, addr >> 16);
+            vga_gfx_write(qts, 0x31, 2);
+            g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+        }
+
+        qtest_memread(qts, lfb + base, pixels, size);
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                int dx = x - 7;
+                int dy = y - 5;
+                bool inside = dx * dx + dy * dy <= 16;
+
+                for (unsigned byte = 0; byte < bpp; byte++) {
+                    g_assert_cmphex(pixels[y * pitch + x * bpp + byte], ==,
+                                    inside ? color[byte] : 0xa5);
+                }
+            }
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void cirrus_crtc_write(QTestState *qts, uint8_t index, uint8_t value)
 {
     qtest_outb(qts, VGA_CRT_IC, index);
@@ -3865,6 +3940,20 @@ int main(int argc, char **argv)
                            test_cirrus_pci_blt_dimensions);
             qtest_add_func("/display/pci/cirrus-solidfill-completion",
                            test_cirrus_pci_solidfill_completion);
+            qtest_add_data_func("/display/pci/cirrus-curve-spans",
+                                "cirrus-vga-generic", test_gd5446_curve_spans);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-curve-spans",
+                                    "gd5446-pci", test_gd5446_curve_spans);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-curve-spans",
+                                    "gd5446a-pci", test_gd5446_curve_spans);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-curve-spans",
+                                    "gd5446b-pci", test_gd5446_curve_spans);
+            }
             qtest_add_data_func("/display/pci/cirrus-generic-fifo",
                                 "cirrus-vga-generic", test_gd5446_fifo);
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
