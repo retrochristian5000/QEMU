@@ -3431,7 +3431,7 @@ static uint64_t cirrus_vga_ioport_read(void *opaque, hwaddr addr,
             val = cirrus_vga_read_palette(c);
             break;
         case 0x3ca:
-            val = s->fcr;
+            val = c->device_id == CIRRUS_ID_CLGD5446 ? s->fcr & 8 : s->fcr;
             break;
         case 0x3cc:
             val = s->msr;
@@ -3587,7 +3587,8 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
         break;
     case 0x3ba:
     case 0x3da:
-        s->fcr = val & 0x10;
+        /* GD5446 TRM 4.6: bit 3 controls the external VSYNC pin. */
+        s->fcr = val & (c->device_id == CIRRUS_ID_CLGD5446 ? 8 : 0x10);
         break;
     }
 }

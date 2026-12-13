@@ -1305,6 +1305,45 @@ static void test_gd5446b_bank_reset(void)
     qtest_quit(qts);
 }
 
+/* TRM 4.5-4.8: status reads and feature writes share an address. */
+static void test_gd5446_feature_ports(gconstpointer opaque)
+{
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    for (unsigned color = 0; color < 2; color++) {
+        unsigned status = color ? 0x3da : 0x3ba;
+        unsigned inactive = color ? 0x3ba : 0x3da;
+        unsigned crtc = color ? 0x3d4 : 0x3b4;
+
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_ENB_MEM_ACCESS | color);
+        vga_seq_write(qts, 6, 0x12);
+        for (unsigned val = 0; val < 256; val++) {
+            qtest_outb(qts, status, val);
+            qtest_outb(qts, inactive, val ^ 8);
+            g_assert_cmphex(qtest_inb(qts, 0x3ca), ==, val & 8);
+            g_assert_cmphex(qtest_inb(qts, 0x3ca), ==, val & 8);
+            g_assert_cmphex(qtest_inb(qts, inactive), ==, 0xff);
+            qtest_inb(qts, status);
+            qtest_outb(qts, VGA_ATT_W, 0x14);
+            qtest_outb(qts, crtc, 0x24);
+            g_assert_cmphex(qtest_inb(qts, crtc + 1), ==, 0x80);
+            /* Unselected ports and feature readback do not reset ARX. */
+            qtest_inb(qts, inactive);
+            qtest_inb(qts, 0x3ca);
+            g_assert_cmphex(qtest_inb(qts, crtc + 1), ==, 0x80);
+            qtest_inb(qts, status);
+            qtest_inb(qts, status);
+            g_assert_cmphex(qtest_inb(qts, crtc + 1), ==, 0);
+            g_assert_cmphex(qtest_inb(qts, 0x3ca), ==, val & 8);
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_port_wiring(void)
 {
     const uint32_t config = 0x80002000U;
@@ -1321,6 +1360,25 @@ static void test_gd5446b_port_wiring(void)
     qtest_writew(qts, mmio + 4, 0x1206);
     g_assert_cmphex(vga_seq_read(qts, 6), ==, 0x12);
     qtest_writew(qts, mmio + 4, 0x0012);
+
+    /* Four mask reads across both paths unlock exactly one HDR access. */
+    qtest_outb(qts, VGA_PEL_MSK, 0x5a);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, mmio + 6), ==, 0x5a);
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0x5a);
+    g_assert_cmphex(qtest_readb(qts, mmio + 6), ==, 0x5a);
+    qtest_writeb(qts, mmio + 6, 0xc1);
+    for (unsigned i = 0; i < 4; i++) {
+        g_assert_cmphex(qtest_readb(qts, mmio + 6), ==, 0x5a);
+    }
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0xc1);
+    /* A word read touches mask and DAC state once each, not mask twice. */
+    qtest_outb(qts, VGA_PEL_IW, 0);
+    for (unsigned i = 0; i < 4; i++) {
+        g_assert_cmphex(qtest_readw(qts, mmio + 6), ==, 0x005a);
+    }
+    g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0x5a);
+    qtest_outb(qts, VGA_PEL_MSK, 0xff);
 
     /* One RGB transaction may cross the legacy and BAR1 paths. */
     qtest_outb(qts, VGA_PEL_IW, 0xff);
@@ -4673,6 +4731,21 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-feature-ports",
+                                "cirrus-vga-generic",
+                                test_gd5446_feature_ports);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-feature-ports",
+                                    "gd5446-pci", test_gd5446_feature_ports);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-feature-ports",
+                                    "gd5446a-pci", test_gd5446_feature_ports);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-feature-ports",
+                                    "gd5446b-pci", test_gd5446_feature_ports);
+            }
             qtest_add_data_func("/display/pci/cirrus-latch-readback",
                                 "cirrus-vga-generic",
                                 test_gd5446_latch_readback);
