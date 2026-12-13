@@ -2101,6 +2101,13 @@ static int cirrus_vga_read_cr(CirrusVGAState * s, unsigned reg_index)
     case 0x17:                  // Standard VGA
     case 0x18:                  // Standard VGA
         return s->vga.cr[s->vga.cr_index];
+    case 0x22:                  // Graphics Data Latches Readback (R)
+        /* TRM 4.46: GR4 selects a byte of the last planar read. */
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            return (cpu_to_le32(s->vga.latch) >>
+                    ((s->vga.gr[VGA_GFX_PLANE_READ] & 3) * 8)) & 0xff;
+        }
+        return s->vga.cr[reg_index];
     case 0x24:                  // Attribute Controller Toggle Readback (R)
         return (s->vga.ar_flip_flop << 7);
     case 0x19:                  // Interlace End
@@ -2108,7 +2115,6 @@ static int cirrus_vga_read_cr(CirrusVGAState * s, unsigned reg_index)
     case 0x1b:                  // Extended Display Control
     case 0x1c:                  // Sync Adjust and Genlock
     case 0x1d:                  // Overlay Extended Control
-    case 0x22:                  // Graphics Data Latches Readback (R)
     case 0x25:                  // Part Status
     case 0x27:                  // Part ID (R)
         return s->vga.cr[s->vga.cr_index];

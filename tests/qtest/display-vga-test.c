@@ -285,6 +285,59 @@ static void vga_prepare_memory_access(QTestState *qts, bool chain4)
     vga_gfx_write(qts, VGA_GFX_BIT_MASK, 0xff);
 }
 
+/* CR22 reads the last VGA planar memory latch, not a stored CRTC byte. */
+static void test_gd5446_latch_readback(gconstpointer opaque)
+{
+    const char *model = opaque;
+    static const uint8_t values[][4] = {
+        { 0x12, 0x34, 0x56, 0x78 },
+        { 0x87, 0x65, 0x43, 0x21 },
+    };
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, 0x80002000, 3);
+    vga_prepare_memory_access(qts, false);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 0);
+    vga_gfx_write(qts, 1, 0);
+    vga_gfx_write(qts, 3, 0);
+    for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
+        for (unsigned plane = 0; plane < 4; plane++) {
+            vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 1 << plane);
+            qtest_writeb(qts, VGA_LEGACY_MEM_BASE + i, values[i][plane]);
+        }
+    }
+    vga_seq_write(qts, VGA_SEQ_PLANE_WRITE, 0x0f);
+
+    for (unsigned mode = 0; mode < 2; mode++) {
+        vga_gfx_write(qts, VGA_GFX_MODE, mode ? 8 : 0);
+        for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
+            vga_gfx_write(qts, VGA_GFX_PLANE_READ, 0);
+            qtest_readb(qts, VGA_LEGACY_MEM_BASE + i);
+            for (unsigned plane = 0; plane < 4; plane++) {
+                vga_gfx_write(qts, VGA_GFX_PLANE_READ, plane);
+                g_assert_cmphex(vga_crtc_read(qts, 0x22), ==,
+                                values[i][plane]);
+                qtest_outb(qts, VGA_CRT_DC, 0xff);
+                g_assert_cmphex(vga_crtc_read(qts, 0x22), ==,
+                                values[i][plane]);
+            }
+        }
+    }
+    /* A reset clears all four data latches. */
+    qtest_system_reset(qts);
+    cirrus_pci_command(qts, 0x80002000, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    for (unsigned plane = 0; plane < 4; plane++) {
+        vga_gfx_write(qts, VGA_GFX_PLANE_READ, plane);
+        g_assert_cmphex(vga_crtc_read(qts, 0x22), ==, 0);
+    }
+    qtest_quit(qts);
+}
+
 static void test_vga_attribute_palette_ipas(void)
 {
     QTestState *qts = qtest_init("-vga none -device VGA");
@@ -4629,6 +4682,21 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-latch-readback",
+                                "cirrus-vga-generic",
+                                test_gd5446_latch_readback);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-latch-readback",
+                                    "gd5446-pci", test_gd5446_latch_readback);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-latch-readback",
+                                    "gd5446a-pci", test_gd5446_latch_readback);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-latch-readback",
+                                    "gd5446b-pci", test_gd5446_latch_readback);
+            }
             qtest_add_data_func("/display/pci/cirrus-cf9-extended",
                                 "cirrus-vga-generic",
                                 test_gd5446_cf9_strap);
