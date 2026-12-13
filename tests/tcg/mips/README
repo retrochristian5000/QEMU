@@ -4,4 +4,8 @@ MIPS
 hello-mips
 ----------
 
-A very simple inline assembly, write syscall based hello world
+A freestanding o32 Linux test of integer wraparound, arithmetic right shift,
+and branch delay-slot execution, followed by a checked write syscall.
+The same MIPS32 Release 1 soft-float binary runs on 4Kc, 24Kc and 74Kf
+in both big- and little-endian builds. Release 6 and compressed encodings
+require separate tests; this is not a system-emulation or FPU test.

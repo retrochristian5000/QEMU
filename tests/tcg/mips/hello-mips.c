@@ -6,7 +6,8 @@
 * http://www.linux.com/howtos/Assembly-HOWTO/mips.shtml
 *
 * mipsel-linux-gcc -nostdlib -mno-abicalls -fno-PIC -fno-stack-protector \
-*                  -mabi=32 -O2 -static -o hello-mips hello-mips.c
+*                  -march=mips32 -msoft-float -mabi=32 -O2 -static \
+*                  -o hello-mips hello-mips.c
 *
 */
 #define __NR_SYSCALL_BASE	4000
@@ -49,16 +50,34 @@ static inline int write(int fd, const char *buf, int len)
         : "$2", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15", "$24",
           "memory");
 
-/*    if (__a3 == 0) */
-        return (int) __v0;
-/*
-    errno = __v0;
-    return -1;
- */
+    return __a3 ? -1 : (int) __v0;
+}
+
+static int check_core(void)
+{
+    unsigned int sum, sign, delay = 0;
+    unsigned int high = 0x80000000U;
+    unsigned int all = 0xffffffffU;
+
+    __asm__ volatile("addu %0, %2, %3\n\t"
+                     "sra %1, %4, 31"
+                     : "=&r" (sum), "=&r" (sign)
+                     : "r" (all), "r" (1U), "r" (high));
+    __asm__ volatile(".set push\n\t"
+                     ".set noreorder\n\t"
+                     "beq $0, $0, 1f\n\t"
+                     "addiu %0, %0, 1\n\t"
+                     "addiu %0, %0, 2\n"
+                     "1:\n\t"
+                     ".set pop"
+                     : "+r" (delay));
+    return sum == 0 && sign == all && delay == 1;
 }
 
 void __start(void)
 {
-    write (1, "Hello, World!\n", 14);
-    exit1(0);
+    if (!check_core()) {
+        exit1(1);
+    }
+    exit1(write(1, "Hello, World!\n", 14) != 14);
 }
