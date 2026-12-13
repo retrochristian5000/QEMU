@@ -1597,6 +1597,9 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
 
     /* bits 5-6: 0 = 16-color mode, 1 = 4-color mode, 2 = 256-color mode.  */
     shift_control = (s->gr[VGA_GFX_MODE] >> 5) & 3;
+    if (s->get_packed_scanout && s->get_packed_scanout(s)) {
+        shift_control = 2;
+    }
     double_scan = (s->cr[VGA_CRTC_MAX_SCAN] >> 7);
     address_mode = s->cr[VGA_CRTC_MODE] & 0x43;
     multi_scan = vga_scanline_repeat(address_mode,

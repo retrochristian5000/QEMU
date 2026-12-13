@@ -1385,6 +1385,14 @@ static bool cirrus_gd5446b_display_blank(VGACommonState *vga)
            (s->cirrus_hidden_dac_data & 0xce) == 0xc6;
 }
 
+/* GD5446 TRM 8.2: extended packed scanout does not use VGA planar shifts. */
+static bool cirrus_get_packed_scanout(VGACommonState *vga)
+{
+    CirrusVGAState *s = container_of(vga, CirrusVGAState, vga);
+
+    return s->device_id == CIRRUS_ID_CLGD5446 && (vga->sr[7] & 1);
+}
+
 static int cirrus_get_bpp(VGACommonState *s1)
 {
     CirrusVGAState * s = container_of(s1, CirrusVGAState, vga);
@@ -4116,6 +4124,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
     s->linear_mmio_mask = s->real_vram_size - 256;
 
     s->vga.get_bpp = cirrus_get_bpp;
+    s->vga.get_packed_scanout = cirrus_get_packed_scanout;
     s->vga.get_mixed_rgb555 = cirrus_get_mixed_rgb555;
     if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         s->vga.get_display_blank = cirrus_gd5446b_display_blank;

@@ -3005,6 +3005,100 @@ static void test_gd5446b_mixed_rgb555_scanout(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * GD5446 TRM 8.2, 8.37 and 9.3.2: switch packed pixel formats at the
+ * same resolution, including reprogramming after a system reset.
+ */
+static void test_gd5446_color_mode_reset(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t lfb = 0xe0000000;
+    const uint32_t config = 0x80002000;
+    static const uint8_t red[] = { 255, 0, 0 };
+    static const uint8_t green[] = { 0, 255, 0 };
+    static const struct {
+        uint8_t sr7, hdr, bytes;
+        uint8_t left[4], right[4];
+    } modes[] = {
+        { 1, 0, 1, { 1 }, { 2 } },
+        { 7, 0xc0, 2, { 0, 0x7c }, { 0xe0, 0x03 } },
+        { 7, 0xc1, 2, { 0, 0xf8 }, { 0xe0, 0x07 } },
+        { 5, 0xc5, 3, { 0, 0, 0xff }, { 0, 0xff, 0 } },
+        { 9, 0xc5, 4, { 0, 0, 0xff, 0 }, { 0, 0xff, 0, 0xff } },
+        { 1, 0, 1, { 1 }, { 2 } },
+    };
+    enum { WIDTH = 64, HEIGHT = 32, PITCH = 256 };
+    uint8_t pixels[PITCH * HEIGHT];
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    for (unsigned boot = 0; boot < 2; boot++) {
+        if (boot) {
+            qtest_system_reset(qts);
+        }
+        qtest_outl(qts, 0xcf8, config | 0x10);
+        qtest_outl(qts, 0xcfc, lfb);
+        cirrus_pci_command(qts, config, 3);
+        cirrus_dac_unlock(qts, 0xff);
+        g_assert_cmphex(qtest_inb(qts, VGA_PEL_MSK), ==, 0);
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        vga_seq_write(qts, 6, 0x12);
+        vga_seq_write(qts, 1, 1);
+        vga_seq_write(qts, 0x12, 0);
+        vga_gfx_write(qts, 6, 1);
+        vga_gfx_write(qts, 0x0b, 0);
+        cirrus_crtc_write(qts, 0x11, 0);
+        cirrus_crtc_write(qts, 0x01, 7);
+        cirrus_crtc_write(qts, 0x07, 0);
+        cirrus_crtc_write(qts, 0x09, 0);
+        cirrus_crtc_write(qts, 0x0c, 0);
+        cirrus_crtc_write(qts, 0x0d, 0);
+        cirrus_crtc_write(qts, 0x12, 31);
+        cirrus_crtc_write(qts, 0x13, PITCH / 8);
+        cirrus_crtc_write(qts, 0x17, 0xa3);
+        cirrus_crtc_write(qts, 0x18, 0xff);
+        cirrus_crtc_write(qts, 0x1b, 0);
+        qtest_inb(qts, VGA_IS1_RC);
+        qtest_outb(qts, VGA_ATT_W, VGA_AR_ENABLE_DISPLAY);
+        gd5446_palette_entry(qts, 1, 0x3f, 0, 0);
+        gd5446_palette_entry(qts, 2, 0, 0x3f, 0);
+
+        for (unsigned m = 0; m < ARRAY_SIZE(modes); m++) {
+            vga_seq_write(qts, 7, modes[m].sr7);
+            qtest_outb(qts, VGA_PEL_MSK, 0xff);
+            cirrus_dac_unlock(qts, 0xff);
+            qtest_outb(qts, VGA_PEL_MSK, modes[m].hdr);
+            memset(pixels, 0xa5, sizeof(pixels));
+            for (unsigned y = 0; y < HEIGHT; y++) {
+                for (unsigned x = 0; x < WIDTH; x++) {
+                    memcpy(pixels + y * PITCH + x * modes[m].bytes,
+                           x < WIDTH / 2 ? modes[m].left : modes[m].right,
+                           modes[m].bytes);
+                }
+            }
+            qtest_memwrite(qts, lfb, pixels, sizeof(pixels));
+
+            /* The legacy shift field must not select a planar renderer. */
+            vga_gfx_write(qts, 5, 0x40);
+            gd5446_expect_scanout(qts, red, green);
+            vga_gfx_write(qts, 5, 0);
+            gd5446_expect_scanout(qts, red, green);
+            if (modes[m].bytes > 1) {
+                qtest_outb(qts, VGA_PEL_MSK, 0);
+                gd5446_expect_scanout(qts, red, green);
+            }
+        }
+        /* Leave an extended DAC mode, a mask and a partial HDR unlock. */
+        vga_seq_write(qts, 7, 9);
+        cirrus_dac_unlock(qts, 0xff);
+        qtest_outb(qts, VGA_PEL_MSK, 0xc5);
+        qtest_outb(qts, VGA_PEL_MSK, 0x7f);
+        cirrus_dac_unlock(qts, 0x7f);
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_direct8_scanout(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -3940,6 +4034,24 @@ int main(int argc, char **argv)
                            test_cirrus_pci_blt_dimensions);
             qtest_add_func("/display/pci/cirrus-solidfill-completion",
                            test_cirrus_pci_solidfill_completion);
+            qtest_add_data_func("/display/pci/cirrus-color-mode-reset",
+                                "cirrus-vga-generic",
+                                test_gd5446_color_mode_reset);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-color-mode-reset",
+                                    "gd5446-pci",
+                                    test_gd5446_color_mode_reset);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-color-mode-reset",
+                                    "gd5446a-pci",
+                                    test_gd5446_color_mode_reset);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-color-mode-reset",
+                                    "gd5446b-pci",
+                                    test_gd5446_color_mode_reset);
+            }
             qtest_add_data_func("/display/pci/cirrus-curve-spans",
                                 "cirrus-vga-generic", test_gd5446_curve_spans);
             if (qtest_has_device("gd5446-pci")) {
