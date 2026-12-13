@@ -3864,6 +3864,83 @@ static void test_gd5446b_display_line(void)
     qtest_quit(qts);
 }
 
+/*
+ * Exercise VESA-style mode changes with programmed PLL ratios, not a
+ * fixed 60 Hz clock. TRM 4.44 applies to all GD5446 revisions.
+ */
+static void test_gd5446_refresh_rates(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    static const struct {
+        unsigned htotal, vtotal, vsync_start, vsync_end;
+        unsigned n, d, post;
+    } modes[] = {
+        { 800, 525, 490, 492, 109, 31, 2 }, /* 640x480 ~60 Hz */
+        { 832, 520, 489, 492, 66, 30, 1 },  /* 640x480 ~72 Hz */
+        { 840, 500, 481, 484, 66, 30, 1 },  /* 640x480 75 Hz */
+        { 832, 509, 481, 484, 88, 35, 1 },  /* 640x480 ~85 Hz */
+        { 1024, 625, 601, 603, 88, 35, 1 }, /* 800x600 ~56 Hz */
+        { 1056, 628, 601, 605, 95, 17, 2 }, /* 800x600 ~60 Hz */
+        { 1056, 625, 601, 604, 121, 35, 1 }, /* 800x600 75 Hz */
+        { 1344, 806, 771, 777, 59, 13, 1 }, /* 1024x768 ~60 Hz */
+    };
+    uint64_t now = 0;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    cirrus_pci_command(qts, config, PCI_COMMAND_IO | PCI_COMMAND_MEMORY);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, VGA_SEQ_CLOCK_MODE, 1);
+    vga_seq_write(qts, 7, 1);
+    vga_seq_write(qts, 0x1f, 0x20);
+    cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_END, 0);
+
+    for (unsigned m = 0; m < ARRAY_SIZE(modes); m++) {
+        unsigned ht = modes[m].htotal / 8;
+        unsigned vt = modes[m].vtotal - 2;
+        unsigned vs = modes[m].vsync_start;
+        uint64_t char_hz = 14318180ULL * modes[m].n /
+                           (modes[m].d * modes[m].post * 8);
+        unsigned overflow = ((vt >> 8) & 1) | ((vt >> 4) & 0x20) |
+                            ((vs >> 6) & 4) | ((vs >> 2) & 0x80);
+
+        vga_seq_write(qts, 0x0b, modes[m].n);
+        vga_seq_write(qts, 0x1b,
+                      (modes[m].d << 1) | (modes[m].post - 1));
+        cirrus_crtc_write(qts, VGA_CRTC_H_TOTAL, ht - 5);
+        cirrus_crtc_write(qts, VGA_CRTC_V_TOTAL, vt & 0xff);
+        cirrus_crtc_write(qts, VGA_CRTC_OVERFLOW, overflow);
+        cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_START, vs & 0xff);
+        cirrus_crtc_write(qts, VGA_CRTC_V_SYNC_END, modes[m].vsync_end & 15);
+
+        for (unsigned div = 1; div <= 2; div++) {
+            uint64_t frame_chars = (uint64_t)ht * modes[m].vtotal * div;
+            uint64_t frame = now * char_hz / 1000000000ULL /
+                             frame_chars + 1;
+            unsigned lines[] = { vs - 1, vs, modes[m].vsync_end };
+
+            cirrus_crtc_write(qts, VGA_CRTC_MODE, 0x83 | ((div - 1) << 2));
+            /* Sample before, during and after VSYNC over separate frames. */
+            for (unsigned cycle = 0; cycle < 3; cycle++) {
+                for (unsigned i = 0; i < ARRAY_SIZE(lines); i++) {
+                    uint64_t character = (frame + cycle) * frame_chars +
+                                         (uint64_t)lines[i] * ht * div +
+                                         ht / 2;
+
+                    now = character * 1000000000ULL / char_hz;
+                    qtest_clock_set(qts, now);
+                    g_assert_cmphex(qtest_inb(qts, VGA_IS1_RC) & 8, ==,
+                                    i == 1 ? 8 : 0);
+                }
+            }
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_timing(gconstpointer opaque)
 {
     static const uint8_t numerator[] = { 0x66, 0x5b, 0x45, 0x7e };
@@ -4486,6 +4563,21 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-precise-timing",
                                 "cirrus-vga-generic,precise-timing=on",
                                 test_cirrus_pci_timing);
+            qtest_add_data_func("/display/pci/cirrus-refresh-rates",
+                                "cirrus-vga-generic,precise-timing=on",
+                                test_gd5446_refresh_rates);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-refresh-rates",
+                                    "gd5446-pci", test_gd5446_refresh_rates);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-refresh-rates",
+                                    "gd5446a-pci", test_gd5446_refresh_rates);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-refresh-rates",
+                                    "gd5446b-pci", test_gd5446_refresh_rates);
+            }
             qtest_add_data_func("/display/pci/cirrus-compat-timing",
                                 "cirrus-vga-generic", test_cirrus_compat_timing);
             if (qtest_has_device("cirrus-vga-generic-pci")) {

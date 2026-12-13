@@ -88,8 +88,7 @@ void cirrus_gd5446_update_retrace_info(VGACommonState *vga)
     t->character_hz = cirrus_gd5446_vclk(vga) / (dots * divider);
     t->htotal = cr[0] + 5;
     /* TRM 4.44: CR17[2] divides only the vertical counter clock. */
-    t->vertical_divider = s->gd5446_revision == CIRRUS_GD5446_REV_B &&
-                          (cr[0x17] & 4) ? 2 : 1;
+    t->vertical_divider = (cr[0x17] & 4) ? 2 : 1;
     t->vtotal = (cr[6] | ((cr[7] & 1) << 8) |
                  ((cr[7] & 0x20) << 4)) + 2;
 
