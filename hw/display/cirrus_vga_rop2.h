@@ -386,12 +386,33 @@ glue(glue(glue(cirrus_fill_, ROP_NAME), _),DEPTH)
     uint32_t addr;
     uint32_t col;
     int x, y;
+    int skipleft = 0;
 
     col = s->cirrus_blt_fgcol;
 
+    /* TRM 5.8/5.12: solid fill is an all-ones expanded pattern. */
+    if (s->device_id == CIRRUS_ID_CLGD5446 &&
+        !(s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
+#if DEPTH == 24
+        skipleft = s->vga.gr[0x2f] & 0x1f;
+#else
+        skipleft = (s->vga.gr[0x2f] & 7) * (DEPTH / 8);
+#endif
+    }
+
     for(y = 0; y < height; y++) {
-        addr = dstaddr;
-        for(x = 0; x < width; x += (DEPTH / 8)) {
+#if DEPTH == 24
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            /* Byte clipping must retain the original RGB phase. */
+            for (x = skipleft; x < width; x++) {
+                ROP_OP(s, dstaddr + x, col >> ((x % 3) * 8));
+            }
+            dstaddr += dst_pitch;
+            continue;
+        }
+#endif
+        addr = dstaddr + skipleft;
+        for(x = skipleft; x < width; x += (DEPTH / 8)) {
             PUTPIXEL(s, addr, col);
             addr += (DEPTH / 8);
         }
