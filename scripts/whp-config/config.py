@@ -42,12 +42,16 @@ AUDIO_HARDWARE = (
 )
 
 
-# The WHP launcher exposes these three system-emulator toggles. This is not
+# The WHP launcher exposes these system-emulator toggles. This is not
 # a promise to build every target supported by upstream QEMU.
 SYSTEM_EMULATOR_KEYS = (
     'BUILD_QEMU_SYSTEM_I386',
     'BUILD_QEMU_SYSTEM_PPC',
     'BUILD_QEMU_SYSTEM_SPARC',
+    'BUILD_QEMU_SYSTEM_MIPS',
+    'BUILD_QEMU_SYSTEM_MIPSEL',
+    'BUILD_QEMU_SYSTEM_MIPS64',
+    'BUILD_QEMU_SYSTEM_MIPS64EL',
 )
 
 # These settings are active only in the native LLVM bootstrap. Hiding the
@@ -86,13 +90,21 @@ LLVM_JOB_KEYS = frozenset({
 OPTIONS = (
     Option('BUILD_QEMU_IMG', 'Build outputs', 'qemu-img', 'bool', 'y'),
     Option('BUILD_QEMU_SYSTEM_ALL', 'Build outputs',
-           'Build all WHP-supported system emulators (i386, PPC, SPARC)',
+           'Build all WHP-supported system emulators (i386, PPC, SPARC, MIPS32/64 BE/LE)',
            'bool', 'n', group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_I386', 'Build outputs', 'qemu-system-i386',
            'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_PPC', 'Build outputs', 'qemu-system-ppc',
            'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('BUILD_QEMU_SYSTEM_SPARC', 'Build outputs', 'qemu-system-sparc',
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
+    Option('BUILD_QEMU_SYSTEM_MIPS', 'Build outputs', 'qemu-system-mips',
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
+    Option('BUILD_QEMU_SYSTEM_MIPSEL', 'Build outputs', 'qemu-system-mipsel',
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
+    Option('BUILD_QEMU_SYSTEM_MIPS64', 'Build outputs', 'qemu-system-mips64',
+           'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
+    Option('BUILD_QEMU_SYSTEM_MIPS64EL', 'Build outputs', 'qemu-system-mips64el',
            'choice', 'auto', ('auto', 'y', 'n'), group='System emulators'),
     Option('QEMU_X86_FAMILY_LINK', 'Build outputs',
            'Use x86_64 system binary for i386 alias (POSIX)', 'bool', 'n'),
@@ -559,6 +571,10 @@ def load_config(path: pathlib.Path) -> ConfigState:
             'BUILD_QEMU_SYSTEM_I386': 'i386-softmmu',
             'BUILD_QEMU_SYSTEM_PPC': 'ppc-softmmu',
             'BUILD_QEMU_SYSTEM_SPARC': 'sparc-softmmu',
+            'BUILD_QEMU_SYSTEM_MIPS': 'mips-softmmu',
+            'BUILD_QEMU_SYSTEM_MIPSEL': 'mipsel-softmmu',
+            'BUILD_QEMU_SYSTEM_MIPS64': 'mips64-softmmu',
+            'BUILD_QEMU_SYSTEM_MIPS64EL': 'mips64el-softmmu',
         }
         for key, target in legacy_outputs.items():
             if key not in seen_options:

@@ -143,7 +143,7 @@ render_menu()
             # A checked all-target selector replaces the individual rows;
             # their saved values are never changed.
             if (values["BUILD_QEMU_SYSTEM_ALL"] == "y" &&
-                key ~ /^BUILD_QEMU_SYSTEM_(I386|PPC|SPARC)$/) {
+                key ~ /^BUILD_QEMU_SYSTEM_(I386|PPC|SPARC|MIPS|MIPSEL|MIPS64|MIPS64EL)$/) {
                 next
             }
             if (values["BOOTSTRAP_NATIVE_LLVM"] != "y" &&
@@ -443,7 +443,8 @@ EOF
                 continue
             fi
             ;;
-        BUILD_QEMU_SYSTEM_I386|BUILD_QEMU_SYSTEM_PPC|BUILD_QEMU_SYSTEM_SPARC)
+        BUILD_QEMU_SYSTEM_I386|BUILD_QEMU_SYSTEM_PPC|BUILD_QEMU_SYSTEM_SPARC|\
+        BUILD_QEMU_SYSTEM_MIPS|BUILD_QEMU_SYSTEM_MIPSEL|BUILD_QEMU_SYSTEM_MIPS64|BUILD_QEMU_SYSTEM_MIPS64EL)
             if [ "$(menu_value_or_default BUILD_QEMU_SYSTEM_ALL n)" = y ]; then
                 printf '%s\n' \
                     'Individual emulator targets are collapsed; disable BUILD_QEMU_SYSTEM_ALL first.' >&2

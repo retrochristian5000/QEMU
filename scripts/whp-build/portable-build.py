@@ -730,6 +730,10 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
         ('BUILD_QEMU_SYSTEM_I386',
          'x86_64-softmmu' if alias_enabled else 'i386-softmmu', True),
         ('BUILD_QEMU_SYSTEM_SPARC', 'sparc-softmmu', False),
+        ('BUILD_QEMU_SYSTEM_MIPS', 'mips-softmmu', False),
+        ('BUILD_QEMU_SYSTEM_MIPSEL', 'mipsel-softmmu', False),
+        ('BUILD_QEMU_SYSTEM_MIPS64', 'mips64-softmmu', False),
+        ('BUILD_QEMU_SYSTEM_MIPS64EL', 'mips64el-softmmu', False),
     ):
         policy = values[key]
         if (all_systems or policy == 'y' or

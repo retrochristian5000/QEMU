@@ -39,6 +39,29 @@ class SparcMenuTargetTests(unittest.TestCase):
         assignments = mod.shell_assignments(mod.ConfigState(values), {})
         self.assertIn("BUILD_QEMU_SYSTEM_SPARC='1'", assignments)
 
+    def test_mips_outputs_and_legacy_migration(self):
+        mod = load_config_module()
+        variants = ('mips', 'mipsel', 'mips64', 'mips64el')
+        for arch in variants:
+            with self.subTest(arch=arch):
+                key = 'BUILD_QEMU_SYSTEM_' + arch.upper()
+                option = mod.OPTION_BY_KEY[key]
+                self.assertEqual(option.label, 'qemu-system-' + arch)
+                self.assertEqual(option.default, 'auto')
+                self.assertEqual(option.choices, ('auto', 'y', 'n'))
+                with tempfile.TemporaryDirectory() as td:
+                    path = pathlib.Path(td) / '.whpconfig'
+                    path.write_text(
+                        'WHP_CONFIG_VERSION=1\nQEMU_TARGET_LIST='
+                        + arch + '-softmmu\n', encoding='utf-8',
+                    )
+                    loaded = mod.load_config(path)
+                    for other in mod.SYSTEM_EMULATOR_KEYS:
+                        self.assertEqual(loaded.values[other],
+                                         'y' if other == key else 'n')
+                    self.assertIn(key + "='1'",
+                                  mod.shell_assignments(loaded, {}))
+
     def test_legacy_sparc_target_list_migrates_to_output_toggle(self):
         mod = load_config_module()
         with tempfile.TemporaryDirectory() as td:
@@ -111,6 +134,10 @@ printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
                 'BUILD_QEMU_SYSTEM_I386': 'auto',
                 'BUILD_QEMU_SYSTEM_PPC': 'auto',
                 'BUILD_QEMU_SYSTEM_SPARC': 'auto',
+                'BUILD_QEMU_SYSTEM_MIPS': 'auto',
+                'BUILD_QEMU_SYSTEM_MIPSEL': 'auto',
+                'BUILD_QEMU_SYSTEM_MIPS64': 'auto',
+                'BUILD_QEMU_SYSTEM_MIPS64EL': 'auto',
                 'QEMU_X86_FAMILY_LINK': '0',
                 'BUILD_OPENBIOS': '0',
                 'BOOTSTRAP_POWERPC_TOOLCHAIN': '0',
@@ -122,15 +149,26 @@ printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
                 (['all'], 'ppc-softmmu,i386-softmmu'),
                 (['qemu-img'], ''),
                 (['qemu-system-sparc'], 'sparc-softmmu'),
+                (['qemu-system-mips'], 'mips-softmmu'),
+                (['qemu-system-mipsel'], 'mipsel-softmmu'),
+                (['qemu-system-mips64'], 'mips64-softmmu'),
+                (['qemu-system-mips64el'], 'mips64el-softmmu'),
                 (['qemu-system-i386'], 'i386-softmmu'),
                 (['qemu-system-ppc', 'qemu-system-sparc'],
                  'ppc-softmmu,sparc-softmmu'),
             )
-            for args, expected in cases:
+            cases = [(args, expected, {}) for args, expected in cases]
+            for arch in ('mips', 'mipsel', 'mips64', 'mips64el'):
+                cases.append((['qemu-img'], arch + '-softmmu',
+                              {'BUILD_QEMU_SYSTEM_' + arch.upper(): '1'}))
+                cases.append((['qemu-system-' + arch], arch + '-softmmu',
+                              {'BUILD_QEMU_SYSTEM_' + arch.upper(): '0'}))
+            for args, expected, overrides in cases:
+                case_env = dict(env, **overrides)
                 with self.subTest(args=args):
                     result = subprocess.run(
                         [sys.executable, str(PORTABLE_ENTRY), *args],
-                        text=True, capture_output=True, check=True, env=env,
+                        text=True, capture_output=True, check=True, env=case_env,
                     )
                     configure = ('--target-list=' + expected if expected
                                  else '--disable-system')
@@ -140,7 +178,7 @@ printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
                         shell = subprocess.run(
                             ['bash', '-c', script, 'bash', str(ROOT),
                              str(source), *args],
-                            text=True, capture_output=True, check=True, env=env,
+                            text=True, capture_output=True, check=True, env=case_env,
                         )
                         self.assertIn('QEMU_TARGET_LIST=' + expected + '\n',
                                       shell.stdout)
@@ -186,6 +224,10 @@ printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
                 'BUILD_QEMU_SYSTEM_I386': '0',
                 'BUILD_QEMU_SYSTEM_PPC': '0',
                 'BUILD_QEMU_SYSTEM_SPARC': '0',
+                'BUILD_QEMU_SYSTEM_MIPS': '0',
+                'BUILD_QEMU_SYSTEM_MIPSEL': '0',
+                'BUILD_QEMU_SYSTEM_MIPS64': '0',
+                'BUILD_QEMU_SYSTEM_MIPS64EL': '0',
                 'QEMU_X86_FAMILY_LINK': '0',
                 'BUILD_OPENBIOS': '0',
                 'BOOTSTRAP_POWERPC_TOOLCHAIN': '0',
@@ -195,7 +237,7 @@ printf 'QEMU_TARGET_LIST=%s\n' "$QEMU_TARGET_LIST"
                 text=True, capture_output=True, check=True, env=env,
             )
             self.assertIn(
-                'CONFIGURE_ARG=--target-list=ppc-softmmu,i386-softmmu,sparc-softmmu',
+                'CONFIGURE_ARG=--target-list=ppc-softmmu,i386-softmmu,sparc-softmmu,mips-softmmu,mipsel-softmmu,mips64-softmmu,mips64el-softmmu',
                 result.stdout,
             )
             env['BUILD_QEMU_SYSTEM_ALL'] = '0'
@@ -219,6 +261,10 @@ source "$1/prepare-build.bash"
 BUILD_QEMU_SYSTEM_I386=0
 BUILD_QEMU_SYSTEM_PPC=0
 BUILD_QEMU_SYSTEM_SPARC=0
+BUILD_QEMU_SYSTEM_MIPS=0
+BUILD_QEMU_SYSTEM_MIPSEL=0
+BUILD_QEMU_SYSTEM_MIPS64=0
+BUILD_QEMU_SYSTEM_MIPS64EL=0
 BUILD_QEMU_SYSTEM_ALL=1
 QEMU_X86_FAMILY_LINK=0
 whp_prepare_build_defaults
@@ -235,7 +281,7 @@ printf 'off=%s\n' "$QEMU_TARGET_LIST"
                 text=True, capture_output=True, check=False,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('all=ppc-softmmu,i386-softmmu,sparc-softmmu\n', result.stdout)
+        self.assertIn('all=ppc-softmmu,i386-softmmu,sparc-softmmu,mips-softmmu,mipsel-softmmu,mips64-softmmu,mips64el-softmmu\n', result.stdout)
         self.assertIn('individual=0:0:0', result.stdout)
         self.assertIn('off=\n', result.stdout)
 

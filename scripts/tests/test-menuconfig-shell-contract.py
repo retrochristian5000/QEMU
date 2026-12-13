@@ -141,7 +141,11 @@ def check():
             "BUILD_QEMU_SYSTEM_ALL=n\n"
             "BUILD_QEMU_SYSTEM_I386=n\n"
             "BUILD_QEMU_SYSTEM_PPC=n\n"
-            "BUILD_QEMU_SYSTEM_SPARC=n\n",
+            "BUILD_QEMU_SYSTEM_SPARC=n\n"
+            "BUILD_QEMU_SYSTEM_MIPS=n\n"
+            "BUILD_QEMU_SYSTEM_MIPSEL=n\n"
+            "BUILD_QEMU_SYSTEM_MIPS64=n\n"
+            "BUILD_QEMU_SYSTEM_MIPS64EL=n\n",
             encoding="utf-8",
         )
         enabled = run(
@@ -151,13 +155,13 @@ def check():
         assert enabled.returncode == 0, enabled.stderr
         saved = config.read_text(encoding="utf-8")
         assert "BUILD_QEMU_SYSTEM_ALL=y\n" in saved
-        for key in ("I386", "PPC", "SPARC"):
+        for key in ("I386", "PPC", "SPARC", "MIPS", "MIPSEL", "MIPS64", "MIPS64EL"):
             assert f"BUILD_QEMU_SYSTEM_{key}=n\n" in saved
 
         collapsed = run(shell, config, root, "--dump")
         assert collapsed.returncode == 0, collapsed.stderr
         assert "System emulators (collapsed)" in collapsed.stdout
-        for key in ("I386", "PPC", "SPARC"):
+        for key in ("I386", "PPC", "SPARC", "MIPS", "MIPSEL", "MIPS64", "MIPS64EL"):
             assert f"BUILD_QEMU_SYSTEM_{key}" not in collapsed.stdout
 
         blocked = run(
@@ -172,7 +176,7 @@ def check():
         assert disabled.returncode == 0, disabled.stderr
         restored = run(shell, config, root, "--dump")
         assert "System emulators (expanded)" in restored.stdout
-        for key in ("I386", "PPC", "SPARC"):
+        for key in ("I386", "PPC", "SPARC", "MIPS", "MIPSEL", "MIPS64", "MIPS64EL"):
             assert f"BUILD_QEMU_SYSTEM_{key}" in restored.stdout
             assert f"BUILD_QEMU_SYSTEM_{key}=n\n" in config.read_text(encoding="utf-8")
 

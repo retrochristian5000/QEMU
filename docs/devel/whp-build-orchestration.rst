@@ -486,20 +486,23 @@ target list, so the menu does not expose a conflicting raw target-list field.
 Disabling every system emulator passes ``--disable-system`` for a tools-only
 build, unless an explicit emulator request or incremental target is retained.
 
-The individual i386, PowerPC and SPARC selectors accept ``auto``, ``y``
-and ``n``. New configurations default to ``auto``. A general build selects
-i386 and PowerPC automatically; SPARC remains opt-in. A named output
+The individual i386, PowerPC, SPARC and MIPS selectors accept ``auto``,
+``y`` and ``n``. New configurations default to ``auto``. A general build selects
+i386 and PowerPC automatically; SPARC and MIPS remain opt-in. A named output
 build selects only its requested targets plus any explicitly enabled
 emulators. Existing saved ``y`` and ``n`` settings are preserved, and a
 named command can still request a target for that run even if disabled in
 the menu. Auto does not infer guest architecture from the host CPU.
+MIPS variants are independent: ``mips`` and ``mipsel`` are 32-bit,
+``mips64`` and ``mips64el`` are 64-bit, with ``el`` denoting little-endian.
+These selectors build system emulators, not Linux user-mode binaries.
 
 Under ``System emulators``, ``BUILD_QEMU_SYSTEM_ALL`` offers an opt-in
-shortcut to build all three WHP menu-supported system emulators: i386,
-PowerPC, and SPARC. This does **not** mean every QEMU upstream target.
+shortcut to build all seven WHP menu-supported system emulators: i386,
+PowerPC, SPARC, and the four MIPS variants. This does **not** mean every QEMU upstream target.
 The switch defaults to ``n``, preserving existing per-target behavior.
-When enabled, it collapses the three individual emulator toggles in both
-the Python/curses menu and the POSIX-shell fallback and selects all three
+When enabled, it collapses the individual emulator toggles in both
+the Python/curses menu and the POSIX-shell fallback and selects all seven
 in the Bash and portable build planners. The saved individual values are
 **not** modified; turning the switch off expands the individual toggles
 with their previous choices intact. An active ``QEMU_X86_FAMILY_LINK``

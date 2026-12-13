@@ -168,8 +168,14 @@ whp_prepare_build_defaults()
     BUILD_QEMU_SYSTEM_I386="${BUILD_QEMU_SYSTEM_I386:-auto}"
     BUILD_QEMU_SYSTEM_PPC="${BUILD_QEMU_SYSTEM_PPC:-auto}"
     BUILD_QEMU_SYSTEM_SPARC="${BUILD_QEMU_SYSTEM_SPARC:-auto}"
+    BUILD_QEMU_SYSTEM_MIPS="${BUILD_QEMU_SYSTEM_MIPS:-auto}"
+    BUILD_QEMU_SYSTEM_MIPSEL="${BUILD_QEMU_SYSTEM_MIPSEL:-auto}"
+    BUILD_QEMU_SYSTEM_MIPS64="${BUILD_QEMU_SYSTEM_MIPS64:-auto}"
+    BUILD_QEMU_SYSTEM_MIPS64EL="${BUILD_QEMU_SYSTEM_MIPS64EL:-auto}"
     whp_require_tristate_values BUILD_QEMU_SYSTEM_I386 \
-        BUILD_QEMU_SYSTEM_PPC BUILD_QEMU_SYSTEM_SPARC || return 1
+        BUILD_QEMU_SYSTEM_PPC BUILD_QEMU_SYSTEM_SPARC \
+        BUILD_QEMU_SYSTEM_MIPS BUILD_QEMU_SYSTEM_MIPSEL \
+        BUILD_QEMU_SYSTEM_MIPS64 BUILD_QEMU_SYSTEM_MIPS64EL || return 1
     case "$BUILD_QEMU_SYSTEM_ALL" in
         0|1) ;;
         *)
@@ -226,6 +232,18 @@ whp_prepare_build_defaults()
     fi
     if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_SPARC" == 1 ]]; then
         whp_qemu_target_list_add sparc-softmmu
+    fi
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_MIPS" == 1 ]]; then
+        whp_qemu_target_list_add mips-softmmu
+    fi
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_MIPSEL" == 1 ]]; then
+        whp_qemu_target_list_add mipsel-softmmu
+    fi
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_MIPS64" == 1 ]]; then
+        whp_qemu_target_list_add mips64-softmmu
+    fi
+    if [[ "$BUILD_QEMU_SYSTEM_ALL" == 1 || "$BUILD_QEMU_SYSTEM_MIPS64EL" == 1 ]]; then
+        whp_qemu_target_list_add mips64el-softmmu
     fi
     BUILD_TARGETS="${BUILD_TARGETS:-all}"
     BUILD_QEMU_TESTS="${BUILD_QEMU_TESTS:-1}"
