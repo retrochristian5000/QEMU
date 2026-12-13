@@ -1908,6 +1908,90 @@ static void test_gd5446_indexed_expand(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * Off-screen glyphs are a linear monochrome stream. GR26/27 is ignored
+ * for color expansion but must still be validated for ordinary copies.
+ */
+static void test_gd5446_vram_glyph_pitch(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t dst = 0x100;
+    static const uint16_t pitches[] = { 0, 1, 0x1fff };
+    static const uint32_t sources[] = { 0x200, 0x3ffffe, 0x3fffff };
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    qtest_writeb(qts, lfb + 0x200, 0xaa);
+    qtest_writeb(qts, lfb + 0x201, 0x55);
+    qtest_writeb(qts, lfb + 0x3ffffe, 0xaa);
+    qtest_writeb(qts, lfb + 0x3fffff, 0x55);
+
+    vga_gfx_write(qts, 0, 0x11);
+    vga_gfx_write(qts, 1, 0x77);
+    vga_gfx_write(qts, 0x20, 7);
+    vga_gfx_write(qts, 0x22, 1);
+    vga_gfx_write(qts, 0x24, 8);
+    vga_gfx_write(qts, 0x29, 1);
+    vga_gfx_write(qts, 0x2f, 0);
+    vga_gfx_write(qts, 0x32, 0x0d);
+    vga_gfx_write(qts, 0x33, 0);
+
+    for (unsigned p = 0; p < ARRAY_SIZE(pitches); p++) {
+        vga_gfx_write(qts, 0x26, pitches[p] & 0xff);
+        vga_gfx_write(qts, 0x27, pitches[p] >> 8);
+        for (unsigned a = 0; a < ARRAY_SIZE(sources); a++) {
+            uint32_t src = sources[a];
+
+            vga_gfx_write(qts, 0x2c, src & 0xff);
+            vga_gfx_write(qts, 0x2d, (src >> 8) & 0xff);
+            vga_gfx_write(qts, 0x2e, src >> 16);
+            for (unsigned transparent = 0; transparent < 2; transparent++) {
+                for (unsigned i = 0; i < 16; i++) {
+                    qtest_writeb(qts, lfb + dst + i, 0xa5);
+                }
+                vga_gfx_write(qts, 0x30, 0x80 | (transparent << 3));
+                vga_gfx_write(qts, 0x31, 2);
+                g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+
+                for (unsigned i = 0; i < 16; i++) {
+                    bool foreground = ((i ^ (i / 8)) & 1) == 0;
+                    uint8_t expected = 0xa5;
+
+                    if (a != ARRAY_SIZE(sources) - 1) {
+                        expected = foreground ? 0x77 :
+                                   (transparent ? 0xa5 : 0x11);
+                    }
+                    g_assert_cmphex(qtest_readb(qts, lfb + dst + i), ==,
+                                    expected);
+                }
+            }
+        }
+    }
+
+    /* A regular two-row copy with zero source pitch remains rejected. */
+    vga_gfx_write(qts, 0x26, 0);
+    vga_gfx_write(qts, 0x27, 0);
+    vga_gfx_write(qts, 0x2c, 0);
+    vga_gfx_write(qts, 0x2d, 2);
+    vga_gfx_write(qts, 0x2e, 0);
+    vga_gfx_write(qts, 0x30, 0);
+    vga_gfx_write(qts, 0x31, 2);
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+    for (unsigned i = 0; i < 16; i++) {
+        g_assert_cmphex(qtest_readb(qts, lfb + dst + i), ==, 0xa5);
+    }
+    qtest_quit(qts);
+}
+
 static void test_cirrus_pci_dword_expand(void)
 {
     const uint32_t config = 0x80000000U | (5U << 11);
@@ -4017,6 +4101,24 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-vram-glyph-pitch",
+                                "cirrus-vga-generic",
+                                test_gd5446_vram_glyph_pitch);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-vram-glyph-pitch",
+                                    "gd5446-pci",
+                                    test_gd5446_vram_glyph_pitch);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-vram-glyph-pitch",
+                                    "gd5446a-pci",
+                                    test_gd5446_vram_glyph_pitch);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-vram-glyph-pitch",
+                                    "gd5446b-pci",
+                                    test_gd5446_vram_glyph_pitch);
+            }
             qtest_add_data_func("/display/pci/cirrus-legacy-mmio-glyph",
                                 "cirrus-vga-generic",
                                 test_cirrus_legacy_mmio_glyph);

@@ -335,6 +335,28 @@ static bool blit_is_unsafe(struct CirrusVGAState *s, bool dst_only)
     if (dst_only) {
         return false;
     }
+    if (s->cirrus_blt_mode & CIRRUS_BLTMODE_COLOREXPAND) {
+        unsigned pixels = DIV_ROUND_UP(s->cirrus_blt_width,
+                                       s->cirrus_blt_pixelwidth);
+        unsigned row_bytes = DIV_ROUND_UP(pixels, 8);
+        uint64_t limit = MIN(s->vga.vram_size,
+                             (uint64_t)s->cirrus_addr_mask + 1);
+
+        /*
+         * GD5446 TRM 5.9 and 9.4: video-memory monochrome sources are
+         * linear, with byte-aligned rows, regardless of GR26/27.
+         * Packed-24 transparent expansion can skip a whole source byte
+         * before its initial read, even when the row is fully clipped.
+         */
+        if (s->cirrus_blt_pixelwidth == 3 &&
+            (s->cirrus_blt_mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) &&
+            !(s->device_id == CIRRUS_ID_CLGD5446 &&
+              (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP))) {
+            row_bytes = MAX(row_bytes, 1U + (s->vga.gr[0x2f] & 0x1f) / 24);
+        }
+        return (uint64_t)s->cirrus_blt_srcaddr +
+               (uint64_t)row_bytes * s->cirrus_blt_height > limit;
+    }
     if (blit_region_is_unsafe(s, s->cirrus_blt_srcpitch,
                               s->cirrus_blt_srcaddr)) {
         return true;
