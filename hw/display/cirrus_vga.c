@@ -1247,7 +1247,7 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
  */
 static bool cirrus_blt_host_paused(const CirrusVGAState *s)
 {
-    return s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+    return s->device_id == CIRRUS_ID_CLGD5446 &&
            (s->vga.gr[0x31] & CIRRUS_BLT_PAUSE) &&
            s->cirrus_srcptr != s->cirrus_srcptr_end;
 }
@@ -2691,7 +2691,8 @@ static void cirrus_vga_mem_write(void *opaque,
         cirrus_blt_alternate_source(s) && addr >= 0x1c000 &&
         addr < 0x20000) {
         /* Revision A alternate host color expansion window: BC000-BFFFF. */
-        if (s->cirrus_srcptr != s->cirrus_srcptr_end) {
+        if (!cirrus_blt_host_paused(s) &&
+            s->cirrus_srcptr != s->cirrus_srcptr_end) {
             *s->cirrus_srcptr++ = (uint8_t)mem_value;
             if (s->cirrus_srcptr >= s->cirrus_srcptr_end) {
                 cirrus_bitblt_cputovideo_next(s);

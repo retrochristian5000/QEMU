@@ -1197,6 +1197,12 @@ static void test_gd5446_revision(gconstpointer opaque)
     qtest_writel(qts, lfb + 0x200, 0x5a5a5a5aU);
     g_assert_cmphex(qtest_readb(qts, lfb + 0x200), ==, 0x5a);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 1);
+    /* Paused dedicated-source writes must not feed or complete the BLT. */
+    vga_gfx_write(qts, 0x31, 0x60);
+    qtest_writel(qts, source, 0);
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x23, ==, 0x22);
+    vga_gfx_write(qts, 0x31, 0x40);
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 3);
     qtest_writel(qts, source, 0xffffffffU);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 0);
     for (unsigned i = 0; i < 32; i++) {
@@ -1680,9 +1686,11 @@ static void test_gd5446b_bgclip(gconstpointer opaque)
     qtest_quit(qts);
 }
 
-static void test_gd5446b_blt_pause(gconstpointer opaque)
+static void test_gd5446_blt_pause(gconstpointer opaque)
 {
-    const bool alternate = GPOINTER_TO_INT(opaque);
+    const char *model = opaque;
+    bool alternate = !strcmp(model, "alternate");
+    bool rev_b = alternate || !strcmp(model, "gd5446b-pci");
     const uint32_t config = 0x80002000U;
     const uint32_t lfb = 0xe0000000U;
     const uint32_t mmio = 0xe2000000U;
@@ -1691,18 +1699,24 @@ static void test_gd5446b_blt_pause(gconstpointer opaque)
     static const uint8_t expected[] = {
         0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
     };
-    QTestState *qts = qtest_init("-M pc -device gd5446b-pci,addr=4,romfile=");
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on",
+                                 alternate ? "gd5446b-pci" : model);
 
     cirrus_pci_command(qts, config, 0);
     qtest_outl(qts, 0xcf8, config | 0x10);
     qtest_outl(qts, 0xcfc, lfb);
-    qtest_outl(qts, 0xcf8, config | 0x14);
-    qtest_outl(qts, 0xcfc, mmio);
+    if (rev_b) {
+        qtest_outl(qts, 0xcf8, config | 0x14);
+        qtest_outl(qts, 0xcfc, mmio);
+    }
     cirrus_pci_command(qts, config, 3);
     qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
     vga_seq_write(qts, 0x06, 0x12);
     vga_seq_write(qts, 0x07, 1);
     vga_gfx_write(qts, 0x0b, 0);
+    vga_gfx_write(qts, 9, 0);
 
     /* One 8-byte row, with only the first source DWORD supplied. */
     vga_gfx_write(qts, 0x20, 7);
@@ -1717,11 +1731,18 @@ static void test_gd5446b_blt_pause(gconstpointer opaque)
     qtest_writel(qts, source, 0x44332211U);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 3);
 
-    /* Pausing via relocated MMIO must not discard the first DWORD. */
-    qtest_writeb(qts, mmio + 0x140, control | 0x20);
-    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x21, ==, 0x20);
+    /* Pausing must not discard the first DWORD. */
+    if (rev_b) {
+        qtest_writeb(qts, mmio + 0x140, control | 0x20);
+    } else {
+        vga_gfx_write(qts, 0x31, control | 0x20);
+    }
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x23, ==, 0x22);
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x23, ==, 0x22);
     qtest_writel(qts, lfb + 0x200, 0x5a5a5a5aU);
     g_assert_cmphex(qtest_readl(qts, lfb + 0x200), ==, 0x5a5a5a5aU);
+    qtest_writel(qts, VGA_LEGACY_MEM_BASE + 0x300, 0x12345678U);
+    g_assert_cmphex(qtest_readl(qts, lfb + 0x300), ==, 0x12345678U);
     if (alternate) {
         qtest_writel(qts, source, 0xeeeeeeeeU);
     }
@@ -1729,13 +1750,17 @@ static void test_gd5446b_blt_pause(gconstpointer opaque)
     g_assert_cmphex(qtest_readl(qts, lfb + 0x104), ==, 0xa5a5a5a5U);
 
     vga_gfx_write(qts, 0x31, control);
-    g_assert_cmphex(qtest_readb(qts, mmio + 0x140) & 0x21, ==, 1);
+    if (rev_b) {
+        g_assert_cmphex(qtest_readb(qts, mmio + 0x140) & 0x21, ==, 1);
+    }
+    g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 3);
     qtest_writel(qts, source, 0x88776655U);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
     for (unsigned i = 0; i < sizeof(expected); i++) {
         g_assert_cmphex(qtest_readb(qts, lfb + 0x100 + i), ==, expected[i]);
     }
     g_assert_cmphex(qtest_readl(qts, lfb + 0x200), ==, 0x5a5a5a5aU);
+    g_assert_cmphex(qtest_readl(qts, lfb + 0x300), ==, 0x12345678U);
     qtest_quit(qts);
 }
 
@@ -4947,6 +4972,16 @@ int main(int argc, char **argv)
                                     "gd5446b-pci",
                                     test_gd5446_color_mode_reset);
             }
+            qtest_add_data_func("/display/pci/cirrus-pause-primary",
+                                "cirrus-vga-generic", test_gd5446_blt_pause);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-pause-primary",
+                                    "gd5446-pci", test_gd5446_blt_pause);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-pause-primary",
+                                    "gd5446a-pci", test_gd5446_blt_pause);
+            }
             qtest_add_data_func("/display/pci/cirrus-accel-copy",
                                 "cirrus-vga-generic", test_gd5446_accel_copy);
             if (qtest_has_device("gd5446-pci")) {
@@ -5227,9 +5262,9 @@ int main(int argc, char **argv)
             qtest_add_data_func("/display/pci/cirrus-gd5446b-indexed-expand",
                                 "gd5446b-pci", test_gd5446_indexed_expand);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-pause-primary",
-                                GINT_TO_POINTER(0), test_gd5446b_blt_pause);
+                                "gd5446b-pci", test_gd5446_blt_pause);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-pause-alternate",
-                                GINT_TO_POINTER(1), test_gd5446b_blt_pause);
+                                "alternate", test_gd5446_blt_pause);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-revision",
                                 GINT_TO_POINTER(0), test_gd5446_revision);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-identity",
