@@ -7,6 +7,9 @@
 #include "qemu/osdep.h"
 #include "libqtest.h"
 #include "qobject/qdict.h"
+#ifndef _WIN32
+#include "qemu/sockets.h"
+#endif
 
 #define NE2K_BASE       0x300
 #define NE2K_IRQ        9
@@ -320,6 +323,87 @@ static void test_ne2000_board_profile(gconstpointer opaque)
     qtest_quit(s);
 }
 
+#ifndef _WIN32
+static void test_ne2000_station_address(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint8_t prom[] = { 0x52, 0x54, 0, 0x12, 0x34, 0x56 };
+    const uint8_t station[] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+    const uint8_t broadcast[] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    const uint8_t *dest[] = { prom, station, broadcast };
+    uint8_t frames[3][64] = { 0 };
+    int sv[2];
+    QTestState *s;
+    int64_t deadline;
+
+    g_assert_cmpint(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), ==, 0);
+    s = qtest_initf("-M pc -nodefaults -netdev socket,id=n0,fd=%d "
+                    "-device %s,irq=5,netdev=n0,mac=52:54:00:12:34:56",
+                    sv[1], model);
+    closesocket(sv[1]);
+    qtest_irq_intercept_in(s, "ioapic");
+
+    /* Program the receive ring and a different station address. */
+    qtest_outb(s, NE2K_CR, CR_STOP_NODMA);
+    qtest_outb(s, NE2K_BASE + 1, 0x40);
+    qtest_outb(s, NE2K_BASE + 2, 0x60);
+    qtest_outb(s, NE2K_BASE + 3, 0x40);
+    qtest_outb(s, NE2K_BASE + 0x0c, 0x04); /* Broadcast, not promiscuous. */
+    qtest_outb(s, NE2K_BASE + 0x0e, 0x48); /* Byte-wide remote DMA. */
+    qtest_outb(s, NE2K_ISR, 0x7f);
+    qtest_outb(s, NE2K_IMR, 1);
+    qtest_outb(s, NE2K_CR, 0x61);
+    for (unsigned i = 0; i < sizeof(station); i++) {
+        g_assert_cmphex(qtest_inb(s, NE2K_BASE + 1 + i), ==, prom[i]);
+        qtest_outb(s, NE2K_BASE + 1 + i, station[i]);
+        g_assert_cmphex(qtest_inb(s, NE2K_BASE + 1 + i), ==, station[i]);
+    }
+    qtest_outb(s, NE2K_BASE + 7, 0x41);
+    qtest_outb(s, NE2K_CR, 0x22);
+
+    /* Stream netdev uses a four-byte big-endian frame length. */
+    for (unsigned i = 0; i < ARRAY_SIZE(dest); i++) {
+        frames[i][3] = 60;
+        memcpy(frames[i] + 4, dest[i], 6);
+        frames[i][10] = 0x02; /* Source MAC. */
+        frames[i][16] = 0x08; /* EtherType. */
+    }
+    g_assert_cmpint(send(sv[0], frames, sizeof(frames), 0),
+                    ==, sizeof(frames));
+
+    /* The trailing broadcast is a positive control after both unicasts. */
+    qtest_outb(s, NE2K_CR, 0x62);
+    deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (qtest_inb(s, NE2K_BASE + 7) != 0x43) {
+        g_assert_cmpint(g_get_monotonic_time(), <, deadline);
+        g_usleep(1000);
+    }
+    qtest_outb(s, NE2K_CR, 0x22);
+    g_assert_cmphex(qtest_inb(s, NE2K_ISR) & 1, ==, 1);
+    g_assert_true(qtest_get_irq(s, 5));
+
+    /* The first accepted frame must target PAR, not the PROM address. */
+    qtest_outb(s, NE2K_BASE + 8, 4);
+    qtest_outb(s, NE2K_BASE + 9, 0x41);
+    qtest_outb(s, NE2K_RBCR0, sizeof(station));
+    qtest_outb(s, NE2K_RBCR1, 0);
+    qtest_outb(s, NE2K_CR, CR_START | CR_REMOTE_READ);
+    for (unsigned i = 0; i < sizeof(station); i++) {
+        g_assert_cmphex(qtest_inb(s, NE2K_BASE + 0x10), ==, station[i]);
+    }
+
+    qtest_outb(s, NE2K_ISR, 0x7f);
+    g_assert_false(qtest_get_irq(s, 5));
+    qtest_system_reset(s);
+    qtest_outb(s, NE2K_CR, 0x61);
+    for (unsigned i = 0; i < sizeof(prom); i++) {
+        g_assert_cmphex(qtest_inb(s, NE2K_BASE + 1 + i), ==, prom[i]);
+    }
+    closesocket(sv[0]);
+    qtest_quit(s);
+}
+#endif
+
 static void test_novell_connector(gconstpointer opaque)
 {
     const char *connector = opaque;
@@ -348,6 +432,12 @@ int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     qtest_add_func("/ne2000/isa/reset-irq", test_reset_irq);
+#ifndef _WIN32
+    qtest_add_data_func("/ne2000/isa/station-address", "ne2k_isa",
+                        test_ne2000_station_address);
+    qtest_add_data_func("/ne2000/isa/novell-station-address", "novell-ne2000",
+                        test_ne2000_station_address);
+#endif
     qtest_add_data_func("/ne2000/isa/connector-default", NULL,
                         test_novell_connector);
     qtest_add_data_func("/ne2000/isa/connector-bnc", "bnc-f",

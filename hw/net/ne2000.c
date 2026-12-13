@@ -128,6 +128,8 @@ void ne2000_reset(NE2000State *s)
     s->isr = ENISR_RESET;
     /* Reset status does not generate an interrupt. */
     qemu_set_irq(s->irq, 0);
+    /* Keep the reset station address consistent with the board PROM. */
+    memcpy(s->phys, s->c.macaddr.a, sizeof(s->phys));
     memcpy(s->mem, &s->c.macaddr, 6);
     s->mem[14] = 0x57;
     s->mem[15] = 0x57;
@@ -197,7 +199,8 @@ ssize_t ne2000_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
     if (s->cmd & E8390_STOP || ne2000_buffer_full(s))
         return -1;
 
-    if (s->eagle_board && (size < ETH_HLEN || size > MAX_ETH_FRAME_SIZE)) {
+    if (size < ETH_HLEN ||
+        (s->eagle_board && size > MAX_ETH_FRAME_SIZE)) {
         return size_;
     }
 
@@ -216,13 +219,8 @@ ssize_t ne2000_receive(NetClientState *nc, const uint8_t *buf, size_t size_)
             mcast_idx = net_crc32(buf, ETH_ALEN) >> 26;
             if (!(s->mult[mcast_idx >> 3] & (1 << (mcast_idx & 7))))
                 return size;
-        } else if (s->mem[0] == buf[0] &&
-                   s->mem[2] == buf[1] &&
-                   s->mem[4] == buf[2] &&
-                   s->mem[6] == buf[3] &&
-                   s->mem[8] == buf[4] &&
-                   s->mem[10] == buf[5]) {
-            /* match */
+        } else if (!memcmp(s->phys, buf, ETH_ALEN)) {
+            /* DP8390 section 10.8: match the programmed station address. */
         } else {
             return size;
         }
