@@ -348,6 +348,62 @@ static void cirrus_dac_unlock(QTestState *qts, uint8_t mask)
     }
 }
 
+/* GD5446 TRM 8.7-8.8: cursor coordinate bits are split across ports. */
+static void test_gd5446_cursor_readback(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    static const unsigned high[] = { 0, 1, 0x7f, 0xff };
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    for (unsigned boot = 0; boot < 2; boot++) {
+        if (boot) {
+            qtest_system_reset(qts);
+        }
+        cirrus_pci_command(qts, config, 3);
+        vga_seq_write(qts, 6, 0x12);
+
+        /* Selecting an alias must not itself move the cursor. */
+        for (unsigned axis = 0; axis < 2; axis++) {
+            qtest_outb(qts, 0x3c4, 0xf0 | axis);
+            g_assert_cmphex(qtest_inb(qts, 0x3c4), ==, 0x10 | axis);
+            g_assert_cmphex(qtest_inb(qts, 0x3c5), ==, 0);
+        }
+
+        for (unsigned h = 0; h < ARRAY_SIZE(high); h++) {
+            for (unsigned low = 0; low < 8; low++) {
+                unsigned x = (high[h] << 3) | low;
+                unsigned y = ((0xff - high[h]) << 3) | (7 - low);
+                unsigned coordinates[] = { x, y };
+
+                /* A word write is the documented programming sequence. */
+                qtest_outw(qts, 0x3c4, (x << 5) | 0x10);
+                qtest_outw(qts, 0x3c4, (y << 5) | 0x11);
+                for (unsigned axis = 0; axis < 2; axis++) {
+                    for (unsigned alias = 0; alias < 8; alias++) {
+                        unsigned index = 0x10 | axis;
+                        unsigned position = coordinates[axis];
+
+                        qtest_outb(qts, 0x3c4, index | (alias << 5));
+                        g_assert_cmphex(qtest_inb(qts, 0x3c4), ==,
+                                        index | ((position & 7) << 5));
+                        g_assert_cmphex(qtest_inb(qts, 0x3c5), ==,
+                                        position >> 3);
+                    }
+                }
+
+                /* Ordinary index reads are unaffected by cursor state. */
+                qtest_outb(qts, 0x3c4, 6);
+                g_assert_cmphex(qtest_inb(qts, 0x3c4), ==, 6);
+                g_assert_cmphex(qtest_inb(qts, 0x3c5), ==, 0x12);
+            }
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446_dac_sequence(void)
 {
     static const uint16_t ports[] = {
@@ -4251,6 +4307,21 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-cursor-readback",
+                                "cirrus-vga-generic",
+                                test_gd5446_cursor_readback);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-cursor-readback",
+                                    "gd5446-pci", test_gd5446_cursor_readback);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-cursor-readback",
+                                    "gd5446a-pci", test_gd5446_cursor_readback);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-cursor-readback",
+                                    "gd5446b-pci", test_gd5446_cursor_readback);
+            }
             qtest_add_data_func("/display/pci/cirrus-inverted-mask",
                                 "cirrus-vga-generic",
                                 test_gd5446_inverted_mask);

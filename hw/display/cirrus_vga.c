@@ -3382,6 +3382,17 @@ static uint64_t cirrus_vga_ioport_read(void *opaque, hwaddr addr,
             break;
         case 0x3c4:
             val = s->sr_index;
+            /* GD5446 TRM 8.7-8.8: read stored cursor bits, not alias. */
+            if (c->device_id == CIRRUS_ID_CLGD5446) {
+                switch (s->sr_index & 0x1f) {
+                case 0x10:
+                    val = 0x10 | ((s->hw_cursor_x & 7) << 5);
+                    break;
+                case 0x11:
+                    val = 0x11 | ((s->hw_cursor_y & 7) << 5);
+                    break;
+                }
+            }
             break;
         case 0x3c5:
             val = cirrus_vga_read_sr(c);
