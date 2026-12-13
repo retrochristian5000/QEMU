@@ -67,6 +67,20 @@ glue(glue(glue(cirrus_patternfill_, ROP_NAME), _),DEPTH)
         pattern_x = skipleft;
         addr = dstaddr + skipleft;
         src1addr = srcaddr + pattern_y * pattern_pitch;
+#if DEPTH == 24
+        if (s->device_id == CIRRUS_ID_CLGD5446) {
+            /*
+             * GD5446 TRM 5.8 and 9.4.8: clipping is in bytes.
+             * Repeat the 24 data bytes, not the eight padding bytes.
+             */
+            for (x = skipleft; x < bltwidth; x++) {
+                ROP_OP(s, dstaddr + x, cirrus_src(s, src1addr + x % 24));
+            }
+            pattern_y = (pattern_y + 1) & 7;
+            dstaddr += dstpitch;
+            continue;
+        }
+#endif
         for (x = skipleft; x < bltwidth; x += (DEPTH / 8)) {
 #if DEPTH == 8
             col = cirrus_src(s, src1addr + pattern_x);

@@ -1351,6 +1351,75 @@ static void test_gd5446b_pattern_row(gconstpointer opaque)
     qtest_quit(qts);
 }
 
+/*
+ * GD5446 TRM 5.8 and 9.4.8: packed-24 color patterns have 24 data
+ * bytes and eight padding bytes per row. Clipping is byte-granular.
+ */
+static void test_gd5446_pattern24_clip(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    const uint32_t src = 0x400;
+    const uint32_t dst = 0x800;
+    enum { WIDTH = 48, PITCH = 64, HEIGHT = 4 };
+    uint8_t pattern[8 * 32];
+    uint8_t pixels[PITCH * HEIGHT];
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 5);
+    vga_gfx_write(qts, 0x0b, 0);
+
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 32; x++) {
+            pattern[y * 32 + x] = x < 24 ? y * 24 + x : 0xff;
+        }
+    }
+    qtest_memwrite(qts, lfb + src, pattern, sizeof(pattern));
+    vga_gfx_write(qts, 0x20, WIDTH - 1);
+    vga_gfx_write(qts, 0x22, HEIGHT - 1);
+    vga_gfx_write(qts, 0x24, PITCH);
+    vga_gfx_write(qts, 0x28, dst & 0xff);
+    vga_gfx_write(qts, 0x29, dst >> 8);
+    vga_gfx_write(qts, 0x2c, (src | 6) & 0xff);
+    vga_gfx_write(qts, 0x2d, src >> 8);
+    vga_gfx_write(qts, 0x30, 0x60);
+    vga_gfx_write(qts, 0x33, 0);
+
+    for (unsigned use_xor = 0; use_xor < 2; use_xor++) {
+        vga_gfx_write(qts, 0x32, use_xor ? 0x59 : 0x0d);
+        for (unsigned clip = 0; clip < 32; clip++) {
+            memset(pixels, 0xa5, sizeof(pixels));
+            qtest_memwrite(qts, lfb + dst, pixels, sizeof(pixels));
+            vga_gfx_write(qts, 0x2f, clip);
+            vga_gfx_write(qts, 0x31, 2);
+            g_assert_cmphex(vga_gfx_read(qts, 0x31) & 3, ==, 0);
+            qtest_memread(qts, lfb + dst, pixels, sizeof(pixels));
+
+            for (unsigned y = 0; y < HEIGHT; y++) {
+                for (unsigned x = 0; x < PITCH; x++) {
+                    uint8_t expected = 0xa5;
+
+                    if (x >= clip && x < WIDTH) {
+                        expected = ((6 + y) & 7) * 24 + x % 24;
+                        if (use_xor) {
+                            expected ^= 0xa5;
+                        }
+                    }
+                    g_assert_cmphex(pixels[y * PITCH + x], ==, expected);
+                }
+            }
+        }
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446b_bgclip(gconstpointer opaque)
 {
     unsigned mode = GPOINTER_TO_UINT(opaque);
@@ -4101,6 +4170,24 @@ int main(int argc, char **argv)
         if (qtest_has_machine("pc")) {
             qtest_add_func("/display/pci/cirrus-dword-expand",
                            test_cirrus_pci_dword_expand);
+            qtest_add_data_func("/display/pci/cirrus-pattern24-clip",
+                                "cirrus-vga-generic",
+                                test_gd5446_pattern24_clip);
+            if (qtest_has_device("gd5446-pci")) {
+                qtest_add_data_func("/display/pci/gd5446-pattern24-clip",
+                                    "gd5446-pci",
+                                    test_gd5446_pattern24_clip);
+            }
+            if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-pattern24-clip",
+                                    "gd5446a-pci",
+                                    test_gd5446_pattern24_clip);
+            }
+            if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-pattern24-clip",
+                                    "gd5446b-pci",
+                                    test_gd5446_pattern24_clip);
+            }
             qtest_add_data_func("/display/pci/cirrus-vram-glyph-pitch",
                                 "cirrus-vga-generic",
                                 test_gd5446_vram_glyph_pitch);
