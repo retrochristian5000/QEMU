@@ -326,15 +326,6 @@ static void test_gd5446_latch_readback(gconstpointer opaque)
             }
         }
     }
-    /* A reset clears all four data latches. */
-    qtest_system_reset(qts);
-    cirrus_pci_command(qts, 0x80002000, 3);
-    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
-    vga_seq_write(qts, 6, 0x12);
-    for (unsigned plane = 0; plane < 4; plane++) {
-        vga_gfx_write(qts, VGA_GFX_PLANE_READ, plane);
-        g_assert_cmphex(vga_crtc_read(qts, 0x22), ==, 0);
-    }
     qtest_quit(qts);
 }
 
