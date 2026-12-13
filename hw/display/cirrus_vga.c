@@ -1740,7 +1740,9 @@ static void cirrus_vga_write_sr(CirrusVGAState * s, uint32_t val)
 #endif
         break;
     case 0x12:                  // Graphics Cursor Attribute
-        s->vga.sr[0x12] = val;
+        /* TRM 8.9: bits 6:3 are reserved. */
+        s->vga.sr[0x12] = s->device_id == CIRRUS_ID_CLGD5446 ?
+                         val & 0x87 : val;
         cirrus_update_shadow(s);
 #ifdef DEBUG_CIRRUS
         printf("cirrus: cursor ctl SR12=%02x (force shadow: %d)\n",
@@ -1808,13 +1810,24 @@ static void cirrus_write_hidden_dac(CirrusVGAState * s, int reg_value)
  *
  ***************************************/
 
+/* TRM 8.9: only three extended LUT entries are documented. */
+static bool cirrus_extended_palette_index_valid(const CirrusVGAState *s,
+                                                unsigned index)
+{
+    return s->device_id != CIRRUS_ID_CLGD5446 ||
+           index == 0 || index == 2 || index == 15;
+}
+
 static int cirrus_vga_read_palette(CirrusVGAState * s)
 {
     int val;
 
     if ((s->vga.sr[0x12] & CIRRUS_CURSOR_HIDDENPEL)) {
-        val = s->cirrus_hidden_palette[(s->vga.dac_read_index & 0x0f) * 3 +
-                                       s->vga.dac_sub_index];
+        unsigned index = s->vga.dac_read_index & 0x0f;
+
+        /* Undefined entries read as zero; retain normal RGB sequencing. */
+        val = cirrus_extended_palette_index_valid(s, index) ?
+            s->cirrus_hidden_palette[index * 3 + s->vga.dac_sub_index] : 0;
     } else {
         val = s->vga.palette[s->vga.dac_read_index * 3 + s->vga.dac_sub_index];
     }
@@ -1850,7 +1863,8 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
             unsigned index = s->vga.dac_write_index & 0x0f;
             uint8_t *rgb = &s->cirrus_hidden_palette[index * 3];
 
-            if (memcmp(rgb, s->vga.dac_cache, 3) != 0) {
+            if (cirrus_extended_palette_index_valid(s, index) &&
+                memcmp(rgb, s->vga.dac_cache, 3) != 0) {
                 memcpy(rgb, s->vga.dac_cache, 3);
                 /* SR12: cursor colors are independent of the display LUT. */
                 if (index == 0 || index == 0x0f) {
@@ -3733,7 +3747,11 @@ static int cirrus_extended_palette_post_load(void *opaque, int version_id)
         return -EINVAL;
     }
     for (unsigned i = 0; i < sizeof(s->cirrus_hidden_palette); i++) {
-        s->cirrus_hidden_palette[i] &= 0x3f;
+        if (cirrus_extended_palette_index_valid(s, i / 3)) {
+            s->cirrus_hidden_palette[i] &= 0x3f;
+        } else {
+            s->cirrus_hidden_palette[i] = 0;
+        }
     }
     return 0;
 }
@@ -3850,6 +3868,7 @@ static int cirrus_post_load(void *opaque, int version_id)
     s->vga.gr[0x01] = s->cirrus_shadow_gr1 & 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         s->vga.sr[0x16] &= 0x0f;
+        s->vga.sr[0x12] &= 0x87;
         for (unsigned i = 0x0b; i <= 0x0e; i++) {
             s->vga.sr[i] &= 0x7f;
         }

@@ -2826,6 +2826,35 @@ static void test_gd5446_extended_palette(gconstpointer opaque)
         gd5446_palette_expect(qts, indices[i], 10 + i, 20 + i, 30 + i);
     }
 
+    /* Reserved SR12 bits must not change the extended-bank selection. */
+    vga_seq_write(qts, 0x12, 0x7a);
+    g_assert_cmphex(vga_seq_read(qts, 0x12), ==, 2);
+
+    /* Stream through the unused slots, then the foreground and background
+     * aliases. Undefined slots consume RGB cycles but do not retain data. */
+    qtest_outb(qts, VGA_PEL_IW, 0xf3);
+    for (unsigned index = 0xf3; index <= 0x100; index++) {
+        for (unsigned component = 0; component < 3; component++) {
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_IR), ==, 0);
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_IR), ==, 0);
+            qtest_outb(qts, VGA_PEL_D, 0x30 + component);
+        }
+        g_assert_cmphex(qtest_inb(qts, VGA_PEL_IW), ==,
+                        (index + 1) & 0xff);
+    }
+    qtest_outb(qts, VGA_PEL_IR, 0xf3);
+    for (unsigned index = 0xf3; index <= 0x100; index++) {
+        for (unsigned component = 0; component < 3; component++) {
+            unsigned low = index & 15;
+
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_IR), ==, 3);
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_IR), ==, 3);
+            g_assert_cmphex(qtest_inb(qts, VGA_PEL_D), ==,
+                            low == 0 || low == 15 ? 0x30 + component : 0);
+        }
+    }
+    gd5446_palette_expect(qts, 0x02, 11, 21, 31);
+
     vga_seq_write(qts, 0x12, 0);
     for (unsigned i = 0; i < ARRAY_SIZE(indices); i++) {
         gd5446_palette_expect(qts, indices[i], 1 + i, 4 + i, 7 + i);
