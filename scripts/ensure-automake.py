@@ -440,6 +440,8 @@ def automake_pair_usable(prefix: pathlib.Path) -> bool:
     # incomplete share/aclocal-* directory must invalidate the managed cache
     # before downstream Autoconf invokes this aclocal.
     env = clean_host_environment(os.environ)
+    # Test the candidate installation, not an older promoted pair.
+    env.pop("WHP_AUTOMAKE_PREFIX", None)
     env["WHP_AUTOMAKE_SEED"] = str(automake)
     env["WHP_ACLOCAL_SEED"] = str(aclocal)
     checked = subprocess.run(

@@ -68,7 +68,9 @@ whp_cc_session_clear
 WHP_ACTIVE_TOOL_DIRS=
 # Derived handoff from this launcher, never an inherited installation claim.
 WHP_LIBTOOL_PREFIX=
-export WHP_ACTIVE_TOOL_DIRS WHP_LIBTOOL_PREFIX
+WHP_AUTOMAKE_PREFIX=
+WHP_AUTOCONF_PREFIX=
+export WHP_ACTIVE_TOOL_DIRS WHP_LIBTOOL_PREFIX WHP_AUTOMAKE_PREFIX WHP_AUTOCONF_PREFIX
 
 # Establish one POSIX AWK seed before source refresh, shell menuconfig, Python,
 # and later compiler/firmware bootstraps. Keep literal awk calls and $AWK on

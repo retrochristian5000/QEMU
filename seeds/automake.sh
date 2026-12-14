@@ -15,8 +15,10 @@ seed_resolve()
     value=$1
     [ -n "$value" ] || exit 1
     case "$value" in
-        *[[:space:]]*) exit 1 ;;
+        *'
+'*|*"$(printf '\r')"*) exit 1 ;;
         */*) candidate=$value ;;
+        *[[:space:]]*) exit 1 ;;
         *) candidate=$(command -v "$value" 2>/dev/null) || exit 1 ;;
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
@@ -57,6 +59,14 @@ seed_pair()
 (
     explicit_automake=${WHP_AUTOMAKE_SEED:-${AUTOMAKE:-}}
     explicit_aclocal=${WHP_ACLOCAL_SEED:-${ACLOCAL:-}}
+    if [ -n "${WHP_AUTOMAKE_PREFIX:-}" ]; then
+        if [ ! -s "$WHP_AUTOMAKE_PREFIX/.whp-automake-bootstrap" ]; then
+            printf 'error: managed Automake marker missing: %s\n' "$WHP_AUTOMAKE_PREFIX" >&2
+            exit 1
+        fi
+        explicit_automake="$WHP_AUTOMAKE_PREFIX/bin/automake"
+        explicit_aclocal="$WHP_AUTOMAKE_PREFIX/bin/aclocal"
+    fi
     if [ -n "$explicit_automake" ]; then
         automake=$(seed_resolve "$explicit_automake") || {
             printf 'error: invalid explicit GNU Automake seed: %s\n' "$explicit_automake" >&2

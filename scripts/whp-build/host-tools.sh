@@ -132,7 +132,7 @@ whp_automake_pair_usable()
     whp_gnu_tool_pair_usable "$1" "$2" 'GNU automake' || return 1
     # A version-correct Homebrew/managed aclocal can still point at a missing
     # share/aclocal-* directory. Reject it before attempting Autoconf.
-    WHP_AUTOMAKE_SEED=$1 WHP_ACLOCAL_SEED=$2 \
+    WHP_AUTOMAKE_PREFIX= WHP_AUTOMAKE_SEED=$1 WHP_ACLOCAL_SEED=$2 \
         /bin/sh "$SEEDS_DIR/automake.sh" --check-macros >/dev/null 2>&1
 }
 
@@ -144,6 +144,7 @@ if [ -n "${WHP_AUTOMAKE_SEED:-}" ] || [ -n "${WHP_ACLOCAL_SEED:-}" ]; then
     ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
 fi
 
+WHP_AUTOMAKE_PREFIX=
 WHP_AUTOMAKE_EXPLICIT=0
 if [ -n "${AUTOMAKE:-}" ] || [ -n "${ACLOCAL:-}" ]; then
     WHP_AUTOMAKE_EXPLICIT=1
@@ -165,7 +166,13 @@ if [ -n "${AUTOMAKE:-}" ] || [ -n "${ACLOCAL:-}" ]; then
     fi
 fi
 
-if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ]; then
+WHP_AUTOMAKE_CACHED=0
+if [ -f "$BUILD_DIR/deps/automake/.whp-automake-bootstrap" ] ||
+   [ -d "$BUILD_DIR/bootstrap/automake-previous-install" ]; then
+    WHP_AUTOMAKE_CACHED=1
+fi
+if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
+   { [ "$BOOTSTRAP_AUTOMAKE" = auto ] && [ "$WHP_AUTOMAKE_CACHED" = 1 ]; }; then
     # Seed admission checks GNU identity and paired numeric versions
     # rather than accidentally mixing PATH Automake with another aclocal.
     WHP_HOST_AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
@@ -174,7 +181,8 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ]; then
         WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
     fi
     WHP_NEED_AUTOMAKE=0
-    if [ "$BOOTSTRAP_AUTOMAKE" = 1 ]; then
+    if [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
+       { [ "$BOOTSTRAP_AUTOMAKE" = auto ] && [ "$WHP_AUTOMAKE_CACHED" = 1 ]; }; then
         WHP_NEED_AUTOMAKE=1
     elif [ "$BOOTSTRAP_AUTOMAKE" = auto ]; then
         if ! whp_automake_pair_usable "$WHP_HOST_AUTOMAKE" "$WHP_HOST_ACLOCAL"; then
@@ -189,9 +197,22 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ]; then
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-automake.py" \
                 --build-dir "$BUILD_DIR"
         ) || WHP_AUTOMAKE_PREFIX=
+        if [ -z "$WHP_AUTOMAKE_PREFIX" ] &&
+           { [ "$BOOTSTRAP_AUTOMAKE" = 1 ] || [ "$WHP_AUTOMAKE_CACHED" = 1 ]; }; then
+            printf 'error: managed automake bootstrap failed; refusing host fallback\n' >&2
+            exit 1
+        fi
         if [ -n "$WHP_AUTOMAKE_PREFIX" ]; then
             AUTOMAKE="$WHP_AUTOMAKE_PREFIX/bin/automake"
             ACLOCAL="$WHP_AUTOMAKE_PREFIX/bin/aclocal"
+            if ! { [ -s "$WHP_AUTOMAKE_PREFIX/.whp-automake-bootstrap" ] &&
+               whp_automake_pair_usable "$AUTOMAKE" "$ACLOCAL"; }; then
+                printf 'error: managed automake installation is incomplete: %s\n' "$WHP_AUTOMAKE_PREFIX" >&2
+                exit 1
+            fi
+            WHP_AUTOMAKE_SEED=$AUTOMAKE
+            WHP_ACLOCAL_SEED=$ACLOCAL
+            export WHP_AUTOMAKE_PREFIX WHP_AUTOMAKE_SEED WHP_ACLOCAL_SEED
         fi
     fi
 
@@ -218,7 +239,7 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ]; then
        [ "${AUTOMAKE:-}" = "$WHP_AUTOMAKE_PREFIX/bin/automake" ]; then
         whp_publish_tool_path "$WHP_AUTOMAKE_PREFIX/bin" managed || exit 1
     fi
-    unset WHP_HOST_AUTOMAKE WHP_HOST_ACLOCAL WHP_NEED_AUTOMAKE WHP_AUTOMAKE_PREFIX
+    unset WHP_HOST_AUTOMAKE WHP_HOST_ACLOCAL WHP_NEED_AUTOMAKE
 fi
 
 if [ -n "${AUTOMAKE:-}" ]; then
@@ -228,7 +249,7 @@ if [ -n "${AUTOMAKE:-}" ]; then
     printf 'QEMU Automake: %s\n' "$AUTOMAKE" >&2
     unset WHP_AUTOMAKE_BIN_DIR
 fi
-unset WHP_AUTOMAKE_EXPLICIT
+unset WHP_AUTOMAKE_EXPLICIT WHP_AUTOMAKE_CACHED
 
 # AWK is a pre-Python root. The Gawk fork carries generated configure,
 # Makefile and parser inputs, so it can build after initial Automake but
@@ -292,6 +313,7 @@ if [ -n "${WHP_AUTOM4TE_SEED:-}" ] || [ -n "${WHP_AUTOCONF_SEED:-}" ]; then
     AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
 fi
 
+WHP_AUTOCONF_PREFIX=
 WHP_AUTOCONF_EXPLICIT=0
 if [ -n "${AUTOCONF:-}" ] || [ -n "${AUTOM4TE:-}" ]; then
     WHP_AUTOCONF_EXPLICIT=1
@@ -313,7 +335,13 @@ if [ -n "${AUTOCONF:-}" ] || [ -n "${AUTOM4TE:-}" ]; then
     fi
 fi
 
-if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ]; then
+WHP_AUTOCONF_CACHED=0
+if [ -f "$BUILD_DIR/deps/autoconf/.whp-autoconf-bootstrap" ] ||
+   [ -d "$BUILD_DIR/bootstrap/autoconf-previous-install" ]; then
+    WHP_AUTOCONF_CACHED=1
+fi
+if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
+   { [ "$BOOTSTRAP_AUTOCONF" = auto ] && [ "$WHP_AUTOCONF_CACHED" = 1 ]; }; then
     # Do not combine unrelated PATH Autoconf and autom4te executables.
     WHP_HOST_AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed 2>/dev/null || true)
     WHP_HOST_AUTOCONF=
@@ -321,7 +349,8 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ]; then
         WHP_HOST_AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed 2>/dev/null || true)
     fi
     WHP_NEED_AUTOCONF=0
-    if [ "$BOOTSTRAP_AUTOCONF" = 1 ]; then
+    if [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
+       { [ "$BOOTSTRAP_AUTOCONF" = auto ] && [ "$WHP_AUTOCONF_CACHED" = 1 ]; }; then
         WHP_NEED_AUTOCONF=1
     elif [ "$BOOTSTRAP_AUTOCONF" = auto ]; then
         if ! whp_autoconf_pair_usable "$WHP_HOST_AUTOCONF" "$WHP_HOST_AUTOM4TE"; then
@@ -336,9 +365,24 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ]; then
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-autoconf.py" \
                 --build-dir "$BUILD_DIR"
         ) || WHP_AUTOCONF_PREFIX=
+        if [ -z "$WHP_AUTOCONF_PREFIX" ] &&
+           { [ "$BOOTSTRAP_AUTOCONF" = 1 ] || [ "$WHP_AUTOCONF_CACHED" = 1 ]; }; then
+            printf 'error: managed autoconf bootstrap failed; refusing host fallback\n' >&2
+            exit 1
+        fi
         if [ -n "$WHP_AUTOCONF_PREFIX" ]; then
             AUTOCONF="$WHP_AUTOCONF_PREFIX/bin/autoconf"
             AUTOM4TE="$WHP_AUTOCONF_PREFIX/bin/autom4te"
+            if ! { [ -s "$WHP_AUTOCONF_PREFIX/.whp-autoconf-bootstrap" ] &&
+               whp_autoconf_pair_usable "$AUTOCONF" "$AUTOM4TE" &&
+               [ -x "$WHP_AUTOCONF_PREFIX/bin/autoheader" ] &&
+               [ -x "$WHP_AUTOCONF_PREFIX/bin/autoreconf" ]; }; then
+                printf 'error: managed autoconf installation is incomplete: %s\n' "$WHP_AUTOCONF_PREFIX" >&2
+                exit 1
+            fi
+            WHP_AUTOCONF_SEED=$AUTOCONF
+            WHP_AUTOM4TE_SEED=$AUTOM4TE
+            export WHP_AUTOCONF_PREFIX WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED
             AUTOHEADER="$WHP_AUTOCONF_PREFIX/bin/autoheader"
             AUTORECONF="$WHP_AUTOCONF_PREFIX/bin/autoreconf"
 
@@ -372,7 +416,8 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ]; then
                     'error: managed Autoconf GNU M4 failed its macro execution check.' >&2
                 exit 1
             fi
-            export M4
+            WHP_GNUM4_SEED=$M4
+            export M4 WHP_GNUM4_SEED
             printf 'QEMU GNU M4: %s\n' "$M4" >&2
             unset WHP_AUTOCONF_MARKER WHP_AUTOCONF_MARKER_LINE WHP_M4_PROBE
         fi
@@ -429,7 +474,7 @@ if [ -n "${AUTOCONF:-}" ]; then
     printf 'QEMU Autoconf: %s\n' "$AUTOCONF" >&2
     unset WHP_AUTOCONF_BIN_DIR
 fi
-unset WHP_AUTOCONF_EXPLICIT WHP_AUTOCONF_PREFIX
+unset WHP_AUTOCONF_EXPLICIT WHP_AUTOCONF_CACHED
 
 
 BOOTSTRAP_MAKE=$(whp_normalize_auto_switch BOOTSTRAP_MAKE "${BOOTSTRAP_MAKE:-auto}") || exit 1

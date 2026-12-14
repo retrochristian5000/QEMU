@@ -83,6 +83,14 @@ select_pair()
 (
     requested_autom4te=${WHP_AUTOM4TE_SEED:-${AUTOM4TE:-}}
     requested_autoconf=${WHP_AUTOCONF_SEED:-${AUTOCONF:-}}
+    if [ -n "${WHP_AUTOCONF_PREFIX:-}" ]; then
+        if [ ! -s "$WHP_AUTOCONF_PREFIX/.whp-autoconf-bootstrap" ]; then
+            printf 'error: managed Autoconf marker missing: %s\n' "$WHP_AUTOCONF_PREFIX" >&2
+            exit 1
+        fi
+        requested_autom4te="$WHP_AUTOCONF_PREFIX/bin/autom4te"
+        requested_autoconf="$WHP_AUTOCONF_PREFIX/bin/autoconf"
+    fi
     if [ -n "$requested_autom4te" ]; then
         autom4te=$(resolve_seed "$requested_autom4te") || {
             printf 'error: invalid explicit autom4te seed: %s\n' "$requested_autom4te" >&2

@@ -249,6 +249,20 @@ The seed does not bootstrap Autoconf from its own unfinished output; the
 managed Automake bootstrap consumes this independent seed pair.
 ``scripts/tests/test-autoconf-seed.py`` covers the focused behavior.
 
+Force mode builds or revalidates the pinned Automake and Autoconf even
+when an explicit installed seed pair is available. Auto mode prefers
+revalidation of an existing managed marker or recovery of a previous
+installation; a failed requested managed build does not fall back to a
+host pair. Once validated, the launcher exports both managed prefixes and
+replaces ``WHP_AUTOMAKE_SEED``, ``WHP_ACLOCAL_SEED``,
+``WHP_AUTOCONF_SEED`` and ``WHP_AUTOM4TE_SEED`` with the installed fork
+paths, alongside their ordinary tool variables. Autoheader and autoreconf
+come from the same Autoconf installation. The GNU M4 seed follows the
+recorded Autoconf M4 provider. Pair adapters prefer the published managed
+prefix over earlier overrides and reject a missing marker or invalid
+pair. New launchers clear inherited derived prefixes. Automake still
+requires an independent Autoconf seed for its own source bootstrap.
+
 GNU Libtool seed selection
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
