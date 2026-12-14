@@ -253,7 +253,9 @@ checks the companion's role and exact GNU release (including fork revision
 suffix). Implicit selection is adjacent to Autoconf; explicit
 ``WHP_AUTORECONF_SEED`` or ``AUTORECONF`` may select a matching companion.
 The managed Autoconf prefix takes precedence over both. GCC math and
-Python libffi use this seed for maintainer regeneration; release archives
+Python libffi use this seed for maintainer regeneration; the managed Make
+and Libtool helpers also use the shared Autoconf/autom4te/autoreconf
+selection for standalone invocations. Release archives
 still do not need regeneration. The launcher also promotes
 ``WHP_AUTORECONF_SEED`` with ``AUTORECONF``.
 

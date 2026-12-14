@@ -178,7 +178,8 @@ whp_gcc_math_prepare()
     fi
     AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autoconf) || exit 1
     AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autom4te) || exit 1
-    AUTORECONF=$(/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
+    AUTORECONF=$(WHP_AUTOCONF_SEED="$AUTOCONF" WHP_AUTOM4TE_SEED="$AUTOM4TE" \
+        /bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
     AUTOHEADER="${AUTOCONF%/*}/autoheader"
     AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-automake) || exit 1
     ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1

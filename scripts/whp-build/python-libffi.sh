@@ -92,7 +92,8 @@ whp_python_libffi_build()
     # never the Python-dependent managed Autotools bootstrap.
     AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autoconf) || exit 1
     AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-autom4te) || exit 1
-    AUTORECONF=$(/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
+    AUTORECONF=$(WHP_AUTOCONF_SEED="$AUTOCONF" WHP_AUTOM4TE_SEED="$AUTOM4TE" \
+        /bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
     AUTOHEADER="${AUTOCONF%/*}/autoheader"
     [ -x "$AUTORECONF" ] && [ -x "$AUTOHEADER" ] ||
         fail 'libffi requires autoreconf and autoheader from the selected Autoconf'

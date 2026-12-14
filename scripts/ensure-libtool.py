@@ -946,6 +946,14 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     sdkroot, arch, deployment = macos_settings()
     config_shell = select_config_shell()
 
+    adapter = seed_directory(ROOT) / "autom4te.sh"
+    autoconf = run_text(["/bin/sh", str(adapter), "--print-autoconf"])
+    autom4te = run_text(["/bin/sh", str(adapter), "--print-autom4te"])
+    autoreconf = run_text(["/bin/sh", str(seed_directory(ROOT) / "autoreconf.sh"),
+                           "--print-seed"], env={**os.environ,
+                           "WHP_AUTOCONF_SEED": autoconf,
+                           "WHP_AUTOM4TE_SEED": autom4te})
+
     tools = {
         "AR": select_llvm_tool("AR", "llvm-ar", ("ar",), cc),
         "RANLIB": select_llvm_tool("RANLIB", "llvm-ranlib", ("ranlib",), cc),
@@ -956,12 +964,12 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         "STRIP": select_llvm_tool("STRIP", "llvm-strip", ("strip",), cc),
         "LD": select_linker(cc, arch),
         "MAKE": select_gnu_make(),
-        "AUTOCONF": command_path("autoconf", "AUTOCONF"),
+        "AUTOCONF": autoconf,
         "AUTOMAKE": command_path("automake", "AUTOMAKE"),
         "ACLOCAL": command_path("aclocal", "ACLOCAL"),
         "AUTOHEADER": command_path("autoheader", "AUTOHEADER"),
-        "AUTOM4TE": command_path("autom4te", "AUTOM4TE"),
-        "AUTORECONF": command_path("autoreconf", "AUTORECONF"),
+        "AUTOM4TE": autom4te,
+        "AUTORECONF": autoreconf,
         "HELP2MAN": command_path("help2man", "HELP2MAN"),
         "MAKEINFO": command_path("makeinfo", "MAKEINFO"),
         "XZ": command_path("xz", "XZ"),

@@ -22,7 +22,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, seed_directory
 from bootstrap_env import select_bootstrap_cflags, select_bootstrap_ldflags
 SUBMODULE_REL = pathlib.Path("toolchains/make")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -197,9 +197,9 @@ def autoconf_version(path):
 
 
 def select_autoconf_suite(required_version):
-    autoconf = explicit_tool("AUTOCONF") or executable("autoconf")
-    if not autoconf:
-        raise RuntimeError("Autoconf is required to bootstrap GNU Make")
+    adapter = seed_directory(ROOT) / "autom4te.sh"
+    autoconf = run_text(["/bin/sh", str(adapter), "--print-autoconf"])
+    autom4te = run_text(["/bin/sh", str(adapter), "--print-autom4te"])
 
     suite_dir = pathlib.Path(autoconf).parent
 
@@ -210,9 +210,11 @@ def select_autoconf_suite(required_version):
         local = executable(str(suite_dir / name))
         return local or executable(name)
 
-    autom4te = companion("autom4te", "AUTOM4TE")
     autoheader = companion("autoheader", "AUTOHEADER")
-    autoreconf = companion("autoreconf", "AUTORECONF")
+    autoreconf = run_text(["/bin/sh", str(seed_directory(ROOT) / "autoreconf.sh"),
+                           "--print-seed"], env={**os.environ,
+                           "WHP_AUTOCONF_SEED": autoconf,
+                           "WHP_AUTOM4TE_SEED": autom4te})
     if not autom4te or not autoheader or not autoreconf:
         raise RuntimeError(
             "Autoconf/autom4te/autoheader/autoreconf are required "

@@ -488,7 +488,8 @@ if [ -n "${AUTOCONF:-}" ]; then
     # that require it call the seed and fail there instead.
     if [ -n "${WHP_AUTOCONF_PREFIX:-}${WHP_AUTORECONF_SEED:-}${AUTORECONF:-}" ] ||
        [ -x "$WHP_AUTOCONF_BIN_DIR/autoreconf" ]; then
-        AUTORECONF=$(/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
+        AUTORECONF=$(WHP_AUTOCONF_SEED="$AUTOCONF" WHP_AUTOM4TE_SEED="$AUTOM4TE" \
+            /bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
         WHP_AUTORECONF_SEED=$AUTORECONF
         export WHP_AUTORECONF_SEED
     fi
