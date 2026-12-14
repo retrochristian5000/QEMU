@@ -487,7 +487,7 @@ jobs:
           test -x "$prefix/bin/libtool"
           test -x "$prefix/bin/libtoolize"
           test -s "$prefix/.whp-libtool-data-sha256"
-          python3 -c 'import runpy; runpy.run_path("scripts/tests/test-libtool-bootstrap.py")["test_serial_decision_isolation"]()'
+          python3 -c 'import runpy; t = runpy.run_path("scripts/tests/test-libtool-bootstrap.py"); t["test_serial_decision_isolation"](); t["test_native_loader_guard"](); t["test_linker_platform_boundary"]()'
           "$prefix/bin/libtool" --version | grep -Fq 'GNU libtool'
           "$prefix/bin/libtoolize" --version | grep -Fq 'GNU libtool'
           grep -Fxq 'LIBTOOL_BOOTSTRAP_SCHEMA=16' \

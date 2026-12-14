@@ -323,6 +323,52 @@ done
                        check=True)
 
 
+def test_native_loader_guard() -> None:
+    source = ROOT / "toolchains/libtool/m4/libtool.m4"
+    if not source.is_file():
+        print("Libtool native loader guard skipped: source not initialized")
+        return
+    text = source.read_text(encoding="utf-8")
+    start = text.index("  lt_native_sysroot=\n")
+    end = text.index("     test -f /etc/ld.so.conf; then\n", start)
+    guard = text[start:end] + '     test -f "$fixture"; then\n'
+    guard += "  echo read-native\nelse\n  echo skip-native\nfi\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        fixture = root / "ld.so.conf"
+        fixture.touch()
+        cc = root / "cc"
+        cc.write_text('#!/bin/sh\nprintf "%s\\n" "$MOCK_SYSROOT"\n')
+        cc.chmod(0o755)
+        native = "x86_64-pc-linux-gnu"
+        env = {**os.environ, "fixture": str(fixture), "CC": str(cc),
+               "CPPFLAGS": "", "CFLAGS": "", "LDFLAGS": "", "GCC": "yes",
+               "build": native, "host": native, "lt_sysroot": "", "MOCK_SYSROOT": ""}
+        for changes, expected in (
+            ({}, "read-native"),
+            ({"MOCK_SYSROOT": "/"}, "read-native"),
+            ({"MOCK_SYSROOT": "/target"}, "skip-native"),
+            ({"lt_sysroot": "/sdk"}, "skip-native"),
+            ({"host": "aarch64-linux-gnu"}, "skip-native"),
+            ({"build": "aarch64-apple-darwin"}, "skip-native"),
+        ):
+            result = subprocess.run(["/bin/sh", "-c", guard], env={**env, **changes},
+                                    text=True, capture_output=True, check=True)
+            assert result.stdout.strip() == expected, (changes, result.stdout)
+
+
+def test_linker_platform_boundary() -> None:
+    helper = load_helper_module()
+    for system, expected in (("Linux", "ld.lld"), ("FreeBSD", "ld.lld"),
+                             ("Darwin", "ld64.lld"), ("Windows", "ld"),
+                             ("MSYS_NT-10.0", "ld"), ("CYGWIN_NT-10.0", "ld")):
+        with mock.patch.object(helper.platform, "system", return_value=system), \
+             mock.patch.object(helper, "explicit_tool", return_value=None), \
+             mock.patch.object(helper, "llvm_roots", return_value=[]), \
+             mock.patch.object(helper, "executable_path", side_effect=lambda name: name):
+            assert helper.select_linker("cc", "x86_64") == expected
+
+
 def test_install_layout() -> None:
     helper = load_helper_module()
     with tempfile.TemporaryDirectory() as temp:
@@ -827,8 +873,8 @@ def main() -> int:
         )
     require(
         helper,
-        '"ld64.lld" if platform.system() == "Darwin" else "ld.lld"',
-        "LLVM linker preference",
+        'elif system in ("Linux", "FreeBSD", "NetBSD", "OpenBSD", "DragonFly"):',
+        "ELF linker preference restricted to supported hosts",
     )
     require(
         helper,
@@ -987,6 +1033,8 @@ def main() -> int:
     test_autotools_utility_isolation()
     test_install_layout()
     test_serial_decision_isolation()
+    test_native_loader_guard()
+    test_linker_platform_boundary()
     test_fortran_environment_isolation()
     require(helper, "isolate_host_fortran_env(env)", "Libtool Fortran host boundary")
 

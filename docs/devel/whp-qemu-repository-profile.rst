@@ -307,6 +307,16 @@ update decision when a source macro has no serial, preventing the previous
 file's copy decision from leaking into the next file. Libisofs fingerprints
 config.guess, config.sub and install-sh along with its existing macro data.
 
+Host and target policy are independent: the GNU/ELF Libtool branch reads
+native ld.so.conf only when canonical build and host agree and no alternate
+explicit or compiler-reported sysroot is active. The native Libtool helper
+prefers ld.lld on known ELF hosts and ld64.lld on Darwin; other hosts retain
+their native ld or explicit LD rather than inheriting the Linux default.
+GNU Libtool, M4 and Bison admission uses the C locale for version/trace
+probes without changing the user's locale during normal execution. MPFR's
+configuration directory resolver falls back to physical cd/pwd if realpath
+is missing and preserves slash/backslash absolute path recognition.
+
 Apple cctools libtool seed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 

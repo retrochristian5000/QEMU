@@ -27,7 +27,7 @@ resolve_yacc()
     esac
     probe=$("$candidate" --whp-yacc-adapter-probe 2>/dev/null || true)
     [ "$probe" != "$marker" ] || exit 1
-    version=$("$candidate" --version 2>/dev/null) || exit 1
+    version=$(LC_ALL=C "$candidate" --version 2>/dev/null) || exit 1
     first=${version%%'
 '*}
     case "$first" in

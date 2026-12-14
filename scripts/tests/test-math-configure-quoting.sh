@@ -58,4 +58,13 @@ expect_invalid() {
 expect_invalid 'path with spaces' 'shall not contain whitespace'
 expect_invalid missing 'shall be a valid directory'
 expect_invalid alias 'resolved directory'
+# Simulate a host without realpath; physical pwd must still resolve symlinks.
+mkdir no-realpath
+printf '#!/bin/sh\nexit 127\n' > no-realpath/realpath
+chmod +x no-realpath/realpath
+PATH="$PWD/no-realpath:$PATH" WHP_PATH=ordinary /bin/sh ./configure >log
+grep -Fx "configure: chosen=$PWD/ordinary" log
+PATH="$PWD/no-realpath:$PATH" expect_invalid alias 'resolved directory'
+# Verify the generated quadrigraphs preserved both directory separators.
+grep -F '[\\/]* | ?:[\\/]*' configure
 printf '%s\n' 'Pinned math configure quotation regression passed'

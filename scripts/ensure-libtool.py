@@ -637,15 +637,22 @@ def select_linker(cc: str, arch: str) -> str:
     if requested:
         return requested
 
-    llvm_linker = "ld64.lld" if platform.system() == "Darwin" else "ld.lld"
-    for root in llvm_roots(cc):
-        path = executable_path(str(root / llvm_linker))
+    # Do not assume every non-Darwin host uses the ELF linker driver.
+    # Other environments (e.g. MinGW/MSYS and Cygwin) keep their native ld.
+    system = platform.system()
+    llvm_linker = None
+    if system == "Darwin":
+        llvm_linker = "ld64.lld"
+    elif system in ("Linux", "FreeBSD", "NetBSD", "OpenBSD", "DragonFly"):
+        llvm_linker = "ld.lld"
+    if llvm_linker:
+        for root in llvm_roots(cc):
+            path = executable_path(str(root / llvm_linker))
+            if path:
+                return path
+        path = executable_path(llvm_linker)
         if path:
             return path
-
-    path = executable_path(llvm_linker)
-    if path:
-        return path
 
     if platform.system() == "Darwin" and shutil.which("xcrun"):
         return run_text(["xcrun", "--find", "ld"])

@@ -11,6 +11,9 @@ fi
 
 m4_resolve()
 (
+    # Probe diagnostics and trace syntax in a stable locale, not the user locale.
+    LC_ALL=C
+    export LC_ALL
     value=$1
     [ -n "$value" ] || exit 1
     case "$value" in

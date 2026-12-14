@@ -38,7 +38,7 @@ candidate_path()
     case "$identity" in
         whp-qemu-libtool-seed-adapter|whp-qemu-libtoolize-seed-adapter|whp-qemu-apple-libtool-seed-adapter) exit 1 ;;
     esac
-    version=$("$candidate" --version 2>/dev/null) || exit 1
+    version=$(LC_ALL=C "$candidate" --version 2>/dev/null) || exit 1
     first=${version%%'
 '*}
     case "$role:$first" in
