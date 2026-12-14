@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "seeds/automake.sh"
+ACLOCAL_SEED = ROOT / "seeds/aclocal.sh"
 
 
 def fake(path: Path, version: str, *, family="GNU automake",
@@ -32,9 +33,9 @@ def fake(path: Path, version: str, *, family="GNU automake",
     path.chmod(0o755)
 
 
-def run(env: dict[str, str], *args: str):
+def run(env: dict[str, str], *args: str, adapter: Path = SEED):
     return subprocess.run(
-        ["/bin/sh", str(SEED), *args], env=env, text=True,
+        ["/bin/sh", str(adapter), *args], env=env, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         timeout=10,
     )
@@ -75,6 +76,16 @@ def main():
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == str(local), result.stdout
 
+        result = run(env, "--print-seed", adapter=ACLOCAL_SEED)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == str(local)
+        result = run(env, "--help", adapter=ACLOCAL_SEED)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "called:aclocal:--help"
+        result = run(env, "--check-macros", adapter=ACLOCAL_SEED)
+        assert result.returncode == 0, result.stderr
+        assert str(macro_dir) in result.stdout
+
         result = run(env, "--check-macros")
         assert result.returncode == 0, result.stderr
         assert str(macro_dir) in result.stdout
@@ -86,6 +97,7 @@ def main():
         missing_macro = run(env, "--check-macros")
         assert missing_macro.returncode != 0
         assert "init.m4" in missing_macro.stderr
+        assert run(env, "--check-macros", adapter=ACLOCAL_SEED).returncode != 0
         assert run(env, "--print-seed").returncode == 0
         (macro_dir / "init.m4").write_text("dnl restored\n")
 
@@ -103,6 +115,7 @@ def main():
         result = run(env, "--print-aclocal")
         assert result.returncode != 0
         assert "adjacent" in result.stderr
+        assert run(env, "--print-seed", adapter=ACLOCAL_SEED).returncode != 0
         explicit_split = dict(env, WHP_AUTOMAKE_SEED=str(am),
                               WHP_ACLOCAL_SEED=str(wrong))
         result = run(explicit_split, "--print-aclocal")
@@ -113,6 +126,7 @@ def main():
 
         explicit = dict(env, WHP_ACLOCAL_SEED=str(wrong))
         assert run(explicit, "--check").returncode != 0
+        assert run(explicit, "--print-seed", adapter=ACLOCAL_SEED).returncode != 0
 
         # aclocal alone pins its sibling Automake rather than the first
         # unrelated Automake on PATH (which may be an older release).
@@ -141,6 +155,15 @@ def main():
 
         recursive = dict(env, WHP_AUTOMAKE_SEED=str(SEED))
         assert run(recursive, "--print-seed").returncode != 0
+
+        # An executable copy of either adapter is not a native tool.
+        recursive_aclocal = root / "recursive-aclocal"
+        recursive_aclocal.write_bytes(ACLOCAL_SEED.read_bytes())
+        recursive_aclocal.chmod(0o755)
+        recursive = dict(env, WHP_ACLOCAL_SEED=str(recursive_aclocal))
+        assert run(recursive, "--print-seed", adapter=ACLOCAL_SEED).returncode != 0
+        recursive = dict(env, WHP_AUTOMAKE_SEED=str(recursive_aclocal))
+        assert run(recursive, "--print-seed", adapter=ACLOCAL_SEED).returncode != 0
 
         # Explicit compiler pair selection has authority over PATH ordering.
         override = dict(env, WHP_AUTOMAKE_SEED=str(am),

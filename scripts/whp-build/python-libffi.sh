@@ -97,7 +97,7 @@ whp_python_libffi_build()
     [ -x "$AUTORECONF" ] && [ -x "$AUTOHEADER" ] ||
         fail 'libffi requires autoreconf and autoheader from the selected Autoconf'
     AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-automake) || exit 1
-    ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal) || exit 1
+    ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
     M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed) || exit 1
     LIBTOOLIZE=$(/bin/sh "$SEEDS_DIR/libtoolize.sh") || exit 1
     # Each configure must generate its own libtool for its compiler and ABI.

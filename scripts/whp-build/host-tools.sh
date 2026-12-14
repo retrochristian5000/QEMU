@@ -141,7 +141,7 @@ whp_automake_pair_usable()
 # Keep the managed Automake phase and its source-cycle guard downstream.
 if [ -n "${WHP_AUTOMAKE_SEED:-}" ] || [ -n "${WHP_ACLOCAL_SEED:-}" ]; then
     AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed) || exit 1
-    ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal) || exit 1
+    ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
 fi
 
 WHP_AUTOMAKE_EXPLICIT=0
@@ -171,7 +171,7 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ]; then
     WHP_HOST_AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
     WHP_HOST_ACLOCAL=
     if [ -n "$WHP_HOST_AUTOMAKE" ]; then
-        WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-aclocal 2>/dev/null || true)
+        WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
     fi
     WHP_NEED_AUTOMAKE=0
     if [ "$BOOTSTRAP_AUTOMAKE" = 1 ]; then

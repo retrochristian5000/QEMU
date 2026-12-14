@@ -228,6 +228,9 @@ GNU Autotools seed pairing
 
 ``seeds/automake.sh`` and ``seeds/autom4te.sh`` validate the
 ``automake``/``aclocal`` and ``autom4te``/``autoconf`` release pairs.
+``/bin/sh seeds/aclocal.sh --print-seed`` selects the same validated aclocal
+provider; ``--check-macros`` checks the paired macro data, and other options
+are forwarded to aclocal. The adapter does not bootstrap a second Automake.
 Implicit discovery requires the adjacent sibling from the selected
 installation; a same-version executable elsewhere on ``PATH`` is not
 sufficient evidence of a matching installation. Deliberately split

@@ -26,7 +26,9 @@ seed_resolve()
         *) exit 1 ;;
     esac
     probe=$("$candidate" --whp-automake-adapter-probe 2>/dev/null || true)
-    [ "$probe" != "$marker" ] || exit 1
+    case "$probe" in
+        "$marker"|whp-qemu-aclocal-seed-adapter) exit 1 ;;
+    esac
     printf '%s\n' "$candidate"
 )
 

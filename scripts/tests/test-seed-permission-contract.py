@@ -20,6 +20,7 @@ NONEXECUTABLE_PROBES = {
     "ar.sh": ("--whp-ar-adapter-probe", "whp-qemu-ar-seed-adapter"),
     "autoconf.sh": ("--whp-autoconf-adapter-probe", "whp-qemu-autoconf-seed-adapter"),
     "autom4te.sh": ("--whp-autom4te-adapter-probe", "whp-qemu-autom4te-seed-adapter"),
+    "aclocal.sh": ("--whp-aclocal-adapter-probe", "whp-qemu-aclocal-seed-adapter"),
     "automake.sh": ("--whp-automake-adapter-probe", "whp-qemu-automake-seed-adapter"),
     "brew.sh": ("--whp-brew-adapter-probe", "whp-qemu-brew-seed-adapter"),
     "cargo.sh": ("--whp-cargo-adapter-probe", "whp-qemu-cargo-seed-adapter"),
@@ -68,6 +69,7 @@ SHELL_CALL_CONTRACTS = {
     ),
     "scripts/whp-build/host-tools.sh": (
         "/bin/sh \"$SEEDS_DIR/automake.sh\"",
+        "/bin/sh \"$SEEDS_DIR/aclocal.sh\"",
         "/bin/sh \"$SEEDS_DIR/autoconf.sh\"",
         "/bin/sh \"$SEEDS_DIR/autom4te.sh\"",
         "/bin/sh \"$SEEDS_DIR/perl.sh\"",
@@ -83,6 +85,15 @@ SHELL_CALL_CONTRACTS = {
     "scripts/bootstrap-powerpc-toolchain.bash": (
         "/bin/sh \"$SEEDS_DIR/yacc.sh\"",
         "/bin/sh \"$SEEDS_DIR/flex.sh\"",
+    ),
+    "seeds/aclocal.sh": (
+        'exec /bin/sh "$seed_dir/automake.sh"',
+    ),
+    "scripts/whp-build/gcc-host-math.bash": (
+        '/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed',
+    ),
+    "scripts/whp-build/python-libffi.sh": (
+        '/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed',
     ),
     "seeds/bison.sh": (
         "exec /bin/sh \"$seed_dir/yacc.sh\"",
