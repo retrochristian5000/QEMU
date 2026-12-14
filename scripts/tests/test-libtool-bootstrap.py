@@ -337,12 +337,24 @@ def test_install_layout() -> None:
             path.write_text("fixture")
             path.chmod(0o755)
         helper.verify_install_layout(prefix)
+        for role in ("libtool", "libtoolize"):
+            (prefix / "bin" / role).write_text(
+                "#!/bin/sh\nprintf '%s\\n' '" + role + " (GNU libtool) 2.5.4'\n")
+        marker = "fixture marker\n"
+        (prefix / ".whp-libtool-bootstrap").write_text(marker)
         initial_digest = helper.install_data_digest(prefix)
+        digest_path = prefix / ".whp-libtool-data-sha256"
+        digest_path.write_text(initial_digest + "\n")
+        assert helper.cache_valid(prefix, marker)
         modified = prefix / "share/aclocal/ltversion.m4"
         modified.write_text("changed without version bump")
         assert helper.install_data_digest(prefix) != initial_digest
+        assert not helper.cache_valid(prefix, marker)
         modified.write_text("fixture")
         assert helper.install_data_digest(prefix) == initial_digest
+        assert helper.cache_valid(prefix, marker)
+        digest_path.write_bytes(b"\xff")
+        assert not helper.cache_valid(prefix, marker)
         missing = prefix / "share/aclocal/libtool.m4"
         missing.unlink()
         try:
@@ -733,7 +745,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "14"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "16"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',

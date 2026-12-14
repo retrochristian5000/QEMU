@@ -486,9 +486,11 @@ jobs:
           test "$prefix" = "$build_root/deps/libtool"
           test -x "$prefix/bin/libtool"
           test -x "$prefix/bin/libtoolize"
+          test -s "$prefix/.whp-libtool-data-sha256"
+          python3 -c 'import runpy; runpy.run_path("scripts/tests/test-libtool-bootstrap.py")["test_serial_decision_isolation"]()'
           "$prefix/bin/libtool" --version | grep -Fq 'GNU libtool'
           "$prefix/bin/libtoolize" --version | grep -Fq 'GNU libtool'
-          grep -Fq 'LIBTOOL_BOOTSTRAP_SCHEMA=13' \
+          grep -Fxq 'LIBTOOL_BOOTSTRAP_SCHEMA=16' \
             "$prefix/.whp-libtool-bootstrap"
           expected="$(git rev-parse --verify HEAD:toolchains/libtool)"
           grep -Fq "LIBTOOL_GIT_COMMIT=$expected" \

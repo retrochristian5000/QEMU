@@ -853,7 +853,8 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
     if marker_file.read_text(encoding="utf-8", errors="replace") != marker:
         return False
     try:
-        if (prefix / ".whp-libtool-data-sha256").read_text(encoding="ascii").strip() != install_data_digest(prefix):
+        recorded = (prefix / ".whp-libtool-data-sha256").read_bytes().strip()
+        if recorded != install_data_digest(prefix).encode("ascii"):
             return False
         gnu_libtool_version(str(libtool))
         gnu_libtool_version(str(libtoolize))
