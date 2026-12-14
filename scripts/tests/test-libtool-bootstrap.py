@@ -296,6 +296,33 @@ def test_archive_tool_selection_is_compiler_coherent() -> None:
                     os.environ[name] = value
 
 
+def test_serial_decision_isolation() -> None:
+    source = ROOT / "toolchains/libtool/libtoolize.in"
+    if not source.is_file():
+        print("Libtool serial regression skipped: source not initialized")
+        return
+    text = source.read_text(encoding="utf-8")
+    start = text.index("func_serial_update_check ()\n")
+    end = text.index("\n}\n", start) + len("\n}\n")
+    function = text[start:end]
+    with tempfile.TemporaryDirectory() as tmp:
+        destination = Path(tmp) / "dest.m4"
+        destination.write_text("# serial 10 LT_INIT\n")
+        fixture = function + r'''
+debug_cmd=:
+require_ac_ltdl_dir=:
+require_ac_macro_dir=:
+func_warning () { :; }
+for previous in : false ''; do
+    func_serial_update_check_result=$previous
+    func_serial_update_check unversioned.m4 0 "$1" 10
+    test "$func_serial_update_check_result" = false || exit 1
+done
+'''
+        subprocess.run(["/bin/sh", "-c", fixture, "serial-test", str(destination)],
+                       check=True)
+
+
 def test_install_layout() -> None:
     helper = load_helper_module()
     with tempfile.TemporaryDirectory() as temp:
@@ -310,6 +337,12 @@ def test_install_layout() -> None:
             path.write_text("fixture")
             path.chmod(0o755)
         helper.verify_install_layout(prefix)
+        initial_digest = helper.install_data_digest(prefix)
+        modified = prefix / "share/aclocal/ltversion.m4"
+        modified.write_text("changed without version bump")
+        assert helper.install_data_digest(prefix) != initial_digest
+        modified.write_text("fixture")
+        assert helper.install_data_digest(prefix) == initial_digest
         missing = prefix / "share/aclocal/libtool.m4"
         missing.unlink()
         try:
@@ -941,6 +974,7 @@ def main() -> int:
     test_archive_tool_selection_is_compiler_coherent()
     test_autotools_utility_isolation()
     test_install_layout()
+    test_serial_decision_isolation()
     test_fortran_environment_isolation()
     require(helper, "isolate_host_fortran_env(env)", "Libtool Fortran host boundary")
 

@@ -297,6 +297,16 @@ distribution suffixes. Maintainer builds must generate their own local
 ``libtool`` using configure and must not substitute the installed seed
 driver for compiler- and ABI-specific project state.
 
+Managed Libtool admission regenerates two independent consumer projects
+with nested and root macro layouts. It compares the copied core macros and
+ltmain.sh byte-for-byte, checks aclocal's local includes, configures outside
+the source tree, and builds a library and linked consumer. An installation
+content digest detects changed tools or macro/auxiliary data even when the
+GNU release banner is unchanged. The Libtool fork also resets the serial
+update decision when a source macro has no serial, preventing the previous
+file's copy decision from leaking into the next file. Libisofs fingerprints
+config.guess, config.sub and install-sh along with its existing macro data.
+
 Apple cctools libtool seed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 

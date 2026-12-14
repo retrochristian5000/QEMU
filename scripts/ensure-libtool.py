@@ -29,7 +29,7 @@ NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "15"
+LIBTOOL_BOOTSTRAP_SCHEMA = "16"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections
@@ -813,9 +813,8 @@ LIBTOOL_REQUIRED_AUX = (
 )
 
 
-def verify_install_layout(prefix: pathlib.Path) -> None:
-    """Require the scripts and data used by downstream libtoolize."""
-    paths = [
+def libtool_install_paths(prefix: pathlib.Path) -> list[pathlib.Path]:
+    return [
         prefix / "bin" / name for name in ("libtool", "libtoolize")
     ] + [
         prefix / "share" / "aclocal" / name for name in LIBTOOL_REQUIRED_MACROS
@@ -823,12 +822,26 @@ def verify_install_layout(prefix: pathlib.Path) -> None:
         prefix / "share" / "libtool" / "build-aux" / name
         for name in LIBTOOL_REQUIRED_AUX
     ]
-    for path in paths:
+
+
+def verify_install_layout(prefix: pathlib.Path) -> None:
+    """Require the scripts and data used by downstream libtoolize."""
+    for path in libtool_install_paths(prefix):
         if (not path.is_file() or path.stat().st_size == 0
                 or not path.resolve().is_relative_to(prefix.resolve())):
             raise RuntimeError(f"Libtool install layout missing or foreign file: {path}")
         if path.parent == prefix / "bin" and not os.access(path, os.X_OK):
             raise RuntimeError(f"Libtool installed tool is not executable: {path}")
+
+
+def install_data_digest(prefix: pathlib.Path) -> str:
+    verify_install_layout(prefix)
+    digest = hashlib.sha256()
+    for path in libtool_install_paths(prefix):
+        digest.update(os.fsencode(path.relative_to(prefix)))
+        digest.update(b"\x00")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
@@ -840,7 +853,8 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
     if marker_file.read_text(encoding="utf-8", errors="replace") != marker:
         return False
     try:
-        verify_install_layout(prefix)
+        if (prefix / ".whp-libtool-data-sha256").read_text(encoding="ascii").strip() != install_data_digest(prefix):
+            return False
         gnu_libtool_version(str(libtool))
         gnu_libtool_version(str(libtoolize))
     except (OSError, RuntimeError):
@@ -938,6 +952,79 @@ def verify_darwin_link_smoke(libtool: pathlib.Path, cc: str,
     )
     run_logged([cc, *flags, str(consumer), str(dylib), "-o", str(smoke_dir / "consumer")],
                cwd=smoke_dir, env=env)
+
+
+def verify_consumer_smoke(prefix: pathlib.Path, tools: dict[str, str],
+                          env: dict[str, str], work_dir: pathlib.Path) -> None:
+    """Exercise the installed macro distributor in independent source trees."""
+    smoke_dir = work_dir / "consumer-smoke"
+    shutil.rmtree(smoke_dir, ignore_errors=True)
+    smoke_dir.mkdir(parents=True)
+    consumer_env = env.copy()
+    for key in ("LIBTOOL", "_lt_pkgdatadir", "LIBTOOLIZE_OPTIONS"):
+        consumer_env.pop(key, None)
+    consumer_env["LIBTOOLIZE"] = str(prefix / "bin/libtoolize")
+    consumer_env["ACLOCAL_PATH"] = str(prefix / "share/aclocal")
+    consumer_env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
+    # MPFR/MPC/libffi use a dedicated m4 directory; libisofs uses the root.
+    for name, macro_dir in (("nested-macros", "m4"), ("root-macros", ".")):
+        source = smoke_dir / name / "source"
+        objects = smoke_dir / name / "build"
+        (source / macro_dir).mkdir(parents=True)
+        (source / "build-aux").mkdir()
+        objects.mkdir(parents=True)
+        (source / "configure.ac").write_text(
+            "AC_INIT([whp-libtool-consumer], [1.0])\n"
+            "AC_CONFIG_SRCDIR([probe.c])\n"
+            "AC_CONFIG_AUX_DIR([build-aux])\n"
+            f"AC_CONFIG_MACRO_DIRS([{macro_dir}])\n"
+            "AM_INIT_AUTOMAKE([foreign])\n"
+            "AC_PROG_CC\nLT_INIT\nAC_CONFIG_FILES([Makefile])\nAC_OUTPUT\n",
+            encoding="utf-8",
+        )
+        (source / "Makefile.am").write_text(
+            "lib_LTLIBRARIES = libprobe.la\n"
+            "libprobe_la_SOURCES = probe.c\n"
+            "libprobe_la_LDFLAGS = -no-undefined\n"
+            "noinst_PROGRAMS = probe-client\n"
+            "probe_client_SOURCES = client.c\n"
+            "probe_client_LDADD = libprobe.la\n",
+            encoding="utf-8",
+        )
+        (source / "probe.c").write_text(
+            "int whp_probe(void) { return 42; }\n", encoding="utf-8")
+        (source / "client.c").write_text(
+            "extern int whp_probe(void);\n"
+            "int main(void) { return whp_probe() != 42; }\n", encoding="utf-8")
+        run_logged([consumer_env["LIBTOOLIZE"], "--copy", "--force"],
+                   cwd=source, env=consumer_env)
+        run_logged([tools["AUTORECONF"], "-fi"], cwd=source, env=consumer_env)
+        # A version banner is insufficient when fork and system macros have
+        # the same release. Prove which actual files were copied and included.
+        aclocal = (source / "aclocal.m4").read_text(encoding="utf-8")
+        for macro in ("libtool.m4", "ltoptions.m4", "ltsugar.m4",
+                      "ltversion.m4", "lt~obsolete.m4"):
+            local = source / macro_dir / macro
+            installed = prefix / "share/aclocal" / macro
+            if local.read_bytes() != installed.read_bytes():
+                raise RuntimeError(f"Libtool consumer copied foreign macro: {local}")
+            relative = local.relative_to(source).as_posix()
+            if f"m4_include([{relative}])" not in aclocal and (
+                    f"m4_include([./{relative}])" not in aclocal):
+                raise RuntimeError(f"Libtool consumer did not include local macro: {local}")
+        if (source / "build-aux/ltmain.sh").read_bytes() != (
+                prefix / "share/libtool/build-aux/ltmain.sh").read_bytes():
+            raise RuntimeError(f"Libtool consumer copied foreign ltmain.sh: {source}")
+        run_logged([consumer_env["CONFIG_SHELL"], str(source / "configure"),
+                    "--enable-static", "--enable-shared",
+                    f"--cache-file={os.devnull}"], cwd=objects, env=consumer_env)
+        run_logged([tools["MAKE"], "-j2"], cwd=objects, env=consumer_env)
+        for artifact in ("libtool", ".libs/libprobe.a", "libprobe.la", "probe-client"):
+            if not (objects / artifact).is_file() or not (objects / artifact).stat().st_size:
+                raise RuntimeError(f"Libtool consumer build missing {artifact}: {objects}")
+        # Link the consumer but do not execute it: native arm64e runtime
+        # eligibility can depend on the host's platform signing policy.
+        print(f"WHP Libtool independent consumer: {name} passed", file=sys.stderr)
 
 
 def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
@@ -1138,6 +1225,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     verify_archive_smoke(libtool, cc, env, work_dir)
     verify_darwin_link_smoke(libtool, cc, env, work_dir, arch)
     gnu_libtool_version(str(libtoolize))
+    verify_consumer_smoke(prefix, tools, env, work_dir)
+    (prefix / ".whp-libtool-data-sha256").write_text(
+        install_data_digest(prefix) + "\n", encoding="ascii")
     (prefix / ".whp-libtool-bootstrap").write_text(
         marker, encoding="utf-8"
     )

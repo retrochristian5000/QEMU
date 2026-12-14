@@ -292,12 +292,13 @@ def test_libtoolize_data_handoff() -> None:
             "ltoptions.m4", "ltsugar.m4", "ltversion.m4", "lt~obsolete.m4",
             "ltargz.m4", "ltdl.m4",
         )]
+        aux_companions = [aux.parent / name for name in ("config.guess", "config.sub", "install-sh")]
         for path in (tool, macro, aux, prefix / ".whp-libtool-bootstrap",
-                     *companions):
+                     *companions, *aux_companions):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("initial")
         initial = helper.libtoolize_data_marker(str(tool))
-        for path in (macro, *companions):
+        for path in (macro, *companions, *aux_companions):
             path.write_text("updated")
             assert helper.libtoolize_data_marker(str(tool)) != initial
             path.write_text("initial")

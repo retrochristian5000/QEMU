@@ -445,7 +445,7 @@ def libtoolize_data_marker(libtoolize: str) -> str:
     paths = (marker, tool, *(macro_dir / name for name in (
         "libtool.m4", "ltoptions.m4", "ltsugar.m4", "ltversion.m4",
         "lt~obsolete.m4", "ltargz.m4", "ltdl.m4",
-    )), aux_dir / "ltmain.sh")
+    )), *(aux_dir / name for name in ("ltmain.sh", "config.guess", "config.sub", "install-sh")))
     for path in paths:
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError(f"incomplete managed Libtool data handoff: {path}")
