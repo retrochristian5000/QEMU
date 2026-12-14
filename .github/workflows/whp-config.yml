@@ -150,6 +150,9 @@ on:
       - 'seeds/libtoolize.sh'
       - 'scripts/whp-build/python-libffi.sh'
       - 'scripts/whp-build/gcc-host-math.bash'
+      - 'toolchains/mpfr'
+      - 'toolchains/mpc'
+      - 'scripts/tests/test-gcc-gmp-metadata.sh'
       - 'scripts/tests/test-libtool-fortran-boundary.py'
       - 'toolchains/libtool'
       - 'scripts/tests/test-make-dependency-policy.py'
@@ -435,6 +438,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             autoconf automake build-essential clang help2man llvm m4 make perl texinfo xz-utils
+
+      - name: Verify pinned MPFR and MPC compiler metadata probes
+        run: |
+          git submodule update --init --depth 1 -- toolchains/mpfr toolchains/mpc
+          /bin/sh scripts/tests/test-gcc-gmp-metadata.sh
 
       - name: Bootstrap pinned WHP Libtool
         shell: bash

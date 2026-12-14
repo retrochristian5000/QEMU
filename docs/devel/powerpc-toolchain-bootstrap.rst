@@ -435,6 +435,11 @@ source links before GCC configure. Both fork
 revisions are in the toolchain and OpenBIOS cache identities. A missing
 pin or source-generation tool fails explicitly rather than switching
 providers. Both forks require GMP >= 5.0.0; MPC requires MPFR >= 4.1.0.
+Both libraries now collect GMP compiler and flags from one successful
+preprocessor invocation before compiler selection. Unexpanded or incomplete
+metadata is rejected; empty expanded CFLAGS remain valid. The QEMU regression
+``scripts/tests/test-gcc-gmp-metadata.sh`` exercises the pinned source probes
+with generated configure scripts, without compiling the math libraries.
 
 MPC now shares MPFR's Automake 1.13 minimum for maintainer-source
 regeneration. It declares its macro directory with ``AC_CONFIG_MACRO_DIRS``
