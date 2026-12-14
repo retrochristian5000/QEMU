@@ -427,7 +427,11 @@ checks the generated Makefile templates, Autotools support files and
 executable configure script before exposing the source to GCC. Only the
 private work tree is modified. GCC
 downloads its checksum-verified GMP archive, skips the MPFR and MPC
-archives, and builds native GMP, MPFR and MPC in that order. Both fork
+archives, and builds native GMP, MPFR and MPC in that order. The offline
+prerequisite regression intentionally exercises missing archives; expected
+failures are checked separately from live downloader diagnostics. The real
+fork-mode downloader reports its skip flags and must preserve both pinned
+source links before GCC configure. Both fork
 revisions are in the toolchain and OpenBIOS cache identities. A missing
 pin or source-generation tool fails explicitly rather than switching
 providers. Both forks require GMP >= 5.0.0; MPC requires MPFR >= 4.1.0.

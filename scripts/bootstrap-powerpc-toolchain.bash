@@ -463,7 +463,7 @@ toolchain_is_usable()
 
 source "$SCRIPT_DIR/whp-build/gcc-host-math.bash"
 whp_gcc_math_select
-printf 'GCC host math: %s\n' "$gcc_math_identity"
+printf 'GCC source mode: %s\nGCC host math: %s\n' "$gcc_source_mode" "$gcc_math_identity"
 
 # A compiler can change in place or through PATH without a command change.
 host_cc_identity=$(compiler_cache_identity "$TOOLCHAIN_HOST_CC") || {
@@ -1141,7 +1141,12 @@ validate_source_triplets "$gcc_src" GCC
 # Exercise the pinned downloader with synthetic archives and no network.
 if [[ "$gcc_source_mode" == fork && -f "$gcc_src/contrib/test-download-prerequisites.sh" ]]; then
     bootstrap_stage="validating GCC prerequisite cache handling"
-    sh "$gcc_src/contrib/test-download-prerequisites.sh"
+    if ! prerequisite_test_log=$(sh "$gcc_src/contrib/test-download-prerequisites.sh" 2>&1); then
+        printf '%s\n' "$prerequisite_test_log" >&2
+        printf 'error: GCC offline prerequisite regression failed\n' >&2
+        exit 1
+    fi
+    printf 'GCC offline prerequisite regression passed (no network downloads)\n'
 fi
 
 bootstrap_stage="preparing GCC prerequisites"
@@ -1165,7 +1170,8 @@ if [[ "$gcc_math_kind" == fork ]]; then
     bootstrap_stage="generating pinned MPC fork build inputs"
     whp_gcc_math_prepare mpc "$mpc_revision"
     gcc_prereq_args+=(--no-mpfr --no-mpc)
-    bootstrap_stage="preparing GCC prerequisites"
+    bootstrap_stage="preparing GCC prerequisites (GMP archive only)"
+    printf 'GCC prerequisite policy: pinned MPFR/MPC forks; download GMP only if missing\n'
 elif [[ "$gcc_math_kind" == bundled ]]; then
     # The downloader must install its own archive links in bundled mode.
     for library in mpfr mpc; do
@@ -1185,6 +1191,7 @@ if [[ "$gcc_math_kind" == system ]]; then
         fi
     done
 else
+    printf 'GCC prerequisite downloader arguments:'; printf ' %s' "${gcc_prereq_args[@]}"; printf '\n'
 (
     cd "$gcc_src"
     if CONFIG_SHELL="$config_shell" SHELL="$config_shell" \
@@ -1200,6 +1207,21 @@ else
         exit "$status"
     fi
 )
+fi
+if [[ "$gcc_math_kind" == fork ]]; then
+    # The downloader must not replace either pinned source.
+    for library in mpfr mpc; do
+        case "$library" in
+            mpfr) revision="$mpfr_revision" ;;
+            mpc) revision="$mpc_revision" ;;
+        esac
+        if [[ ! -L "$gcc_src/$library" ||
+              ! -x "$gcc_src/$library/configure" ||
+              ! "$gcc_src/$library/configure" -ef "$TOOLCHAIN_WORK_DIR/$library-$revision/configure" ]]; then
+            printf 'error: GCC prerequisite downloader did not preserve the pinned %s source\n' "$library" >&2
+            exit 1
+        fi
+    done
 fi
 
 target_tool_env=(
