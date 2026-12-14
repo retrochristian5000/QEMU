@@ -421,8 +421,11 @@ GCC fork mode defaults to ``POWERPC_GCC_MATH_MODE=fork`` unless a native
 math prefix is explicitly supplied. MPFR and MPC are exported from the
 QEMU ``toolchains/mpfr`` and ``toolchains/mpc`` gitlinks, then regenerated
 with native Autoconf, Automake, GNU M4 and GNU Libtool (``glibtoolize``
-on macOS). MPFR uses its documented ``autoreconf -i`` path to preserve
-tracked documentation. Only the private work tree is modified. GCC
+on macOS). MPFR uses ``autogen.sh --initial`` with the seeded Autoreconf
+executable, preserving tracked documentation via ``autoreconf -i``. It
+checks the generated Makefile templates, Autotools support files and
+executable configure script before exposing the source to GCC. Only the
+private work tree is modified. GCC
 downloads its checksum-verified GMP archive, skips the MPFR and MPC
 archives, and builds native GMP, MPFR and MPC in that order. Both fork
 revisions are in the toolchain and OpenBIOS cache identities. A missing

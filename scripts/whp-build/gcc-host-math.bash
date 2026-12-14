@@ -160,6 +160,7 @@ whp_gcc_math_select()
 # Generate only in the private build tree, never in a math checkout.
 whp_gcc_math_prepare()
 (
+    set -o pipefail
     local library="$1" revision="$2" header
     case "$library" in
         mpfr) header=src/mpfr.h ;;
@@ -196,12 +197,16 @@ whp_gcc_math_prepare()
     rm -rf "$work" || exit 1
     mkdir -p "$work" || exit 1
     git -C "$submodule" archive "$revision" | tar -xf - -C "$work" || exit 1
-    # MPFR documents autoreconf -i; forcing it can replace tracked docs.
+    # MPFR validates its generated inputs before GCC may configure it.
     if [[ "$library" == mpfr ]]; then
-        (cd "$work" && "$AUTORECONF" -i) || exit 1
+        (cd "$work" && /bin/sh ./autogen.sh --initial) || exit 1
     else
         (cd "$work" && "$AUTORECONF" -fi) || exit 1
     fi
-    [[ -f "$work/configure" && -f "$work/$header" ]] || exit 1
+    if [[ ! -s "$work/configure" || ! -x "$work/configure" ||
+          ! -s "$work/$header" ]]; then
+        printf 'error: incomplete %s configuration inputs in %s\n' "$library" "$work" >&2
+        exit 1
+    fi
     ln -s "$work" "$gcc_src/$library" || exit 1
 )
