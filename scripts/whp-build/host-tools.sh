@@ -333,7 +333,7 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
 fi
 if [ "$WHP_AUTOCONF_MANAGED_REQUIRED" = 1 ]; then
     # This project self-hosts; a stale same-family seed must not block it.
-    unset AUTOCONF AUTOM4TE WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED
+    unset AUTOCONF AUTOM4TE AUTORECONF WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED WHP_AUTORECONF_SEED
 elif [ -n "${WHP_AUTOM4TE_SEED:-}" ] || [ -n "${WHP_AUTOCONF_SEED:-}" ]; then
     AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed) || exit 1
     AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
@@ -405,6 +405,8 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
             export WHP_AUTOCONF_PREFIX WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED
             AUTOHEADER="$WHP_AUTOCONF_PREFIX/bin/autoheader"
             AUTORECONF="$WHP_AUTOCONF_PREFIX/bin/autoreconf"
+            WHP_AUTORECONF_SEED=$AUTORECONF
+            export WHP_AUTORECONF_SEED
 
             # Autoconf embeds its selected GNU M4 path in autom4te.
             # Promote that exact root dependency for later bootstraps
@@ -481,8 +483,14 @@ if [ -n "${AUTOCONF:-}" ]; then
     if [ -z "${AUTOHEADER:-}" ] && [ -x "$WHP_AUTOCONF_BIN_DIR/autoheader" ]; then
         AUTOHEADER="$WHP_AUTOCONF_BIN_DIR/autoheader"
     fi
-    if [ -z "${AUTORECONF:-}" ] && [ -x "$WHP_AUTOCONF_BIN_DIR/autoreconf" ]; then
-        AUTORECONF="$WHP_AUTOCONF_BIN_DIR/autoreconf"
+    # Admit the matching companion, including explicit and promoted paths.
+    # A minimal host pair may omit autoreconf; maintainer-source consumers
+    # that require it call the seed and fail there instead.
+    if [ -n "${WHP_AUTOCONF_PREFIX:-}${WHP_AUTORECONF_SEED:-}${AUTORECONF:-}" ] ||
+       [ -x "$WHP_AUTOCONF_BIN_DIR/autoreconf" ]; then
+        AUTORECONF=$(/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
+        WHP_AUTORECONF_SEED=$AUTORECONF
+        export WHP_AUTORECONF_SEED
     fi
     if [ -n "${WHP_AUTOCONF_PREFIX:-}" ] &&
        [ "$AUTOCONF" = "$WHP_AUTOCONF_PREFIX/bin/autoconf" ]; then

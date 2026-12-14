@@ -21,6 +21,8 @@ on:
       - 'seeds/automake.sh'
       - 'seeds/autom4te.sh'
       - 'seeds/autoconf.sh'
+      - 'seeds/autoreconf.sh'
+      - 'scripts/tests/test-autoreconf-seed.py'
       - 'scripts/tests/test-autoconf-seed.py'
       - 'scripts/tests/test-autotools-promotion.py'
       - 'seeds/perl.sh'
@@ -63,6 +65,8 @@ on:
       - 'seeds/automake.sh'
       - 'seeds/autom4te.sh'
       - 'seeds/autoconf.sh'
+      - 'seeds/autoreconf.sh'
+      - 'scripts/tests/test-autoreconf-seed.py'
       - 'scripts/tests/test-autoconf-seed.py'
       - 'scripts/tests/test-autotools-promotion.py'
       - 'seeds/perl.sh'
@@ -178,7 +182,9 @@ jobs:
         run: |
           /bin/sh -n seeds/autoconf.sh
           /bin/sh -n seeds/autom4te.sh
+          /bin/sh -n seeds/autoreconf.sh
           python3 scripts/tests/test-autoconf-seed.py
+          python3 scripts/tests/test-autoreconf-seed.py
           python3 scripts/tests/test-autotools-promotion.py
 
       - name: Verify native Perl seed semantics

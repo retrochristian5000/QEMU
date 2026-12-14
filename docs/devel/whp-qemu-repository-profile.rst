@@ -248,6 +248,14 @@ Both adapters reject recursive adapter selections, including symlink aliases.
 The seed does not bootstrap Autoconf from its own unfinished output; the
 managed Automake bootstrap consumes this independent seed pair.
 ``scripts/tests/test-autoconf-seed.py`` covers the focused behavior.
+The ``seeds/autoreconf.sh`` entrypoint uses the same pair selector and
+checks the companion's role and exact GNU release (including fork revision
+suffix). Implicit selection is adjacent to Autoconf; explicit
+``WHP_AUTORECONF_SEED`` or ``AUTORECONF`` may select a matching companion.
+The managed Autoconf prefix takes precedence over both. GCC math and
+Python libffi use this seed for maintainer regeneration; release archives
+still do not need regeneration. The launcher also promotes
+``WHP_AUTORECONF_SEED`` with ``AUTORECONF``.
 
 Force mode builds or revalidates the pinned Automake and Autoconf even
 when an explicit installed seed pair is available. Auto mode prefers

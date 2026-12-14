@@ -53,7 +53,7 @@ whp_command_dir() { printf '%s\\n' "${1%/*}"; }
 whp_publish_tool_path() { return 0; }
 """ + am + ac + """
 printf '%s\\n' "$AUTOMAKE" "$ACLOCAL" "$AUTOCONF" "$AUTOM4TE" "$AUTOHEADER" "$AUTORECONF"
-for seed in automake aclocal autoconf autom4te; do
+for seed in automake aclocal autoconf autom4te autoreconf; do
     /bin/sh "$SEEDS_DIR/$seed.sh" --print-seed
 done
 """
@@ -106,16 +106,16 @@ printf '%s\\n' "$BUILD_DIR/deps/$name"
         for mode in ("1", "auto"):
             result = run(mode)
             assert result.returncode == 0, result.stderr
-            assert result.stdout.splitlines() == expected + expected[:4], result.stdout
+            assert result.stdout.splitlines() == expected + expected[:4] + [expected[5]], result.stdout
             assert trace.read_text().splitlines() == ["automake", "autoconf"]
 
         result = run("1", WHP_AUTOMAKE_SEED="/missing", WHP_AUTOCONF_SEED="/missing")
         assert result.returncode == 0, result.stderr
-        assert result.stdout.splitlines() == expected + expected[:4]
+        assert result.stdout.splitlines() == expected + expected[:4] + [expected[5]]
         result = run("0")
         assert result.returncode == 0, result.stderr
         host_paths = [str(host / "bin" / name) for name in am_names + ac_names]
-        assert result.stdout.splitlines() == host_paths + host_paths[:4]
+        assert result.stdout.splitlines() == host_paths + host_paths[:4] + [host_paths[5]]
         assert not trace.exists(), "disabled bootstrap invoked"
         for failed in ("automake", "autoconf"):
             result = run("auto", FAIL_BOOTSTRAP=failed)

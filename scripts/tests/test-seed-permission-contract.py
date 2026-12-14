@@ -19,6 +19,7 @@ NONEXECUTABLE_PROBES = {
     "[.sh": ("--whp-bracket-adapter-probe", "whp-qemu-bracket-seed-adapter"),
     "ar.sh": ("--whp-ar-adapter-probe", "whp-qemu-ar-seed-adapter"),
     "autoconf.sh": ("--whp-autoconf-adapter-probe", "whp-qemu-autoconf-seed-adapter"),
+    "autoreconf.sh": ("--whp-autoreconf-adapter-probe", "whp-qemu-autoreconf-seed-adapter"),
     "autom4te.sh": ("--whp-autom4te-adapter-probe", "whp-qemu-autom4te-seed-adapter"),
     "aclocal.sh": ("--whp-aclocal-adapter-probe", "whp-qemu-aclocal-seed-adapter"),
     "automake.sh": ("--whp-automake-adapter-probe", "whp-qemu-automake-seed-adapter"),
@@ -70,6 +71,7 @@ SHELL_CALL_CONTRACTS = {
         "/bin/sh \"$root/seeds/ranlib.sh\"",
     ),
     "scripts/whp-build/host-tools.sh": (
+        '/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed',
         "/bin/sh \"$SEEDS_DIR/automake.sh\"",
         "/bin/sh \"$SEEDS_DIR/aclocal.sh\"",
         "/bin/sh \"$SEEDS_DIR/autoconf.sh\"",
@@ -98,9 +100,11 @@ SHELL_CALL_CONTRACTS = {
         'exec /bin/sh "$seed_dir/automake.sh"',
     ),
     "scripts/whp-build/gcc-host-math.bash": (
+        '/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed',
         '/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed',
     ),
     "scripts/whp-build/python-libffi.sh": (
+        '/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed',
         '/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed',
     ),
     "seeds/bison.sh": (
@@ -114,6 +118,9 @@ SHELL_CALL_CONTRACTS = {
     ),
     "seeds/rustc.sh": (
         "/bin/sh \"$cargo_adapter\"",
+    ),
+    "seeds/autoreconf.sh": (
+        'exec /bin/sh "$pair_seed"',
     ),
     "seeds/autoconf.sh": (
         "exec /bin/sh \"$pair_seed\"",

@@ -32,7 +32,7 @@ resolve_seed()
     # Reject both adapters, including symlinks to autoconf.sh, before
     # invoking --version or attempting a recursive pair selection.
     case "$identity" in
-        "$marker"|whp-qemu-autoconf-seed-adapter) exit 1 ;;
+        "$marker"|whp-qemu-autoconf-seed-adapter|whp-qemu-autoreconf-seed-adapter) exit 1 ;;
     esac
     printf '%s\n' "$path"
 )
@@ -139,6 +139,34 @@ select_pair()
     printf '%s\n%s\n' "$autom4te" "$autoconf"
 )
 
+select_autoreconf()
+(
+    requested=${WHP_AUTORECONF_SEED:-${AUTORECONF:-}}
+    if [ -n "${WHP_AUTOCONF_PREFIX:-}" ]; then
+        requested="$WHP_AUTOCONF_PREFIX/bin/autoreconf"
+    elif [ -z "$requested" ]; then
+        # No PATH fallback: the admitted Autoconf identifies its installation.
+        requested="${autoconf%/*}/autoreconf"
+    fi
+    candidate=$(resolve_seed "$requested") || {
+        printf 'error: no usable autoreconf in selected Autoconf suite: %s\n' "$requested" >&2
+        exit 1
+    }
+    banner=$(LC_ALL=C "$candidate" --version 2>/dev/null) || exit 1
+    case "${banner%%'
+'*}" in
+        'autoreconf (GNU Autoconf) '*) ;;
+        *) printf 'error: selected executable is not GNU autoreconf: %s\n' "$candidate" >&2; exit 1 ;;
+    esac
+    av=$(gnu_autoconf_version "$autoconf") || exit 1
+    rv=$(gnu_autoconf_version "$candidate") || exit 1
+    [ "$av" = "$rv" ] || {
+        printf 'error: Autoconf/autoreconf release mismatch: %s != %s\n' "$av" "$rv" >&2
+        exit 1
+    }
+    printf '%s\n' "$candidate"
+)
+
 pair=$(select_pair) || exit 1
 autom4te=${pair%%'
 '*}
@@ -147,6 +175,21 @@ autoconf=${pair#*'
 case "${1:-}" in
     --print-seed|--print-autom4te) printf '%s\n' "$autom4te" ;;
     --print-autoconf) printf '%s\n' "$autoconf" ;;
+    --print-autoreconf) select_autoreconf ;;
+    --check-autoreconf)
+        autoreconf=$(select_autoreconf) || exit 1
+        printf 'WHP GNU autoreconf seed: %s\n' "$autoreconf" ;;
+    --autoreconf)
+        shift
+        autoreconf=$(select_autoreconf) || exit 1
+        AUTOCONF=$autoconf
+        AUTOM4TE=$autom4te
+        export AUTOCONF AUTOM4TE
+        if [ -n "${WHP_AUTOCONF_PREFIX:-}" ]; then
+            AUTOHEADER="$WHP_AUTOCONF_PREFIX/bin/autoheader"
+            export AUTOHEADER
+        fi
+        exec "$autoreconf" "$@" ;;
     --check)
         printf 'WHP GNU autom4te seed: %s\nWHP GNU Autoconf seed: %s\n' "$autom4te" "$autoconf" ;;
     --autoconf)
