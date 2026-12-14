@@ -4,6 +4,8 @@
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import re
 import tempfile
 import unittest
 
@@ -22,7 +24,8 @@ class GNUM4SeedTest(unittest.TestCase):
         uname.write_text("#!/bin/sh\nprintf 'Linux\\n'\n", encoding="utf-8")
         uname.chmod(0o755)
 
-    def fake(self, name, version="1.4.21", expansion="abXcd",
+    def fake(self, name, version="1.4.21",
+             expansion="abXcd\nok\n3\nfound\nword-7\nten",
              trace="m4trace:stdin:3: -1- T(<traced>)", freeze=True):
         path = self.directory / name
         path.write_text(
@@ -91,6 +94,27 @@ class GNUM4SeedTest(unittest.TestCase):
         fake = self.fake("bad-m4", version="99.99", expansion="not-expanded")
         result = self.run_seed("--print-seed", WHP_M4_SEED=str(fake))
         self.assertNotEqual(result.returncode, 0)
+
+    def test_patsubst_alone_is_not_enough(self):
+        fake = self.fake("partial-m4", expansion="abXcd")
+        result = self.run_seed("--print-seed", WHP_GNUM4_SEED=str(fake))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("extension semantics are incompatible", result.stderr)
+
+    def test_real_gnu_m4_extension_semantics(self):
+        native = shutil.which("m4")
+        if native is None:
+            self.skipTest("no native m4 available")
+        version = subprocess.run([native, "--gnu", "--version"],
+                                 text=True, capture_output=True, check=False)
+        if version.returncode or "GNU M4" not in version.stdout:
+            self.skipTest("native M4 is not GNU")
+        match = re.search(r"GNU M4\) (\d+)\.(\d+)\.(\d+)", version.stdout)
+        if not match or tuple(map(int, match.groups())) < (1, 4, 16):
+            self.skipTest("native GNU M4 does not meet version floor")
+        result = self.run_seed("--print-seed", WHP_GNUM4_SEED=native)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), native)
 
     def test_autoconf_trace_output_must_work(self):
         fake = self.fake("bad-trace-m4", trace="unexpected trace")

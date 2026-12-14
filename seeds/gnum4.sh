@@ -54,9 +54,41 @@ m4_resolve()
     elif [ "$major" -lt 1 ]; then
         exit 1
     fi
-    result=$(printf '%s\n' "patsubst(\`ab12cd', \`[0-9]+', \`X')" |
-        "$candidate" --gnu --fatal-warnings 2>/dev/null) || exit 1
-    [ "$result" = abXcd ] || exit 1
+    # M4sugar requires GNU-style builtins, not just a version banner.
+    # Check expansion and argument semantics; do not execute an external
+    # command just to test whether esyscmd is present.
+    result=$("$candidate" --gnu --fatal-warnings 2>/dev/null <<'WHP_M4_GNU'
+changequote(<,>)dnl
+ifdef(<builtin>,<>,<m4exit(1)>)dnl
+ifdef(<indir>,<>,<m4exit(1)>)dnl
+ifdef(<regexp>,<>,<m4exit(1)>)dnl
+ifdef(<format>,<>,<m4exit(1)>)dnl
+ifdef(<debugfile>,<>,<m4exit(1)>)dnl
+ifdef(<debugmode>,<>,<m4exit(1)>)dnl
+ifdef(<esyscmd>,<>,<m4exit(1)>)dnl
+ifdef(<m4wrap>,<>,<m4exit(1)>)dnl
+patsubst(<ab12cd>,<[0-9]+>,<X>)
+indir(<ifelse>,<yes>,<yes>,<ok>,<bad>)
+builtin(<len>,<abc>)
+regexp(<abc>,<b>,<found>)
+format(<%s-%d>,<word>,<7>)
+define(<T>,<$10>)dnl
+T(1,2,3,4,5,6,7,8,9,ten)
+WHP_M4_GNU
+    ) || {
+        printf 'error: GNU M4 extension expansion failed: %s\n' "$candidate" >&2
+        exit 1
+    }
+    expected='abXcd
+ok
+3
+found
+word-7
+ten'
+    [ "$result" = "$expected" ] || {
+        printf 'error: GNU M4 extension semantics are incompatible: %s\n' "$candidate" >&2
+        exit 1
+    }
 
     # Autoconf's m4/m4.m4 uses both trace output and frozen-state files.
     # A working patsubst and a GNU version banner do not prove either.

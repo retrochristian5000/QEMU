@@ -36,7 +36,14 @@ if [ "$1" = --gnu ] && [ "$2" = --version ]; then
     exit 0
 fi
 if [ "$1" = --gnu ] && [ "$2" = --fatal-warnings ]; then
-    printf '%s\\n' abXcd
+    printf '%s\\n' abXcd ok 3 found word-7 ten
+    exit 0
+fi
+if [ "$1" = --gnu ] && [ "$2" = --trace=T ]; then
+    printf '%s\\n' 'm4trace:stdin:3: -1- T(<traced>)'
+    exit 0
+fi
+if [ "$1" = --gnu ] && [ "$2" = -F ]; then
     exit 0
 fi
 exit 2

@@ -249,6 +249,35 @@ The seed does not bootstrap Autoconf from its own unfinished output; the
 managed Automake bootstrap consumes this independent seed pair.
 ``scripts/tests/test-autoconf-seed.py`` covers the focused behavior.
 
+M4 language and GNU extension boundary
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Traditional M4 predates GNU. The generic ``seeds/m4.sh`` checks
+quotation, nested arguments, scoped definitions and diversions without
+GNU-specific options or builtins. Its admission is not a complete
+POSIX conformance test. A native BSD-compatible M4 may satisfy this
+role even when it cannot generate Autoconf scripts.
+
+The stricter ``seeds/gnum4.sh`` remains the provider for maintainer
+Autotools generation. In addition to GNU identity, the version floor,
+tracing and frozen-state creation, its language probe checks
+``patsubst``, ``regexp``, ``indir``, ``builtin``, ``format`` and
+parameters beyond nine. It checks the presence of ``debugfile``,
+``debugmode``, ``esyscmd`` and ``m4wrap``; it does not execute an
+external command to verify ``esyscmd``. These reflect requirements
+visible in the pinned Autoconf ``lib/m4sugar/m4sugar.m4``. M4sugar
+``m4_*`` macros are a library layer, not standalone POSIX builtins.
+
+Do not substitute generic M4 into the GNU seed path. Some non-GNU
+implementations offer GNU-style extensions, and the Autoconf fork has
+a feature-compatible selector, but QEMU's GNU seed retains its stricter
+provider policy until full compatibility is demonstrated. Generated
+configure scripts run as shell scripts, without this M4 dependency.
+
+References: GNU M4 manual, section Compatibility with other versions of
+m4 (https://www.gnu.org/software/m4/manual/), and NetBSD m4(1)
+(https://man.netbsd.org/m4.1).
+
 Native Homebrew package-manager seed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

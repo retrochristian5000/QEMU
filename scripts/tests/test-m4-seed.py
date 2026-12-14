@@ -5,6 +5,8 @@
 import os
 from pathlib import Path
 import subprocess
+import shlex
+import shutil
 import tempfile
 import unittest
 
@@ -20,7 +22,7 @@ class GenericM4SeedTest(unittest.TestCase):
         self.m4 = self.fake("m4")
         self.gm4 = self.fake("gm4")
 
-    def fake(self, name, *, expansion="ready"):
+    def fake(self, name, *, expansion="ready\ninner\nready\nmatch\n2:a,b:c\ndeferred"):
         target = self.directory / name
         target.write_text(
             "#!/bin/sh\n"
@@ -47,6 +49,32 @@ class GenericM4SeedTest(unittest.TestCase):
         result = self.run_seed("--print-seed")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(self.m4))
+
+    def test_partial_macro_support_rejected(self):
+        bad = self.fake("partial-m4", expansion="ready")
+        result = self.run_seed("--print-seed", M4=str(bad))
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_real_m4_portable_mode(self):
+        native = shutil.which("m4")
+        if native is None:
+            self.skipTest("no native m4 available")
+        version = subprocess.run([native, "--version"], text=True,
+                                 capture_output=True, check=False)
+        if "GNU M4" in version.stdout:
+            # Disable extensions for this language test.
+            wrapper = self.directory / "traditional-m4"
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                'case "$1" in --whp-*|--gnu) exit 2;; esac\n'
+                f"exec {shlex.quote(native)} --traditional \"$@\"\n",
+                encoding="utf-8",
+            )
+            wrapper.chmod(0o755)
+            native = str(wrapper)
+        result = self.run_seed("--print-seed", M4=native)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), native)
 
     def test_fallback_to_other_compatible_m4(self):
         self.m4.unlink()

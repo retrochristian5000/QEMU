@@ -29,13 +29,32 @@ m4_resolve()
     case "$identity" in
         whp-qemu-m4-seed-adapter|whp-qemu-gnum4-seed-adapter) exit 1 ;;
     esac
-    # No --gnu assumption: these are traditional portable M4 builtins.
-    result=$(printf '%s\n' \
-        'changequote([,])dnl' \
-        'define([WHP_M4_SEED_PROBE],[ready])dnl' \
-        'WHP_M4_SEED_PROBE' |
-        "$candidate" 2>/dev/null) || exit 1
-    [ "$result" = ready ] || exit 1
+    # No GNU options or builtins: check quotation, scope, arguments and
+    # diversion ordering using the portable M4 language.
+    result=$("$candidate" 2>/dev/null <<'WHP_M4_CORE'
+changequote([,])dnl
+define([WHP_M4_SEED_PROBE],[ready])dnl
+WHP_M4_SEED_PROBE
+pushdef([WHP_M4_SEED_PROBE],[inner])dnl
+WHP_M4_SEED_PROBE
+popdef([WHP_M4_SEED_PROBE])dnl
+WHP_M4_SEED_PROBE
+ifelse([a],[a],[match],[bad])
+define([WHP_ARGS],[$#:$1:$2])dnl
+WHP_ARGS([a,b],[c])
+divert(1)dnl
+deferred
+divert(0)dnl
+undivert(1)dnl
+WHP_M4_CORE
+    ) || exit 1
+    expected='ready
+inner
+ready
+match
+2:a,b:c
+deferred'
+    [ "$result" = "$expected" ] || exit 1
     printf '%s\n' "$candidate"
 )
 
