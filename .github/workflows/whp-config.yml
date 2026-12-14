@@ -153,6 +153,7 @@ on:
       - 'toolchains/mpfr'
       - 'toolchains/mpc'
       - 'scripts/tests/test-gcc-gmp-metadata.sh'
+      - 'scripts/tests/test-math-m4-expansion.sh'
       - 'scripts/tests/test-libtool-fortran-boundary.py'
       - 'toolchains/libtool'
       - 'scripts/tests/test-make-dependency-policy.py'
@@ -443,6 +444,7 @@ jobs:
         run: |
           git submodule update --init --depth 1 -- toolchains/mpfr toolchains/mpc
           /bin/sh scripts/tests/test-gcc-gmp-metadata.sh
+          /bin/sh scripts/tests/test-math-m4-expansion.sh
 
       - name: Bootstrap pinned WHP Libtool
         shell: bash

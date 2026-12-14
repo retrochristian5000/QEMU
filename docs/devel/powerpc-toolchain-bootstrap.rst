@@ -440,6 +440,12 @@ preprocessor invocation before compiler selection. Unexpanded or incomplete
 metadata is rejected; empty expanded CFLAGS remain valid. The QEMU regression
 ``scripts/tests/test-gcc-gmp-metadata.sh`` exercises the pinned source probes
 with generated configure scripts, without compiling the math libraries.
+The M4 expansion regression ``scripts/tests/test-math-m4-expansion.sh``
+checks that MPC's complex-number probe does not overwrite an outer macro,
+that its Git revision is determined at configure time only for an actual
+source checkout, and that MPFR's M4sugar pthread callback preserves expansion
+of both default and explicit actions. Exported sources retain provenance
+through the QEMU gitlinks, not an unrelated enclosing Git repository.
 
 MPC now shares MPFR's Automake 1.13 minimum for maintainer-source
 regeneration. It declares its macro directory with ``AC_CONFIG_MACRO_DIRS``
