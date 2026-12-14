@@ -58,6 +58,52 @@ def test_early_libtoolize_seed() -> None:
                 "project-local Libtool generation")
 
 
+def test_libtool_seed() -> None:
+    seed = ROOT / "seeds/libtool.sh"
+    toolize_seed = ROOT / "seeds/libtoolize.sh"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        def fake(name, body):
+            path = root / name
+            path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+            path.chmod(0o755)
+            return str(path)
+
+        tool = fake("glibtool", '''case "$1" in
+    --version) printf '%s\\n' 'libtool (GNU libtool) 2.5.4 distro-suffix' ;;
+    --whp-libtool-adapter-probe) exit 2 ;;
+    *) printf '%s\\n' "$@" ;;
+esac''')
+        native = fake("libtool", 'printf "%s\\n" "Apple libtool"')
+        toolize = fake("glibtoolize", 'printf "%s\\n" "libtoolize (GNU libtool) 2.5.4"')
+        fake("uname", 'printf "%s\\n" Darwin')
+
+        def run(*args, **env):
+            return subprocess.run(["/bin/sh", str(seed), *args],
+                                  env={"PATH": tmp, **env},
+                                  text=True, capture_output=True)
+
+        assert run("--print-seed").stdout.strip() == tool
+        assert run("--print-libtoolize").stdout.strip() == toolize
+        assert run("--print-seed", LIBTOOL=native).returncode != 0
+        assert run("--print-seed", LIBTOOL=toolize).returncode != 0
+        assert run("--print-libtoolize", LIBTOOLIZE=tool).returncode != 0
+        assert run("--print-seed", LIBTOOL=native,
+                   WHP_LIBTOOL_SEED=tool).stdout.strip() == tool
+        alias = root / "tools with spaces"
+        (root / "glibtool").rename(alias)
+        result = run("--mode=link", "a b", WHP_LIBTOOL_SEED=str(alias))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == ["--mode=link", "a b"]
+        # Executable aliases of either adapter must not be accepted as tools.
+        for adapter in (seed, toolize_seed):
+            copied = root / "copied-adapter"
+            copied.write_bytes(adapter.read_bytes())
+            copied.chmod(0o755)
+            assert run("--print-seed", WHP_LIBTOOL_SEED=str(copied)).returncode != 0
+
+
 def load_helper_module():
     path = ROOT / "scripts/ensure-libtool.py"
     spec = importlib.util.spec_from_file_location("whp_ensure_libtool", path)
@@ -345,8 +391,8 @@ def test_host_libtool_selection() -> None:
                             " (GNU libtool) " + version + "'\n", encoding="utf-8")
             path.chmod(0o755)
 
-        fixture(tool, "2.5.4")
-        fixture(toolize, "2.5.4")
+        fixture(tool, "2.5.4 distro-one")
+        fixture(toolize, "2.5.4 distro-two")
         selected = {"WHP_LIBTOOL_SEED": str(tool), "WHP_LIBTOOLIZE_SEED": str(toolize)}
         with mock.patch.dict(os.environ, selected, clear=True):
             assert helper.system_libtool_pair() == (str(tool), str(toolize))
@@ -827,6 +873,7 @@ def main() -> int:
         )
 
     test_early_libtoolize_seed()
+    test_libtool_seed()
     test_gnu_m4_selector()
     test_archive_tool_selection_is_compiler_coherent()
     test_autotools_utility_isolation()

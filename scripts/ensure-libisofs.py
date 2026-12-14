@@ -565,39 +565,21 @@ def select_gnu_m4() -> str:
     return selected
 
 def select_gnu_libtool(env_name: str, names: tuple[str, ...]) -> str:
-    requested = os.environ.get(env_name, "")
-    candidates: list[str] = []
-
-    if requested:
-        # Honor the absolute GNU Libtool path published by build.sh.
-        candidate = requested
-        path = candidate if os.path.sep in candidate else shutil.which(candidate)
-        if not path or not pathlib.Path(path).is_file() or not os.access(path, os.X_OK):
-            raise RuntimeError(f"{env_name} is not executable: {candidate}")
-        candidates.append(os.path.abspath(path))
-    else:
-        for name in names:
-            path = shutil.which(name)
-            if path and path not in candidates:
-                candidates.append(path)
-
-    for path in candidates:
-        try:
-            version = run_text([path, "--version"])
-        except RuntimeError:
-            continue
-        if "GNU libtool" in version:
-            return path
-        if requested:
-            raise RuntimeError(
-                f"{env_name} must select GNU Libtool, not: {path}"
-            )
-
-    joined = "/".join(names)
-    raise RuntimeError(
-        f"GNU Libtool is required to bootstrap bundled libisofs "
-        f"({joined} not found)"
+    role = {"LIBTOOL": "libtool", "LIBTOOLIZE": "libtoolize"}[env_name]
+    adapter = seed_directory(ROOT) / "libtool.sh"
+    completed = subprocess.run(
+        ["/bin/sh", str(adapter), "--print-" + role],
+        text=True, capture_output=True, check=False,
     )
+    if completed.returncode:
+        raise RuntimeError(
+            f"GNU Libtool is required ({'/'.join(names)}): "
+            + completed.stderr.strip()
+        )
+    path = completed.stdout.rstrip("\n")
+    if not path or "\n" in path or "\r" in path:
+        raise RuntimeError(f"invalid GNU {role} seed output")
+    return path
 
 
 def resolve_autotool(env_name: str, default_name: str) -> str:

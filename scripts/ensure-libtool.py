@@ -327,45 +327,31 @@ def system_libtool_pair() -> tuple[str, str] | None:
     requested_tool = os.environ.get("WHP_LIBTOOL_SEED") or os.environ.get("LIBTOOL", "")
     requested_toolize = os.environ.get("WHP_LIBTOOLIZE_SEED") or os.environ.get("LIBTOOLIZE", "")
 
-    def resolve(
-        requested: str, names: tuple[str, ...], env_name: str
-    ) -> str | None:
-        if requested:
-            # Treat paths with spaces as filenames, not shell commands.
-            candidate = requested
-            path = candidate if os.path.sep in candidate else shutil.which(candidate)
-            if not path or not pathlib.Path(path).is_file() or not os.access(path, os.X_OK):
-                raise RuntimeError(f"{env_name} is not executable: {candidate}")
-            return os.path.abspath(path)
-        for name in names:
-            path = shutil.which(name)
-            if path:
-                try:
-                    gnu_libtool_version(path)
-                except RuntimeError:
-                    continue
-                return path
-        return None
+    adapter = seed_directory(ROOT) / "libtool.sh"
 
-    tool = resolve(
-        requested_tool,
-        ("glibtool", "libtool") if platform.system() == "Darwin"
-        else ("libtool", "glibtool"),
-        "LIBTOOL",
-    )
-    toolize = resolve(
-        requested_toolize,
-        ("glibtoolize", "libtoolize") if platform.system() == "Darwin"
-        else ("libtoolize", "glibtoolize"),
-        "LIBTOOLIZE",
-    )
+    def resolve(role: str, requested: str) -> str | None:
+        completed = subprocess.run(
+            ["/bin/sh", str(adapter), "--print-" + role],
+            text=True, capture_output=True, check=False,
+        )
+        if completed.returncode:
+            if requested:
+                raise RuntimeError(completed.stderr.strip() or f"invalid GNU {role}")
+            return None
+        path = completed.stdout.rstrip("\n")
+        if not path or "\n" in path or "\r" in path:
+            raise RuntimeError(f"invalid GNU {role} seed output")
+        return path
 
-    if requested_tool and tool:
-        gnu_libtool_version(tool)
-    if requested_toolize and toolize:
-        gnu_libtool_version(toolize)
+    tool = resolve("libtool", requested_tool)
+    toolize = resolve("libtoolize", requested_toolize)
+
+    def release(path: str) -> str:
+        # Distribution suffixes (e.g. Debian-2.5.4-4) are not the GNU release.
+        return gnu_libtool_version(path).split("(GNU libtool)", 1)[1].split()[0]
+
     if tool and toolize:
-        if gnu_libtool_version(tool).split()[-1] == gnu_libtool_version(toolize).split()[-1]:
+        if release(tool) == release(toolize):
             pair = (os.path.abspath(tool), os.path.abspath(toolize))
             if any("\n" in path or "\r" in path for path in pair):
                 raise RuntimeError("GNU Libtool paths must not contain line breaks")

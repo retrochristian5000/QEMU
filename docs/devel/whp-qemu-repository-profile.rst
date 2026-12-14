@@ -249,6 +249,22 @@ The seed does not bootstrap Autoconf from its own unfinished output; the
 managed Automake bootstrap consumes this independent seed pair.
 ``scripts/tests/test-autoconf-seed.py`` covers the focused behavior.
 
+GNU Libtool seed selection
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``/bin/sh seeds/libtool.sh --print-seed`` selects an installed GNU
+Libtool driver; ``--print-libtoolize`` selects its generator role. The
+existing ``libtoolize.sh`` adapter delegates to the same selector and
+retains no-argument path output. Both support ``--check`` and argument
+forwarding. On Darwin, prefer ``glibtool`` and ``glibtoolize`` and reject
+Apple's unrelated archive utility. Explicit ``WHP_LIBTOOL_SEED`` and
+``WHP_LIBTOOLIZE_SEED`` take priority over ``LIBTOOL`` and ``LIBTOOLIZE``;
+invalid explicit selections fail instead of falling back. Host pair
+admission still checks matching GNU release versions, independently of
+distribution suffixes. Maintainer builds must generate their own local
+``libtool`` using configure and must not substitute the installed seed
+driver for compiler- and ABI-specific project state.
+
 M4 language and GNU extension boundary
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

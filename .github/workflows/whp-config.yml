@@ -148,6 +148,7 @@ on:
       - 'scripts/ensure-make.py'
       - 'scripts/tests/test-libtool-bootstrap.py'
       - 'seeds/libtoolize.sh'
+      - 'seeds/libtool.sh'
       - 'scripts/whp-build/python-libffi.sh'
       - 'scripts/whp-build/gcc-host-math.bash'
       - 'toolchains/mpfr'

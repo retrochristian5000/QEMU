@@ -24,6 +24,7 @@ NONEXECUTABLE_PROBES = {
     "automake.sh": ("--whp-automake-adapter-probe", "whp-qemu-automake-seed-adapter"),
     "brew.sh": ("--whp-brew-adapter-probe", "whp-qemu-brew-seed-adapter"),
     "cargo.sh": ("--whp-cargo-adapter-probe", "whp-qemu-cargo-seed-adapter"),
+    "libtool.sh": ("--whp-libtool-adapter-probe", "whp-qemu-libtool-seed-adapter"),
     "make.sh": ("--whp-make-adapter-probe", "whp-qemu-make-seed-adapter"),
     "perl.sh": ("--whp-perl-adapter-probe", "whp-qemu-perl-seed-adapter"),
     "ranlib.sh": ("--whp-ranlib-adapter-probe", "whp-qemu-ranlib-seed-adapter"),
@@ -85,6 +86,9 @@ SHELL_CALL_CONTRACTS = {
     "scripts/bootstrap-powerpc-toolchain.bash": (
         "/bin/sh \"$SEEDS_DIR/yacc.sh\"",
         "/bin/sh \"$SEEDS_DIR/flex.sh\"",
+    ),
+    "seeds/libtoolize.sh": (
+        'exec /bin/sh "$seed_dir/libtool.sh"',
     ),
     "seeds/aclocal.sh": (
         'exec /bin/sh "$seed_dir/automake.sh"',
