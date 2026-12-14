@@ -66,7 +66,9 @@ printf 'QEMU repository seed directory: %s\n' "$WHP_SEED_DIR" >&2
 # A new launcher (including source-refresh re-exec) always admits anew.
 whp_cc_session_clear
 WHP_ACTIVE_TOOL_DIRS=
-export WHP_ACTIVE_TOOL_DIRS
+# Derived handoff from this launcher, never an inherited installation claim.
+WHP_LIBTOOL_PREFIX=
+export WHP_ACTIVE_TOOL_DIRS WHP_LIBTOOL_PREFIX
 
 # Establish one POSIX AWK seed before source refresh, shell menuconfig, Python,
 # and later compiler/firmware bootstraps. Keep literal awk calls and $AWK on
@@ -1176,8 +1178,8 @@ BOOTSTRAP_LIBTOOL=$(whp_normalize_auto_switch BOOTSTRAP_LIBTOOL "$BOOTSTRAP_LIBT
 export BOOTSTRAP_LIBTOOL
 
 # GNU Libtool is a host-side Autotools generator used by source dependencies
-# such as libisofs.  auto keeps an existing GNU Libtool pair when available
-# and otherwise attempts the pinned WHP fork; 1 forces the pinned fork.  Keep
+# such as libisofs. Auto revalidates an existing managed installation first,
+# otherwise admits a host pair or builds the pinned fork; 1 selects the fork. Keep
 # Apple /usr/bin/libtool out of this path because it is a different tool.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
    [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
@@ -1214,7 +1216,9 @@ EOF
                 exit 1
             fi
             WHP_LIBTOOL_PREFIX=
-            export LIBTOOL LIBTOOLIZE
+            WHP_LIBTOOL_SEED=$LIBTOOL
+            WHP_LIBTOOLIZE_SEED=$LIBTOOLIZE
+            export LIBTOOL LIBTOOLIZE WHP_LIBTOOL_SEED WHP_LIBTOOLIZE_SEED
             unset whp_libtool_kind whp_libtool_extra
             ;;
     esac
@@ -1231,7 +1235,12 @@ EOF
         fi
         ACLOCAL_PATH="$WHP_LIBTOOL_ACLOCAL${ACLOCAL_PATH:+:$ACLOCAL_PATH}"
         export ACLOCAL_PATH
+        # Replace the earlier seed identities too; they outrank LIBTOOLIZE.
+        WHP_LIBTOOL_SEED=$LIBTOOL
+        WHP_LIBTOOLIZE_SEED=$LIBTOOLIZE
         export WHP_LIBTOOL_PREFIX LIBTOOL LIBTOOLIZE PATH
+        export WHP_LIBTOOL_SEED WHP_LIBTOOLIZE_SEED
+        printf 'QEMU managed GNU Libtool: %s; %s\n' "$LIBTOOL" "$LIBTOOLIZE" >&2
 
         # Reuse the exact host tools selected while bootstrapping Libtool.
         # This prevents downstream libtoolize users from rediscovering a

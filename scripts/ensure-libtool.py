@@ -330,8 +330,11 @@ def system_libtool_pair() -> tuple[str, str] | None:
     adapter = seed_directory(ROOT) / "libtool.sh"
 
     def resolve(role: str, requested: str) -> str | None:
+        env = os.environ.copy()
+        # Host discovery must not trust an inherited derived handoff.
+        env.pop("WHP_LIBTOOL_PREFIX", None)
         completed = subprocess.run(
-            ["/bin/sh", str(adapter), "--print-" + role],
+            ["/bin/sh", str(adapter), "--print-" + role], env=env,
             text=True, capture_output=True, check=False,
         )
         if completed.returncode:
@@ -987,7 +990,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     isolate_autotools_utility_env(env)
     isolate_host_fortran_env(env)
     for key in (
-        "LIBTOOL", "LIBTOOLIZE", "BASH_ENV", "ENV",
+        "LIBTOOL", "LIBTOOLIZE", "WHP_LIBTOOL_PREFIX", "BASH_ENV", "ENV",
         "CFLAGS", "CPPFLAGS", "LDFLAGS", "ARFLAGS", "AR_FLAGS",
         "DESTDIR", "_lt_pkgdatadir", "LIBTOOLIZE_OPTIONS",
     ):
@@ -1145,8 +1148,11 @@ def main(argv: List[str]) -> int:
         os.environ.get("LIBTOOL") or os.environ.get("LIBTOOLIZE")
         or os.environ.get("WHP_LIBTOOL_SEED") or os.environ.get("WHP_LIBTOOLIZE_SEED")
     )
+    build_root = pathlib.Path(args.build_dir).expanduser().resolve()
+    # A marker is a request to revalidate, not evidence of a valid cache.
+    managed_requested = (build_root / "deps/libtool/.whp-libtool-bootstrap").is_file()
     try:
-        if args.mode == "auto":
+        if args.mode == "auto" and not managed_requested:
             pair = system_libtool_pair()
             if pair:
                 print(
@@ -1158,11 +1164,9 @@ def main(argv: List[str]) -> int:
                     print("host", *pair, sep="\n")
                 return 0
 
-        prefix = bootstrap(
-            pathlib.Path(args.build_dir).expanduser().resolve()
-        )
+        prefix = bootstrap(build_root)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        if args.mode == "auto" and not requested_pair:
+        if args.mode == "auto" and not requested_pair and not managed_requested:
             print(
                 f"warning: optional WHP Libtool bootstrap skipped: {exc}",
                 file=sys.stderr,

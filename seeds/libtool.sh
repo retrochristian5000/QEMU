@@ -51,6 +51,18 @@ candidate_path()
 
 select_tool()
 {
+    # The current launcher publishes this only after bootstrap validation.
+    # Never fall back to an older seed when a managed installation is selected.
+    if [ -n "${WHP_LIBTOOL_PREFIX:-}" ]; then
+        if [ -s "$WHP_LIBTOOL_PREFIX/.whp-libtool-bootstrap" ] &&
+           [ -x "$WHP_LIBTOOL_PREFIX/bin/libtool" ] &&
+           [ -x "$WHP_LIBTOOL_PREFIX/bin/libtoolize" ] &&
+           candidate_path "$WHP_LIBTOOL_PREFIX/bin/$role"; then
+            return 0
+        fi
+        printf 'error: managed GNU %s is unavailable: %s\n' "$role" "$WHP_LIBTOOL_PREFIX" >&2
+        return 1
+    fi
     case "$role" in
         libtool) requested=${WHP_LIBTOOL_SEED:-${LIBTOOL:-}} ;;
         libtoolize) requested=${WHP_LIBTOOLIZE_SEED:-${LIBTOOLIZE:-}} ;;

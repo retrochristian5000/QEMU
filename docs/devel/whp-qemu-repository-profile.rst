@@ -259,7 +259,15 @@ retains no-argument path output. Both support ``--check`` and argument
 forwarding. On Darwin, prefer ``glibtool`` and ``glibtoolize`` and reject
 Apple's unrelated archive utility. Explicit ``WHP_LIBTOOL_SEED`` and
 ``WHP_LIBTOOLIZE_SEED`` take priority over ``LIBTOOL`` and ``LIBTOOLIZE``;
-invalid explicit selections fail instead of falling back. Host pair
+invalid explicit selections fail instead of falling back before managed
+promotion. In auto mode, an existing managed marker in the current build
+root triggers full bootstrap cache validation before host-pair discovery;
+a stale cache is rebuilt, and a failed managed build is not silently replaced
+by the host pair. After successful bootstrap the launcher publishes the
+managed prefix and updates both WHP seed identities as well as LIBTOOL and
+LIBTOOLIZE. Both seed entrypoints honor this handoff ahead of older
+explicit selections; a broken managed handoff fails closed. A new launcher
+clears inherited derived prefix state before selecting tools. Host pair
 admission still checks matching GNU release versions, independently of
 distribution suffixes. Maintainer builds must generate their own local
 ``libtool`` using configure and must not substitute the installed seed

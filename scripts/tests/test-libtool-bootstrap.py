@@ -431,6 +431,68 @@ def test_host_libtool_selection() -> None:
                 raise AssertionError("accepted mismatched GNU Libtool pair")
 
 
+def test_managed_libtool_promotion() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libtool-promotion-") as tmp:
+        root = Path(tmp)
+        prefix = root / "deps/libtool"
+        (prefix / "bin").mkdir(parents=True)
+        marker = prefix / ".whp-libtool-bootstrap"
+        marker.write_text("fixture\n", encoding="utf-8")
+        host = root / "host"
+        host.mkdir()
+
+        def pair(directory):
+            for role in ("libtool", "libtoolize"):
+                path = directory / role
+                path.write_text("#!/bin/sh\nprintf '%s\\n' '" + role +
+                                " (GNU libtool) 2.5.4'\n", encoding="utf-8")
+                path.chmod(0o755)
+
+        pair(host)
+        pair(prefix / "bin")
+        env = {**os.environ, "WHP_LIBTOOL_SEED": str(host / "libtool"),
+               "WHP_LIBTOOLIZE_SEED": str(host / "libtoolize"),
+               "LIBTOOL": str(host / "libtool"),
+               "LIBTOOLIZE": str(host / "libtoolize")}
+        env.pop("WHP_LIBTOOL_PREFIX", None)
+        # The cached installation must go through the real bootstrap entry
+        # instead of being hidden by a usable host pair. Stub the expensive
+        # validation/build operation, not the policy decision.
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch.object(helper, "bootstrap", return_value=prefix) as boot, \
+                 mock.patch.object(helper, "system_libtool_pair") as discover, \
+                 contextlib.redirect_stdout(io.StringIO()) as out:
+                assert helper.main(["--build-dir", tmp]) == 0
+                assert out.getvalue().strip() == str(prefix)
+                boot.assert_called_once_with(root.resolve())
+                discover.assert_not_called()
+            with mock.patch.object(helper, "bootstrap", side_effect=RuntimeError("invalid cache")), \
+                 mock.patch.object(helper, "system_libtool_pair") as discover:
+                assert helper.main(["--build-dir", tmp]) == 1
+                discover.assert_not_called()
+
+        # Test both actual adapters, including a sanitized child with only
+        # the managed handoff and stale explicit seed variables.
+        env["WHP_LIBTOOL_PREFIX"] = str(prefix)
+        for role, adapter in (("libtool", "libtool.sh"), ("libtoolize", "libtoolize.sh")):
+            cmd = ["/bin/sh", str(ROOT / "seeds" / adapter), "--print-seed"]
+            result = subprocess.run(cmd, env=env, text=True, capture_output=True, check=True)
+            assert result.stdout.strip() == str(prefix / "bin" / role)
+        marker.unlink()
+        result = subprocess.run(cmd, env=env, text=True, capture_output=True)
+        assert result.returncode != 0
+        assert "managed GNU libtoolize is unavailable" in result.stderr
+
+    build = (ROOT / "build.sh").read_text(encoding="utf-8")
+    start = build.index('    if [ -n "$WHP_LIBTOOL_PREFIX" ]; then')
+    end = build.index("        # Reuse the exact host tools", start)
+    handoff = build[start:end]
+    require(handoff, "WHP_LIBTOOL_SEED=$LIBTOOL", "managed driver seed promotion")
+    require(handoff, "WHP_LIBTOOLIZE_SEED=$LIBTOOLIZE", "managed generator seed promotion")
+    require(handoff, "export WHP_LIBTOOL_SEED WHP_LIBTOOLIZE_SEED", "managed seed export")
+
+
 def test_libtool_environment_boundary() -> None:
     helper = load_helper_module()
     env = {
@@ -499,6 +561,7 @@ def main() -> int:
     test_libtool_environment_boundary()
     test_libtool_probe_cache_identity()
     test_host_libtool_selection()
+    test_managed_libtool_promotion()
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
     menu = (ROOT / "scripts/whp-config/menu-options.def").read_text(
