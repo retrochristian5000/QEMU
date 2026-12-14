@@ -149,6 +149,8 @@ on:
       - 'scripts/tests/test-libtool-bootstrap.py'
       - 'seeds/libtoolize.sh'
       - 'seeds/libtool.sh'
+      - 'seeds/Applelibtool.sh'
+      - 'scripts/tests/test-apple-libtool-seed.py'
       - 'scripts/whp-build/python-libffi.sh'
       - 'scripts/whp-build/gcc-host-math.bash'
       - 'toolchains/mpfr'
@@ -209,6 +211,22 @@ jobs:
           bash -n scripts/macos-build-hygiene.bash
           bash -n scripts/tests/test-macos-homebrew-prefix-policy.bash
           bash scripts/tests/test-macos-homebrew-prefix-policy.bash
+
+      - name: Verify Apple libtool seed isolation
+        run: python3 scripts/tests/test-apple-libtool-seed.py
+
+      - name: Verify native Apple libtool archive creation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/sh seeds/Applelibtool.sh --check
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' 'int whp_apple_libtool(void) { return 0; }' > "$work/probe.c"
+          xcrun --sdk macosx clang -c "$work/probe.c" -o "$work/probe.o"
+          /bin/sh seeds/Applelibtool.sh -static -o "$work/libprobe.a" "$work/probe.o"
+          xcrun --sdk macosx ar -t "$work/libprobe.a" | grep -Fx probe.o
 
   test-config:
     runs-on: ubuntu-24.04

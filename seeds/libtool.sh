@@ -36,7 +36,7 @@ candidate_path()
     unset _lt_pkgdatadir LIBTOOLIZE_OPTIONS LIBTOOL LIBTOOLIZE
     identity=$("$candidate" --whp-libtool-adapter-probe 2>/dev/null || true)
     case "$identity" in
-        whp-qemu-libtool-seed-adapter|whp-qemu-libtoolize-seed-adapter) exit 1 ;;
+        whp-qemu-libtool-seed-adapter|whp-qemu-libtoolize-seed-adapter|whp-qemu-apple-libtool-seed-adapter) exit 1 ;;
     esac
     version=$("$candidate" --version 2>/dev/null) || exit 1
     first=${version%%'

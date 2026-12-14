@@ -265,6 +265,22 @@ distribution suffixes. Maintainer builds must generate their own local
 ``libtool`` using configure and must not substitute the installed seed
 driver for compiler- and ABI-specific project state.
 
+Apple cctools libtool seed
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``/bin/sh seeds/Applelibtool.sh --print-seed`` resolves the native Apple
+archive utility using the validated ``xcrun.sh`` seed and the selected
+macOS SDK. ``--check`` reports its selection or non-applicability on
+non-Darwin hosts. Other arguments are passed directly to Apple libtool.
+The Apple provider uses the cctools ``-V`` identity rather than the GNU
+``--version`` protocol (see LLVM's ``cmake/modules/UseLibtool.cmake``).
+``WHP_APPLE_LIBTOOL_SEED`` and ``APPLE_LIBTOOL`` are independent of
+GNU ``LIBTOOL`` and ``LIBTOOLIZE``. Reject GNU Libtool and LLVM's
+Darwin-compatible libtool as Apple providers, and reject the Apple
+adapter in the GNU selector. No global archiver or Autotools setting
+is replaced. The LLVM toolchain keeps its separate
+``llvm-libtool-darwin`` driver.
+
 M4 language and GNU extension boundary
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
