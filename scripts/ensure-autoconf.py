@@ -857,7 +857,8 @@ def bootstrap(build_root: pathlib.Path, *, verbose: bool = False) -> pathlib.Pat
     env["SHELL"] = config_shell
     # Never consume a partially bootstrapped Autoconf executable.
     for key in ("AUTOCONF", "AUTOM4TE", "AUTOHEADER", "AUTORECONF",
-                "MAKEINFO", "HELP2MAN"):
+                "WHP_AUTOCONF_SEED", "WHP_AUTOM4TE_SEED",
+                "WHP_AUTOCONF_PREFIX", "MAKEINFO", "HELP2MAN"):
         env.pop(key, None)
     env["AUTOMAKE"] = automake
     env["ACLOCAL"] = aclocal

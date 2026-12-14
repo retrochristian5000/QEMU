@@ -22,6 +22,7 @@ on:
       - 'seeds/autom4te.sh'
       - 'seeds/autoconf.sh'
       - 'scripts/tests/test-autoconf-seed.py'
+      - 'scripts/tests/test-autotools-promotion.py'
       - 'seeds/perl.sh'
       - 'scripts/tests/test-perl-seed.py'
       - 'scripts/tests/test-perl-autotools-boundary.py'
@@ -63,6 +64,7 @@ on:
       - 'seeds/autom4te.sh'
       - 'seeds/autoconf.sh'
       - 'scripts/tests/test-autoconf-seed.py'
+      - 'scripts/tests/test-autotools-promotion.py'
       - 'seeds/perl.sh'
       - 'scripts/tests/test-perl-seed.py'
       - 'scripts/tests/test-perl-autotools-boundary.py'
@@ -177,6 +179,7 @@ jobs:
           /bin/sh -n seeds/autoconf.sh
           /bin/sh -n seeds/autom4te.sh
           python3 scripts/tests/test-autoconf-seed.py
+          python3 scripts/tests/test-autotools-promotion.py
 
       - name: Verify native Perl seed semantics
         run: |

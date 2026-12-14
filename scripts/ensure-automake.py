@@ -624,6 +624,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         m4_link.chmod(m4_link.stat().st_mode | 0o111)
 
     env = clean_host_environment(os.environ)
+    for key in ("AUTOMAKE", "ACLOCAL", "WHP_AUTOMAKE_SEED",
+                "WHP_ACLOCAL_SEED", "WHP_AUTOMAKE_PREFIX"):
+        env.pop(key, None)
     env["CC"] = cc
     if bootstrap_cflags:
         env["CFLAGS"] = bootstrap_cflags
