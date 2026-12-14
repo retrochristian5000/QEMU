@@ -446,6 +446,11 @@ that its Git revision is determined at configure time only for an actual
 source checkout, and that MPFR's M4sugar pthread callback preserves expansion
 of both default and explicit actions. Exported sources retain provenance
 through the QEMU gitlinks, not an unrelated enclosing Git repository.
+The quote regression ``scripts/tests/test-math-configure-quoting.sh``
+checks that each pinned source has one configuration body, generates complete
+configure scripts from clean Git exports, parses them with POSIX sh and
+exercises MPFR's directory quoting. The host math bootstrap also rejects a
+malformed generated configure before linking it into GCC.
 
 MPC now shares MPFR's Automake 1.13 minimum for maintainer-source
 regeneration. It declares its macro directory with ``AC_CONFIG_MACRO_DIRS``

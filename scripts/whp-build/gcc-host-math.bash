@@ -208,5 +208,9 @@ whp_gcc_math_prepare()
         printf 'error: incomplete %s configuration inputs in %s\n' "$library" "$work" >&2
         exit 1
     fi
+    if ! /bin/sh -n "$work/configure"; then
+        printf 'error: malformed generated %s configure in %s\n' "$library" "$work" >&2
+        exit 1
+    fi
     ln -s "$work" "$gcc_src/$library" || exit 1
 )
