@@ -100,6 +100,27 @@ jobs:
         run: |
           sh -n seeds/cmake.sh
           python3 scripts/tests/test-cmake-bootstrap.py
+      - name: Verify pinned CMake optional packaging target graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 toolchains/cmake
+          build="$RUNNER_TEMP/whp-cmake-optional-cpack"
+          options=(-G Ninja -DBUILD_TESTING=OFF -DBUILD_CursesDialog=OFF
+                   -DBUILD_QtDialog=OFF -DCMake_ENABLE_DEBUGGER=OFF
+                   -DCMAKE_USE_OPENSSL=OFF)
+          cmake -S toolchains/cmake -B "$build" "${options[@]}" -DCMake_BUILD_CPACK=OFF
+          ninja -C "$build" -t targets all > "$build/targets-lean.txt"
+          grep -Eq '^cmake:' "$build/targets-lean.txt"
+          grep -Eq '^ctest:' "$build/targets-lean.txt"
+          if grep -Eq '^(cpack|CPackLib|ccmake):' "$build/targets-lean.txt"; then
+            echo 'Unexpected packaging or curses target in lean CMake build' >&2
+            exit 1
+          fi
+          cmake -S toolchains/cmake -B "$build" "${options[@]}" -DCMake_BUILD_CPACK=ON
+          ninja -C "$build" -t targets all > "$build/targets-full.txt"
+          grep -Eq '^cpack:' "$build/targets-full.txt"
+          grep -Eq '^CPackLib:' "$build/targets-full.txt"
       - name: Verify pinned CMake Fortran compiler detection
         shell: bash
         run: |

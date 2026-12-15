@@ -34,6 +34,22 @@ class CMakeBootstrapTests(unittest.TestCase):
         self.assertNotIn('"seeds/cmake.sh"', code)
         subprocess.run(["/bin/sh", "-n", str(SEED)], check=True)
 
+    def test_optional_cpack_and_curses_policy(self):
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_CPACK": "0"}):
+            lean = module.bootstrap_features()
+            self.assertIn("-DCMake_BUILD_CPACK=OFF", lean)
+            self.assertIn("-DBUILD_CursesDialog=OFF", lean)
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_CPACK": "1"}):
+            full = module.bootstrap_features()
+            self.assertIn("-DCMake_BUILD_CPACK=ON", full)
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_CPACK": "bad"}):
+            with self.assertRaisesRegex(RuntimeError, "must be 0 or 1"):
+                module.bootstrap_features()
+        with mock.patch.object(module, "version", return_value="fixture"):
+            args = ("a" * 40, "/cc", "/cxx", "/make", "", "")
+            self.assertNotEqual(module.identity(*args, lean),
+                                module.identity(*args, full))
+
     def test_cross_target_environment_does_not_escape(self):
         with mock.patch.dict(os.environ, {
             "CMAKE_TOOLCHAIN_FILE": "/foreign.cmake",

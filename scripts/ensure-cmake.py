@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 
 SUBMODULE = Path("toolchains/cmake")
-SCHEMA = "2"
+SCHEMA = "3"
 MINIMUM = (3, 20)
 
 
@@ -80,9 +80,21 @@ def usable(binary: Path) -> bool:
         return False
 
 
+def bootstrap_features() -> tuple[str, ...]:
+    cpack = os.environ.get("WHP_CMAKE_BUILD_CPACK", "0")
+    if cpack not in ("0", "1"):
+        raise RuntimeError("WHP_CMAKE_BUILD_CPACK must be 0 or 1")
+    return ("-DCMAKE_USE_OPENSSL=OFF", "-DBUILD_TESTING=OFF",
+            "-DBUILD_CursesDialog=OFF",
+            "-DCMake_BUILD_CPACK=" + ("ON" if cpack == "1" else "OFF"))
+
+
 def identity(revision: str, cc: str, cxx: str, make: str,
-             sdk: str, deployment: str) -> str:
-    evidence = (SCHEMA, revision, platform.system(), platform.machine(),
+             sdk: str, deployment: str,
+             features: tuple[str, ...] | None = None) -> str:
+    if features is None:
+        features = bootstrap_features()
+    evidence = (SCHEMA, revision, features, platform.system(), platform.machine(),
                 cc, version(cc), cxx, version(cxx), make, version(make),
                 sdk, deployment,
                 tuple(os.environ.get(key, "") for key in (
@@ -213,7 +225,8 @@ def build(build_dir: Path) -> Path:
     deployment = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "") if sdk else ""
     if deployment and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", deployment):
         raise RuntimeError("invalid MACOSX_DEPLOYMENT_TARGET for host CMake")
-    key = identity(revision, cc, cxx, make, sdk, deployment)
+    features = bootstrap_features()
+    key = identity(revision, cc, cxx, make, sdk, deployment, features)
     home = build_dir.resolve() / ".whp-host-tools"
     home.mkdir(parents=True, exist_ok=True)
     lane = home / f"cmake-{revision[:12]}-{key[:16]}"
@@ -238,8 +251,7 @@ def build(build_dir: Path) -> Path:
         commands = [
             ["/bin/sh", str(source / "bootstrap"),
              f"--prefix={lane / 'install'}", f"--parallel={jobs}",
-             "--no-qt-gui", "--no-debugger", "--",
-             "-DCMAKE_USE_OPENSSL=OFF", "-DBUILD_TESTING=OFF"],
+             "--no-qt-gui", "--no-debugger", "--", *features],
             [make, "-j", jobs],
             [make, "install"],
         ]

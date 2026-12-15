@@ -95,6 +95,13 @@ the affected SDL bootstrap. A standalone SDL invocation with no
 deployment target retains the compiler's default. A pinned target
 must not change during the launcher invocation.
 
+The managed source-built CMake omits the curses interface and CPack
+packaging executable, while retaining CMake and CTest. Set
+``WHP_CMAKE_BUILD_CPACK=1`` to restore CPack in the managed source build.
+The selected feature flags participate in the bootstrap cache identity,
+so switching profiles creates a separate installation lane. Standalone
+CMake builds retain CPack by default.
+
 The native CMake bootstrap cache also records the launcher-provided
 SDK numeric release, raw release, build identifier and developer root.
 This prevents reuse after a reported SDK build change at an unchanged
