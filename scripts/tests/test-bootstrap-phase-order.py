@@ -301,6 +301,56 @@ for changed, valid, expected, success in (
         raise SystemExit(f"error: archive validation boundary: {result}")
 
 
+# Exercise the actual optional gettext stage without fetching or compiling.
+import sys
+import tempfile
+
+gettext_start = build.index("# libintl belongs to the final native artifact ABI")
+gettext_end = build.index('if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then',
+                          gettext_start)
+gettext_stage = build[gettext_start:gettext_end]
+helper = ROOT / "scripts/ensure-gettext.py"
+compile(helper.read_text(encoding="utf-8"), str(helper), "exec")
+
+with tempfile.TemporaryDirectory(prefix="whp-gettext-order-") as td:
+    fixture = pathlib.Path(td)
+    (fixture / "scripts").mkdir()
+    (fixture / "prefix/include").mkdir(parents=True)
+    (fixture / "prefix/lib").mkdir()
+    (fixture / "prefix/include/libintl.h").touch()
+    (fixture / "prefix/lib/libintl.dylib").touch()
+    (fixture / "scripts/ensure-gettext.py").write_text(
+        'import os, pathlib, sys\n'
+        'p = pathlib.Path(os.environ["SOURCE_DIR"])\n'
+        '(p / "called").touch()\n'
+        'if os.environ.get("FAIL"): sys.exit(1)\n'
+        'print(p / ("missing" if os.environ.get("INCOMPLETE") else "prefix"))\n',
+        encoding="utf-8")
+    cases = (
+        ({}, True, False),
+        ({"BOOTSTRAP_GETTEXT": "1"}, True, True),
+        ({"BOOTSTRAP_GETTEXT": "1", "WHP_SHELL_PROBE_ONLY": "1"}, True, False),
+        ({"BOOTSTRAP_GETTEXT": "1", "WHP_PORTABLE_PROBE_ONLY": "1"}, True, False),
+        ({"BOOTSTRAP_GETTEXT": "1", "WHP_BUILD_DIR_PROBE_ONLY": "1"}, True, False),
+        ({"BOOTSTRAP_GETTEXT": "1", "WHP_GLIB_GETTEXT_PREFIX": "/other"}, False, False),
+        ({"BOOTSTRAP_GETTEXT": "1", "FAIL": "1"}, False, True),
+        ({"BOOTSTRAP_GETTEXT": "1", "INCOMPLETE": "1"}, False, True),
+        ({"BOOTSTRAP_GETTEXT": "invalid"}, False, False),
+    )
+    for options, success, called in cases:
+        (fixture / "called").unlink(missing_ok=True)
+        env = {"PATH": os.environ["PATH"], "SOURCE_DIR": td,
+               "BUILD_DIR": td, "PYTHON": sys.executable, **options}
+        result = subprocess.run(
+            ["/bin/sh", "-c", "set -eu\n" + gettext_stage +
+             'printf "%s\\n" "${WHP_GLIB_GETTEXT_PREFIX:-}"'],
+            env=env, capture_output=True, text=True, timeout=10,
+        )
+        if ((result.returncode == 0) != success or
+                (fixture / "called").exists() != called or
+                (success and called and result.stdout.strip() != str(fixture / "prefix"))):
+            raise SystemExit(f"error: gettext ordering fixture {options}: {result}")
+
 sdl = (ROOT / "scripts/ensure-sdl.py").read_text(encoding="utf-8")
 require(sdl, 'for env_name in ("CC", "CC_FOR_BUILD")', "SDL compiler priority")
 

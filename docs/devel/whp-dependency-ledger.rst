@@ -738,9 +738,8 @@ not a release tarball. It does not include a generated top-level configure.
 The upstream ``autopull.sh`` stages gnulib and additional tree-sitter sources;
 ``autogen.sh`` generates Autotools inputs and can modify the gnulib checkout.
 Do not invoke these scripts in the developer worktree or assume that QEMU
-configure download permission authorizes every auxiliary fetch. A future
-managed bootstrap must stage an isolated source copy, validate nested pins
-and secure transport (including the gnulib URL), and use independent host
+configure download permission authorizes every auxiliary fetch. The managed runtime bootstrap stages an isolated source copy, validates nested pins
+and uses the HTTPS gnulib URL and admitted native
 Autoconf, Automake, M4, sed, Make and other required tools. The new gitlink
 is lazy and does not make gettext a universal build prerequisite.
 
