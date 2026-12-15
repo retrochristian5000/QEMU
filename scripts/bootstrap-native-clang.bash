@@ -35,6 +35,15 @@ case "$LLVM_NINJA_CRITICAL_PATH_TIMES" in
 esac
 LLVM_CXX_STANDARD="${NATIVE_LLVM_CXX_STANDARD:-23}"
 LLVM_PCH="${NATIVE_LLVM_PCH:-auto}"
+# The managed compiler does not distribute standalone developer utilities.
+case "${NATIVE_LLVM_LEAN_TOOLS:-1}" in
+    0) llvm_lean_tools=OFF ;;
+    1) llvm_lean_tools=ON ;;
+    *)
+        printf '%s\n' 'error: NATIVE_LLVM_LEAN_TOOLS must be 0 or 1' >&2
+        exit 1
+        ;;
+esac
 # Optional size optimization for the central host CodeGen library.
 case "${NATIVE_LLVM_CODEGEN_OPTIMIZE_SIZE:-0}" in
     0) llvm_codegen_optimize_size=OFF ;;
@@ -1473,6 +1482,7 @@ CLANG_DEFAULT_LINKER=
 LLVM_ENABLE_PROJECTS=$llvm_enable_projects
 LLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes
 LLVM_CODEGEN_OPTIMIZE_SIZE=$llvm_codegen_optimize_size
+LLVM_WHP_LEAN_TOOLS=$llvm_lean_tools
 LLVM_HOST_ALLOCATOR=$llvm_host_allocator
 LLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library
 LLVM_JEMALLOC_SHA256=$llvm_jemalloc_sha256
@@ -2184,6 +2194,7 @@ cmake_args=(
     "-DLLVM_ENABLE_PROJECTS=$llvm_enable_projects"
     "-DLLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes"
     "-DLLVM_CODEGEN_OPTIMIZE_SIZE=$llvm_codegen_optimize_size"
+    "-DLLVM_WHP_LEAN_TOOLS=$llvm_lean_tools"
     "-DLLVM_HOST_ALLOCATOR=$llvm_host_allocator"
     "-DLLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library"
     "-DLLVM_TARGETS_TO_BUILD=$LLVM_TARGETS_TO_BUILD"
@@ -2358,6 +2369,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_TARGETS_TO_BUILD LLVM_TARGET_ARCH " \
                 "LLVM_ENABLE_PROJECTS LLVM_ENABLE_RUNTIMES " \
                 "LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY LLVM_CODEGEN_OPTIMIZE_SIZE " \
+                "LLVM_WHP_LEAN_TOOLS " \
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \

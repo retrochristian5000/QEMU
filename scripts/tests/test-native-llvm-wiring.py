@@ -228,6 +228,9 @@ assert 'LLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes' in bootstrap
 assert 'NATIVE_LLVM_CODEGEN_OPTIMIZE_SIZE:-0' in bootstrap
 assert '"-DLLVM_CODEGEN_OPTIMIZE_SIZE=$llvm_codegen_optimize_size"' in bootstrap
 assert 'LLVM_CODEGEN_OPTIMIZE_SIZE=$llvm_codegen_optimize_size' in bootstrap
+assert 'NATIVE_LLVM_LEAN_TOOLS:-1' in bootstrap
+assert '"-DLLVM_WHP_LEAN_TOOLS=$llvm_lean_tools"' in bootstrap
+assert 'LLVM_WHP_LEAN_TOOLS=$llvm_lean_tools' in bootstrap
 assert '-fsanitize=undefined' in bootstrap
 assert '-fsanitize=undefined' in macos_workflow
 assert 'BOOTSTRAP_SCHEMA=15' in bootstrap
@@ -1005,6 +1008,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
         'CLANG_DEFAULT_LINKER': ('STRING', ''),
         'LLVM_ENABLE_LTO': ('BOOL', 'OFF'),
         'LLVM_CODEGEN_OPTIMIZE_SIZE': ('BOOL', 'ON'),
+        'LLVM_WHP_LEAN_TOOLS': ('BOOL', 'ON'),
         'LLVM_ENABLE_PROJECTS': ('STRING', 'clang;lld'),
         'CMAKE_C_COMPILER_LAUNCHER': ('STRING', '/cache/sccache'),
         'CMAKE_CXX_COMPILER_LAUNCHER': ('STRING', '/cache/sccache'),
@@ -1037,6 +1041,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
         ('CMAKE_OSX_SYSROOT', wanted['CMAKE_OSX_SYSROOT'], '/foreign/iPhoneOS.sdk'),
         ('LLVM_ENABLE_LTO', wanted['LLVM_ENABLE_LTO'], 'Thin'),
         ('LLVM_CODEGEN_OPTIMIZE_SIZE', wanted['LLVM_CODEGEN_OPTIMIZE_SIZE'], 'OFF'),
+        ('LLVM_WHP_LEAN_TOOLS', wanted['LLVM_WHP_LEAN_TOOLS'], 'OFF'),
         ('CMAKE_C_COMPILER_LAUNCHER', wanted['CMAKE_C_COMPILER_LAUNCHER'], '/foreign/wrapper'),
         ('CMAKE_C_FLAGS_RELEASE', wanted['CMAKE_C_FLAGS_RELEASE'], '-O3 -arch x86_64'),
         ('CMAKE_C_COMPILER', wanted['CMAKE_C_COMPILER'], '/foreign/clang'),

@@ -919,6 +919,21 @@ versioned pointer format using both LLVM command interfaces when
 ``llvm-otool`` is installed, while the existing ``llvm-objdump``
 metadata decoder still validates PAC keys and discriminators.
 
+Native LLVM lean tool profile
+-----------------------------
+
+The managed native LLVM build defaults to ``NATIVE_LLVM_LEAN_TOOLS=1``
+(``LLVM_WHP_LEAN_TOOLS=ON`` in CMake). It skips llvm-stress, llvm-reduce,
+opt-viewer, clang-diff and clang-import-test, which are not part of the
+managed compiler distribution. It also skips opt-viewer's Python package
+probes. Clang, LLD, the selected target backends, TableGen, archive tools,
+profile tools, and the required compiler runtimes are not removed.
+
+Set ``NATIVE_LLVM_LEAN_TOOLS=0`` to restore the ordinary tool configuration.
+This setting is included in the installed-toolchain marker and the CMake
+cache guard. Standalone LLVM configurations remain unchanged unless the
+profile is explicitly requested.
+
 Native LLVM CodeGen library size
 --------------------------------
 
