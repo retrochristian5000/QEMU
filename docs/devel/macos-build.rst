@@ -78,6 +78,14 @@ The wrapper owns ``-isysroot`` and ``-mmacosx-version-min`` for C, C++,
 Objective-C, and link flags. Do not duplicate those options manually in
 ``CFLAGS``, ``CXXFLAGS``, ``OBJCFLAGS``, ``CPPFLAGS``, or ``LDFLAGS``.
 
+Explicit QEMU reconfiguration on Darwin uses Meson's ``--reconfigure``
+and ``--clearcache`` together, including when no managed library is enabled.
+This refreshes dependency lookups and cached compiler/run probes after an SDK
+or system library change, even if the SDK path is unchanged. First-time
+setup and ordinary Ninja incremental builds do not request this extra refresh.
+The existing build directory is retained; this is not ``--wipe``.
+See https://mesonbuild.com/Release-notes-for-1-3-0.html.
+
 The SDL3 CMake bootstrap passes the selected SDK explicitly as
 ``CMAKE_OSX_SYSROOT`` and the resolved deployment target, when present,
 as ``CMAKE_OSX_DEPLOYMENT_TARGET``. Both configure and Ninja install
