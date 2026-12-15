@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -21,13 +22,16 @@ def main() -> int:
     if os.name == "nt":
         print("LLVM macOS SDK CMake tests: skipped on Windows")
         return 0
-    if not LLVM_CMAKE.is_file():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--llvm-cmake", type=Path, default=LLVM_CMAKE)
+    args = parser.parse_args()
+    if not args.llvm_cmake.is_file():
         print("LLVM macOS SDK CMake tests: skipped (LLVM submodule absent)")
         return 0
     if shutil.which("cmake") is None:
         raise SystemExit("error: CMake is required to test SDK resolution")
 
-    source = LLVM_CMAKE.read_text(encoding="utf-8")
+    source = args.llvm_cmake.read_text(encoding="utf-8")
     start = source.index("# Resolve the native Apple SDK before project()")
     end = source.index("\nproject(LLVM", start)
     selection = source[start:end]
@@ -57,6 +61,7 @@ def main() -> int:
             '#!/bin/sh\n'
             'test "$1" = "--sdk" && test "$2" = "macosx" && '
             'test "$3" = "--show-sdk-path" || exit 23\n'
+            'test -z "${SDKROOT:-}" && test "$xcrun_nocache" = 1 || exit 24\n'
             'printf "%s\\n" "$FAKE_MACOSX_SDK"\n',
             encoding="utf-8",
         )
@@ -109,7 +114,13 @@ def main() -> int:
                environment=iphone)
         reject("simulator SDK rejected", "requires MacOSX.sdk",
                requested=simulator)
-        reject("missing SDK headers rejected", "lacks TargetConditionals.h",
+        reject("missing SDK include directory rejected", "missing include directory",
+               requested=invalid)
+        (invalid / "usr/include").mkdir(parents=True)
+        reject("missing SDK header rejected", "lacks TargetConditionals.h",
+               requested=invalid)
+        (invalid / "usr/include/TargetConditionals.h").mkdir()
+        reject("directory masquerading as header rejected", "lacks TargetConditionals.h",
                requested=invalid)
         reject("unsupported symbolic name", "absolute path or 'macosx'",
                requested="iphoneos")
@@ -124,7 +135,7 @@ def main() -> int:
         reject("Apple cross-target must not select host SDK",
                "native macOS LLVM host tools only", source_file=cross)
 
-    print("LLVM macOS CMake SDK selection: 11 cases passed")
+    print("LLVM macOS CMake SDK selection: 13 cases passed")
     return 0
 
 

@@ -755,6 +755,12 @@ SOURCE
         printf '  compiler: %s\n  SDK: %s\n  deployment: %s\n' \
             "$compiler" "$sdkroot" "$deployment_target" >&2
         cat "$log" >&2
+        printf '  expected SDK header: %s/usr/include/TargetConditionals.h\n' "$sdkroot" >&2
+        printf '%s\n' '  compiler include search and header trace:' >&2
+        printf '%s\n' '#include <TargetConditionals.h>' |
+            "$compiler" -arch "$arch" -isysroot "$sdkroot" \
+                "-mmacosx-version-min=$deployment_target" \
+                -x "$language" -E -v -H - >/dev/null || true
         rm -f "$output" "$log"
         return 1
     fi
@@ -1503,6 +1509,7 @@ LLD_ENABLE_BACKENDS=$LLD_ENABLE_BACKENDS
 LLVM_HOST_TRIPLE=$llvm_host_triple
 LLVM_DEFAULT_TARGET_TRIPLE=$llvm_default_target_triple
 CLANG_DEFAULT_LINKER=
+C_INCLUDE_DIRS=
 LLVM_ENABLE_PROJECTS=$llvm_enable_projects
 LLVM_ENABLE_RUNTIMES=$llvm_enable_runtimes
 LLVM_CODEGEN_OPTIMIZE_SIZE=$llvm_codegen_optimize_size
@@ -2231,6 +2238,9 @@ cmake_args=(
     # Keep the installed driver on the platform default; the QEMU build
     # selects its exact LLD explicitly after ABI/runtime validation.
     -DCLANG_DEFAULT_LINKER=
+    # Use the platform's standard SDK include directory, not an old
+    # configure-time override that replaces usr/include.
+    -DC_INCLUDE_DIRS=
     "-DLLVM_DISTRIBUTION_COMPONENTS=$llvm_distribution_components"
     -DBUILD_SHARED_LIBS=OFF
     -DLLVM_ENABLE_PIC=ON
@@ -2389,7 +2399,7 @@ native_llvm_cmake_cache_clean()
                 "CMAKE_MODULE_LINKER_FLAGS_RELEASE " \
                 "CMAKE_STATIC_LINKER_FLAGS_RELEASE " \
                 "CMAKE_INTERPROCEDURAL_OPTIMIZATION " \
-                "LLVM_HOST_TRIPLE LLVM_DEFAULT_TARGET_TRIPLE CLANG_DEFAULT_LINKER " \
+                "LLVM_HOST_TRIPLE LLVM_DEFAULT_TARGET_TRIPLE CLANG_DEFAULT_LINKER C_INCLUDE_DIRS " \
                 "LLVM_TARGETS_TO_BUILD LLVM_TARGET_ARCH " \
                 "LLVM_ENABLE_PROJECTS LLVM_ENABLE_RUNTIMES " \
                 "LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY LLVM_CODEGEN_OPTIMIZE_SIZE " \

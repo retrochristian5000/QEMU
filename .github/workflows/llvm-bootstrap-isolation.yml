@@ -29,6 +29,8 @@ on:
       - 'scripts/tests/test-sccache-bootstrap.py'
       - 'scripts/tests/test-native-llvm-arm64e-bootstrap.py'
       - 'scripts/tests/test-llvm-target-conditionals.py'
+      - 'scripts/tests/test-llvm-macos-sdk-cmake.py'
+      - 'scripts/whp-build/macos-developer-tools.sh'
       - 'scripts/tests/test-llvm-builtin-cmake-probes.py'
       - 'scripts/tests/test-llvm-builtin-cache.py'
       - 'scripts/tests/test-native-llvm-lean-profile.py'
@@ -102,6 +104,7 @@ jobs:
             "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/llvm/CMakeLists.txt" \
             -o "$RUNNER_TEMP/LLVM-CMakeLists.txt"
           python3 scripts/tests/test-llvm-target-conditionals.py --llvm-cmake "$RUNNER_TEMP/LLVM-CMakeLists.txt"
+          python3 scripts/tests/test-llvm-macos-sdk-cmake.py --llvm-cmake "$RUNNER_TEMP/LLVM-CMakeLists.txt"
 
       - name: Verify pinned LLVM atomic and Python probe cache transitions
         shell: bash
