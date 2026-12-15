@@ -64,10 +64,15 @@ for example with ``sudo xcode-select --switch /Applications/Xcode.app``
 or ``sudo xcode-select --switch /Library/Developer/CommandLineTools``
 only if that path actually exists. For one command, an explicit
 ``DEVELOPER_DIR=/path/to/Xcode.app`` avoids modifying the system selection.
+Automatic SDK discovery bypasses the ``xcrun`` lookup cache so that an
+uninstalled SDK or a superseded but still installed SDK cannot be selected
+from a stale lookup. The bypass is scoped to discovery; it does not clear
+the system-wide cache or disable compiler caches.
+
 After removing an SDK, clear stale ``SDKROOT`` if it references the removed
 installation; the build never replaces an explicit SDK without permission.
-If ``xcrun`` still returns an obsolete path after correcting the selection,
-``xcrun --kill-cache`` can refresh its tool lookup cache.
+For other stale Apple tool lookups, ``xcrun --kill-cache`` can refresh the
+tool lookup cache. See https://keith.github.io/xcode-man-pages/xcrun.1.html.
 
 The wrapper owns ``-isysroot`` and ``-mmacosx-version-min`` for C, C++,
 Objective-C, and link flags. Do not duplicate those options manually in
