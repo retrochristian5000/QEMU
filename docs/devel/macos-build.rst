@@ -919,6 +919,23 @@ versioned pointer format using both LLVM command interfaces when
 ``llvm-otool`` is installed, while the existing ``llvm-objdump``
 metadata decoder still validates PAC keys and discriminators.
 
+Native LLVM CodeGen library size
+--------------------------------
+
+Set ``NATIVE_LLVM_CODEGEN_OPTIMIZE_SIZE=1`` when bootstrapping the native
+compiler to optimize the central ``LLVMCodeGen`` library for size rather
+than speed. The fork uses ``-Os`` with Clang/GCC and ``/O1`` with
+MSVC-compatible compilers in optimized configurations. All CodeGen sources,
+passes and target backends remain enabled. PCH reuse from this component
+is disabled to avoid mismatched optimization-dependent macros.
+
+The default remains ``0`` until archive-size and compiler-throughput
+measurements on the full toolchain establish the trade-off. The selected
+profile is included in the installed toolchain identity and persistent
+CMake cache validation, so switching it requires reconfiguration and
+rebuilding affected objects. This option does not change the optimization
+level of code produced by Clang.
+
 Native LLVM precompiled headers
 -------------------------------
 
