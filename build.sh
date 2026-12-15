@@ -1297,6 +1297,35 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     unset whp_archive_tool_signature_now WHP_ARCHIVE_TOOL_SIGNATURE
 fi
 
+# libintl belongs to the final native artifact ABI, not the early autopoint
+# seed used to bootstrap Make and sed. Do not fetch it for ordinary builds.
+BOOTSTRAP_GETTEXT=${BOOTSTRAP_GETTEXT:-0}
+case "$BOOTSTRAP_GETTEXT" in
+    0) ;;
+    1)
+        if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+           [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+           [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ]; then
+            if [ -n "${WHP_GLIB_GETTEXT_PREFIX:-}" ]; then
+                printf '%s\n' 'error: BOOTSTRAP_GETTEXT=1 conflicts with WHP_GLIB_GETTEXT_PREFIX' >&2
+                exit 1
+            fi
+            WHP_GLIB_GETTEXT_PREFIX=$(
+                "$PYTHON" "$SOURCE_DIR/scripts/ensure-gettext.py" --build-dir "$BUILD_DIR"
+            ) || exit 1
+            if [ ! -f "$WHP_GLIB_GETTEXT_PREFIX/include/libintl.h" ] ||
+               [ ! -f "$WHP_GLIB_GETTEXT_PREFIX/lib/libintl.dylib" ]; then
+                printf '%s\n' 'error: incomplete pinned gettext runtime provider' >&2
+                exit 1
+            fi
+            export WHP_GLIB_GETTEXT_PREFIX
+            printf 'QEMU managed gettext runtime: %s\n' "$WHP_GLIB_GETTEXT_PREFIX" >&2
+        fi
+        ;;
+    *) printf '%s\n' 'error: BOOTSTRAP_GETTEXT must be 0 or 1' >&2; exit 1 ;;
+esac
+export BOOTSTRAP_GETTEXT
+
 if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     # These libraries are linked into QEMU itself. Stage them only after
     # compiler promotion, Libtool's tool handoff and archive revalidation.

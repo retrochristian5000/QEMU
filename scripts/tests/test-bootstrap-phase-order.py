@@ -265,12 +265,13 @@ deferred_comment = build.index(
 )
 libtool_hook = build.index("scripts/ensure-libtool.py")
 libisofs_hook = build.index("scripts/ensure-libisofs.py")
+gettext_hook = build.index("scripts/ensure-gettext.py")
 
 archive_recheck = build.index('whp_archive_tool_signature_now="$AR|$RANLIB|$NM"')
 tool_handoff = build.index("AR=$(whp_libtool_marker_tool AR)")
-if not llvm_hook < libtool_hook < tool_handoff < archive_recheck < deferred_comment < libisofs_hook:
+if not llvm_hook < libtool_hook < tool_handoff < archive_recheck < gettext_hook < deferred_comment < libisofs_hook:
     raise SystemExit(
-        "error: expected LLVM -> Libtool -> archive validation -> zlib/SDL/JACK -> libisofs"
+        "error: expected LLVM -> Libtool -> archive validation -> gettext -> zlib/SDL/JACK -> libisofs"
     )
 
 # Execute the actual post-Libtool boundary with stub consumers. A failed
@@ -285,7 +286,7 @@ for changed, valid, expected, success in (
     (True, False, ["validate"], False),
 ):
     script = (
-        'set -eu\nBOOTSTRAP_NATIVE_LLVM=1\nCC=clang\nAR=ar\n'
+        'set -eu\nBOOTSTRAP_GETTEXT=0\nBOOTSTRAP_NATIVE_LLVM=1\nCC=clang\nAR=ar\n'
         'RANLIB=ranlib\nNM=nm\nBUILD_DIR=/fixture\n'
         + 'WHP_ARCHIVE_TOOL_SIGNATURE='
         + ('"old-ar|ranlib|nm"' if changed else '"ar|ranlib|nm"')

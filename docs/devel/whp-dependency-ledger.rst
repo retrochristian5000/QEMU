@@ -721,9 +721,9 @@ by the WHP account.
    * - ``toolchains/gettext``
      - ``GNU-gettext``
      - yes
-     - Pinned optional host-tool source; future managed provider for
-       autopoint, msgfmt, msgmerge and xgettext. Keep installed gettext
-       providers until a native bootstrap and consumer probes are validated.
+     - Optional managed Darwin libintl runtime; host-tool source for future
+       autopoint, msgfmt, msgmerge and xgettext. Keep installed host tools
+       until a full native tool bootstrap is validated.
    * - ``tests/whp-drivers``
      - ``WHP-Drivers``
      - yes
@@ -755,8 +755,24 @@ To acquire just the recorded gettext source when needed::
   git submodule update --init --checkout -- toolchains/gettext
 
 This initializes the parent gitlink without recursively downloading auxiliary
-sources or changing the tracked revision. A full native gettext build is a
-separate, conditional stage.
+sources or changing the tracked revision. The optional native runtime stage is separate from the full translation-tool build.
+
+Managed gettext runtime ordering
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On macOS, ``BOOTSTRAP_GETTEXT=1`` stages the pinned fork and its exact
+gnulib gitlink in a private checkout after the native LLVM selection,
+GNU Libtool handoff and archive ABI validation. This stage generates only
+gettext-runtime, configures the runtime parent, and builds and installs its
+intl subdirectory. It does not run autopull or fetch tree-sitter parsers.
+A GNU Bison 3.0+ seed is required for the maintainer source. The exact
+header and dylib must pass architecture and native link/run probes before
+the prefix is exported as ``WHP_GLIB_GETTEXT_PREFIX`` for managed GLib,
+GTK and PulseAudio. An explicitly supplied prefix conflicts with force
+mode. Build provenance includes the fork and gnulib revisions, SDK and
+ABI, flags and selected tools. The default remains disabled; the earlier
+Make and sed stages retain independent autopoint seeds, and Bash still
+disables NLS. Full gettext translation tools remain separate work.
 
 Header provenance and dependency-interface checks
 -----------------------------------------------
