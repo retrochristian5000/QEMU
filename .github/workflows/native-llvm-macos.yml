@@ -563,6 +563,10 @@ jobs:
             *) printf 'error: libisofs static metadata lost -lpthread: %s\n' "$static_libs" >&2; exit 1 ;;
           esac
 
+      - name: Check LLVM external header discovery across reconfiguration
+        shell: bash
+        run: python3 toolchains/llvm-project/llvm/cmake/tests/check-header-discovery.py
+
       - name: Bootstrap native LLVM through build entry
         shell: bash
         run: |
