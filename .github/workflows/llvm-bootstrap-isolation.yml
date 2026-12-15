@@ -28,6 +28,7 @@ on:
       - 'scripts/ensure-sccache.py'
       - 'scripts/tests/test-sccache-bootstrap.py'
       - 'scripts/tests/test-native-llvm-arm64e-bootstrap.py'
+      - 'scripts/tests/test-llvm-target-conditionals.py'
       - 'scripts/tests/test-llvm-builtin-cmake-probes.py'
       - 'scripts/tests/test-llvm-builtin-cache.py'
       - 'scripts/tests/test-native-llvm-lean-profile.py'
@@ -90,6 +91,17 @@ jobs:
             -o "$helper"
           WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cmake-probes.py
           WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cache.py
+
+      - name: Verify LLVM Apple target and SDK header agreement
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_revision="$(git ls-tree HEAD toolchains/llvm-project | awk '{print $3}')"
+          test -n "$llvm_revision"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/llvm/CMakeLists.txt" \
+            -o "$RUNNER_TEMP/LLVM-CMakeLists.txt"
+          python3 scripts/tests/test-llvm-target-conditionals.py --llvm-cmake "$RUNNER_TEMP/LLVM-CMakeLists.txt"
 
       - name: Verify pinned LLVM atomic and Python probe cache transitions
         shell: bash
