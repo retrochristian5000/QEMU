@@ -608,7 +608,7 @@ by the WHP account.
    * - ``toolchains/sccacher``
      - ``sccacher``
      - yes
-     - Optional pinned sccache compiler-cache helper; requires Cargo and Rust >= 1.91. When native LLVM PCH is on, sccache caches only LLVM C compilation; LLVM C++ compilation bypasses sccache to prevent unsupported PCH cache reuse. The QEMU cache policy remains separate.
+     - Optional pinned sccache compiler-cache helper; requires Cargo and Rust >= 1.91. When native LLVM PCH is on, the provenance-checked managed fork caches C++ PCH consumers by content; unverified system launchers are bypassed for C++. PCH producers remain uncached. Set ``SCCACHE_PCH_PRODUCER_BYPASS=1`` to skip daemon startup for recognized explicit Clang PCH producers; ordinary consumers retain caching. See the pinned `sccacher configuration <https://github.com/retrochristian5000/sccacher/blob/70ecf5676e8fbba6b0dbf02063d0b587802bd637/docs/Configuration.md>`__. The QEMU cache policy remains separate.
    * - ``toolchains/meson``
      - ``Meson``
      - yes
