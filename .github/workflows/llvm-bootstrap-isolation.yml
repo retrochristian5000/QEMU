@@ -91,6 +91,22 @@ jobs:
           WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cmake-probes.py
           WHP_LLVM_BUILTIN_TESTS_CMAKE="$helper" python3 scripts/tests/test-llvm-builtin-cache.py
 
+      - name: Verify pinned LLVM atomic and Python probe cache transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_revision="$(git ls-tree HEAD toolchains/llvm-project | awk '{print $3}')"
+          test -n "$llvm_revision"
+          fixture="$RUNNER_TEMP/whp-llvm-probe-cache"
+          mkdir -p "$fixture"
+          for path in modules/CheckAtomic.cmake config-ix.cmake tests/check-probe-cache.py; do
+            curl --fail --location --silent --show-error \
+              "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/llvm/cmake/$path" \
+              -o "$fixture/${path##*/}"
+          done
+          python3 "$fixture/check-probe-cache.py" \
+            --atomic "$fixture/CheckAtomic.cmake" --config "$fixture/config-ix.cmake"
+
       - name: Verify LLVM TableGen duplicate-edge policy
         run: python3 scripts/tests/test-llvm-tablegen-dedup.py
 
