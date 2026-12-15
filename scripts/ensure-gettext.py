@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Build the pinned gettext libintl for native Darwin consumers."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from bootstrap_env import (
+    GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
+    reconcile_submodule, seed_directory, select_native_sdk,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+SUBMODULE = Path("toolchains/gettext")
+GNULIB_URL = "https://git.savannah.gnu.org/git/gnulib.git"
+
+
+def run(argv, *, env=None, cwd=None, capture=False):
+    result = subprocess.run(
+        list(map(str, argv)), env=env, cwd=cwd, check=True, text=True,
+        stdout=subprocess.PIPE if capture else sys.stderr, stderr=sys.stderr,
+    )
+    return result.stdout.strip() if capture else ""
+
+
+def executable(value):
+    argv = shlex.split(value)
+    if len(argv) != 1:
+        raise RuntimeError(f"expected one executable, got {value!r}")
+    path = shutil.which(argv[0])
+    if not path:
+        raise RuntimeError(f"tool unavailable: {value}")
+    return str(Path(path).absolute())
+
+
+def seed(name, option):
+    path = run(["/bin/sh", seed_directory(ROOT) / name, option], capture=True)
+    if not Path(path).is_absolute() or not os.access(path, os.X_OK):
+        raise RuntimeError(f"invalid {name} seed: {path}")
+    return path
+
+
+def tool_identity(path):
+    info = Path(path).resolve().stat()
+    return [path, str(Path(path).resolve()), info.st_size, info.st_mtime_ns]
+
+
+def verify(prefix, cc, flags, arch, env, lipo):
+    header = prefix / "include/libintl.h"
+    library = prefix / "lib/libintl.dylib"
+    for path in (header, library):
+        if not path.is_file() or not path.resolve().is_relative_to(prefix):
+            raise RuntimeError(f"invalid managed gettext artifact: {path}")
+    actual = run([lipo, "-archs", library], env=env, capture=True).split()
+    if actual != [arch]:
+        raise RuntimeError(f"gettext ABI mismatch: expected {arch}, found {actual}")
+    with tempfile.TemporaryDirectory(prefix="whp-gettext-link-") as tmp:
+        source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
+        source.write_text(
+            '#include <libintl.h>\n#include <string.h>\n'
+            'int main(void) { return !bindtextdomain("whp-probe", "/") || '
+            'strcmp(dgettext("whp-probe", "ready"), "ready") || '
+            'strcmp(dngettext("whp-probe", "one", "many", 2), "many"); }\n',
+            encoding="utf-8")
+        run([*cc, *flags, "-I" + str(header.parent), source, library,
+             "-Wl,-fatal_warnings", "-o", binary], env=env)
+        run([binary], env=env)
+
+
+def build(build_dir):
+    if platform.system() != "Darwin":
+        raise RuntimeError("managed gettext libintl currently supports native macOS only")
+    git = executable(os.environ.get("WHP_GIT_SEED") or "git")
+    git_env = {k: v for k, v in os.environ.items() if k not in GIT_REPOSITORY_ENV}
+    revision = reconcile_submodule(ROOT, SUBMODULE, git=git)
+    source = ROOT / SUBMODULE
+    if run([git, "-C", source, "status", "--porcelain",
+            "--untracked-files=no", "--ignore-submodules=all"],
+           env=git_env, capture=True):
+        raise RuntimeError("gettext source has tracked modifications")
+    entry = run([git, "-C", source, "ls-tree", revision, "--", "gnulib"],
+                env=git_env, capture=True).split()
+    if len(entry) != 4 or entry[:2] != ["160000", "commit"] or entry[3] != "gnulib":
+        raise RuntimeError("gettext has no pinned gnulib gitlink")
+    gnulib = entry[2]
+
+    cc = shlex.split(os.environ.get("CC") or os.environ.get("CC_FOR_BUILD") or "cc")
+    cc[0] = executable(shlex.quote(cc[0]))
+    sdk = select_native_sdk(ROOT)
+    arch = os.environ.get("WHP_MACOS_ARCH", "auto")
+    if arch == "auto":
+        arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(
+            platform.machine().lower(), platform.machine().lower())
+    if arch not in ("arm64", "arm64e", "x86_64"):
+        raise RuntimeError(f"unsupported gettext native ABI: {arch}")
+    deployment = os.environ.get("MACOSX_DEPLOYMENT_TARGET") or ".".join(
+        platform.mac_ver()[0].split(".")[:2])
+    if not re.fullmatch(r"\d+(?:\.\d+){0,2}", deployment):
+        raise RuntimeError("invalid gettext deployment target")
+    flags = ["-O2", "-arch", arch, "-isysroot", sdk,
+             "-mmacosx-version-min=" + deployment]
+    if any(any(c.isspace() for c in flag) for flag in flags):
+        raise RuntimeError("gettext bootstrap requires SDK paths without whitespace")
+
+    tools = {name: executable(os.environ.get(var) or name) for name, var in (
+        ("autoconf", "AUTOCONF"), ("autoheader", "AUTOHEADER"),
+        ("automake", "AUTOMAKE"), ("aclocal", "ACLOCAL"),
+        ("m4", "M4"), ("sed", "SED"), ("make", "MAKE_CMD"),
+        ("ar", "AR"), ("ranlib", "RANLIB"), ("lipo", "LIPO"),
+    )}
+    tools["libtoolize"] = seed("libtoolize.sh", "--print-seed")
+    tools["bison"] = seed("bison.sh", "--print-bison")
+    tools["git"] = git
+    version = run([tools["bison"], "--version"], capture=True).splitlines()[0]
+    match = re.search(r"(\d+)\.(\d+)", version)
+    if "GNU Bison" not in version or not match or tuple(map(int, match.groups())) < (3, 0):
+        raise RuntimeError("gettext maintainer source requires GNU Bison >= 3.0")
+
+    env = clean_host_environment(os.environ)
+    for key in GIT_REPOSITORY_ENV:
+        env.pop(key, None)
+    env.update({"CC": shlex.join(cc), "CFLAGS": " ".join(flags),
+                "CPPFLAGS": "", "LDFLAGS": "", "CONFIG_SITE": os.devnull,
+                "SDKROOT": sdk, "MACOSX_DEPLOYMENT_TARGET": deployment,
+                "AR": tools["ar"], "RANLIB": tools["ranlib"],
+                "M4": tools["m4"], "SED": tools["sed"],
+                "LIBTOOLIZE": tools["libtoolize"], "CONFIG_SHELL": "/bin/sh",
+                "SHELL": "/bin/sh", "INTLBISON": tools["bison"]})
+    macros = run([*cc, *flags, "-dM", "-E", "-x", "c", os.devnull],
+                 env=env, capture=True)
+    expected = {"arm64": "__aarch64__", "arm64e": "__arm64e__",
+                "x86_64": "__x86_64__"}[arch]
+    if (f"#define {expected} " not in macros or
+            (arch == "arm64" and "#define __arm64e__ " in macros) or
+            "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ " not in macros):
+        raise RuntimeError(f"gettext compiler does not target macOS {arch}")
+
+    identity = {
+        "schema": 1, "revision": revision, "gnulib": gnulib,
+        "compiler": compiler_target_identity(cc, flags, env=env),
+        "tools": {name: tool_identity(path) for name, path in tools.items()},
+        "sdk": sdk, "sdk_metadata": {k: os.environ.get(k, "") for k in
+            ("DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOS_SDK_VERSION_RAW",
+             "MACOS_SDK_BUILD_VERSION")},
+        "flags": flags,
+    }
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    home = build_dir.resolve() / ".whp-host-tools"
+    home.mkdir(parents=True, exist_ok=True)
+    lane = home / ("gettext-runtime-" + key)
+    prefix = lane / "install"
+    marker = lane / ".whp-gettext-runtime"
+    jobs = os.environ.get("JOBS", "2")
+    if not jobs.isdecimal() or int(jobs) < 1:
+        raise RuntimeError("invalid gettext bootstrap JOBS")
+    with (home / ".whp-gettext.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if marker.is_file() and marker.read_text(encoding="utf-8") == key + "\n":
+            verify(prefix, cc, flags, arch, env, tools["lipo"])
+            return prefix
+        lane.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="stage-", dir=lane) as tmp:
+            stage = Path(tmp) / "source"
+            aliases = Path(tmp) / "bin"
+            aliases.mkdir()
+            for name, path in tools.items():
+                wrapper = aliases / name
+                wrapper.write_text("#!/bin/sh\nexec " + shlex.quote(path) + ' "$@"\n',
+                                   encoding="utf-8")
+                wrapper.chmod(0o700)
+            env["PATH"] = str(aliases) + os.pathsep + env.get("PATH", "")
+            run([git, "clone", "--no-hardlinks", "--no-checkout", source, stage],
+                env=git_env)
+            run([git, "-C", stage, "checkout", "--detach", revision], env=git_env)
+            run([git, "-C", stage, "-c", "submodule.gnulib.url=" + GNULIB_URL,
+                 "submodule", "update", "--init", "--checkout", "--depth", "1",
+                 "--", "gnulib"], env=git_env)
+            actual = run([git, "-C", stage / "gnulib", "rev-parse", "HEAD"],
+                         env=git_env, capture=True)
+            if actual != gnulib:
+                raise RuntimeError("gettext staged gnulib revision mismatch")
+            env["GNULIB_SRCDIR"] = str(stage / "gnulib")
+            run(["/bin/sh", stage / "autogen.sh", "--runtime-only"],
+                cwd=stage, env=env)
+            runtime = stage / "gettext-runtime"
+            obj = Path(tmp) / "build"
+            obj.mkdir()
+            run(["/bin/sh", runtime / "configure", "--prefix=" + str(prefix),
+                 "--libdir=" + str(prefix / "lib"), "--with-included-gettext",
+                 "--enable-shared", "--disable-static", "--disable-libasprintf"],
+                cwd=obj, env=env)
+            run([tools["make"], "-C", "intl", "-j", jobs], cwd=obj, env=env)
+            run([tools["make"], "-C", "intl", "install"], cwd=obj, env=env)
+            verify(prefix, cc, flags, arch, env, tools["lipo"])
+        marker.write_text(key + "\n", encoding="utf-8")
+    return prefix
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        print(build(args.build_dir))
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"error: pinned gettext runtime bootstrap failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
