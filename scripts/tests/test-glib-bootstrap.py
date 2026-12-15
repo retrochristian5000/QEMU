@@ -374,6 +374,33 @@ class BootstrapTest(unittest.TestCase):
                     self.fail("symlinked lock accepted")
             self.assertEqual(target.read_text(), "unchanged")
 
+    def test_translation_catalog_opt_in(self):
+        with mock.patch.object(glib.shutil, "which") as which:
+            self.assertEqual(glib.translation_catalog_profile({}),
+                             ("-Dtranslation_catalogs=false", {}))
+            self.assertEqual(glib.translation_catalog_profile(
+                {"WHP_TRANSLATION_CATALOGS": "0"}), ("-Dtranslation_catalogs=false", {}))
+            with self.assertRaisesRegex(RuntimeError, "must be 0 or 1"):
+                glib.translation_catalog_profile({"WHP_TRANSLATION_CATALOGS": "bad"})
+            which.assert_not_called()
+            which.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "requires native GNU msgfmt"):
+                glib.translation_catalog_profile({"WHP_TRANSLATION_CATALOGS": "1"})
+        with tempfile.TemporaryDirectory() as directory:
+            tool = Path(directory) / "msgfmt"
+            tool.write_text("fixture", encoding="utf-8")
+            env = {"WHP_TRANSLATION_CATALOGS": "1", "PATH": directory}
+            with mock.patch.object(glib.shutil, "which", return_value=str(tool)), \
+                 mock.patch.object(glib, "run", return_value="msgfmt (GNU gettext-tools) 1.0"):
+                flag, identity = glib.translation_catalog_profile(env)
+                self.assertEqual(flag, "-Dtranslation_catalogs=true")
+                self.assertEqual(identity["path"], str(tool.resolve()))
+                self.assertEqual(identity["size"], 7)
+            with mock.patch.object(glib.shutil, "which", return_value=str(tool)), \
+                 mock.patch.object(glib, "run", return_value="unrelated tool"):
+                with self.assertRaisesRegex(RuntimeError, "requires GNU msgfmt"):
+                    glib.translation_catalog_profile(env)
+
     def test_gettext_provider_selection(self):
         with tempfile.TemporaryDirectory(prefix="gettext fixture ") as directory:
             prefix = Path(directory) / "Cellar/gettext/1.0"

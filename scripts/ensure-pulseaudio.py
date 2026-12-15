@@ -126,6 +126,8 @@ def bootstrap(args):
     if gettext:
         env["PATH"] = os.pathsep.join([str(Path(gettext["prefix"]) / "bin"),
                                        env.get("PATH", "")])
+    catalog_option, catalog_tool = glib.translation_catalog_profile(env)
+    profile += (catalog_option,)
     # The Autoconf phase may already have selected GNU M4. Use its seed
     # contract rather than letting Meson silently pick a different m4.
     m4_path = glib.run(["/bin/sh", str(seed_directory(glib.ROOT) / "gnum4.sh"),
@@ -171,7 +173,7 @@ def bootstrap(args):
         "glib_prefix": str(glib_prefix), "glib": marker.read_text(),
         "tools": [glib.tool_identity(x) for x in (cc, ar, pc, meson, ninja, git, m4)],
         "cflags": cflags, "ldflags": ldflags, "profile": profile,
-        "sndfile": inputs, "gettext": gettext,
+        "sndfile": inputs, "gettext": gettext, "catalog_tool": catalog_tool,
         "environment": {key: env.get(key, "") for key in
                         ("SDKROOT", "DEVELOPER_DIR", "MACOS_SDK_VERSION", "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION", "MACOSX_DEPLOYMENT_TARGET",
                          "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",

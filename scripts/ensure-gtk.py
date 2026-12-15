@@ -181,6 +181,8 @@ def bootstrap(args):
     if gettext:
         bin_dir = str(Path(gettext["prefix"]) / "bin")
         env["PATH"] = os.pathsep.join([str(glib_prefix / "bin"), bin_dir, env["PATH"]])
+    catalog_option, catalog_tool = glib.translation_catalog_profile(env)
+    profile += (catalog_option,)
     if not env.get("OBJC_LD") and env.get("CC_LD"):
         env["OBJC_LD"] = env["CC_LD"]
     if len(ninja) != 1:
@@ -198,7 +200,7 @@ def bootstrap(args):
     identity = json.dumps({
         **glib.dependency_location_identity(root, dep_root, args.install_prefix),
         "schema": 2, "gtk": revision, "source": str(source),
-        "gettext": gettext,
+        "gettext": gettext, "catalog_tool": catalog_tool,
         "helper": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "glib_helper": hashlib.sha256(Path(glib.__file__).read_bytes()).hexdigest(),
         "glib_tools": [glib.tool_identity([str(glib_prefix / "bin" / name)])

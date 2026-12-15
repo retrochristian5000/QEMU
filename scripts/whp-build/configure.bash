@@ -805,6 +805,7 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
     printf 'QEMU_HOST_MODULES=%s\n' "${QEMU_HOST_MODULES:-auto}"
     printf 'WHP_MESON_PROVIDER=%s\n' "${WHP_MESON_PROVIDER:-fork}"
     printf 'WHP_MESON_GITLINK=%s\n' "$meson_gitlink"
+    printf 'WHP_TRANSLATION_CATALOGS=%s\n' "${WHP_TRANSLATION_CATALOGS:-0}"
     printf 'BOOTSTRAP_PULSEAUDIO=%s\n' "${BOOTSTRAP_PULSEAUDIO:-0}"
     if [[ "${BOOTSTRAP_PULSEAUDIO:-0}" == 1 || "${BOOTSTRAP_PULSEAUDIO:-0}" == y ||
           "${BOOTSTRAP_PULSEAUDIO:-0}" == auto ]]; then

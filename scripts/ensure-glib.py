@@ -306,6 +306,26 @@ def verify_artifact_zlib(inputs, prefix):
         )
 
 
+def translation_catalog_profile(env):
+    """GTK/PulseAudio catalogs are independent of their libintl runtime."""
+    enabled = env.get("WHP_TRANSLATION_CATALOGS", "0")
+    if enabled == "0":
+        return "-Dtranslation_catalogs=false", {}
+    if enabled != "1":
+        raise RuntimeError("WHP_TRANSLATION_CATALOGS must be 0 or 1")
+    path = shutil.which("msgfmt", path=env.get("PATH", ""))
+    if not path:
+        raise RuntimeError("WHP_TRANSLATION_CATALOGS=1 requires native GNU msgfmt")
+    version = run([path, "--version"], env=env)
+    if "GNU gettext" not in version:
+        raise RuntimeError("WHP_TRANSLATION_CATALOGS=1 requires GNU msgfmt")
+    info = Path(path).resolve().stat()
+    return "-Dtranslation_catalogs=true", {
+        "path": str(Path(path).resolve()), "version": version,
+        "size": info.st_size, "mtime_ns": info.st_mtime_ns,
+    }
+
+
 def gettext_provider():
     """Select an installed native gettext runtime without installing anything."""
     explicit = os.environ.get("WHP_GLIB_GETTEXT_PREFIX", "")

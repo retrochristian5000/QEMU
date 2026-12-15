@@ -773,6 +773,17 @@ ABI, flags and selected tools. The default remains disabled; the earlier
 Make and sed stages retain independent autopoint seeds, and Bash still
 disables NLS. Full gettext translation tools remain separate work.
 
+Managed GTK and PulseAudio translation catalogs are disabled by default.
+Set ``WHP_TRANSLATION_CATALOGS=1`` to build their translated message catalogs
+using an available native GNU ``msgfmt``. This switch is independent of
+``BOOTSTRAP_GETTEXT``: libintl does not require msgfmt and is not disabled by
+this catalog policy. GLib's existing NLS-disabled profile and Bash's
+``--disable-nls`` remain unchanged. Standalone GTK and PulseAudio retain
+translation catalogs by default. When changing catalog settings, use a
+fresh shared installation prefix if old installed catalogs must be absent;
+no existing translations are deleted. The flag and selected msgfmt identity
+participate in managed consumer cache keys.
+
 Header provenance and dependency-interface checks
 -----------------------------------------------
 
