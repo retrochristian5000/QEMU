@@ -1037,6 +1037,15 @@ Only a cache miss needs CMake, Ninja and the coherent host ar/ranlib pair.
 Never bootstrap the first LLVM build using its own unfinished Clang or ar.
 
 ``toolchains/cmake`` is a pinned fork with an independent source bootstrap.
+``WHP_CMAKE_BUILD_PCH=1`` opts the managed CMake source build into its
+existing C++ precompiled headers; the default ``0`` preserves the ordinary
+build. The choice is part of the managed cache identity. It accelerates the
+second-stage CMake build only, not the initial shell bootstrap or downstream
+compiler invocations. The pinned CMake fork excludes its debugger protocol
+header from the C++ PCH when the debugger is disabled. See the pinned
+`CMake source <https://github.com/retrochristian5000/CMake/blob/1123858f42cc3de8c1e43788ab231f74d03dbd96/Source/CMakeLists.txt#L1108>`__.
+No measured speedup is assumed; compare cold builds with identical job limits.
+
 ``BOOTSTRAP_CMAKE=auto`` uses installed CMake >= 3.20 first, ``1`` selects
 its fork even when a system CMake exists, and ``0`` disables the fallback.
 Selection stays lazy so an installed LLVM cache hit does not need CMake at

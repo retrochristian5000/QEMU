@@ -50,6 +50,30 @@ class CMakeBootstrapTests(unittest.TestCase):
             self.assertNotEqual(module.identity(*args, lean),
                                 module.identity(*args, full))
 
+    def test_optional_pch_policy_and_cache_identity(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            baseline = module.bootstrap_features()
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_PCH": "1"},
+                             clear=True):
+            accelerated = module.bootstrap_features()
+        self.assertIn("-DCMake_BUILD_PCH=OFF", baseline)
+        self.assertIn("-DCMake_BUILD_PCH=ON", accelerated)
+        self.assertEqual(
+            set(baseline) - set(accelerated), {"-DCMake_BUILD_PCH=OFF"},
+        )
+        self.assertEqual(
+            set(accelerated) - set(baseline), {"-DCMake_BUILD_PCH=ON"},
+        )
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_PCH": "auto"},
+                             clear=True):
+            with self.assertRaisesRegex(RuntimeError,
+                                        "WHP_CMAKE_BUILD_PCH must be 0 or 1"):
+                module.bootstrap_features()
+        with mock.patch.object(module, "version", return_value="fixture"):
+            args = ("a" * 40, "/cc", "/cxx", "/make", "", "")
+            self.assertNotEqual(module.identity(*args, baseline),
+                                module.identity(*args, accelerated))
+
     def test_cross_target_environment_does_not_escape(self):
         with mock.patch.dict(os.environ, {
             "CMAKE_TOOLCHAIN_FILE": "/foreign.cmake",

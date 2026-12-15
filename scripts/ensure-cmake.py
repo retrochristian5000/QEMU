@@ -84,8 +84,12 @@ def bootstrap_features() -> tuple[str, ...]:
     cpack = os.environ.get("WHP_CMAKE_BUILD_CPACK", "0")
     if cpack not in ("0", "1"):
         raise RuntimeError("WHP_CMAKE_BUILD_CPACK must be 0 or 1")
+    pch = os.environ.get("WHP_CMAKE_BUILD_PCH", "0")
+    if pch not in ("0", "1"):
+        raise RuntimeError("WHP_CMAKE_BUILD_PCH must be 0 or 1")
     return ("-DCMAKE_USE_OPENSSL=OFF", "-DBUILD_TESTING=OFF",
             "-DBUILD_CursesDialog=OFF",
+            "-DCMake_BUILD_PCH=" + ("ON" if pch == "1" else "OFF"),
             "-DCMake_BUILD_CPACK=" + ("ON" if cpack == "1" else "OFF"))
 
 
