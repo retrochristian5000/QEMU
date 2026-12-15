@@ -237,6 +237,13 @@ jobs:
           test -f "$generated/lib/Makefile.in"
           test -f "$generated/src/config.h.in"
 
+      - name: Verify GNU Make arm64e ABI identity
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/sh "$RUNNER_TEMP/whp-make/bootstrap/make/source/tests/arm64e-configure.sh"
+
       - name: Reconfigure Make without rerunning Autoconf or refetching gnulib
         shell: bash
         run: |
