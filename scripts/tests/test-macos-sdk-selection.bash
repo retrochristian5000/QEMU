@@ -79,7 +79,13 @@ fi
 case "${1:-}" in
     --show-sdk-path)
         case "$sdk" in
-            macosx) printf '%s\n' "$TEST_ACTIVE_SDK" ;;
+            macosx)
+                if [[ -n "${TEST_CACHED_SDK:-}" && "${xcrun_nocache:-}" != 1 ]]; then
+                    printf '%s\n' "$TEST_CACHED_SDK"
+                else
+                    printf '%s\n' "$TEST_ACTIVE_SDK"
+                fi
+                ;;
             *) printf '%s\n' "$sdk" ;;
         esac
         ;;
@@ -280,6 +286,27 @@ export WHP_MACOS_ALLOW_OLDER_SDK=1
     SDKROOT="$BETA_SDK"
     MACOS_SDK_VERSION=16.0
     [[ "$(whp_apple_resolve_deployment 15.0.1)" == '15.0|host' ]]
+)
+
+# Automatic discovery must ignore a cached path, whether the old SDK
+# still exists or has been uninstalled. Explicit selection stays strict.
+(
+    source "$SOURCE_DIR/scripts/whp-build/macos-developer-tools.sh"
+    unset SDKROOT xcrun_nocache
+    removed_sdk="$DEVELOPER_DIR_FIXTURE/SDKs/MacOSX12.0.sdk"
+    [[ ! -e "$removed_sdk" ]]
+    for stale_sdk in "$SELECTED_SDK" "$removed_sdk"; do
+        # Prove that the mock would return the stale path without bypass.
+        [[ "$(TEST_CACHED_SDK="$stale_sdk" xcrun --sdk macosx --show-sdk-path)" == "$stale_sdk" ]]
+        [[ "$(TEST_CACHED_SDK="$stale_sdk" whp_apple_find_sdk)" == "$ACTIVE_SDK" ]]
+        [[ "$(TEST_CACHED_SDK="$stale_sdk" whp_apple_select_sdk)" == "$ACTIVE_SDK" ]]
+    done
+    [[ "$(SDKROOT="$SELECTED_SDK" whp_apple_select_sdk)" == "$SELECTED_SDK" ]]
+    if SDKROOT="$removed_sdk" whp_apple_select_sdk >"$TEST_DIR/removed-sdk.log" 2>&1; then
+        printf 'error: explicit removed SDK silently fell back to another SDK\n' >&2
+        exit 1
+    fi
+    grep -Fq 'selected macOS SDK does not exist' "$TEST_DIR/removed-sdk.log"
 )
 
 non_darwin_output="$TEST_DIR/non-darwin-output"
