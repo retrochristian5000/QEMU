@@ -122,6 +122,22 @@ jobs:
           python3 "$fixture/check-probe-cache.py" \
             --atomic "$fixture/CheckAtomic.cmake" --config "$fixture/config-ix.cmake"
 
+      - name: Verify pinned Clang resource header layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          llvm_revision="$(git ls-tree HEAD toolchains/llvm-project | awk '{print $3}')"
+          test -n "$llvm_revision"
+          fixture="$RUNNER_TEMP/whp-clang-header-layout"
+          mkdir -p "$fixture"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/clang/lib/Headers/CMakeLists.txt" \
+            -o "$fixture/CMakeLists.txt"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/retrochristian5000/LLVM/$llvm_revision/clang/test/Headers/check-resource-header-layout.py" \
+            -o "$fixture/check-resource-header-layout.py"
+          python3 "$fixture/check-resource-header-layout.py" --headers-cmake "$fixture/CMakeLists.txt"
+
       - name: Verify LLVM TableGen duplicate-edge policy
         run: python3 scripts/tests/test-llvm-tablegen-dedup.py
 
