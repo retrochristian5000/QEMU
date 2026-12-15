@@ -810,6 +810,41 @@ class WhpIncrementalTests(unittest.TestCase):
         self.assertIn('eval run_meson $meson_reconfigure $meson_options', script)
         self.assertNotIn('rm -rf meson-private meson-info meson-logs', script)
 
+    def test_meson_cache_refresh_policy(self):
+        source = (ROOT / 'configure').read_text(encoding='utf-8')
+        start = source.index('  meson_reconfigure=\n')
+        end = source.index('\n  # Meson retains built-in options', start)
+        policy = source[start:end]
+        start = source.index('    # Meson otherwise retains dependency objects')
+        end = source.index('\n  # Record selection intent', start)
+        provider_policy = source[start:end].rsplit('\n  fi', 1)[0]
+        script = (policy + '\nif test "$2" = yes; then\n' +
+                  provider_policy + '\nfi\nprintf "%s\\n" "$meson_reconfigure"\n')
+        with tempfile.TemporaryDirectory() as td:
+            build = pathlib.Path(td)
+            private = build / 'meson-private'
+            private.mkdir()
+            sentinel = private / 'coredata.dat'
+            for configured in (False, True):
+                if configured:
+                    sentinel.write_bytes(b'configured')
+                for host in ('darwin', 'linux', 'windows'):
+                    for managed in ('yes', 'no'):
+                        with self.subTest(configured=configured, host=host,
+                                          managed=managed):
+                            result = subprocess.check_output(
+                                ['sh', '-c', 'host_os=$1\n' + script,
+                                 'cache-policy', host, managed], cwd=td,
+                                text=True).strip()
+                            expected = ''
+                            if configured:
+                                expected = '--reconfigure'
+                                if host == 'darwin' or managed == 'yes':
+                                    expected += ' --clearcache'
+                            self.assertEqual(result, expected)
+                if configured:
+                    self.assertEqual(sentinel.read_bytes(), b'configured')
+
     def test_bash_explicit_target_expands_configured_target_list(self):
         script = r'''
 set -euo pipefail
