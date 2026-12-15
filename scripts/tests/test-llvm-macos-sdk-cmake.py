@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -72,11 +73,12 @@ def main() -> int:
             'set(CMAKE_SYSTEM_NAME "Darwin")\n'
             + selection +
             '\nmessage(STATUS "WHP_RESULT_SDK=${CMAKE_OSX_SYSROOT}")\n'
-            'message(STATUS "WHP_RESULT_ENV=$ENV{SDKROOT}")\n',
+            'message(STATUS "WHP_RESULT_ENV=$ENV{SDKROOT}")\n'
+            '\nmessage(STATUS "WHP_RESULT_HEADER_SHA=${LLVM_MACOS_HOST_TARGETCONDITIONALS_SHA256}")\n',
             encoding="utf-8",
         )
 
-        def invoke(*, requested=None, environment=None, source_file=script):
+        def invoke(*, requested=None, environment=None, source_file=script, expected_sha=None):
             env = os.environ.copy()
             env.pop("SDKROOT", None)
             env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
@@ -86,6 +88,8 @@ def main() -> int:
             args = ["cmake", "-DLLVM_MACOS_HOST_SDK_RESOLVE=ON"]
             if requested is not None:
                 args.append("-DCMAKE_OSX_SYSROOT=" + str(requested))
+            if expected_sha is not None:
+                args.append("-DLLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256=" + expected_sha)
             args.extend(["-P", str(source_file)])
             return subprocess.run(args, env=env, capture_output=True,
                                   text=True, check=False)
@@ -96,6 +100,8 @@ def main() -> int:
             assert result.returncode == 0, (label, output)
             assert f"WHP_RESULT_SDK={expected}" in output, (label, output)
             assert f"WHP_RESULT_ENV={expected}" in output, (label, output)
+            digest = hashlib.sha256((expected / "usr/include/TargetConditionals.h").read_bytes()).hexdigest()
+            assert f"WHP_RESULT_HEADER_SHA={digest}" in output, (label, output)
 
         def reject(label, marker, **kwargs):
             result = invoke(**kwargs)
@@ -110,6 +116,17 @@ def main() -> int:
         accept("explicit macosx resolves via xcrun", active,
                requested="macosx", environment=simulator)
         accept("symlinks resolve to actual SDK", custom, requested=alias)
+        header = custom / "usr/include/TargetConditionals.h"
+        original = hashlib.sha256(header.read_bytes()).hexdigest()
+        stat = header.stat()
+        accept("expected header fingerprint accepted", custom,
+               requested=custom, expected_sha=original)
+        header.write_text("/* changed SDK header at the same path */\n", encoding="utf-8")
+        os.utime(header, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        reject("changed header with preserved timestamp", "changed since native LLVM",
+               requested=custom, expected_sha=original)
+        accept("new header fingerprint accepted", custom, requested=custom,
+               expected_sha=hashlib.sha256(header.read_bytes()).hexdigest())
         reject("iPhoneOS SDK rejected", "requires MacOSX.sdk",
                environment=iphone)
         reject("simulator SDK rejected", "requires MacOSX.sdk",
@@ -135,7 +152,7 @@ def main() -> int:
         reject("Apple cross-target must not select host SDK",
                "native macOS LLVM host tools only", source_file=cross)
 
-    print("LLVM macOS CMake SDK selection: 13 cases passed")
+    print("LLVM macOS CMake SDK selection: 16 cases passed")
     return 0
 
 

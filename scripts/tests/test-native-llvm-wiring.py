@@ -660,6 +660,7 @@ assert 'NINJA_CRITICAL_PATH_TIMES="$LLVM_NINJA_CRITICAL_PATH_TIMES" \\' in boots
 assert '"$cmake_cmd" --build "$LLVM_BUILD_DIR" --target distribution ' in bootstrap
 marker_block = bootstrap.split('expected_marker="$(cat <<EOF', 1)[1].split('\nEOF\n)', 1)[0]
 assert 'CRITICAL_PATH_TIMES' not in marker_block
+assert 'SDK_TARGETCONDITIONALS_SHA256=$sdk_header_sha256' in marker_block
 
 # An installed native LLVM retains its actual seed provenance while
 # preserving the remaining semantic configuration inputs.
@@ -1002,6 +1003,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
     wanted = {
         'CMAKE_OSX_ARCHITECTURES': ('STRING', 'arm64e'),
         'CMAKE_OSX_SYSROOT': ('PATH', '/sdk/MacOSX.sdk'),
+        'LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256': ('STRING', 'a' * 64),
         'CMAKE_OSX_DEPLOYMENT_TARGET': ('STRING', '27.2'),
         'LLVM_HOST_TRIPLE': ('STRING', 'arm64e-apple-macosx27.2'),
         'LLVM_DEFAULT_TARGET_TRIPLE': ('STRING', 'arm64e-apple-macosx27.2'),
@@ -1041,6 +1043,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
         ('CMAKE_OSX_ARCHITECTURES', wanted['CMAKE_OSX_ARCHITECTURES'], 'arm64'),
         ('CMAKE_OSX_DEPLOYMENT_TARGET', wanted['CMAKE_OSX_DEPLOYMENT_TARGET'], '27.3'),
         ('CMAKE_OSX_SYSROOT', wanted['CMAKE_OSX_SYSROOT'], '/foreign/iPhoneOS.sdk'),
+        ('LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256', wanted['LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256'], 'b' * 64),
         ('LLVM_ENABLE_LTO', wanted['LLVM_ENABLE_LTO'], 'Thin'),
         ('LLVM_CODEGEN_OPTIMIZE_SIZE', wanted['LLVM_CODEGEN_OPTIMIZE_SIZE'], 'OFF'),
         ('LLVM_WHP_LEAN_TOOLS', wanted['LLVM_WHP_LEAN_TOOLS'], 'OFF'),

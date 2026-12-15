@@ -576,7 +576,17 @@ cmake_darwin_runtime_args=()
 darwin_runtime_native_arch_only=OFF
 darwin_arm64e_compat_builtins=OFF
 sdkroot=""
+sdk_header_sha256=""
 deployment_target=""
+
+native_llvm_sdk_header_fingerprint()
+{
+    local result
+    result=$(/usr/bin/shasum -a 256 "$1/usr/include/TargetConditionals.h") || return 1
+    result="${result%% *}"
+    [[ "$result" =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '%s\n' "$result"
+}
 # WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN
 # Do not probe an unrelated default compiler when an explicit LLVM seed is
 # selected. Explicit overrides must still pass the normal native adapter
@@ -646,6 +656,10 @@ if [[ "$host_os" == macos ]]; then
     # the separately configured compiler-rt/builtins runtime projects.
     sdkroot="$sdk_real_path"
     unset sdk_real_path
+    sdk_header_sha256="$(native_llvm_sdk_header_fingerprint "$sdkroot")" || {
+        printf 'error: cannot fingerprint SDK header: %s/usr/include/TargetConditionals.h\n' "$sdkroot" >&2
+        exit 1
+    }
     # The standalone LLVM bootstrap does not always run through QEMU's
     # macos-builder policy. Do not pass a pre-Apple-Silicon deployment
     # target into CMake/compiler-rt even if an installed compiler accepts it.
@@ -856,6 +870,7 @@ if [[ "$host_os" == macos ]]; then
     printf 'WHP native LLVM macOS arch: %s\n' "$darwin_cmake_arch" >&2
     cmake_host_args=(
         -DLLVM_MACOS_HOST_SDK_RESOLVE=ON
+        "-DLLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256=$sdk_header_sha256"
         -DLLVM_MACOS_EXPLICIT_DEFAULT_TRIPLE=ON
         "-DCMAKE_OSX_SYSROOT=$sdkroot"
         "-DCMAKE_OSX_ARCHITECTURES=$darwin_cmake_arch"
@@ -1557,6 +1572,7 @@ BOOTSTRAP_CXX_VERSION=$bootstrap_cxx_version
 BOOTSTRAP_CXX_TARGET_TRIPLE=$bootstrap_cxx_target
 BOOTSTRAP_CXX_TARGET_TRIPLE_CANONICAL=$bootstrap_cxx_target_canonical
 SDKROOT=$sdkroot
+SDK_TARGETCONDITIONALS_SHA256=$sdk_header_sha256
 MACOSX_DEPLOYMENT_TARGET=$deployment_target
 EOF
 )"
@@ -2387,6 +2403,7 @@ native_llvm_cmake_cache_clean()
                 "CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER " \
                 "CMAKE_AR CMAKE_RANLIB CMAKE_MAKE_PROGRAM " \
                 "CMAKE_OSX_SYSROOT CMAKE_OSX_ARCHITECTURES " \
+                "LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256 " \
                 "CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_INSTALL_PREFIX " \
                 "CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_ASM_FLAGS " \
                 "CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE " \
@@ -2554,6 +2571,13 @@ fi
 "$staged_toolchain/bin/clang++" "${smoke_arch_args[@]}" \
     -c "$smoke_dir/smoke.cc" -o "$smoke_dir/smoke-cxx.o"
 
+# Do not publish an installation if its SDK changed during compilation.
+if [[ "$host_os" == macos ]]; then
+    if [[ "$(native_llvm_sdk_header_fingerprint "$sdkroot")" != "$sdk_header_sha256" ]]; then
+        printf '%s\n' 'error: TargetConditionals.h changed during native LLVM build; rerun bootstrap' >&2
+        exit 1
+    fi
+fi
 printf '%s\n' "$expected_marker" > "$staged_toolchain/.whp-native-llvm"
 # Each failed probe now prints its own category and specific reason.
 # Keep the old installed toolchain and incremental Ninja graph on failure.
