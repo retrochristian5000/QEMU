@@ -127,6 +127,7 @@ whp_apple_check_sdkroot()
     sdk=$1
     [ -d "$sdk" ] || {
         printf 'error: selected macOS SDK does not exist: %s\n' "$sdk" >&2
+        printf '%s\n' '  If SDKROOT refers to an uninstalled SDK, unset it before starting a new build.' >&2
         exit 1
     }
     # Check the requested path as well as the resolved one: an alias inside
@@ -165,7 +166,10 @@ whp_apple_find_sdk()
         printf '%s\n' 'error: xcrun is unavailable' >&2
         exit 1
     }
-    sdk=$(DEVELOPER_DIR="$developer" "$whp_xcrun_tool" --sdk macosx --show-sdk-path 2>/dev/null) || {
+    # SDK installations can disappear or change while xcrun retains a path.
+    # Bypass only this lookup; do not purge the system-wide tool cache.
+    sdk=$(SDKROOT= xcrun_nocache=1 DEVELOPER_DIR="$developer" \
+        "$whp_xcrun_tool" --sdk macosx --show-sdk-path 2>/dev/null) || {
         printf 'error: selected Apple developer directory has no macOS SDK: %s\n' "$developer" >&2
         exit 1
     }
