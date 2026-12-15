@@ -2193,12 +2193,15 @@ if test "$skip_meson" = no; then
     meson_add_machine_file $source_path/configs/meson/$host_os.txt
   fi
 
-  # Reuse Meson's configured graph on PGO generate/use transitions and other
-  # incremental option changes. Never remove coredata, logs, or build outputs.
-  # First-time setup also accepts WHP-owned bootstrap/profile staging.
+  # Reuse the configured graph and build outputs on explicit reconfiguration.
+  # Refresh Darwin probes even when the SDK path is unchanged: an SDK can
+  # be replaced in place, and system dependencies need not be WHP-managed.
   meson_reconfigure=
   if test -f meson-private/coredata.dat; then
     meson_reconfigure=--reconfigure
+    if test "$host_os" = darwin; then
+      meson_reconfigure="$meson_reconfigure --clearcache"
+    fi
   fi
 
   # Meson retains built-in options across reconfiguration. Explicitly
@@ -2279,7 +2282,8 @@ if test "$skip_meson" = no; then
       error_exit "Could not construct managed library pkg-config path"
     meson_option_add "-Dpkg_config_path=$whp_glib_pc_path"
     # Meson otherwise retains dependency objects from a previous provider.
-    if test -n "$meson_reconfigure"; then
+    # Darwin reconfiguration already requests the refresh above.
+    if test "$meson_reconfigure" = --reconfigure; then
       meson_reconfigure="$meson_reconfigure --clearcache"
     fi
   fi
