@@ -148,6 +148,43 @@ class HostArchiveSelection(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("must name one executable", result.stderr)
 
+    def test_libtool_environment_isolation(self):
+        foreign = dict.fromkeys((
+            "LTCC", "LTCFLAGS", "LIBTOOL", "LIBTOOLIZE",
+            "LIBTOOLIZE_OPTIONS", "LT_SYS_LIBRARY_PATH", "LT_MULTI_MODULE",
+            "_lt_pkgdatadir", "lt_cv_apple_cc_single_mod",
+            "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "MAKEFILES",
+        ), "foreign")
+        selected = {
+            "WHP_LIBTOOL_SEED": "/native/libtool",
+            "WHP_LIBTOOLIZE_SEED": "/native/libtoolize",
+            "WHP_APPLE_LIBTOOL_SEED": "/native/apple-libtool",
+            "LIBTOOLISH": "unrelated",
+            "SDKROOT": "/native/SDK",
+            "TOOLCHAIN_HOST_AR": self.ar_explicit,
+            "TOOLCHAIN_HOST_RANLIB": self.ranlib_explicit,
+        }
+        script = (
+            "set -euo pipefail\n"
+            + source_function("clear_inherited_libtool_environment")
+            + "\nclear_inherited_libtool_environment\nenv\n"
+        )
+        for overrides in ({}, foreign):
+            with self.subTest(overrides=overrides):
+                env = {"PATH": os.defpath, **overrides, **selected}
+                result = subprocess.run(
+                    ["/bin/bash", "-c", script], env=env,
+                    capture_output=True, text=True, timeout=10, check=True,
+                )
+                actual = dict(line.split("=", 1)
+                              for line in result.stdout.splitlines())
+                self.assertTrue(foreign.keys().isdisjoint(actual))
+                for name, value in selected.items():
+                    self.assertEqual(actual[name], value)
+        self.assertIn("\nclear_inherited_libtool_environment\n", SOURCE)
+        self.assertLess(SOURCE.index("\nclear_inherited_libtool_environment\n"),
+                        SOURCE.index('common_host_env=('))
+
     def test_configure_inherits_selected_identity(self):
         self.assertIn('"AR=$TOOLCHAIN_HOST_AR"', SOURCE)
         self.assertIn('"AR_FOR_BUILD=$TOOLCHAIN_HOST_AR"', SOURCE)
@@ -350,7 +387,7 @@ class HostTripletAdmission(unittest.TestCase):
         self.assertEqual(
             SOURCE.count('--host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET"'), 2,
         )
-        self.assertIn("BOOTSTRAP_SCHEMA=18", SOURCE)
+        self.assertIn("BOOTSTRAP_SCHEMA=19", SOURCE)
         self.assertIn("TOOLCHAIN_TARGET=", SOURCE)
         self.assertIn("powerpc-elf", SOURCE)
 
