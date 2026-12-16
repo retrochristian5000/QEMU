@@ -134,8 +134,12 @@ separate QEMU or PowerPC-toolchain shell selector. The POSIX
 fork is available. ``WHP_BASH_SEED`` explicitly chooses this root interpreter
 and fails closed if unusable; ``WHP_BUILD_BASH`` still takes precedence.
 When used, the root is recorded in ``WHP_BASH_BOOTSTRAP_SEED`` separately
-from any later managed Bash promotion. The adapter guards recursion and
-suppresses inherited Bash startup hooks during selection and forwarding.
+from any later managed Bash promotion. The adapter's ``--print-seed`` and
+``--check`` preserve the independent root; ``--print-bash`` and normal execution
+prefer the active ``WHP_BUILD_BASH`` and reject an unusable selection.
+The adapter guards recursion and suppresses inherited Bash startup hooks
+during selection and forwarding. Downstream gettext configure and Make
+recipes also use the selected shell, which participates in its build identity.
 
 ``BOOTSTRAP_BASH=auto``
 uses the pinned WHP Bash fork by default on macOS, where the system Bash is

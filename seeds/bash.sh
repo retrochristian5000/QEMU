@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Independent host Bash seed; never build Bash using the Bash fork itself.
+# Independent root Bash selection and active build-shell forwarding.
 set -eu
 marker=whp-qemu-bash-seed-adapter
 if [ "${1:-}" = --whp-bash-adapter-probe ]; then
@@ -61,6 +61,14 @@ bash_select()
         printf 'error: WHP_BASH_SEED is not a usable GNU Bash: %s\n' "$WHP_BASH_SEED" >&2
         return 1
     fi
+    if [ -n "${WHP_BASH_BOOTSTRAP_SEED:-}" ]; then
+        if selected=$(bash_resolve "$WHP_BASH_BOOTSTRAP_SEED"); then
+            printf '%s\n' "$selected"
+            return 0
+        fi
+        printf 'error: WHP_BASH_BOOTSTRAP_SEED is not a usable GNU Bash: %s\n' "$WHP_BASH_BOOTSTRAP_SEED" >&2
+        return 1
+    fi
     # Retain the historical macOS independent /bin/bash root. A managed
     # Bash is promoted separately by BOOTSTRAP_BASH.
     if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
@@ -78,13 +86,27 @@ bash_select()
     printf '%s\n' 'error: no usable host GNU Bash >= 3.2 for WHP bootstrap' >&2
     return 1
 }
+# The public build shell supersedes the root only for active execution.
+bash_active()
+{
+    if [ -n "${WHP_BUILD_BASH:-}" ]; then
+        if selected=$(bash_resolve "$WHP_BUILD_BASH"); then
+            printf '%s\n' "$selected"
+            return 0
+        fi
+        printf 'error: WHP_BUILD_BASH is not a usable GNU Bash: %s\n' "$WHP_BUILD_BASH" >&2
+        return 1
+    fi
+    bash_select
+}
 case "${1:-}" in
-    --print-seed|--print-bash) bash_select ;;
+    --print-seed) bash_select ;;
+    --print-bash) bash_active ;;
     --check)
         selected=$(bash_select) || exit 1
         printf 'WHP Bash seed: %s\n' "$selected" ;;
     *)
-        selected=$(bash_select) || exit 1
+        selected=$(bash_active) || exit 1
         exec env -u BASH_ENV -u ENV -u POSIXLY_CORRECT \
             -u SHELLOPTS -u BASHOPTS "$selected" "$@" ;;
 esac

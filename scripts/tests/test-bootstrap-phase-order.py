@@ -310,7 +310,18 @@ gettext_end = build.index('if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then',
                           gettext_start)
 gettext_stage = build[gettext_start:gettext_end]
 helper = ROOT / "scripts/ensure-gettext.py"
-compile(helper.read_text(encoding="utf-8"), str(helper), "exec")
+gettext_source = helper.read_text(encoding="utf-8")
+compile(gettext_source, str(helper), "exec")
+for needle in (
+    'os.environ.get("WHP_BUILD_BASH")',
+    '"CONFIG_SHELL": config_shell',
+    '"SHELL": config_shell',
+    'run([config_shell, stage / "autogen.sh"',
+    'run([config_shell, runtime / "configure"',
+    '"SHELL=" + config_shell',
+    '"config_shell": tool_identity(config_shell)',
+):
+    require(gettext_source, needle, "gettext active Bash handoff")
 
 with tempfile.TemporaryDirectory(prefix="whp-gettext-order-") as td:
     fixture = pathlib.Path(td)

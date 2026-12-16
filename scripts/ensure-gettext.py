@@ -45,6 +45,13 @@ def executable(value):
     return str(Path(path).absolute())
 
 
+def select_config_shell():
+    # Standalone invocation may use POSIX sh; the public build selects Bash.
+    requested = (os.environ.get("WHP_BUILD_BASH")
+                 or os.environ.get("CONFIG_SHELL") or "/bin/sh")
+    return executable(shlex.quote(requested))
+
+
 def seed(name, option):
     path = run(["/bin/sh", seed_directory(ROOT) / name, option], capture=True)
     if not Path(path).is_absolute() or not os.access(path, os.X_OK):
@@ -123,21 +130,22 @@ def build(build_dir):
     tools["libtoolize"] = seed("libtoolize.sh", "--print-seed")
     tools["bison"] = seed("bison.sh", "--print-bison")
     tools["git"] = git
+    config_shell = select_config_shell()
     version = run([tools["bison"], "--version"], capture=True).splitlines()[0]
     match = re.search(r"(\d+)\.(\d+)", version)
     if "GNU Bison" not in version or not match or tuple(map(int, match.groups())) < (3, 0):
         raise RuntimeError("gettext maintainer source requires GNU Bison >= 3.0")
 
     env = clean_host_environment(os.environ)
-    for key in GIT_REPOSITORY_ENV:
+    for key in (*GIT_REPOSITORY_ENV, "SHELLOPTS", "BASHOPTS"):
         env.pop(key, None)
     env.update({"CC": shlex.join(cc), "CFLAGS": " ".join(flags),
                 "CPPFLAGS": "", "LDFLAGS": "", "CONFIG_SITE": os.devnull,
                 "SDKROOT": sdk, "MACOSX_DEPLOYMENT_TARGET": deployment,
                 "AR": tools["ar"], "RANLIB": tools["ranlib"],
                 "M4": tools["m4"], "SED": tools["sed"],
-                "LIBTOOLIZE": tools["libtoolize"], "CONFIG_SHELL": "/bin/sh",
-                "SHELL": "/bin/sh", "INTLBISON": tools["bison"]})
+                "LIBTOOLIZE": tools["libtoolize"], "CONFIG_SHELL": config_shell,
+                "SHELL": config_shell, "INTLBISON": tools["bison"]})
     macros = run([*cc, *flags, "-dM", "-E", "-x", "c", os.devnull],
                  env=env, capture=True)
     expected = {"arm64": "__aarch64__", "arm64e": "__arm64e__",
@@ -148,7 +156,8 @@ def build(build_dir):
         raise RuntimeError(f"gettext compiler does not target macOS {arch}")
 
     identity = {
-        "schema": 1, "revision": revision, "gnulib": gnulib,
+        "schema": 2, "revision": revision, "gnulib": gnulib,
+        "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),
         "tools": {name: tool_identity(path) for name, path in tools.items()},
         "sdk": sdk, "sdk_metadata": {k: os.environ.get(k, "") for k in
@@ -192,17 +201,20 @@ def build(build_dir):
             if actual != gnulib:
                 raise RuntimeError("gettext staged gnulib revision mismatch")
             env["GNULIB_SRCDIR"] = str(stage / "gnulib")
-            run(["/bin/sh", stage / "autogen.sh", "--runtime-only"],
+            run([config_shell, stage / "autogen.sh", "--runtime-only"],
                 cwd=stage, env=env)
             runtime = stage / "gettext-runtime"
             obj = Path(tmp) / "build"
             obj.mkdir()
-            run(["/bin/sh", runtime / "configure", "--prefix=" + str(prefix),
+            run([config_shell, runtime / "configure", "--prefix=" + str(prefix),
                  "--libdir=" + str(prefix / "lib"), "--with-included-gettext",
                  "--enable-shared", "--disable-static", "--disable-libasprintf"],
                 cwd=obj, env=env)
-            run([tools["make"], "-C", "intl", "-j", jobs], cwd=obj, env=env)
-            run([tools["make"], "-C", "intl", "install"], cwd=obj, env=env)
+            # GNU Make does not use the environment's SHELL as its recipe shell.
+            run([tools["make"], "SHELL=" + config_shell, "-C", "intl", "-j", jobs],
+                cwd=obj, env=env)
+            run([tools["make"], "SHELL=" + config_shell, "-C", "intl", "install"],
+                cwd=obj, env=env)
             verify(prefix, cc, flags, arch, env, tools["lipo"])
         marker.write_text(key + "\n", encoding="utf-8")
     return prefix

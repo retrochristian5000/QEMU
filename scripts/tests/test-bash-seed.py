@@ -21,7 +21,8 @@ class BashSeedTests(unittest.TestCase):
         if not self.native:
             self.skipTest("native Bash required")
         self.env = dict(os.environ)
-        self.env.pop("WHP_BASH_SEED", None)
+        for key in ("WHP_BASH_SEED", "WHP_BASH_BOOTSTRAP_SEED", "WHP_BUILD_BASH"):
+            self.env.pop(key, None)
 
     def run_seed(self, *args, override=None):
         return subprocess.run(
@@ -45,6 +46,29 @@ class BashSeedTests(unittest.TestCase):
                             "seed", "two words", override=env)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.stdout, "2:two words")
+
+    def test_promoted_bash_supersedes_root_for_active_calls(self):
+        root = self.dir / "root-bash"
+        active = self.dir / "active-bash"
+        for path in (root, active):
+            shutil.copy2(self.native, path)
+        env = dict(self.env, WHP_BASH_BOOTSTRAP_SEED=str(root),
+                   WHP_BUILD_BASH=str(active))
+        self.assertEqual(self.run_seed("--print-seed", override=env).stdout.strip(),
+                         str(root))
+        self.assertEqual(self.run_seed("--print-bash", override=env).stdout.strip(),
+                         str(active))
+        run = self.run_seed("--noprofile", "--norc", "-c",
+                            'printf "%s" "$BASH"', override=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, str(active))
+        env["WHP_BUILD_BASH"] = str(self.dir / "missing-bash")
+        for args in (("--print-bash",), ("-c", "exit 0")):
+            result = self.run_seed(*args, override=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("WHP_BUILD_BASH", result.stderr)
+        self.assertEqual(self.run_seed("--print-seed", override=env).stdout.strip(),
+                         str(root))
 
     def test_explicit_bad_seed_never_falls_back(self):
         weak = self.dir / "version-only-bash"
