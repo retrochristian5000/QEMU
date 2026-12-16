@@ -216,7 +216,47 @@ def main() -> int:
             assert result.returncode == 0, result.stdout + result.stderr
             assert f"WHP_RUNTIME_SDK={active}" in result.stdout
 
-    print("LLVM macOS CMake SDK selection checks passed")
+        # Real compiler flag admission must not trust a stale CMake result
+        # or mistake suppressed unknown-warning diagnostics for support.
+        options = args.llvm_cmake.resolve().parent / "cmake/modules/HandleLLVMOptions.cmake"
+        if options.is_file() and shutil.which("clang") and shutil.which("clang++"):
+            text = options.read_text(encoding="utf-8")
+            start = text.index("function(llvm_check_optional_driver_flag")
+            end = text.index("\nmacro(add_flag_if_supported", start)
+            flag_project = work / "flag-source"
+            flag_project.mkdir()
+            (flag_project / "CMakeLists.txt").write_text(
+                'cmake_minimum_required(VERSION 3.20)\n'
+                'project(DriverFlags C CXX)\n'
+                'include(CheckCCompilerFlag)\n'
+                'include(CheckCXXCompilerFlag)\n'
+                'string(TOUPPER "${CMAKE_BUILD_TYPE}" uppercase_CMAKE_BUILD_TYPE)\n'
+                + text[start:end] +
+                '\nset(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -w")\n'
+                'set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -w")\n'
+                'llvm_check_optional_driver_flag(C "-Wno-whp-unknown-warning" C_SUPPORTS_WHP)\n'
+                'llvm_check_optional_driver_flag(CXX "-Wno-whp-unknown-warning" CXX_SUPPORTS_WHP)\n'
+                'llvm_check_optional_driver_flag(C "-Wall" C_SUPPORTS_VALID)\n'
+                'if(C_SUPPORTS_WHP OR CXX_SUPPORTS_WHP OR NOT C_SUPPORTS_VALID)\n'
+                '  message(FATAL_ERROR "incorrect flag admission")\n'
+                'endif()\n'
+                'if(NOT CMAKE_C_FLAGS MATCHES "-w" OR NOT CMAKE_CXX_FLAGS MATCHES "-w")\n'
+                '  message(FATAL_ERROR "probe modified production flags")\n'
+                'endif()\n', encoding="utf-8")
+            flag_build = work / "flag-build"
+            flag_env = dict(os.environ, WHP_PINNED_MACOS_SDK_BUILD_VERSION="fixture1")
+            command = ["cmake", "-S", str(flag_project), "-B", str(flag_build),
+                       "-DCMAKE_C_COMPILER=" + shutil.which("clang"),
+                       "-DCMAKE_CXX_COMPILER=" + shutil.which("clang++")]
+            for index, build_id in enumerate(("fixture1", "fixture1", "fixture2")):
+                flag_env["WHP_PINNED_MACOS_SDK_BUILD_VERSION"] = build_id
+                extra = ["-DC_SUPPORTS_WHP=1", "-DCXX_SUPPORTS_WHP=1"] if index == 0 else []
+                result = subprocess.run(command + extra, env=flag_env, capture_output=True,
+                                        text=True, check=False)
+                assert result.returncode == 0, result.stdout + result.stderr
+                assert ("Performing Test C_SUPPORTS_WHP" in result.stdout) == (index != 1), result.stdout
+
+    print("LLVM macOS CMake SDK selection and optional driver flag checks passed")
     return 0
 
 
