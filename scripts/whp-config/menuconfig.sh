@@ -295,6 +295,17 @@ validate_saved_configuration()
         return 1
     fi
     if [ "$(menu_value_or_default BOOTSTRAP_NATIVE_LLVM n)" = y ] &&
+       [ "$(menu_value_or_default NATIVE_LLVM_BUILD_SANITIZERS y)" = n ]; then
+        for sanitizer_key in QEMU_ASAN QEMU_UBSAN QEMU_TSAN \
+            NATIVE_LLVM_VALIDATE_ASAN NATIVE_LLVM_ASAN_AUTO_DEBUG \
+            NATIVE_LLVM_TSAN_OBJC NATIVE_LLVM_TSAN_OBJCXX NATIVE_LLVM_TSAN_LIBFFI; do
+            if [ "$(menu_value_or_default "$sanitizer_key" n)" = y ]; then
+                printf 'Cannot save: NATIVE_LLVM_BUILD_SANITIZERS=n conflicts with %s=y\n' "$sanitizer_key" >&2
+                return 1
+            fi
+        done
+    fi
+    if [ "$(menu_value_or_default BOOTSTRAP_NATIVE_LLVM n)" = y ] &&
        [ "$(menu_value_or_default NATIVE_LLVM_ASAN_AUTO_DEBUG n)" = y ]; then
         lldb=$(menu_value_or_default NATIVE_LLVM_ENABLE_LLDB auto)
         llvm_asan=$(menu_value_or_default NATIVE_LLVM_VALIDATE_ASAN auto)

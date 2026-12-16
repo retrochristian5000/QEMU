@@ -12,6 +12,7 @@ SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
+source "$SCRIPT_DIR/whp-build/native-llvm-sanitizers.bash"
 LLVM_SUBMODULE_PATH="${NATIVE_LLVM_SUBMODULE_PATH:-toolchains/llvm-project}"
 LLVM_SOURCE_DIR="$SOURCE_DIR/$LLVM_SUBMODULE_PATH"
 TOOLCHAIN_FORCE_REBUILD="${NATIVE_LLVM_FORCE_REBUILD:-0}"
@@ -369,6 +370,10 @@ if [[ "$host_os" != macos ]]; then
     fi
 fi
 # WHP_NATIVE_LLVM_PLATFORM_MENU_GUARD_END
+whp_native_llvm_sanitizer_policy || exit 1
+if [[ "$host_os" == macos ]]; then
+    printf 'WHP native LLVM sanitizer runtimes: %s\n' "$llvm_build_sanitizers" >&2
+fi
 
 # Cap expensive LLVM compile and TableGen work independently of -j and links.
 # Scheduling controls do not affect the installed compiler ABI or cache key.
@@ -900,7 +905,7 @@ if [[ "$host_os" == macos ]]; then
         -DCOMPILER_RT_BUILD_ORC=OFF \
         -DCOMPILER_RT_BUILD_GWP_ASAN=OFF \
         -DCOMPILER_RT_INCLUDE_TESTS=OFF \
-        -DCOMPILER_RT_BUILD_SANITIZERS=ON \
+        "-DCOMPILER_RT_BUILD_SANITIZERS=$llvm_build_sanitizers" \
         -DCOMPILER_RT_BUILD_LIBFUZZER=ON \
         -DCOMPILER_RT_BUILD_PROFILE=ON; do
         darwin_runtimes_cmake_args="${darwin_runtimes_cmake_args};${compiler_rt_option}"
@@ -1560,7 +1565,7 @@ COMPILER_RT_BUILD_MEMPROF=OFF
 COMPILER_RT_BUILD_ORC=OFF
 COMPILER_RT_BUILD_GWP_ASAN=OFF
 COMPILER_RT_INCLUDE_TESTS=OFF
-COMPILER_RT_BUILD_SANITIZERS=ON
+COMPILER_RT_BUILD_SANITIZERS=$llvm_build_sanitizers
 COMPILER_RT_TSAN_LIBFFI=$llvm_tsan_libffi
 COMPILER_RT_TSAN_OBJCXX=$llvm_tsan_objcxx
 COMPILER_RT_TSAN_OBJC=$llvm_tsan_objc
@@ -1908,42 +1913,44 @@ usable()
             fi
             rm -rf -- "$compat_dir"
         fi
-        ubsan_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
-        if [[ ! -f "$ubsan_runtime" ]]; then
-            native_llvm_validation_error runtime "missing installed compiler-rt UBSan dylib: $ubsan_runtime (LLVM runtimes distribution)"
-            return 1
-        fi
-        ubsan_runtime_archs="$("$prefix/bin/llvm-lipo" -archs "$ubsan_runtime" 2>/dev/null)" || {
-            native_llvm_validation_error ABI "cannot inspect compiler-rt UBSan Mach-O architectures: $ubsan_runtime"
-            return 1
-        }
-        if ! printf '%s\n' "$ubsan_runtime_archs" | tr '[:space:]' '\n' |
-            grep -Fxq "$darwin_cmake_arch"; then
-            native_llvm_validation_error ABI "compiler-rt UBSan runtime lacks $darwin_cmake_arch slice (available: $ubsan_runtime_archs): $ubsan_runtime"
-            return 1
-        fi
-        ubsan_exe="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan.XXXXXX")" ||
-            { native_llvm_validation_error runtime 'cannot create UBSan smoke executable'; return 1; }
-        ubsan_log="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan-log.XXXXXX")" || {
-            rm -f "$ubsan_exe"
-            native_llvm_validation_error runtime 'cannot create UBSan smoke log'
-            return 1
-        }
-        # A real signed-overflow expression makes Clang emit UBSan handler
-        # references. Merely linking main(){return 0;} is not proof that the
-        # selected compiler and compiler-rt agree on sanitizer instrumentation.
-        if ! printf '#include <limits.h>\nvolatile int whp_ubsan_value = INT_MAX;\nint main(void) { return whp_ubsan_value + 1; }\n' |
-            "${clang_link_driver[@]}" -arch "$darwin_cmake_arch" \
-                -fsanitize=undefined \
-                -isysroot "$sdkroot" \
-                "-mmacosx-version-min=$deployment_target" \
-                -x c - -o "$ubsan_exe" >/dev/null 2>"$ubsan_log"; then
-            native_llvm_validation_error runtime "native LLVM UBSan link failed with Apple ld for $darwin_cmake_arch; runtime=$ubsan_runtime; check compiler-rt and SDK"
-            cat "$ubsan_log" >&2
+        if [[ "$llvm_build_sanitizers" == ON ]]; then
+            ubsan_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
+            if [[ ! -f "$ubsan_runtime" ]]; then
+                native_llvm_validation_error runtime "missing installed compiler-rt UBSan dylib: $ubsan_runtime (LLVM runtimes distribution)"
+                return 1
+            fi
+            ubsan_runtime_archs="$("$prefix/bin/llvm-lipo" -archs "$ubsan_runtime" 2>/dev/null)" || {
+                native_llvm_validation_error ABI "cannot inspect compiler-rt UBSan Mach-O architectures: $ubsan_runtime"
+                return 1
+            }
+            if ! printf '%s\n' "$ubsan_runtime_archs" | tr '[:space:]' '\n' |
+                grep -Fxq "$darwin_cmake_arch"; then
+                native_llvm_validation_error ABI "compiler-rt UBSan runtime lacks $darwin_cmake_arch slice (available: $ubsan_runtime_archs): $ubsan_runtime"
+                return 1
+            fi
+            ubsan_exe="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan.XXXXXX")" ||
+                { native_llvm_validation_error runtime 'cannot create UBSan smoke executable'; return 1; }
+            ubsan_log="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan-log.XXXXXX")" || {
+                rm -f "$ubsan_exe"
+                native_llvm_validation_error runtime 'cannot create UBSan smoke log'
+                return 1
+            }
+            # A real signed-overflow expression makes Clang emit UBSan handler
+            # references. Merely linking main(){return 0;} is not proof that the
+            # selected compiler and compiler-rt agree on sanitizer instrumentation.
+            if ! printf '#include <limits.h>\nvolatile int whp_ubsan_value = INT_MAX;\nint main(void) { return whp_ubsan_value + 1; }\n' |
+                "${clang_link_driver[@]}" -arch "$darwin_cmake_arch" \
+                    -fsanitize=undefined \
+                    -isysroot "$sdkroot" \
+                    "-mmacosx-version-min=$deployment_target" \
+                    -x c - -o "$ubsan_exe" >/dev/null 2>"$ubsan_log"; then
+                native_llvm_validation_error runtime "native LLVM UBSan link failed with Apple ld for $darwin_cmake_arch; runtime=$ubsan_runtime; check compiler-rt and SDK"
+                cat "$ubsan_log" >&2
+                rm -f "$ubsan_exe" "$ubsan_log"
+                return 1
+            fi
             rm -f "$ubsan_exe" "$ubsan_log"
-            return 1
         fi
-        rm -f "$ubsan_exe" "$ubsan_log"
 
         # A Darwin compiler is not usable by QEMU merely because C links. The
         # Cocoa UI is Objective-C, and Clang's runtime link adds -lobjc. Prove

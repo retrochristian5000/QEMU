@@ -61,6 +61,7 @@ NATIVE_LLVM_DETAIL_KEYS = (
     'NATIVE_LLVM_PCH',
     'NATIVE_LLVM_MACOS_ARCH',
     'NATIVE_LLVM_ENABLE_LLDB',
+    'NATIVE_LLVM_BUILD_SANITIZERS',
     'NATIVE_LLVM_VALIDATE_ASAN',
     'NATIVE_LLVM_ASAN_AUTO_DEBUG',
     'NATIVE_LLVM_LINK_JOBS',
@@ -130,6 +131,9 @@ OPTIONS = (
            'choice', 'auto', ('auto', 'arm64', 'arm64e', 'x86_64'), 'Native LLVM bootstrap'),
     Option('NATIVE_LLVM_ENABLE_LLDB', 'Host features', 'Build LLVM LLDB debugger',
            'choice', 'auto', ('auto', 'y', 'n'), 'Native LLVM bootstrap'),
+    Option('NATIVE_LLVM_BUILD_SANITIZERS', 'Host features',
+           'Build optional LLVM sanitizer runtimes (macOS)', 'bool', 'y',
+           group='Native LLVM bootstrap'),
     Option('NATIVE_LLVM_VALIDATE_ASAN', 'Host features',
            'Validate native LLVM ASan (macOS)', 'choice', 'auto',
            ('auto', 'y', 'n'), 'Native LLVM bootstrap'),
@@ -477,6 +481,14 @@ def validate_combinations(values: Dict[str, str]) -> None:
             'QEMU_HOST_LTO=n; enable LTO or select LTO mode auto'
         )
     if (values['BOOTSTRAP_NATIVE_LLVM'] == 'y' and
+            values['NATIVE_LLVM_BUILD_SANITIZERS'] == 'n'):
+        for key in ('QEMU_ASAN', 'QEMU_UBSAN', 'QEMU_TSAN',
+                    'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG',
+                    'NATIVE_LLVM_TSAN_OBJC', 'NATIVE_LLVM_TSAN_OBJCXX',
+                    'NATIVE_LLVM_TSAN_LIBFFI'):
+            if values[key] == 'y':
+                raise ValueError(f'NATIVE_LLVM_BUILD_SANITIZERS=n conflicts with {key}=y')
+    if (values['BOOTSTRAP_NATIVE_LLVM'] == 'y' and
             values['NATIVE_LLVM_ASAN_AUTO_DEBUG'] == 'y'):
         if values['NATIVE_LLVM_ENABLE_LLDB'] == 'n':
             raise ValueError(
@@ -641,6 +653,8 @@ def shell_assignments(state: ConfigState, environ: Dict[str, str]) -> str:
                 'BOOTSTRAP_I386_GNU_TOOLCHAIN', 'I386_GNU_TOOLCHAIN_TARGET',
                 'BOOTSTRAP_GLIB', 'BOOTSTRAP_GTK', 'BOOTSTRAP_PULSEAUDIO',
                 'BOOTSTRAP_NATIVE_LLVM', 'NATIVE_LLVM_ENABLE_LLDB',
+                'NATIVE_LLVM_BUILD_SANITIZERS', 'NATIVE_LLVM_TSAN_OBJC',
+                'NATIVE_LLVM_TSAN_OBJCXX', 'NATIVE_LLVM_TSAN_LIBFFI',
                 'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG'):
         if key in environ:
             raw = environ[key] or OPTION_BY_KEY[key].default

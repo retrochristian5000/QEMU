@@ -71,6 +71,27 @@ class WhpConfigTests(unittest.TestCase):
         self.assertEqual(values['CONFIG_MAC_NEWWORLD'], 'y')
         self.assertEqual(values['CONFIG_MAC_OLDWORLD'], 'y')
 
+    def test_native_llvm_sanitizer_runtimes_optional(self):
+        mod = load_module()
+        values = mod.default_values()
+        self.assertEqual(values['NATIVE_LLVM_BUILD_SANITIZERS'], 'y')
+        values.update(BOOTSTRAP_NATIVE_LLVM='y',
+                      NATIVE_LLVM_BUILD_SANITIZERS='n')
+        state = mod.ConfigState(values)
+        self.assertIn("NATIVE_LLVM_BUILD_SANITIZERS='0'",
+                      mod.shell_assignments(state, {}))
+        for key in ('QEMU_ASAN', 'QEMU_UBSAN', 'QEMU_TSAN',
+                    'NATIVE_LLVM_VALIDATE_ASAN', 'NATIVE_LLVM_ASAN_AUTO_DEBUG',
+                    'NATIVE_LLVM_TSAN_OBJC', 'NATIVE_LLVM_TSAN_OBJCXX',
+                    'NATIVE_LLVM_TSAN_LIBFFI'):
+            with self.subTest(key=key):
+                values[key] = 'y'
+                with self.assertRaisesRegex(ValueError, 'NATIVE_LLVM_BUILD_SANITIZERS=n'):
+                    mod.shell_assignments(state, {})
+                self.assertIn("NATIVE_LLVM_BUILD_SANITIZERS='0'",
+                              mod.shell_assignments(state, {key: '0'}))
+                values[key] = mod.OPTION_BY_KEY[key].default
+
     def test_x86_family_link_is_opt_in_and_portable_plan_uses_x86_64(self):
         mod = load_module()
         self.assertEqual(mod.OPTION_BY_KEY['QEMU_X86_FAMILY_LINK'].default, 'n')

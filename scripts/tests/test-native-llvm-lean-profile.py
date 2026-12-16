@@ -3,6 +3,8 @@
 
 from pathlib import Path
 import subprocess
+import itertools
+import os
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATH = ROOT / 'scripts' / 'bootstrap-native-clang.bash'
@@ -138,7 +140,7 @@ runtime_off = (
     'COMPILER_RT_INCLUDE_TESTS=OFF',
 )
 runtime_on = (
-    'COMPILER_RT_BUILD_SANITIZERS=ON',
+    'COMPILER_RT_BUILD_SANITIZERS=$llvm_build_sanitizers',
     'COMPILER_RT_BUILD_LIBFUZZER=ON',
     'COMPILER_RT_BUILD_PROFILE=ON',
 )
@@ -165,5 +167,36 @@ assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_
 assert 'BOOTSTRAP_SCHEMA=15' in bootstrap
 for policy in runtime_off + runtime_on:
     assert policy in bootstrap[bootstrap.index('expected_marker='):], policy
+
+# The same shell policy used by the bootstrap must accept unsanitized
+# builds and reject incompatible requests before invoking CMake.
+policy = ROOT / 'scripts/whp-build/native-llvm-sanitizers.bash'
+subprocess.run(['bash', '-n', str(policy)], check=True)
+keys = ('QEMU_ASAN', 'QEMU_UBSAN', 'QEMU_TSAN',
+        'NATIVE_LLVM_VALIDATE_ASAN', 'llvm_tsan_objc',
+        'llvm_tsan_objcxx', 'llvm_tsan_libffi')
+for setting in ('', '0', '1', 'n', 'y', 'invalid'):
+    for requested in itertools.product((False, True), repeat=len(keys)):
+        env = dict(os.environ, host_os='macos',
+                   NATIVE_LLVM_BUILD_SANITIZERS=setting)
+        env.update({key: ('1' if enabled else '0') if i < 4
+                    else ('ON' if enabled else 'OFF')
+                    for i, (key, enabled) in enumerate(zip(keys, requested))})
+        result = subprocess.run(
+            ['bash', '-eu', '-c',
+             'source "$1"; whp_native_llvm_sanitizer_policy; printf "%s" "$llvm_build_sanitizers"',
+             'policy-test', str(policy)],
+            env=env, capture_output=True, text=True)
+        expected = setting != 'invalid' and (
+            setting not in ('0', 'n') or not any(requested))
+        assert (result.returncode == 0) == expected, (setting, requested, result.stderr)
+        if expected:
+            assert result.stdout == ('OFF' if setting in ('0', 'n') else 'ON')
+        else:
+            assert 'NATIVE_LLVM_BUILD_SANITIZERS' in result.stderr
+
+assert 'if [[ "$llvm_build_sanitizers" == ON ]]; then' in bootstrap
+assert bootstrap.index('compiler_rt_archive_abi.py') < bootstrap.index(
+    'if [[ "$llvm_build_sanitizers" == ON ]]; then')
 
 print('native LLVM lean profile tests: passed')
