@@ -1026,6 +1026,7 @@ bootstrap_lld_link_probe()
     if ! printf 'int main(void) { return 0; }\n' |
         PATH="$TOOLCHAIN_DIR/bin:$PATH" \
             "$bootstrap_cxx" -arch "$darwin_cmake_arch" -fuse-ld=lld \
+            "--ld-path=$TOOLCHAIN_DIR/bin/ld64.lld" \
             -isysroot "$sdkroot" \
             "-mmacosx-version-min=$deployment_target" \
             -x c++ - -o "$probe_output" >"$probe_log" 2>&1 ||
@@ -1042,6 +1043,7 @@ bootstrap_lld_link_probe()
 bootstrap_linker_args=()
 bootstrap_linker_args+=(
     -DLLVM_USE_LINKER=
+    -DLLVM_USE_LINKER_PATH=
     -DCMAKE_EXE_LINKER_FLAGS=
     -DCMAKE_SHARED_LINKER_FLAGS=
     -DCMAKE_MODULE_LINKER_FLAGS=
@@ -1060,6 +1062,7 @@ if [[ "$host_os" == macos && "$bootstrap_lld_arch_ok" == 1 &&
         # linker flags. Configure and compiler-rt exercise other link modes.
         bootstrap_linker_args=(
             -DLLVM_USE_LINKER=lld
+            "-DLLVM_USE_LINKER_PATH=$bootstrap_linker_name"
             -DCMAKE_EXE_LINKER_FLAGS=
             -DCMAKE_SHARED_LINKER_FLAGS=
             -DCMAKE_MODULE_LINKER_FLAGS=
@@ -2423,6 +2426,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_WHP_LEAN_TOOLS " \
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
+                "LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \
                 "CLANG_LINK_CLANG_DYLIB RUNTIMES_CMAKE_ARGS " \
                 "BUILTINS_CMAKE_ARGS", keys, " ")

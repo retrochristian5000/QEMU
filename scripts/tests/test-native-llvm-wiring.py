@@ -289,6 +289,10 @@ assert '-x "$TOOLCHAIN_DIR/bin/ld64.lld"' in bootstrap
 assert 'PATH="$TOOLCHAIN_DIR/bin:$PATH"' in bootstrap
 assert '"$bootstrap_cxx" -arch "$darwin_cmake_arch" -fuse-ld=lld' in bootstrap
 assert '-DLLVM_USE_LINKER=lld' in bootstrap
+assert '"--ld-path=$TOOLCHAIN_DIR/bin/ld64.lld"' in bootstrap
+assert '-DLLVM_USE_LINKER_PATH=' in bootstrap
+assert '"-DLLVM_USE_LINKER_PATH=$bootstrap_linker_name"' in bootstrap
+assert '"LLVM_USE_LINKER LLVM_USE_LINKER_PATH "' in bootstrap
 assert 'bootstrap_lld_link_flags' not in bootstrap
 for kind in ('EXE', 'SHARED', 'MODULE', 'STATIC'):
     assert f'-DCMAKE_{kind}_LINKER_FLAGS=' in bootstrap
