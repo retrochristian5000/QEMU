@@ -34,7 +34,16 @@ add_custom_target(compiler-rt-headers)
 add_compiler_rt_runtime(crt-fixture OBJECT
   ARCHS fixture SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/crt.c")
 clang_compile("test object.o" "${CMAKE_CURRENT_SOURCE_DIR}/test.cpp")
-add_custom_target(fixture ALL DEPENDS crt-fixture-fixture "test object.o")
+set(fixture_objects "test object.o")
+if(NOT WIN32)
+  set(CMAKE_CXX_STANDARD 17)
+  string(APPEND CMAKE_C_FLAGS " -DFIXTURE_C_FLAGS")
+  string(APPEND CMAKE_CXX_FLAGS " -DFIXTURE_CXX_FLAGS")
+  clang_compile("test objc.o" "${CMAKE_CURRENT_SOURCE_DIR}/test.m")
+  clang_compile("test objcxx.o" "${CMAKE_CURRENT_SOURCE_DIR}/test.mm")
+  list(APPEND fixture_objects "test objc.o" "test objcxx.o")
+endif()
+add_custom_target(fixture ALL DEPENDS crt-fixture-fixture ${fixture_objects})
 """
 
 UTILS = """
@@ -83,6 +92,20 @@ class CompilerRTDepfiles(unittest.TestCase):
                 for name in ("crt.c", "test.cpp"):
                     (nested / name).write_text(
                         '#include "value.h"\nint value(void) { return VALUE; }\n')
+                if os.name != "nt":
+                    (nested / "test.m").write_text(
+                        '#include "value.h"\n'
+                        '#if !defined(__OBJC__) || defined(__cplusplus) || '
+                        '!defined(FIXTURE_C_FLAGS) || defined(FIXTURE_CXX_FLAGS)\n'
+                        '#error wrong Objective-C flags\n#endif\n'
+                        'int value(void) { return VALUE; }\n')
+                    (nested / "test.mm").write_text(
+                        '#include "value.h"\n'
+                        '#if !defined(__OBJC__) || !defined(__cplusplus) || '
+                        '!defined(FIXTURE_CXX_FLAGS) || defined(FIXTURE_C_FLAGS)\n'
+                        '#error wrong Objective-C++ flags\n#endif\n'
+                        'static_assert(__cplusplus >= 201703L);\n'
+                        'int value(void) { return VALUE; }\n')
                 build = root / "build dir"
                 subprocess.run([
                     cmake, "-S", str(source), "-B", str(build), "-G", generator,
@@ -95,7 +118,10 @@ class CompilerRTDepfiles(unittest.TestCase):
                     objects = [* (build / "nested").glob("crt-fixture.*"),
                                build / "nested/test object.o"]
                     objects = [obj for obj in objects if obj.suffix in (".o", ".obj")]
-                    self.assertEqual(len(objects), 2)
+                    if os.name != "nt":
+                        objects += [build / "nested/test objc.o",
+                                    build / "nested/test objcxx.o"]
+                    self.assertEqual(len(objects), 2 if os.name == "nt" else 4)
                     return [(obj.read_bytes(), obj.stat().st_mtime_ns)
                             for obj in objects]
 
