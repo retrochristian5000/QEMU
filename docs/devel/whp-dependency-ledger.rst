@@ -6902,3 +6902,21 @@ change and rollback, failed generation hook, legacy directory retention,
 and rejection of unowned roots and symlink slots. This tests the new
 slot/export helper, not the complete GCC/Binutils/MPFR/MPC bootstrap.
 Native macOS and full toolchain compilation remain unverified.
+
+GCC machine mode generator ordering
+-----------------------------------
+
+The ``toolchains/gcc`` pin includes a correction to cmp_modes in
+gcc/genmodes.cc. Equal ordering keys now compare equal; the ordering of
+distinct valid modes retains the existing order, size, precision,
+component size/precision and declaration-rank priorities. Component
+presence is compared explicitly before accessing component fields.
+Checking builds verify self-comparison and adjacent sorted order.
+The change is local to the build-time generator; target precision
+definitions are unchanged.
+
+A local isolated C++11 fixture of the comparator passed 1907 checks
+each with GCC and Clang, including self-comparison, antisymmetry,
+transitivity and sorted order, with conversion warnings as errors and
+undefined-behavior sanitization. The full generator, GCC bootstrap and
+native macOS build have not been run.
