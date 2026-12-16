@@ -152,7 +152,71 @@ def main() -> int:
         reject("Apple cross-target must not select host SDK",
                "native macOS LLVM host tools only", source_file=cross)
 
-    print("LLVM macOS CMake SDK selection: 16 cases passed")
+        # Exercise compiler-rt's real lookup functions in a reused CMake
+        # cache. The SDK fixture contains no actual Apple system files.
+        runtime_utils = (args.llvm_cmake.resolve().parents[1] /
+                         "compiler-rt/cmake/Modules/CompilerRTDarwinUtils.cmake")
+        if runtime_utils.is_file():
+            runtime_source = runtime_utils.read_text(encoding="utf-8")
+            start = runtime_source.index("function(compiler_rt_native_macos_sdk")
+            end = runtime_source.index("# There isn't a clear mapping", start)
+            runtime_project = work / "runtime-source"
+            runtime_project.mkdir()
+            (runtime_project / "CMakeLists.txt").write_text(
+                'cmake_minimum_required(VERSION 3.20)\n'
+                'project(RuntimeSDK NONE)\n'
+                'set(CMAKE_HOST_APPLE TRUE)\n'
+                'set(CMAKE_SYSTEM_NAME Darwin)\n'
+                'set(CMAKE_CROSSCOMPILING FALSE)\n'
+                + runtime_source[start:end] +
+                '\nfind_darwin_sdk_dir(selected macosx)\n'
+                'message(STATUS "WHP_RUNTIME_SDK=${selected}")\n'
+                'if(COMPILER_RT_DARWIN_NATIVE_ARCH_ONLY)\n'
+                '  find_darwin_sdk_version(version macosx)\n'
+                '  message(STATUS "WHP_RUNTIME_VERSION=${version}")\n'
+                'endif()\n', encoding="utf-8")
+            fake_xcrun.write_text(
+                '#!/bin/sh\n'
+                'test "$1" = --sdk && test "$2" = "$FAKE_MACOSX_SDK" && '
+                'test "$3" = --show-sdk-version || exit 23\n'
+                'test -z "${SDKROOT:-}" && test "$xcrun_nocache" = 1 || exit 24\n'
+                'printf "%s\\n" "$FAKE_SDK_VERSION"\n', encoding="utf-8")
+            runtime_build = work / "runtime-build"
+
+            def runtime_run(sdk, *extra, native=True, version="27.3"):
+                env = dict(os.environ, FAKE_MACOSX_SDK=str(sdk),
+                           FAKE_SDK_VERSION=version,
+                           PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+                return subprocess.run([
+                    "cmake", "-S", str(runtime_project), "-B", str(runtime_build),
+                    "-DCOMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=" + ("ON" if native else "OFF"),
+                    "-DCMAKE_OSX_SYSROOT=" + str(sdk), *extra],
+                    env=env, capture_output=True, text=True, check=False)
+
+            result = runtime_run(custom, version="15.0")
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f"WHP_RUNTIME_SDK={custom}" in result.stdout
+            assert "WHP_RUNTIME_VERSION=15.0" in result.stdout
+            shutil.rmtree(custom)
+            result = runtime_run(active)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f"WHP_RUNTIME_SDK={active}" in result.stdout
+            assert "WHP_RUNTIME_VERSION=27.3" in result.stdout
+            cache = (runtime_build / "CMakeCache.txt").read_text()
+            assert f"DARWIN_macosx_CACHED_SYSROOT:STRING={active}" in cache
+            result = runtime_run(custom)
+            assert result.returncode != 0
+            assert "existing absolute CMAKE_OSX_SYSROOT" in result.stderr
+            result = runtime_run(iphone)
+            assert result.returncode != 0
+            assert "Invalid native compiler-rt macOS SDK" in result.stderr
+            # Other modes retain an existing explicit SDK cache selection.
+            result = runtime_run(iphone, "-DDARWIN_macosx_CACHED_SYSROOT=" + str(active),
+                                 native=False)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f"WHP_RUNTIME_SDK={active}" in result.stdout
+
+    print("LLVM macOS CMake SDK selection checks passed")
     return 0
 
 
