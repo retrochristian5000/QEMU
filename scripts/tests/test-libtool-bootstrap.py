@@ -10,6 +10,8 @@ from unittest import mock
 import importlib.util
 import os
 import stat
+import shutil
+import shlex
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -648,7 +650,69 @@ def test_libtool_probe_cache_identity() -> None:
             assert helper.marker_text(*args) != marker
 
 
+def test_gcc_math_libtool_macro_handoff() -> None:
+    # Reproduce separate Automake and Libtool prefixes without downloading
+    # either math project. Force aclocal's system macro directory to be empty.
+    tools = {name: shutil.which(name) for name in
+             ("autoreconf", "aclocal", "automake", "autoconf", "cc")}
+    generator = shutil.which("glibtoolize") or shutil.which("libtoolize")
+    make = shutil.which("gmake") or shutil.which("make")
+    if not all(tools.values()) or not generator or not make:
+        print("skip: GNU source generation tools unavailable")
+        return
+    if "GNU libtool" not in subprocess.check_output(
+            [generator, "--version"], text=True):
+        print("skip: GNU libtoolize unavailable")
+        return
+    helper = ROOT / "scripts/whp-build/gcc-host-math.bash"
+    source = helper.read_text(encoding="utf-8")
+    require(source, 'whp_gcc_math_stage_libtool "$work" || exit 1',
+            "math Libtool macro staging")
+    assert source.index('whp_gcc_math_stage_libtool "$work" || exit 1') < source.index(
+        '/bin/sh ./autogen.sh --initial')
+    with tempfile.TemporaryDirectory(prefix="whp-math-lt-") as tmp:
+        root = Path(tmp)
+        empty = root / "empty"
+        empty.mkdir()
+        env = dict(os.environ, LIBTOOLIZE=generator,
+                   ACLOCAL=shlex.quote(tools["aclocal"]) +
+                   " --system-acdir=" + shlex.quote(str(empty)))
+        for key in ("ACLOCAL_PATH", "LIBTOOL", "_lt_pkgdatadir",
+                    "LIBTOOLIZE_OPTIONS", "MAKEFLAGS", "MFLAGS",
+                    "GNUMAKEFLAGS", "MAKEOVERRIDES", "MAKEFILES"):
+            env.pop(key, None)
+        for library, aux in (("mpfr", ""), ("mpc", "AC_CONFIG_AUX_DIR([build-aux])\n")):
+            work = root / library
+            (work / "m4").mkdir(parents=True)
+            (work / "configure.ac").write_text(
+                "AC_INIT([mathfixture],[1])\n" + aux +
+                "AC_CONFIG_MACRO_DIRS([m4])\nAM_INIT_AUTOMAKE([foreign])\n"
+                "AC_PROG_CC\nLT_INIT([win32-dll])\n"
+                "AC_CONFIG_FILES([Makefile])\nAC_OUTPUT\n", encoding="utf-8")
+            (work / "Makefile.am").write_text(
+                "noinst_LTLIBRARIES = libfixture.la\n"
+                "libfixture_la_SOURCES = fixture.c\n", encoding="utf-8")
+            (work / "fixture.c").write_text(
+                "int fixture(void) { return 0; }\n", encoding="utf-8")
+            subprocess.run(["bash", "-eu", "-c",
+                            'source "$1"; whp_gcc_math_stage_libtool "$2"',
+                            "--", str(helper), str(work)], env=env, check=True)
+            for cmd in ([tools["autoreconf"], "-fi"],
+                        ["./configure", "--disable-shared"], [make, "-s"]):
+                subprocess.run(cmd, cwd=work, env=env, check=True)
+            assert (work / ".libs/libfixture.a").stat().st_size > 0
+        broken = root / "broken"
+        (broken / "m4").mkdir(parents=True)
+        result = subprocess.run(
+            ["bash", "-eu", "-c", 'source "$1"; whp_gcc_math_stage_libtool "$2"',
+             "--", str(helper), str(broken)],
+            env=dict(env, LIBTOOLIZE="/bin/true"), text=True, capture_output=True)
+        assert result.returncode != 0
+        assert "did not stage libtool.m4" in result.stderr
+
+
 def main() -> int:
+    test_gcc_math_libtool_macro_handoff()
     test_libtool_environment_boundary()
     test_libtool_probe_cache_identity()
     test_host_libtool_selection()

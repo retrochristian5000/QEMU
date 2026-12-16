@@ -157,6 +157,22 @@ whp_gcc_math_select()
     printf 'GCC host math libraries unavailable; using bundled prerequisites\n' >&2
 }
 
+# Autoreconf's first aclocal pass may not see the selected Libtool's
+# macros when Automake and Libtool are installed under different prefixes.
+# Both pinned math projects declare AC_CONFIG_MACRO_DIRS([m4]).
+whp_gcc_math_stage_libtool()
+(
+    local work="$1" macro
+    cd "$work" || exit 1
+    "$LIBTOOLIZE" --copy --force || exit 1
+    for macro in libtool.m4 ltoptions.m4 ltsugar.m4 ltversion.m4 'lt~obsolete.m4'; do
+        if [[ ! -s "m4/$macro" ]]; then
+            printf 'error: selected Libtoolize did not stage %s in %s/m4\n' "$macro" "$work" >&2
+            exit 1
+        fi
+    done
+)
+
 # Generate only in the private build tree, never in a math checkout.
 whp_gcc_math_prepare()
 (
@@ -198,6 +214,7 @@ whp_gcc_math_prepare()
     rm -rf "$work" || exit 1
     mkdir -p "$work" || exit 1
     git -C "$submodule" archive "$revision" | tar -xf - -C "$work" || exit 1
+    whp_gcc_math_stage_libtool "$work" || exit 1
     # MPFR validates its generated inputs before GCC may configure it.
     if [[ "$library" == mpfr ]]; then
         (cd "$work" && /bin/sh ./autogen.sh --initial) || exit 1

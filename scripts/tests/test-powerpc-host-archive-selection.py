@@ -387,7 +387,7 @@ class HostTripletAdmission(unittest.TestCase):
         self.assertEqual(
             SOURCE.count('--host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET"'), 2,
         )
-        self.assertIn("BOOTSTRAP_SCHEMA=19", SOURCE)
+        self.assertIn("BOOTSTRAP_SCHEMA=20", SOURCE)
         self.assertIn("TOOLCHAIN_TARGET=", SOURCE)
         self.assertIn("powerpc-elf", SOURCE)
 

@@ -501,7 +501,7 @@ elif [[ -n "${SDKROOT:-}" && -f "$SDKROOT/SDKSettings.plist" ]]; then
 fi
 marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
-BOOTSTRAP_SCHEMA=19
+BOOTSTRAP_SCHEMA=20
 GCC_HOST_MATH=$gcc_math_identity
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
