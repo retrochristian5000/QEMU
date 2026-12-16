@@ -191,6 +191,67 @@ add_compiler_rt_test(fixture relink fixture
             updated = compile_and_check(2)
             self.assertEqual(updated, compile_and_check(2))
 
+    def test_generated_cxx_headers_before_test_compile(self):
+        if not (MODULES / "CompilerRTCompile.cmake").is_file():
+            self.fail("Initialize the pinned LLVM submodule first")
+        if os.name == "nt":
+            self.skipTest("POSIX compiler driver fixture")
+        cmake = shutil.which("cmake")
+        cxx = shutil.which("clang++")
+        if not all((cmake, cxx, shutil.which("ninja"))):
+            self.skipTest("CMake, Clang++ and Ninja are required")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.20)
+project(HeaderFixture CXX)
+include("${RT_MODULES}/CompilerRTCompile.cmake")
+set(APPLE FALSE)
+set(COMPILER_RT_STANDALONE_BUILD TRUE)
+set(COMPILER_RT_TEST_CXX_COMPILER "${CMAKE_CXX_COMPILER}")
+add_custom_target(compiler-rt-headers)
+set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_command(OUTPUT "${generated}/fixture_value.h"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${generated}"
+  COMMAND "${CMAKE_COMMAND}" -E copy
+    "${CMAKE_CURRENT_SOURCE_DIR}/value.in" "${generated}/fixture_value.h"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/value.in"
+  VERBATIM)
+add_custom_target(generate-cxx-headers DEPENDS "${generated}/fixture_value.h")
+add_library(cxx-headers INTERFACE)
+add_dependencies(cxx-headers generate-cxx-headers)
+target_include_directories(cxx-headers INTERFACE "${generated}")
+set(SANITIZER_TEST_CXX_INTREE TRUE)
+set(SANITIZER_TEST_CXX_CFLAGS "$<$<TARGET_EXISTS:cxx-headers>:-isystem$<JOIN:$<TARGET_PROPERTY:cxx-headers,INTERFACE_INCLUDE_DIRECTORIES>,$<SEMICOLON>-isystem>>")
+clang_compile("test.o" "${CMAKE_CURRENT_SOURCE_DIR}/test.cpp"
+  CFLAGS -nostdinc++ ${SANITIZER_TEST_CXX_CFLAGS})
+add_custom_target(fixture DEPENDS test.o)
+""")
+            header_input = root / "value.in"
+            header_input.write_text("#define VALUE 1\n")
+            (root / "test.cpp").write_text(
+                "#include <fixture_value.h>\nint value() { return VALUE; }\n")
+            build = root / "build"
+            subprocess.run([
+                cmake, "-S", str(root), "-B", str(build), "-G", "Ninja",
+                f"-DRT_MODULES={MODULES.as_posix()}",
+                f"-DCMAKE_CXX_COMPILER={cxx}",
+            ], check=True)
+
+            def compile_object():
+                subprocess.run([cmake, "--build", str(build),
+                                "--target", "fixture", "--parallel", "4"],
+                               check=True)
+                obj = build / "test.o"
+                return obj.read_bytes(), obj.stat().st_mtime_ns
+
+            original = compile_object()
+            self.assertEqual(original, compile_object())
+            header_input.write_text("#define VALUE 2\n")
+            rebuilt = compile_object()
+            self.assertNotEqual(original[0], rebuilt[0])
+            self.assertEqual(rebuilt, compile_object())
+
 
 if __name__ == "__main__":
     unittest.main()
