@@ -258,3 +258,9 @@
 	url = https://github.com/retrochristian5000/MPFR.git
 	branch = master
 	shallow = true
+
+[submodule "toolchains/libsndfile"]
+	path = toolchains/libsndfile
+	url = https://github.com/retrochristian5000/libsndfile.git
+	branch = master
+	shallow = true

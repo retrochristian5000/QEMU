@@ -6434,7 +6434,7 @@ requirements are added here as evidence is found rather than guessed.
 Managed GTK3 source lane (experimental)
 ---------------------------------------
 
-QEMU uses GTK3 (gtk+-3.0), not GTK4. The toolchains/gtk gitlink selects
+QEMU uses GTK3 (gtk+-3.0), not GTK4. The ``toolchains/gtk`` gitlink selects
 GTK-port gtk-3-24; main remains independent. Native macOS opt-in::
 
   BOOTSTRAP_GLIB=1 BOOTSTRAP_GTK=1 MACOS_ENABLE_GTK=1 ./build.sh
@@ -6456,7 +6456,7 @@ artifacts are reused. Normal installed GTK remains optional and unchanged.
 Managed PulseAudio client lane (experimental)
 --------------------------------------------
 
-The separate toolchains/pulseaudio gitlink selects the PulseAudio fork.
+The separate ``toolchains/pulseaudio`` gitlink selects the PulseAudio fork.
 Native macOS opt-in::
 
   BOOTSTRAP_GLIB=1 BOOTSTRAP_PULSEAUDIO=1 MACOS_ENABLE_PA=1 ./build.sh
@@ -6539,12 +6539,53 @@ Direct source coverage still differs from provider availability: PCRE2 is
 resolved by GLib through pkg-config or its pinned wrap, while the managed
 GTK input list in ``scripts/ensure-gtk.py`` requires external Cairo
 (including Quartz and GObject modules), Pango, GdkPixbuf, ATK, epoxy and
-FriBidi. The managed PulseAudio lane requires sndfile. None of these
-projects has a top-level QEMU gitlink in this audit. Preserve the existing
+FriBidi. The managed PulseAudio lane requires sndfile, now registered as
+an optional source reference at ``toolchains/libsndfile``. The remaining
+projects in this list lack top-level QEMU gitlinks. Preserve the existing
 GLib wrap and installed-library alternatives. If source management is
 needed, follow each supporting library's own dependency declarations and
 ensure GLib-dependent libraries resolve the selected managed GLib; do not
 bootstrap optional GTK or PulseAudio prerequisites for unrelated profiles.
+
+Optional libsndfile source reference
+------------------------------------
+
+The independent libsndfile fork at ``toolchains/libsndfile`` is initially
+pinned to ``fafb5d7771924366789dc7c8bed4d47150b7732b`` (source version 1.2.2).
+The library carries the LGPL 2.1 license text; retain its notices and
+review actual linked and distributed artifacts under the dependency
+license policy. The gitlink is a source acquisition reference, not a
+mandatory provider or permission to redistribute a combined artifact.
+
+The managed PulseAudio bootstrap already checks ``sndfile >= 1.0.20`` and
+compiles, links and runs a native version query. Keep that installed
+provider path unchanged until a managed source stage is separately
+validated. The libsndfile library has no GLib or PulseAudio prerequisite.
+A future native shared build belongs after compiler, CMake, Ninja and
+Python selection and before PulseAudio's input barrier. Use the selected
+SDK/ABI, shared library profile and private prefix with sndfile.pc in
+lib/pkgconfig. Do not replace system libraries.
+
+The CMake source defaults to static libraries and enables external codec
+groups. The pinned fork corrects partial Xiph discovery: the Ogg, Vorbis
+encoder, FLAC and Opus imported targets must all exist for that group to
+remain enabled. The same group controls link dependencies and pkg-config
+metadata. MPEG (mp3lame/mpg123), experimental Speex and program/example
+builds remain separate choices. An isolated CMake 3.31.6 fixture passed
+all 32 combinations of the four targets and requested feature state.
+Full libsndfile builds, shared ABI probes and native macOS/PulseAudio
+integration are not yet verified.
+
+Evidence: the pinned fork's CMakeLists.txt, cmake/SndFileChecks.cmake,
+cmake/SelectExternalCodecs.cmake, sndfile.pc.in, COPYING, and
+tests/cmake-codec-profile/CMakeLists.txt; QEMU's scripts/ensure-pulseaudio.py.
+
+To fetch only the recorded source when needed::
+
+  git submodule update --init --checkout -- toolchains/libsndfile
+
+The existing ``toolchains/gcc`` and ``toolchains/binutils-gdb`` source
+references are also retained in the top-level submodule registry.
 
 Dynamic library preference and graph regeneration
 ------------------------------------------------
