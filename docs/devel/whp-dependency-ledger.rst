@@ -6872,3 +6872,33 @@ warnings as errors and the undefined-behavior sanitizer. It checks
 partial/full/implicit high words, equality masks and bounded shift counts.
 The complete GCC selftest, full build, and native macOS execution have not
 been run.
+
+Bounded GNU firmware fork work directories
+------------------------------------------
+
+The GCC and Binutils fork bootstrap previously used revision-qualified
+source and object directories, and the MPFR/MPC generator used one
+source directory per revision. New fork rebuilds use six stable private
+slots under the existing per-target work root's fork-current directory.
+The original per-target bootstrap lock protects all six slots. The full
+Git revisions remain in the installed toolchain and configuration
+identities; GCC and Binutils export markers now record the exact commit.
+MPFR/MPC retain their revision-qualified generation identities, not
+revision-qualified directory names. The installed toolchain fast path
+and release-mode paths remain unchanged.
+
+The fork work root requires an ownership marker and rejects symlink
+slots. GCC and Binutils exports stage the exact committed source in a
+temporary sibling before replacing the previous disposable export.
+A failed export or generation hook retains that previous export.
+Existing hash-named trees and download caches are not migrated or
+deleted. Old object files in the new private slots are discarded by
+the existing configure/rebuild rules when needed. No developer checkout,
+installed prefix, guest image or unrelated build cache is pruned.
+
+The isolated scripts/tests/test-gnu-fork-work.bash regression passed
+using a real temporary Git repository: same-revision reuse, revision
+change and rollback, failed generation hook, legacy directory retention,
+and rejection of unowned roots and symlink slots. This tests the new
+slot/export helper, not the complete GCC/Binutils/MPFR/MPC bootstrap.
+Native macOS and full toolchain compilation remain unverified.

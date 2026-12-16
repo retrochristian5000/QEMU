@@ -260,7 +260,7 @@ whp_gcc_math_prepare()
         *) printf 'error: unsupported math source: %s\n' "$library" >&2; exit 1 ;;
     esac
     local submodule="$SOURCE_DIR/toolchains/$library"
-    local work="$TOOLCHAIN_WORK_DIR/$library-$revision"
+    local work="$fork_work_dir/$library"
     if [[ ! -e "$submodule/.git" ]]; then
         git -C "$SOURCE_DIR" submodule update --init -- "toolchains/$library" || exit 1
     fi

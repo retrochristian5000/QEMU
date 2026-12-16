@@ -595,6 +595,18 @@ else
     exit 1
 fi
 
+binutils_src="$TOOLCHAIN_WORK_DIR/binutils-$BINUTILS_VERSION"
+gcc_src="$TOOLCHAIN_WORK_DIR/gcc-$GCC_VERSION"
+binutils_build="$TOOLCHAIN_WORK_DIR/build-binutils-$BINUTILS_VERSION"
+gcc_build="$TOOLCHAIN_WORK_DIR/build-gcc-$GCC_VERSION"
+fork_work_dir="$TOOLCHAIN_WORK_DIR/fork-current"
+if [[ "$gcc_source_mode" == fork ]]; then
+    binutils_src="$fork_work_dir/binutils"
+    gcc_src="$fork_work_dir/gcc"
+    binutils_build="$fork_work_dir/build-binutils"
+    gcc_build="$fork_work_dir/build-gcc"
+fi
+
 mkdir -p "$TOOLCHAIN_DOWNLOAD_DIR" "$TOOLCHAIN_WORK_DIR"
 lock_dir="$TOOLCHAIN_WORK_DIR/.bootstrap-lock"
 if ! mkdir "$lock_dir" 2>/dev/null; then
@@ -626,17 +638,22 @@ report_failure()
             ;;
         *binutils*)
             printf 'inspect binutils logs under: %s\n' \
-                "$TOOLCHAIN_WORK_DIR/build-binutils-$BINUTILS_VERSION" >&2
+                "$binutils_build" >&2
             ;;
         *GCC*|*gcc*)
             printf 'inspect GCC logs under: %s\n' \
-                "$TOOLCHAIN_WORK_DIR/build-gcc-$GCC_VERSION" >&2
+                "$gcc_build" >&2
             ;;
     esac
     return "$status"
 }
 trap report_failure ERR
 trap cleanup EXIT
+
+if [[ "$gcc_source_mode" == fork ]]; then
+    source "$SCRIPT_DIR/whp-build/gnu-fork-work.bash"
+    whp_gnu_fork_work_init "$fork_work_dir" || exit 1
+fi
 
 split_flags()
 {
@@ -1068,10 +1085,6 @@ validate_host_compilers
 
 binutils_tar="$TOOLCHAIN_DOWNLOAD_DIR/$BINUTILS_ARCHIVE"
 gcc_tar="$TOOLCHAIN_DOWNLOAD_DIR/$GCC_ARCHIVE"
-binutils_src="$TOOLCHAIN_WORK_DIR/binutils-$BINUTILS_VERSION"
-gcc_src="$TOOLCHAIN_WORK_DIR/gcc-$GCC_VERSION"
-binutils_build="$TOOLCHAIN_WORK_DIR/build-binutils-$BINUTILS_VERSION"
-gcc_build="$TOOLCHAIN_WORK_DIR/build-gcc-$GCC_VERSION"
 
 if [[ "$gcc_source_mode" == fork ]]; then
     bootstrap_stage="checking GNU fork parser generators"
@@ -1084,14 +1097,12 @@ if [[ "$gcc_source_mode" == fork ]]; then
     LEX="$FLEX"
     export FLEX LEX
     bootstrap_stage="exporting pinned Binutils-GDB fork"
-    if [[ ! -f "$binutils_src/.whp-extracted" ]]; then
-        rm -rf "$binutils_src"
-        mkdir -p "$binutils_src"
-        git -C "$binutils_submodule" archive "$binutils_revision" |
-            tar -xf - -C "$binutils_src"
-        touch "$binutils_src/.whp-extracted"
+    if [[ ! -f "$binutils_src/.whp-extracted" ||
+          -L "$binutils_src/.whp-extracted" ||
+          "$(cat "$binutils_src/.whp-extracted")" != "$binutils_revision" ]]; then
         rm -f "$binutils_build/.whp-binutils-config"
     fi
+    whp_gnu_fork_export "$binutils_src" "$binutils_submodule" "$binutils_revision" || exit 1
 else
     bootstrap_stage="downloading and verifying binutils"
     download_and_verify "$BINUTILS_URL" "$binutils_tar" "$BINUTILS_SHA256"
@@ -1197,13 +1208,8 @@ if [[ "$gcc_source_mode" == fork ]]; then
     bootstrap_stage="exporting pinned GCC fork"
     # Export committed files, not the potentially dirty submodule checkout.
     # GCC prerequisite downloads and generated files remain in the work tree.
-    if [[ ! -f "$gcc_src/.whp-extracted" ]]; then
-        rm -rf "$gcc_src"
-        mkdir -p "$gcc_src"
-        git -C "$gcc_submodule" archive "$gcc_revision" | tar -xf - -C "$gcc_src"
-        (cd "$gcc_src" && ./contrib/gcc_update --touch)
-        touch "$gcc_src/.whp-extracted"
-    fi
+    whp_gnu_fork_export "$gcc_src" "$gcc_submodule" "$gcc_revision" \
+        ./contrib/gcc_update --touch || exit 1
 
 else
     bootstrap_stage="downloading and verifying GCC"
@@ -1285,13 +1291,9 @@ fi
 if [[ "$gcc_math_kind" == fork ]]; then
     # The downloader must not replace either pinned source.
     for library in mpfr mpc; do
-        case "$library" in
-            mpfr) revision="$mpfr_revision" ;;
-            mpc) revision="$mpc_revision" ;;
-        esac
         if [[ ! -L "$gcc_src/$library" ||
               ! -x "$gcc_src/$library/configure" ||
-              ! "$gcc_src/$library/configure" -ef "$TOOLCHAIN_WORK_DIR/$library-$revision/configure" ]]; then
+              ! "$gcc_src/$library/configure" -ef "$fork_work_dir/$library/configure" ]]; then
             printf 'error: GCC prerequisite downloader did not preserve the pinned %s source\n' "$library" >&2
             exit 1
         fi
