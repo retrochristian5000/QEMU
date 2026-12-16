@@ -416,8 +416,15 @@ host_id="$host_tag-$host_platform"
 source "$SCRIPT_DIR/whp-build/llvm-host-allocator.bash"
 whp_select_llvm_host_allocator "$host_os" || exit 1
 llvm_profile_id="$host_id$llvm_allocator_suffix"
-TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$SOURCE_DIR/build/toolchains/native-llvm/$llvm_profile_id}"
-TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$SOURCE_DIR/build/toolchain-work/native-llvm-$llvm_profile_id}"
+# Preserve explicit install/work overrides and isolate native ABI profiles.
+llvm_component_dir=
+if [[ -z "${NATIVE_LLVM_DIR:-}" || -z "${NATIVE_LLVM_WORK_DIR:-}" ]]; then
+    llvm_component_dir=$(WHP_HOST_KERNEL="$host_kernel" WHP_HOST_ARCH="$host_arch" \
+        "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/portable-build.py" \
+        --print-component-dir llvm) || exit 1
+fi
+TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$llvm_component_dir/$llvm_profile_id/install}"
+TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$llvm_component_dir/$llvm_profile_id/work}"
 LLVM_BUILD_DIR="${NATIVE_LLVM_BUILD_DIR:-$TOOLCHAIN_WORK_DIR/llvm-build}"
 
 cleanup()

@@ -193,13 +193,20 @@ def _portable_cache_root() -> pathlib.Path:
     return pathlib.Path(tempfile.gettempdir())
 
 
-def default_build_dir() -> pathlib.Path:
-    leaf = f'whp-{host_build_tag()}'
+def default_component_dir(component: str) -> pathlib.Path:
+    """Return a host-scoped component root, independent of BUILD_DIR."""
+    if component not in ('qemu', 'llvm'):
+        raise ValueError(f'unknown build component: {component}')
+    host = host_build_tag()
     if _source_build_root_writable():
-        return ROOT / 'build' / leaf
-
+        return ROOT / 'build' / host / component
     source_key = hashlib.sha256(str(ROOT).encode('utf-8')).hexdigest()[:12]
-    return _portable_cache_root() / 'whp-qemu' / 'builds' / source_key / leaf
+    return (_portable_cache_root() / 'whp-qemu' / 'builds' / source_key
+            / host / component)
+
+
+def default_build_dir() -> pathlib.Path:
+    return default_component_dir('qemu')
 
 
 def resolve_build_dir() -> pathlib.Path:
@@ -508,10 +515,9 @@ def _recover_bootstrap_only_tree(build_dir: pathlib.Path) -> bool:
     must never acquire ownership just because it contains a familiar filename.
     """
     root = (ROOT / 'build').resolve()
-    if build_dir.is_symlink() or build_dir.resolve().parent != root:
-        return False
-    if build_dir.name not in (
-        f'whp-{host_build_tag()}', f'whp-ppc-{host_build_tag()}'
+    host = host_build_tag()
+    if build_dir.is_symlink() or build_dir.resolve() not in (
+        root / host / 'qemu', root / f'whp-{host}', root / f'whp-ppc-{host}'
     ):
         return False
 
@@ -1003,6 +1009,14 @@ def main(argv: List[str]) -> int:
     if sys.version_info < (3, 9):
         print('error: Python 3.9 or newer is required by QEMU', file=sys.stderr)
         return 2
+
+    if len(argv) == 2 and argv[0] == '--print-component-dir':
+        try:
+            print(default_component_dir(argv[1]))
+        except (OSError, ValueError) as exc:
+            print(f'error: {exc}', file=sys.stderr)
+            return 2
+        return 0
 
     if argv == ['--print-build-dir']:
         try:

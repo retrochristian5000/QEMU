@@ -6920,3 +6920,23 @@ each with GCC and Clang, including self-comparison, antisymmetry,
 transitivity and sorted order, with conversion warnings as errors and
 undefined-behavior sanitization. The full generator, GCC bootstrap and
 native macOS build have not been run.
+
+Default host/component build directory policy
+---------------------------------------------
+
+The runner-neutral default QEMU build root is now
+``build/<host-abi>/qemu``. The same resolver places native LLVM profiles
+under ``build/<host-abi>/llvm``, with separate install and work directories.
+The existing architecture and OS normalization, including Windows runtime
+environment distinctions, stays authoritative. Source-unwritable fallback
+uses the same layout within the checkout-specific cache namespace.
+Direct shell fallbacks use the shared resolver rather than a PowerPC
+default. Explicit QEMU and LLVM path overrides, installation PREFIX,
+ownership checks and legacy bootstrap-only recovery remain supported.
+No old trees are relocated or removed. Runtime and firmware sub-layouts
+remain unchanged pending individual consumer audits.
+
+An isolated Python path-policy fixture passed seven tests for host tags,
+Windows environment distinction, cache fallback, explicit overrides,
+component validation, legacy retention and bootstrap-only recovery.
+The full repository test suite and native builds have not been run.

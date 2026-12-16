@@ -150,13 +150,12 @@ whp_validate_qemu_language_standards()
 
 whp_prepare_build_defaults()
 {
-    if [[ "$HOST_OS" == Darwin ]]; then
-        DEFAULT_BUILD_DIR="$SOURCE_DIR/build/whp-ppc-${HOST_ARCH}-apple-darwin"
-    else
-        DEFAULT_BUILD_DIR="$SOURCE_DIR/build/whp-ppc"
+    if [[ -z "${BUILD_DIR:-}" ]]; then
+        BUILD_DIR=$(WHP_HOST_KERNEL="${WHP_HOST_KERNEL:-$HOST_OS}" \
+            WHP_HOST_ARCH="${WHP_HOST_ARCH:-$HOST_ARCH}" \
+            "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/portable-build.py" \
+            --print-build-dir) || return 1
     fi
-
-    BUILD_DIR="${BUILD_DIR:-$DEFAULT_BUILD_DIR}"
     if [[ -n "${HOME:-}" && -d "$HOME" && -w "$HOME" ]]; then
         DEFAULT_PREFIX="$HOME/.local/whp-qemu"
     else

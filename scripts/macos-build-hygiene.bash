@@ -283,7 +283,6 @@ prepare_macos_build_tree()
 {
     local process_arch
     local host_arch
-    local default_build_dir
     local build_parent
     local legacy_tools_dir
     local toolchain_root
@@ -305,11 +304,13 @@ prepare_macos_build_tree()
             ;;
     esac
 
-    # build.sh normally supplies an absolute, runner-neutral BUILD_DIR.  Keep a
-    # compatible fallback for direct test harnesses without reintroducing a PPC
-    # target name into host build-tree identity.
-    default_build_dir="$SOURCE_DIR/build/whp-${host_arch}-apple-darwin"
-    BUILD_DIR="$(whp_normalize_build_dir "${BUILD_DIR:-$default_build_dir}")"
+    # Direct callers use the same component path policy as build.sh.
+    if [[ -z "${BUILD_DIR:-}" ]]; then
+        BUILD_DIR=$(WHP_HOST_KERNEL=Darwin WHP_HOST_ARCH="$process_arch" \
+            "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/portable-build.py" \
+            --print-build-dir) || return 1
+    fi
+    BUILD_DIR="$(whp_normalize_build_dir "$BUILD_DIR")" || return 1
     export BUILD_DIR
 
     case "$BUILD_DIR" in

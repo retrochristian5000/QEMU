@@ -334,8 +334,21 @@ SDKs, compilers, or hardware. Meson must reconfigure and may have to rebuild
 affected objects; existing PGO profiles also require compatible compiler
 instrumentation. The migration itself never deletes the directory.
 
+The default component layout is ``build/<host-abi>/<component>``.
+The native QEMU Meson tree is ``build/<host-abi>/qemu``; native LLVM
+uses ``build/<host-abi>/llvm/<profile>/install`` and a separate
+``work`` sibling. Existing LLVM profiles remain distinct. Both defaults
+use the same checkout-specific cache namespace if the source build root
+is unwritable. Query the paths with the portable build helper's
+``--print-build-dir`` or ``--print-component-dir llvm`` options.
+Explicit BUILD_DIR, NATIVE_LLVM_DIR, NATIVE_LLVM_WORK_DIR and
+NATIVE_LLVM_BUILD_DIR settings retain their meanings. Old flat build
+trees are not automatically moved or removed; use explicit overrides
+to select them. Managed runtime and firmware internals retain their
+existing consumer-relative layouts for now.
+
 Linux and macOS require separate build trees even on the same ARM64 CPU:
-``build/whp-arm64-linux`` and ``build/whp-arm64-apple-darwin``. If an
+``build/arm64-linux/qemu`` and ``build/arm64-apple-darwin/qemu``. If an
 inherited ``BUILD_DIR`` names a directory owned by the other OS, the build
 stops with a suggested host-specific directory and preserves all previous
 artifacts. ``HOST_TAG=arm64-`` is incomplete, not an alias for either host;

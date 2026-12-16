@@ -530,11 +530,64 @@ class WhpIncrementalTests(unittest.TestCase):
         finally:
             if old_build_dir is not None:
                 os.environ['BUILD_DIR'] = old_build_dir
-        name = build_dir.name
-        self.assertNotIn('portable', name)
-        self.assertNotIn('ppc', name)
-        self.assertIn(mod.canonical_host_arch(platform.machine()), name)
-        self.assertIn(mod.canonical_host_os(platform.system()), name)
+        self.assertEqual(build_dir.name, 'qemu')
+        self.assertEqual(build_dir.parent.name, mod.host_build_tag())
+
+    def test_component_layout_host_abi_and_cache_fallback(self):
+        mod = load_portable_build()
+        with tempfile.TemporaryDirectory() as td:
+            mod.ROOT = pathlib.Path(td) / 'source'
+            mod.ROOT.mkdir()
+            cache = pathlib.Path(td) / 'cache'
+            for kernel, arch, expected in (
+                ('Darwin', 'arm64', 'arm64-apple-darwin'),
+                ('Darwin', 'arm64e', 'arm64e-apple-darwin'),
+                ('Linux', 'aarch64', 'arm64-linux'),
+                ('Linux', 'amd64', 'x86_64-linux'),
+                ('CYGWIN_NT-10.0', 'x86_64', 'x86_64-windows-cygwin'),
+            ):
+                with self.subTest(kernel=kernel, arch=arch), temporary_environment({
+                    'WHP_HOST_KERNEL': kernel, 'WHP_HOST_ARCH': arch,
+                    'XDG_CACHE_HOME': str(cache),
+                }):
+                    root = mod.ROOT / 'build' / expected
+                    self.assertEqual(mod.default_build_dir(), root / 'qemu')
+                    self.assertEqual(mod.default_component_dir('llvm'), root / 'llvm')
+                    with mock.patch.object(mod, '_source_build_root_writable',
+                                           return_value=False):
+                        fallback = mod.default_build_dir()
+                        self.assertEqual(fallback.parts[-2:], (expected, 'qemu'))
+                        self.assertEqual(mod.default_component_dir('llvm').parent,
+                                         fallback.parent)
+                        self.assertIn(cache, fallback.parents)
+            with self.assertRaises(ValueError):
+                mod.default_component_dir('../llvm')
+
+    def test_component_layout_preserves_legacy_and_explicit_overrides(self):
+        mod = load_portable_build()
+        with tempfile.TemporaryDirectory() as td:
+            mod.ROOT = pathlib.Path(td)
+            legacy = mod.ROOT / 'build' / ('whp-' + mod.host_build_tag())
+            legacy.mkdir(parents=True)
+            profile = legacy / 'default.profdata'
+            profile.write_bytes(b'preserve-profile')
+            self.assertNotEqual(mod.default_build_dir(), legacy)
+            self.assertEqual(profile.read_bytes(), b'preserve-profile')
+            self.assertFalse(mod.default_build_dir().exists())
+            with temporary_environment({'BUILD_DIR': 'out/custom'}):
+                self.assertEqual(mod.resolve_build_dir(), mod.ROOT / 'out/custom')
+                self.assertEqual(mod.default_component_dir('llvm'),
+                                 mod.ROOT / 'build' / mod.host_build_tag() / 'llvm')
+
+    def test_component_layout_bootstrap_only_recovery(self):
+        mod = load_portable_build()
+        with tempfile.TemporaryDirectory() as td:
+            mod.ROOT = pathlib.Path(td)
+            build = mod.default_build_dir()
+            (build / 'bootstrap' / 'libtool').mkdir(parents=True)
+            self.assertTrue(mod._recover_bootstrap_only_tree(build))
+            (build / 'foreign.txt').touch()
+            self.assertFalse(mod._recover_bootstrap_only_tree(build))
 
     def test_macos_hygiene_never_recursively_deletes_build_dir(self):
         content = MACOS_HYGIENE.read_text(encoding='utf-8')
