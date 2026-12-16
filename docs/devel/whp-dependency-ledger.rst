@@ -1268,6 +1268,14 @@ are regenerated with native Autotools in the private build tree only.
 System and release math remain explicit alternatives. See
 ``powerpc-toolchain-bootstrap.rst`` for mode selection.
 
+GMP remains an independent source-provider candidate: the PowerPC fork
+lane explicitly disables MPFR and MPC downloads but retains the GCC GMP
+archive acquisition. There is no top-level GMP gitlink. Any future GMP
+fork lane must preserve the bundled and system alternatives and validate
+native arithmetic library compatibility before building MPFR, MPC or
+GCC. Do not treat GMP as an executable seed or a mandatory QEMU runtime
+library.
+
 LLVM deeper seed-candidate scan
 ------------------------------
 
@@ -6285,9 +6293,11 @@ Conditional tool and artifact edges
 * U-Boot's pinned build documentation lists bc, Flex, Bison, DTC,
   OpenSSL development files, SWIG and Python packages among its
   profile-dependent requirements. Candidates: ``bc.sh``,
-  ``flex.sh``, ``swig.sh``. Reuse the existing ``yacc.sh``
-  where its Bison capability matches the consumer. Hexagon's Meson
-  parser already independently calls Flex and Bison >= 3.0.
+  ``swig.sh``. The existing ``seeds/flex.sh`` admits Flex 2.x;
+  reuse it where its capability matches the consumer. Reuse the existing
+  ``yacc.sh`` where its Bison capability matches the consumer. Hexagon's
+  Meson parser still discovers Flex and Bison >= 3.0 directly; an adapter
+  existing on disk does not establish that the parser consumes it.
   U-Boot supports bundled or system DTC and requires pylibfdt
   when CONFIG_PYLIBFDT is selected; this is independent of QEMU's
   Meson-owned libfdt wrap. The broad package list is not proof of
@@ -6347,7 +6357,8 @@ identities. Firmware OpenSSL and the iPXE OpenSSL executable are
 independent of QEMU's host crypto provider. EDK2's libfdt does not
 replace QEMU's host libfdt. EDK2 tests are not core build roots.
 
-NASM, ACPICA and Flex merit the first seed investigations. Admit a
+NASM and ACPICA merit the first remaining seed investigations; Flex
+requires a consumer-wiring review rather than a duplicate adapter. Admit a
 managed source fork only after a demonstrated consumer capability or
 portability problem; OpenSSL, Brotli and pylibfdt require an ownership
 and ABI review before redirecting existing nested sources. No
@@ -6517,6 +6528,17 @@ consumer requires the other. On Darwin SDL3 does not execute the non-Apple
 Unix PulseAudio probe, so its earlier independent bootstrap remains in place.
 Missing or incompatible supporting libraries are reported, not silently
 installed; they need compatible providers before the consumer stage.
+
+Direct source coverage still differs from provider availability: PCRE2 is
+resolved by GLib through pkg-config or its pinned wrap, while the managed
+GTK input list in ``scripts/ensure-gtk.py`` requires external Cairo
+(including Quartz and GObject modules), Pango, GdkPixbuf, ATK, epoxy and
+FriBidi. The managed PulseAudio lane requires sndfile. None of these
+projects has a top-level QEMU gitlink in this audit. Preserve the existing
+GLib wrap and installed-library alternatives. If source management is
+needed, follow each supporting library's own dependency declarations and
+ensure GLib-dependent libraries resolve the selected managed GLib; do not
+bootstrap optional GTK or PulseAudio prerequisites for unrelated profiles.
 
 Dynamic library preference and graph regeneration
 ------------------------------------------------
