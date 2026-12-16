@@ -6836,3 +6836,20 @@ Autoconf 2.72 and Automake 1.17 passed six real-tool checks and one mapping
 check. Full repository tests and native macOS builds remain unverified.
 This does not isolate per-user .autom4te.cfg files, change shell-only
 bootstrap consumers or force every other dependency cache to rebuild.
+
+GCC build-machine generator size accounting
+-------------------------------------------
+
+The ``toolchains/gcc`` pin now includes the gengtype build generator's
+native size-type cleanup. Filename lengths retain size_t, allocation
+sizes are checked before use, and formatted output preserves the
+signed vasprintf result until it is validated. Output buffer growth
+is bounded by the native size range. These changes affect build-machine
+metadata generation, not the target machine's pointer width or ABI.
+
+Evidence: gcc/gengtype.cc and gcc/gengtype.h at the pinned GCC revision.
+An isolated C++11 fixture of the changed operations passed with GCC
+and Clang using conversion warnings as errors and address/undefined
+behavior sanitizers, including ordinary filenames, generated header
+classification and output buffer growth. Full GCC bootstrap and native
+macOS execution remain unverified.
