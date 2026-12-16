@@ -134,5 +134,63 @@ class CompilerRTDepfiles(unittest.TestCase):
                 self.assertEqual(rebuilt, compile_objects())
 
 
+    def test_in_tree_library_change_relinks_test(self):
+        if not (MODULES / "AddCompilerRT.cmake").is_file():
+            self.fail("Initialize the pinned LLVM submodule first")
+        if os.name == "nt":
+            self.skipTest("POSIX compiler driver fixture")
+        cmake = shutil.which("cmake")
+        cxx = shutil.which("clang++")
+        if not all((cmake, cxx, shutil.which("ninja"))):
+            self.skipTest("CMake, Clang++ and Ninja are required")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            stubs = root / "stubs"
+            stubs.mkdir()
+            (stubs / "CompilerRTUtils.cmake").touch()
+            (stubs / "HandleCompilerRT.cmake").touch()
+            (root / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.20)
+project(RelinkFixture CXX)
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
+include("${RT_MODULES}/AddCompilerRT.cmake")
+function(get_target_flags_for_arch arch output)
+  set(${output} "" PARENT_SCOPE)
+endfunction()
+set(COMPILER_RT_STANDALONE_BUILD TRUE)
+set(COMPILER_RT_TEST_CXX_COMPILER "${CMAKE_CXX_COMPILER}")
+add_library(cxx_static STATIC value.cpp)
+set(SANITIZER_TEST_CXX_LIBRARIES "$<TARGET_LINKER_FILE:cxx_static>")
+add_custom_target(fixture ALL)
+add_compiler_rt_test(fixture relink fixture
+  OBJECTS "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
+  DEPS "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
+  LINK_FLAGS ${SANITIZER_TEST_CXX_LIBRARIES})
+""")
+            source = root / "value.cpp"
+            source.write_text("int value() { return 1; }\n")
+            (root / "main.cpp").write_text(
+                "int value(); int main() { return value(); }\n")
+            build = root / "build"
+            subprocess.run([
+                cmake, "-S", str(root), "-B", str(build), "-G", "Ninja",
+                f"-DRT_MODULES={MODULES.as_posix()}",
+                f"-DCMAKE_CXX_COMPILER={cxx}",
+            ], check=True)
+            binary = build / "relink"
+
+            def compile_and_check(expected):
+                subprocess.run([cmake, "--build", str(build)], check=True)
+                self.assertEqual(subprocess.run([str(binary)]).returncode,
+                                 expected)
+                return binary.stat().st_mtime_ns
+
+            initial = compile_and_check(1)
+            self.assertEqual(initial, compile_and_check(1))
+            source.write_text("int value() { return 2; }\n")
+            updated = compile_and_check(2)
+            self.assertEqual(updated, compile_and_check(2))
+
+
 if __name__ == "__main__":
     unittest.main()
