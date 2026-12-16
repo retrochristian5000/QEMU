@@ -3213,7 +3213,8 @@ qemu_version = custom_target('qemu-version.h',
                              command: qemu_version_cmd,
                              capture: true,
                              build_by_default: true,
-                             build_always_stale: true)
+                             # Automatic Git descriptions can change without a Meson reconfigure.
+                             build_always_stale: get_option('pkgversion') == '')
 genh += qemu_version
 
 hxdep = []
@@ -4099,8 +4100,8 @@ foreach target : target_dirs
                               output: 'rust_' + target.underscorify() + '.rs',
                               command: [rust_root_crate, crates],
                               capture: true,
-                              build_by_default: true,
-                              build_always_stale: true)
+                              depend_files: files('scripts/rust/rust_root_crate.sh'),
+                              build_by_default: true)
       main_rs = structured_sources(main_rs)
     endif
   endif
