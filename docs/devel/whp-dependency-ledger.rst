@@ -6272,8 +6272,14 @@ Conditional tool and artifact edges
   execution and the required guest object format. NASM is a potential
   maintained source fork.
 * EDK2 ACPI compilation resolves iasl through IASL_PREFIX; QEMU Meson
-  also discovers iasl separately. Candidate ``iasl.sh``; ACPICA is a
-  potential source provider. Keep the requirement feature-conditional.
+  also discovers iasl separately. ``seeds/iasl.sh`` selects an installed
+  ACPICA executable via WHP_IASL_SEED, IASL, the eligible Homebrew acpica
+  formula or PATH. It checks the native version banner, rejects recursive
+  adapters and forwards arguments unchanged. Use --print-iasl to obtain the
+  executable for QEMU's --iasl option. EDK2 IASL_PREFIX and automatic Meson
+  discovery are unchanged. No source build or installation is introduced.
+  See https://open-acpica.github.io/acpica_download.html and
+  https://formulae.brew.sh/formula/acpica. Keep the requirement conditional.
 * QEMU's ``efi-rom-%`` recipe needs both iPXE ROM variants and EDK2's
   generated native BaseTools EfiRom. Legacy-only PXE does not require
   EfiRom. EfiRom is a generated host tool, not an independent seed.
@@ -6357,8 +6363,8 @@ identities. Firmware OpenSSL and the iPXE OpenSSL executable are
 independent of QEMU's host crypto provider. EDK2's libfdt does not
 replace QEMU's host libfdt. EDK2 tests are not core build roots.
 
-NASM and ACPICA merit the first remaining seed investigations; Flex
-requires a consumer-wiring review rather than a duplicate adapter. Admit a
+NASM merits the first remaining seed investigation; ACPICA iASL and Flex
+have seed adapters and require consumer-wiring review rather than duplication. Admit a
 managed source fork only after a demonstrated consumer capability or
 portability problem; OpenSSL, Brotli and pylibfdt require an ownership
 and ABI review before redirecting existing nested sources. No
