@@ -334,7 +334,14 @@ with tempfile.TemporaryDirectory(prefix="whp-bootstrap-flags-") as td:
         raise AssertionError("accepted malformed common flags")
     for bad in ("-target", "--sysroot=/sdk", "-isysroot",
                 "-flto=thin", "-fsanitize=address", "-march=native",
-                "-fsyntax-only"):
+                "-fsyntax-only", "-fexperimental-library",
+                "-fexperimental-relative-c++-abi-vtables",
+                "-fno-experimental-new-constant-interpreter",
+                "-fexperimental-openacc-macro-override=202511",
+                "-fexperimental-isel", "-fno-experimental-isel",
+                "-fglobal-isel", "-fno-global-isel",
+                "-fexperimental-modules-reduced-bmi",
+                "-fmodules-reduced-bmi", "-fno-modules-reduced-bmi"):
         assert module.select_bootstrap_cflags("git", str(cc), {
             "WHP_BOOTSTRAP_GIT_CFLAGS": bad,
         }) == "", bad

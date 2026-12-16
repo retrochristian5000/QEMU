@@ -336,6 +336,12 @@ _FORBIDDEN_CFLAG = (
     "-flto", "-fno-lto", "-fsanitize", "-fno-sanitize",
     "-fprofile", "-fcoverage", "-fuse-ld", "-fplugin",
     "-fuse-linker-plugin", "-fno-use-linker-plugin",
+    # A successful C link does not establish the safety of experimental
+    # C++ ABI, codegen, interpreter, library or module options. Keep both
+    # spellings and graduated aliases out of ordinary dependency flag pools.
+    "-fexperimental-", "-fno-experimental-",
+    "-fglobal-isel", "-fno-global-isel",
+    "-fmodules-reduced-bmi", "-fno-modules-reduced-bmi",
 )
 
 
