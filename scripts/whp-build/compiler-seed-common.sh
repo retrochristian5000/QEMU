@@ -26,6 +26,39 @@ whp_native_sdkroot()
     printf '%s\n' "$sdk"
 )
 
+# A later explicit sysroot can override the validated one prepended by a seed.
+# Accept only existing aliases of the same native SDK; never repair user flags
+# silently or reinterpret guest sysroots in the separate cross-compiler adapter.
+whp_native_check_sysroot_args()
+(
+    expected=$1
+    shift
+    while [ "$#" -gt 0 ]; do
+        option=$1
+        shift
+        case "$option" in
+            --) break ;;
+            -isysroot|--sysroot)
+                if [ "$#" -eq 0 ]; then
+                    printf 'error: missing native SDK argument after %s\n' "$option" >&2
+                    exit 1
+                fi
+                supplied=$1
+                shift ;;
+            --sysroot=*) supplied=${option#--sysroot=} ;;
+            -isysroot*) supplied=${option#-isysroot} ;;
+            *) continue ;;
+        esac
+        if [ -z "$supplied" ] ||
+           ! actual=$(CDPATH= cd -P -- "$supplied" 2>/dev/null && pwd -P) ||
+           [ "$actual" != "$expected" ]; then
+            printf 'error: native compiler sysroot conflicts with selected macOS SDK\n  selected: %s\n  supplied: %s\n' "$expected" "$supplied" >&2
+            printf '%s\n' 'Refresh stale build flags or select the SDK with SDKROOT before configuring.' >&2
+            exit 1
+        fi
+    done
+)
+
 # Native compiler wrappers can use TARGET or *_FOR_TARGET to change behavior
 # even when Clang's CCC_OVERRIDE_OPTIONS is clear. Sanitize both admission
 # probes and actual compiler invocations through this shared function.

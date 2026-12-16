@@ -193,6 +193,41 @@ esac
             with mock.patch.object(helper.platform, "system", return_value="Linux"):
                 self.assertEqual(helper.macos_settings(), ("", "", ""))
 
+    def test_native_sysroot_arguments_cannot_override_sdk(self):
+        helper = ROOT / "scripts/whp-build/compiler-seed-common.sh"
+        command = ["/bin/sh", "-c",
+                   '. "$1"; shift; whp_native_check_sysroot_args "$@"',
+                   "sh", str(helper), str(self.sdk)]
+        removed = self.dev / "SDKs/MacOSX26.sdk"
+        self.make_sdk(removed)
+        alias = self.dev / "SDKs/MacOSX.sdk"
+        alias.symlink_to(self.sdk, target_is_directory=True)
+        for args in ((), ("-isysroot", str(self.sdk)),
+                     ("-isysroot" + str(alias),),
+                     ("--sysroot=" + str(alias),),
+                     ("--sysroot", str(alias)), ("--", "-isysroot")):
+            result = subprocess.run(command + list(args), env=self.env,
+                                    text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for args in (("-isysroot", str(removed)),
+                     ("-isysroot" + str(removed),),
+                     ("--sysroot=" + str(removed),),
+                     ("--sysroot", str(removed)),
+                     ("-isysroot", str(self.sdk), "-isysroot", str(removed)),
+                     ("-isysroot",), ("--sysroot=",)):
+            result = subprocess.run(command + list(args), env=self.env,
+                                    text=True, capture_output=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("error:", result.stderr)
+        removed.rename(self.root / "removed-sdk")
+        result = subprocess.run(command + ["-isysroot", str(removed)], env=self.env,
+                                text=True, capture_output=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sysroot conflicts", result.stderr)
+        for name in ("cc", "cxx", "clang", "g++", "cpp", "clang-cpp"):
+            source = (ROOT / "seeds" / (name + ".sh")).read_text()
+            self.assertIn("whp_native_check_sysroot_args", source)
+
     def test_non_darwin_and_self_reference(self):
         result = self.run_seed("--check", TEST_KERNEL="Linux")
         self.assertEqual(result.returncode, 0, result.stderr)

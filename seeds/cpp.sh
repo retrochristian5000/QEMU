@@ -183,6 +183,7 @@ fi
 # Keep the same selected macOS SDK as cc.sh; target CPP/CPPFLAGS are untouched.
 if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
     sdk=$(whp_native_sdkroot) || exit 1
+    whp_native_check_sysroot_args "$sdk" "$@" || exit 1
     SDKROOT=$sdk
     export SDKROOT
     exec "$driver" -isysroot "$sdk" -E "$@"

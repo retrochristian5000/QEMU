@@ -107,6 +107,7 @@ whp_native_target_environment
 if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
     # Use the exact SDK as the native C compile/link/run admission probe.
     seed_sdk=$(whp_native_sdkroot) || exit 1
+    whp_native_check_sysroot_args "$seed_sdk" "$@" || exit 1
     SDKROOT=$seed_sdk
     export SDKROOT
     exec "$compiler" -isysroot "$seed_sdk" "$@"
