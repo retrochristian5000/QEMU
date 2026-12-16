@@ -197,6 +197,24 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Git seed is not executable'):
                 mod.ensure_ninja_source()
 
+    def test_ninja_source_prefers_promoted_git(self):
+        mod = load_bootstrap_module()
+        managed = '/managed/git'
+        env = {'GIT': managed, 'WHP_GIT_SEED': '/native/git'}
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(mod.shutil, 'which', return_value=managed) as which, \
+             mock.patch.object(mod, 'git_checkout_available', return_value=True), \
+             mock.patch.object(mod, 'reconcile_submodule', return_value='revision') as reconcile, \
+             mock.patch.object(mod, 'run_text', return_value='') as run:
+            self.assertEqual(mod.ensure_ninja_source(), 'revision')
+            which.assert_called_once_with(managed)
+            reconcile.assert_called_once_with(mod.ROOT, mod.SUBMODULE_REL, git=managed)
+            self.assertEqual(run.call_args.args[0][0], managed)
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(mod.shutil, 'which', return_value=None):
+            with self.assertRaisesRegex(RuntimeError, 'Git seed is not executable'):
+                mod.ensure_ninja_source()
+
     def test_ninja_configure_flag_channels(self):
         configure = ROOT / 'toolchains/ninja-builder/configure.py'
         if not configure.is_file():

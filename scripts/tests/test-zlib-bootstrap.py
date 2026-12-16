@@ -3,6 +3,8 @@
 
 import importlib.util
 import pathlib
+import os
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -63,6 +65,13 @@ def main() -> int:
         raise SystemExit("error: zlib incremental build must default on")
     if helper.zlib_cflags("", "", "") != ["-O3"]:
         raise SystemExit("error: portable zlib CFLAGS policy drifted")
+
+    with mock.patch.dict(os.environ, {
+        "WHP_GIT_SEED": "/seed/git", "GIT": "/managed/git",
+    }, clear=True), mock.patch.object(pathlib.Path, "is_file", return_value=True), \
+            mock.patch.object(os, "access", return_value=True):
+        assert helper.select_git("bootstrap") == "/seed/git"
+        assert helper.select_git("artifact") == "/managed/git"
 
     print("WHP zlib bootstrap wiring: verified")
     return 0

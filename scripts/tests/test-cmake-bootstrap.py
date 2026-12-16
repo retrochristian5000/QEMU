@@ -34,6 +34,19 @@ class CMakeBootstrapTests(unittest.TestCase):
         self.assertNotIn('"seeds/cmake.sh"', code)
         subprocess.run(["/bin/sh", "-n", str(SEED)], check=True)
 
+    def test_managed_git_precedes_root_seed(self):
+        for env, expected in (
+            ({"GIT": "/managed/git", "WHP_GIT_SEED": "/seed/git"}, "/managed/git"),
+            ({"WHP_GIT_SEED": "/seed/git"}, "/seed/git"),
+            ({}, "git"),
+        ):
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(module, "reconcile_submodule",
+                                      side_effect=RuntimeError("stop after selection")) as reconcile:
+                with self.assertRaisesRegex(RuntimeError, "stop after selection"):
+                    module.build(Path("/unused"))
+                reconcile.assert_called_once_with(module.ROOT, module.SUBMODULE, git=expected)
+
     def test_optional_cpack_and_curses_policy(self):
         with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_CPACK": "0"}):
             lean = module.bootstrap_features()

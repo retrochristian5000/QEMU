@@ -211,7 +211,7 @@ def verify_native_compiler_pair(
 
 
 def build(build_dir: Path) -> Path:
-    git = os.environ.get("WHP_GIT_SEED") or "git"
+    git = os.environ.get("GIT") or os.environ.get("WHP_GIT_SEED") or "git"
     revision = reconcile_submodule(ROOT, SUBMODULE, git=git)
     source = ROOT / SUBMODULE
     if not (source / "bootstrap").is_file():

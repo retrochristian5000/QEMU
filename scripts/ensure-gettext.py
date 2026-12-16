@@ -82,7 +82,7 @@ def verify(prefix, cc, flags, arch, env, lipo):
 def build(build_dir):
     if platform.system() != "Darwin":
         raise RuntimeError("managed gettext libintl currently supports native macOS only")
-    git = executable(os.environ.get("WHP_GIT_SEED") or "git")
+    git = executable(os.environ.get("GIT") or os.environ.get("WHP_GIT_SEED") or "git")
     git_env = {k: v for k, v in os.environ.items() if k not in GIT_REPOSITORY_ENV}
     revision = reconcile_submodule(ROOT, SUBMODULE, git=git)
     source = ROOT / SUBMODULE

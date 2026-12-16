@@ -54,8 +54,10 @@ def run_logged(command: List[str], *, cwd: pathlib.Path | None = None,
         )
 
 
-def select_git() -> str | None:
-    for env_name in ("WHP_GIT_SEED", "GIT"):
+def select_git(role: str = "artifact") -> str | None:
+    # Git's own zlib dependency precedes managed Git; artifact zlib follows it.
+    order = ("WHP_GIT_SEED", "GIT") if role == "bootstrap" else ("GIT", "WHP_GIT_SEED")
+    for env_name in order:
         requested = os.environ.get(env_name, "")
         if not requested:
             continue
@@ -96,8 +98,8 @@ def archive_source_signature() -> str:
     return f"archive-{digest.hexdigest()}"
 
 
-def ensure_zlib_source() -> str:
-    git = select_git()
+def ensure_zlib_source(role: str = "artifact") -> str:
+    git = select_git(role)
     if not git_checkout_available(git):
         return archive_source_signature()
 
@@ -348,7 +350,7 @@ def prepare_workspace(work_dir: pathlib.Path, prefix: pathlib.Path,
 
 
 def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
-    revision = ensure_zlib_source()
+    revision = ensure_zlib_source(role)
     make = select_make()
     shell = os.environ.get("CONFIG_SHELL", "") or shutil.which("sh")
     if not shell:

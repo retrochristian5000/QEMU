@@ -42,7 +42,8 @@ def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
 
 
 def git_checkout_available() -> bool:
-    return shutil.which(os.environ.get('WHP_GIT_SEED') or 'git') is not None and (ROOT / '.git').exists()
+    git = os.environ.get('GIT') or os.environ.get('WHP_GIT_SEED') or 'git'
+    return shutil.which(git) is not None and (ROOT / '.git').exists()
 
 
 def archive_source_signature() -> str:
@@ -63,8 +64,9 @@ def archive_source_signature() -> str:
 
 
 def ensure_ninja_source() -> str:
-    git = os.environ.get('WHP_GIT_SEED') or 'git'
-    if os.environ.get('WHP_GIT_SEED') and not shutil.which(git):
+    # host-tools.sh publishes GIT only after selecting the downstream tool.
+    git = os.environ.get('GIT') or os.environ.get('WHP_GIT_SEED') or 'git'
+    if (os.environ.get('GIT') or os.environ.get('WHP_GIT_SEED')) and not shutil.which(git):
         raise RuntimeError(f'Ninja Git seed is not executable: {git}')
     if not git_checkout_available():
         return archive_source_signature()
