@@ -173,6 +173,82 @@ whp_gcc_math_stage_libtool()
     done
 )
 
+# Fingerprint both executable and data inputs. Unknown layouts and external
+# macro overrides fall back to regeneration rather than guessing freshness.
+whp_gcc_math_generator_identity()
+(
+    set -o pipefail
+    local revision="$1" tool resolved base root
+    local -a roots
+    [[ -z "${ACLOCAL_PATH:-}${AC_MACRODIR:-}${AUTOM4TE_CFG:-}${AUTOMAKE_LIBDIR:-}${M4PATH:-}${PERL5LIB:-}${PERLLIB:-}" ]] || exit 1
+    roots=()
+    for tool in "$AUTOCONF" "$AUTOM4TE" "$AUTORECONF" "$AUTOHEADER" "$AUTOMAKE" "$ACLOCAL" "$M4" "$LIBTOOLIZE"; do
+        resolved=$(perl -MCwd=abs_path -e 'print abs_path($ARGV[0]) // ""' "$tool") || exit 1
+        [[ -f "$resolved" ]] || exit 1
+        base=${resolved%/*}/../share
+        case "$tool" in
+            "$AUTOCONF") [[ -d "$base/autoconf" ]] || exit 1; roots+=("$base/autoconf") ;;
+            "$LIBTOOLIZE") [[ -d "$base/libtool" && -d "$base/aclocal" ]] || exit 1; roots+=("$base/libtool" "$base/aclocal") ;;
+        esac
+        printf '%s\n' "$tool" "$resolved" || exit 1
+        "${hash_cmd[@]}" "$resolved" || exit 1
+    done
+    root=$("$AUTOMAKE" --print-libdir) || exit 1
+    [[ -d "$root" && -d "${root%/*}/aclocal-${root##*automake-}" ]] || exit 1
+    roots+=("$root" "${root%/*}/aclocal-${root##*automake-}")
+    root=$("$ACLOCAL" --print-ac-dir) || exit 1
+    [[ -d "$root" ]] || exit 1
+    roots+=("$root")
+    printf 'MATH_GENERATION_SCHEMA=1\nREVISION=%s\nPATH=%s\nLANG=%s\nLC_ALL=%s\n' "$revision" "$PATH" "${LANG:-}" "${LC_ALL:-}"
+    for root in "${roots[@]}"; do
+        find -L "$root" -type f -exec cksum {} + || exit 1
+    done | LC_ALL=C sort || exit 1
+)
+
+whp_gcc_math_generated_digest()
+(
+    set -o pipefail
+    cd "$1" || exit 1
+    # Include exported sources too, so missing or modified inputs cannot be
+    # concealed by a surviving configuration stamp.
+    find -L . -type f ! -path './autom4te.cache/*' ! -path './.whp-math-generation' \
+        -exec cksum {} + | LC_ALL=C sort | "${hash_cmd[@]}"
+)
+
+whp_gcc_math_generate()
+(
+    set -o pipefail
+    local work="$1" submodule="$2" revision="$3" library="$4" header="$5" identity="$6"
+    local stamp="$work/.whp-math-generation" digest
+    if [[ "${TOOLCHAIN_FORCE_REBUILD:-0}" == 0 && -n "$identity" &&
+          -s "$stamp" && -x "$work/configure" && -s "$work/$header" ]] &&
+       digest=$(whp_gcc_math_generated_digest "$work") &&
+       [[ "$(cat "$stamp")" == "$identity"$'\n'"$digest" ]]; then
+        printf 'GNU firmware %s configuration inputs unchanged; reusing %s\n' "$library" "$work"
+        exit 0
+    fi
+    rm -rf "$work" || exit 1
+    mkdir -p "$work" || exit 1
+    git -C "$submodule" archive "$revision" | tar -xf - -C "$work" || exit 1
+    whp_gcc_math_stage_libtool "$work" || exit 1
+    if [[ "$library" == mpfr ]]; then
+        (cd "$work" && /bin/sh ./autogen.sh --initial) || exit 1
+    else
+        (cd "$work" && "$AUTORECONF" -fi) || exit 1
+    fi
+    if [[ ! -s "$work/configure" || ! -x "$work/configure" || ! -s "$work/$header" ]]; then
+        printf 'error: incomplete %s configuration inputs in %s\n' "$library" "$work" >&2
+        exit 1
+    fi
+    if ! /bin/sh -n "$work/configure"; then
+        printf 'error: malformed generated %s configure in %s\n' "$library" "$work" >&2
+        exit 1
+    fi
+    if [[ -n "$identity" ]] && digest=$(whp_gcc_math_generated_digest "$work"); then
+        printf '%s\n%s\n' "$identity" "$digest" > "$stamp" || exit 1
+    fi
+)
+
 # Generate only in the private build tree, never in a math checkout.
 whp_gcc_math_prepare()
 (
@@ -205,30 +281,19 @@ whp_gcc_math_prepare()
     unset LIBTOOL _lt_pkgdatadir LIBTOOLIZE_OPTIONS
     export AUTOCONF AUTOM4TE AUTORECONF AUTOHEADER AUTOMAKE ACLOCAL M4 LIBTOOLIZE
     [[ -x "$AUTORECONF" && -x "$AUTOHEADER" ]] || exit 1
-    if [[ -L "$gcc_src/$library" ]]; then
-        rm -f "$gcc_src/$library" || exit 1
-    elif [[ -e "$gcc_src/$library" ]]; then
+    if [[ -e "$gcc_src/$library" && ! -L "$gcc_src/$library" ]]; then
         printf 'error: unexpected in-tree GCC math source: %s\n' "$gcc_src/$library" >&2
         exit 1
     fi
-    rm -rf "$work" || exit 1
-    mkdir -p "$work" || exit 1
-    git -C "$submodule" archive "$revision" | tar -xf - -C "$work" || exit 1
-    whp_gcc_math_stage_libtool "$work" || exit 1
-    # MPFR validates its generated inputs before GCC may configure it.
-    if [[ "$library" == mpfr ]]; then
-        (cd "$work" && /bin/sh ./autogen.sh --initial) || exit 1
-    else
-        (cd "$work" && "$AUTORECONF" -fi) || exit 1
+    local identity
+    identity=$(whp_gcc_math_generator_identity "$revision" | "${hash_cmd[@]}") || identity=
+    whp_gcc_math_generate "$work" "$submodule" "$revision" "$library" "$header" "$identity" || exit 1
+    # Do not replace the link (or its timestamp) on an unchanged retry.
+    if [[ -L "$gcc_src/$library" && "$gcc_src/$library" -ef "$work" ]]; then
+        exit 0
     fi
-    if [[ ! -s "$work/configure" || ! -x "$work/configure" ||
-          ! -s "$work/$header" ]]; then
-        printf 'error: incomplete %s configuration inputs in %s\n' "$library" "$work" >&2
-        exit 1
-    fi
-    if ! /bin/sh -n "$work/configure"; then
-        printf 'error: malformed generated %s configure in %s\n' "$library" "$work" >&2
-        exit 1
+    if [[ -L "$gcc_src/$library" ]]; then
+        rm -f "$gcc_src/$library" || exit 1
     fi
     ln -s "$work" "$gcc_src/$library" || exit 1
 )
