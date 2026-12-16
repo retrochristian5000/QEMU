@@ -6853,3 +6853,22 @@ and Clang using conversion warnings as errors and address/undefined
 behavior sanitizers, including ordinary filenames, generated header
 classification and output buffer growth. Full GCC bootstrap and native
 macOS execution remain unverified.
+
+GCC wide integer warning cleanup
+--------------------------------
+
+The ``toolchains/gcc`` pin includes a focused wide-int.h warning cleanup.
+Sign-mask and equality paths compare unsigned precision bounds before
+subtracting excess bits. The sign mask tests the unsigned host word's
+top bit directly. Shift counts are explicitly converted only after the
+existing unsigned precision comparisons establish their representability.
+Debug output matches the unsigned precision and hexadecimal argument
+types. No wide-integer storage layout or supported precision is changed.
+
+Evidence: gcc/wide-int.h, gcc/hwint.h and the added raw-precision selftest
+in gcc/wide-int.cc at the pinned GCC revision. An isolated C++11 arithmetic
+fixture passed 145856 assertions each with local GCC and Clang, conversion
+warnings as errors and the undefined-behavior sanitizer. It checks
+partial/full/implicit high words, equality masks and bounded shift counts.
+The complete GCC selftest, full build, and native macOS execution have not
+been run.
