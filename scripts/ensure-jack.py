@@ -288,11 +288,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     # the SDK and deployment target explicit. Otherwise Waf can misdiagnose
     # SDK headers such as <sys/types.h> as missing.
     if platform.system() == "Darwin":
-        darwin_flags = shlex.join([
-            "-arch", arch,
-            "-isysroot", sdkroot,
-            f"-mmacosx-version-min={deployment}",
-        ])
+        darwin_flags = shlex.join(target_flags)
         env["CFLAGS"] = darwin_flags
         env["CXXFLAGS"] = darwin_flags
         env["LDFLAGS"] = darwin_flags

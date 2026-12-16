@@ -251,8 +251,27 @@ def native_cmake_environment(source: Mapping[str, str]) -> dict[str, str]:
 def darwin_target_flags(sdkroot: str, arch: str, deployment: str) -> list[str]:
     if not sdkroot:
         return []
-    return ["-arch", arch, "-isysroot", sdkroot,
-            "-mmacosx-version-min=" + deployment]
+    if arch != "arm64e":
+        return ["-arch", arch, "-isysroot", sdkroot,
+                "-mmacosx-version-min=" + deployment]
+    spec = pathlib.Path(__file__).resolve().parents[1] / (
+        "comspecs/arm64e-apple-macosx.spec")
+    try:
+        profile = json.loads(spec.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read compiler specification {spec}: {exc}") from exc
+    # A spec is data, not shell code or a GCC driver specs program.
+    # Preserve the native ABI and runtime SDK/deployment substitutions.
+    required = ["-arch", "arm64e", "-isysroot", "{SDKROOT}",
+                "-mmacosx-version-min={MACOSX_DEPLOYMENT_TARGET}"]
+    if (not isinstance(profile, dict) or profile.get("schema") != 1
+            or profile.get("target") != "arm64e-apple-macosx"
+            or profile.get("arguments") != required):
+        raise RuntimeError(f"invalid native ARM64e compiler specification: {spec}")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", deployment):
+        raise RuntimeError(f"invalid ARM64e deployment version: {deployment}")
+    values = {"SDKROOT": sdkroot, "MACOSX_DEPLOYMENT_TARGET": deployment}
+    return [argument.format_map(values) for argument in profile["arguments"]]
 
 
 def compiler_target_identity(argv, flags=(), *, env=None):
@@ -587,3 +606,19 @@ def runtime_prefix_context(build_root, work_dir, install_prefix, provider, modul
             yield prefix
 
     return locked()
+
+
+
+if __name__ == "__main__":
+    # Shell consumers need flag groups, not executable shell source.
+    if len(sys.argv) != 5 or sys.argv[1] != "--darwin-target-flags":
+        sys.exit("usage: bootstrap_env.py --darwin-target-flags SDK ARCH DEPLOYMENT")
+    try:
+        flags = darwin_target_flags(*sys.argv[2:])
+        if len(flags) != 5 or any("\n" in flag for flag in flags):
+            raise RuntimeError("invalid Darwin flag groups")
+        print(" ".join(flags[:2]))
+        print(" ".join(flags[2:4]))
+        print(flags[4])
+    except RuntimeError as exc:
+        sys.exit(f"error: {exc}")

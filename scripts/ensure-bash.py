@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
-from bootstrap_env import reconcile_submodule, select_native_sdk
+from bootstrap_env import reconcile_submodule, select_native_sdk, darwin_target_flags
 SUBMODULE_REL = pathlib.Path("toolchains/bash")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 BASH_BOOTSTRAP_SCHEMA = "4"
@@ -269,11 +269,7 @@ def macos_compile_flags(
     arch: str,
     deployment: str,
 ) -> list[str]:
-    return [
-        "-arch", arch,
-        "-isysroot", sdkroot,
-        f"-mmacosx-version-min={deployment}",
-    ]
+    return darwin_target_flags(sdkroot, arch, deployment)
 
 
 def macos_host_triplet(arch: str, darwin_release: str) -> str:

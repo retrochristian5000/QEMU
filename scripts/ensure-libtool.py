@@ -1117,11 +1117,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     env["PATH"] = os.pathsep.join(tool_dirs + [env.get("PATH", "")])
 
     if sdkroot:
-        flags = shlex.join([
-            "-arch", arch,
-            "-isysroot", sdkroot,
-            f"-mmacosx-version-min={deployment}",
-        ])
+        flags = shlex.join(darwin_target_flags(sdkroot, arch, deployment))
         env["CFLAGS"] = flags
         env["LDFLAGS"] = flags
         env["SDKROOT"] = sdkroot

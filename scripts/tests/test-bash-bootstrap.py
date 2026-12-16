@@ -294,7 +294,7 @@ def main() -> int:
         "whp_probe_array=(one two)",
         "Bash indexed-array feature guard",
     )
-    require(helper, '"-isysroot", sdkroot', "macOS Bash SDK routing")
+    require(helper, "darwin_target_flags(sdkroot, arch, deployment)", "shared Bash compiler spec")
     require(helper, "def macos_arch_usable(", "macOS Bash ABI probe")
     require(helper, "def mach_o_is_arm64e(", "ARM64e binary subtype check")
     require(

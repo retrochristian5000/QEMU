@@ -74,6 +74,13 @@ installation; the build never replaces an explicit SDK without permission.
 For other stale Apple tool lookups, ``xcrun --kill-cache`` can refresh the
 tool lookup cache. See https://keith.github.io/xcode-man-pages/xcrun.1.html.
 
+The repository's ``comspecs/arm64e-apple-macosx.spec`` is a declarative
+native ARM64e driver profile consumed by ``scripts/bootstrap_env.py``.
+It expands the selected SDK and deployment target at build time and feeds
+the macOS wrapper and shared dependency flag generation. It is not a GCC
+``-specs=`` file or a Clang ``--config=`` file. It does not select a guest
+architecture or override the independently selected LLVM host ABI.
+
 The wrapper owns ``-isysroot`` and ``-mmacosx-version-min`` for C, C++,
 Objective-C, and link flags. Do not duplicate those options manually in
 ``CFLAGS``, ``CXXFLAGS``, ``OBJCFLAGS``, ``CPPFLAGS``, or ``LDFLAGS``.

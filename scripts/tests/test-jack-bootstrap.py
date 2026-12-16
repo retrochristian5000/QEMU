@@ -64,7 +64,7 @@ def main() -> int:
     require(helper, '"WHP_MACOS_ARCH"', "shared macOS ABI policy")
     require(helper, "def macos_settings()", "JACK macOS SDK policy")
     require(helper, "sdkroot = select_native_sdk(ROOT)", "shared native SDK discovery")
-    require(helper, '"-isysroot", sdkroot', "explicit JACK macOS sysroot")
+    require(helper, "darwin_target_flags(sdkroot, arch, deployment)", "shared JACK compiler spec")
     require(helper, 'env["SDKROOT"] = sdkroot', "JACK SDK environment")
     require(
         helper,

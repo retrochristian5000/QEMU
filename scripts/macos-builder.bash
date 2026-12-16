@@ -499,13 +499,25 @@ case "${QEMU_ASAN:-0}:$WHP_MACOS_ARCH" in
         ;;
 esac
 
-for variable in CFLAGS CXXFLAGS OBJCFLAGS LDFLAGS; do
-    if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
-        whp_append_flag "$variable" "-arch $WHP_MACOS_ARCH"
-    fi
-    whp_append_flag "$variable" "-isysroot $SDKROOT"
-    whp_append_flag "$variable" "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-done
+if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang && "$WHP_MACOS_ARCH" == arm64e ]]; then
+    whp_spec_groups=$("${PYTHON:-python3}" "$SCRIPT_DIR/bootstrap_env.py" \
+        --darwin-target-flags "$SDKROOT" "$WHP_MACOS_ARCH" \
+        "$MACOSX_DEPLOYMENT_TARGET") || exit 1
+    while IFS= read -r whp_spec_flag; do
+        for variable in CFLAGS CXXFLAGS OBJCFLAGS LDFLAGS; do
+            whp_append_flag "$variable" "$whp_spec_flag"
+        done
+    done <<< "$whp_spec_groups"
+    unset whp_spec_groups whp_spec_flag
+else
+    for variable in CFLAGS CXXFLAGS OBJCFLAGS LDFLAGS; do
+        if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
+            whp_append_flag "$variable" "-arch $WHP_MACOS_ARCH"
+        fi
+        whp_append_flag "$variable" "-isysroot $SDKROOT"
+        whp_append_flag "$variable" "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+    done
+fi
 
 normalize_macho_thread_flags
 validate_macho_thread_flags

@@ -409,3 +409,21 @@ with tempfile.TemporaryDirectory(prefix="whp-seed-directory-") as td:
             pass
         else:
             raise AssertionError("invalid user seed directory accepted")
+
+
+
+# ARM64e specs expand the selected SDK at invocation time, not at checkout.
+for sdk, deployment in (("/old/MacOSX26.sdk", "26.0"),
+                        ("/new path/MacOSX27.sdk", "27.2")):
+    assert module.darwin_target_flags(sdk, "arm64e", deployment) == [
+        "-arch", "arm64e", "-isysroot", sdk, "-mmacosx-version-min=" + deployment]
+assert module.darwin_target_flags("", "arm64e", "") == []
+assert module.darwin_target_flags("/SDK", "arm64", "15.0") == [
+    "-arch", "arm64", "-isysroot", "/SDK", "-mmacosx-version-min=15.0"]
+with mock.patch.object(module.pathlib.Path, "read_text", return_value='{"schema": 1}'):
+    try:
+        module.darwin_target_flags("/SDK", "arm64e", "27.2")
+    except RuntimeError as exc:
+        assert "invalid native ARM64e compiler specification" in str(exc)
+    else:
+        raise AssertionError("accepted incomplete ARM64e compiler spec")
