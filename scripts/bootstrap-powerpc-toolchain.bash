@@ -843,6 +843,24 @@ common_host_env=(
     "LDFLAGS=$TOOLCHAIN_HOST_LDFLAGS"
 )
 
+configure_binutils_incremental()
+{
+    local build="$1" identity="$2" force="$3"
+    shift 3
+    local stamp="$build/.whp-binutils-config"
+    if [[ "$force" == 0 && -s "$build/Makefile" &&
+          -s "$build/config.status" && -f "$stamp" &&
+          "$(cat "$stamp")" == "$identity" ]]; then
+        printf 'GNU firmware Binutils configuration unchanged; reusing %s\n' "$build"
+        return 0
+    fi
+    rm -rf -- "$build" || return 1
+    mkdir -p "$build" || return 1
+    (cd "$build" && "$@") || return 1
+    [[ -s "$build/Makefile" && -s "$build/config.status" ]] || return 1
+    printf '%s\n' "$identity" > "$stamp"
+}
+
 prepare_target_tool_layout()
 {
     local prefix_dir="$1"
@@ -1072,11 +1090,16 @@ if [[ "$gcc_source_mode" == fork ]]; then
         git -C "$binutils_submodule" archive "$binutils_revision" |
             tar -xf - -C "$binutils_src"
         touch "$binutils_src/.whp-extracted"
+        rm -f "$binutils_build/.whp-binutils-config"
     fi
 else
     bootstrap_stage="downloading and verifying binutils"
     download_and_verify "$BINUTILS_URL" "$binutils_tar" "$BINUTILS_SHA256"
     bootstrap_stage="extracting binutils"
+    if [[ ! -f "$binutils_src/.whp-extracted" ||
+          "$(cat "$binutils_src/.whp-extracted")" != "$BINUTILS_SHA256" ]]; then
+        rm -f "$binutils_build/.whp-binutils-config"
+    fi
     extract_archive "$binutils_tar" "$binutils_src" "$BINUTILS_SHA256"
 fi
 validate_source_triplets "$binutils_src" binutils
@@ -1092,28 +1115,60 @@ rm -rf "$stage_root"
 mkdir -p "$stage_root" "$(dirname "$TOOLCHAIN_DIR")"
 
 bootstrap_stage="configuring and building binutils"
-rm -rf "$binutils_build"
-mkdir -p "$binutils_build"
+binutils_configure_args=(
+    "$binutils_src/configure"
+    --build="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET"
+    --host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET"
+    --target="$TOOLCHAIN_TARGET"
+    --prefix="$TOOLCHAIN_DIR"
+    --with-sysroot
+    --disable-gdb
+    --disable-gdbserver
+    --disable-gprofng
+    --disable-gold
+    --disable-nls
+    --disable-shared
+    --disable-sim
+    --disable-werror
+    --enable-static
+    ${host_configure_args[@]+"${host_configure_args[@]}"}
+    --without-zstd
+)
+# Keep the configured host-tool build independently of the staged install.
+# A later GCC failure must not discard Binutils objects. Use the existing
+# compiler/SDK/target identity, exact configure arguments, and the effective
+# environment, excluding invocation-only controls. Store only the digest.
+binutils_config_identity="$(
+    {
+        printf 'BINUTILS_CONFIG_SCHEMA=1\n'
+        printf '%s\n' "$expected_marker" | sed '/^GCC_/d' || exit 1
+        printf '%q\n' "${binutils_configure_args[@]}" "${common_host_env[@]}"
+        env "${common_host_env[@]}" env | LC_ALL=C sort |
+            sed '/^PWD=/d; /^OLDPWD=/d; /^SHLVL=/d; /^_=/d; /^JOBS=/d; /^POWERPC_TOOLCHAIN_FORCE_REBUILD=/d; /^I386_TOOLCHAIN_FORCE_REBUILD=/d' || exit 1
+        for generator in "${BISON:-}" "${FLEX:-}"; do
+            if [[ -n "$generator" && -f "$generator" ]]; then
+                "${hash_cmd[@]}" "$generator" || exit 1
+            fi
+        done
+        "${hash_cmd[@]}" "$binutils_src/configure" || exit 1
+        # Autoconf may read a site file even without an explicit CONFIG_SITE.
+        site_files=("$TOOLCHAIN_DIR/share/config.site" "$TOOLCHAIN_DIR/etc/config.site")
+        if [[ -n "${CONFIG_SITE:-}" ]]; then
+            read -r -a site_files <<< "$CONFIG_SITE"
+        fi
+        for site in ${site_files[@]+"${site_files[@]}"}; do
+            case "$site" in /*) ;; *) site="$binutils_build/$site" ;; esac
+            if [[ -f "$site" ]]; then
+                "${hash_cmd[@]}" "$site" || exit 1
+            fi
+        done
+    } | "${hash_cmd[@]}"
+)" || exit 1
+configure_binutils_incremental "$binutils_build" "$binutils_config_identity" \
+    "$TOOLCHAIN_FORCE_REBUILD" env "${common_host_env[@]}" \
+    "${binutils_configure_args[@]}"
 (
     cd "$binutils_build"
-    env "${common_host_env[@]}" \
-        "$binutils_src/configure" \
-        --build="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET" \
-        --host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" \
-        --target="$TOOLCHAIN_TARGET" \
-        --prefix="$TOOLCHAIN_DIR" \
-        --with-sysroot \
-        --disable-gdb \
-        --disable-gdbserver \
-        --disable-gprofng \
-        --disable-gold \
-        --disable-nls \
-        --disable-shared \
-        --disable-sim \
-        --disable-werror \
-        --enable-static \
-        "${host_configure_args[@]}" \
-        --without-zstd
     # Build only the cross-tool graph and its upstream dependencies.
     # MAKEINFO=true alone still permits Texinfo prerequisite and man-page
     # generation. Clear the Automake documentation lists in this stage,

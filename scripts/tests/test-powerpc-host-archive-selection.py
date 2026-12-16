@@ -4,6 +4,7 @@
 
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -393,6 +394,60 @@ class HostTripletAdmission(unittest.TestCase):
 
 
 class SourceCacheIdentity(unittest.TestCase):
+    def test_binutils_configure_incremental(self):
+        if not shutil.which("make") or not shutil.which("cc"):
+            self.skipTest("Make and a host C compiler are required")
+        script = (
+            "set -euo pipefail\n"
+            + source_function("configure_binutils_incremental")
+            + '\nconfigure_binutils_incremental "$@"\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            build = root / "build"
+            count = root / "count"
+            (source / "source.c").write_text("int fixture(void) {return 1;}\n")
+            configure = source / "configure"
+            configure.write_text(
+                '#!/bin/sh\nset -eu\n'
+                'echo configure >> "$1"\n'
+                'printf "configured\\n" > config.status\n'
+                'printf "all: fixture.o\\nfixture.o: %s/source.c\\n\\tcc -c \\$< -o \\$@\\n" '
+                '"$(dirname "$0")" > Makefile\n'
+            )
+            configure.chmod(0o755)
+
+            def invoke(identity, force="0", program=configure):
+                return subprocess.run(
+                    ["/bin/bash", "-c", script, "--", str(build),
+                     identity, force, str(program), str(count)],
+                    capture_output=True, text=True, timeout=10,
+                )
+
+            def compile_object():
+                subprocess.run(["make", "-C", str(build)], check=True)
+                return (build / "fixture.o").stat().st_mtime_ns
+
+            self.assertEqual(invoke("A").returncode, 0)
+            original = compile_object()
+            self.assertEqual(invoke("A").returncode, 0)
+            self.assertEqual(original, compile_object())
+            self.assertEqual(count.read_text().count("configure"), 1)
+            self.assertEqual(invoke("B").returncode, 0)
+            self.assertFalse((build / "fixture.o").exists())
+            compile_object()
+            self.assertEqual(invoke("B", "1").returncode, 0)
+            self.assertFalse((build / "fixture.o").exists())
+            compile_object()
+            (build / "config.status").unlink()
+            self.assertEqual(invoke("B").returncode, 0)
+            self.assertNotEqual(invoke("C", program="/bin/false").returncode, 0)
+            self.assertFalse((build / ".whp-binutils-config").exists())
+            self.assertEqual(invoke("C").returncode, 0)
+            self.assertEqual(count.read_text().count("configure"), 5)
+
     def test_compiler_identity(self):
         script = (
             "set -euo pipefail\n" + source_function("set_command") + "\n"
