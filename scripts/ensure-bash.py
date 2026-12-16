@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/bash")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 BASH_BOOTSTRAP_SCHEMA = "4"
@@ -381,13 +381,7 @@ def macos_settings() -> tuple[str, str, str]:
     if platform.system() != "Darwin":
         return "", "", ""
 
-    if not shutil.which("xcrun"):
-        raise RuntimeError("xcrun is required to locate the macOS SDK for Bash")
-    sdkroot = os.environ.get("SDKROOT") or run_text(
-        ["xcrun", "--sdk", "macosx", "--show-sdk-path"]
-    )
-    if not pathlib.Path(sdkroot).is_dir():
-        raise RuntimeError(f"macOS SDK does not exist: {sdkroot}")
+    sdkroot = select_native_sdk(ROOT)
 
     arch = os.environ.get("WHP_MACOS_ARCH", "auto")
     if arch == "auto":

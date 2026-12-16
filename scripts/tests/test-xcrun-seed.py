@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Hermetic xcrun admission and dispatch tests on Linux or macOS."""
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "seeds/xcrun.sh"
@@ -150,6 +152,46 @@ esac
                                  text=True, capture_output=True, timeout=15)
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("SDK identity changed", bad.stderr)
+
+    def test_native_bash_and_jack_use_pinned_sdk(self):
+        # Exercise real shared shell validation through both Python consumers.
+        env = dict(self.env, SDKROOT=str(self.sdk),
+                   WHP_MACOS_ARCH="arm64e", MACOSX_DEPLOYMENT_TARGET="27.2",
+                   WHP_PINNED_MACOS_SDKROOT=str(self.sdk),
+                   WHP_PINNED_MACOS_DEVELOPER_DIR=str(self.dev),
+                   WHP_PINNED_MACOS_SDK_VERSION="27.3",
+                   WHP_PINNED_MACOS_SDK_VERSION_RAW="27.3 beta 2",
+                   WHP_PINNED_MACOS_SDK_BUILD_VERSION="28C123b")
+        foreign = self.dev / "Platforms/iPhoneOS.platform/Developer/SDKs/MacOSX.sdk"
+        self.make_sdk(foreign)
+        for name in ("bash", "jack"):
+            spec = importlib.util.spec_from_file_location(
+                "whp_test_sdk_" + name, ROOT / "scripts" / ("ensure-" + name + ".py"))
+            self.assertIsNotNone(spec)
+            self.assertIsNotNone(spec.loader)
+            helper = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(helper)
+            with self.subTest(tool=name), mock.patch.object(
+                    helper.platform, "system", return_value="Darwin"):
+                with mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(helper.macos_settings(),
+                                     (str(self.sdk), "arm64e", "27.2"))
+                    os.environ["TEST_SDK_BUILD"] = "28C124c"
+                    with self.assertRaisesRegex(RuntimeError, "SDK identity changed"):
+                        helper.macos_settings()
+                with mock.patch.dict(os.environ, dict(env, SDKROOT=str(foreign)), clear=True):
+                    with self.assertRaisesRegex(RuntimeError, "non-macOS Apple platform"):
+                        helper.macos_settings()
+                header = self.sdk / "usr/include/unistd.h"
+                header.unlink()
+                try:
+                    with mock.patch.dict(os.environ, env, clear=True):
+                        with self.assertRaisesRegex(RuntimeError, "missing system header unistd.h"):
+                            helper.macos_settings()
+                finally:
+                    header.touch()
+            with mock.patch.object(helper.platform, "system", return_value="Linux"):
+                self.assertEqual(helper.macos_settings(), ("", "", ""))
 
     def test_non_darwin_and_self_reference(self):
         result = self.run_seed("--check", TEST_KERNEL="Linux")

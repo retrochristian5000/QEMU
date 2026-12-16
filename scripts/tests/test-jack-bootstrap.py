@@ -63,7 +63,7 @@ def main() -> int:
     require(helper, '"--autostart=none"', "JACK server autostart suppression")
     require(helper, '"WHP_MACOS_ARCH"', "shared macOS ABI policy")
     require(helper, "def macos_settings()", "JACK macOS SDK policy")
-    require(helper, '"--show-sdk-path"', "macOS SDK discovery")
+    require(helper, "sdkroot = select_native_sdk(ROOT)", "shared native SDK discovery")
     require(helper, '"-isysroot", sdkroot', "explicit JACK macOS sysroot")
     require(helper, 'env["SDKROOT"] = sdkroot', "JACK SDK environment")
     require(
