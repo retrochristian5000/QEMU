@@ -148,6 +148,12 @@ stage_root=""
 # object build. Do not let outer optimization, sanitizer, coverage, or frame-
 # pointer policy become part of LLVM's bootstrap ABI. Platform ABI inputs such
 # as SDKROOT and MACOSX_DEPLOYMENT_TARGET are handled explicitly below.
+# Retain only the fact that outer instrumentation flags need a runtime,
+# not the flags themselves: they must not instrument the bootstrap compiler.
+llvm_user_sanitizer_flags=0
+case "${CFLAGS:-} ${CXXFLAGS:-} ${CPPFLAGS:-} ${LDFLAGS:-} ${OBJCFLAGS:-} ${OBJCXXFLAGS:-} ${ASMFLAGS:-}" in
+    *-fsanitize=*) llvm_user_sanitizer_flags=1 ;;
+esac
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS ASMFLAGS
 # Block foreign target libraries and runtime injection into the host LLVM ABI.
 unset LIBRARY_PATH COMPILER_PATH GCC_EXEC_PREFIX LD_PRELOAD

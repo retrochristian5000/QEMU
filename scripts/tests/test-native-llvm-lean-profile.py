@@ -174,12 +174,12 @@ policy = ROOT / 'scripts/whp-build/native-llvm-sanitizers.bash'
 subprocess.run(['bash', '-n', str(policy)], check=True)
 keys = ('QEMU_ASAN', 'QEMU_UBSAN', 'QEMU_TSAN',
         'NATIVE_LLVM_VALIDATE_ASAN', 'llvm_tsan_objc',
-        'llvm_tsan_objcxx', 'llvm_tsan_libffi')
-for setting in ('', '0', '1', 'n', 'y', 'invalid'):
+        'llvm_tsan_objcxx', 'llvm_tsan_libffi', 'llvm_user_sanitizer_flags')
+for setting in ('', 'auto', '0', '1', 'n', 'y', 'invalid'):
     for requested in itertools.product((False, True), repeat=len(keys)):
         env = dict(os.environ, host_os='macos',
                    NATIVE_LLVM_BUILD_SANITIZERS=setting)
-        env.update({key: ('1' if enabled else '0') if i < 4
+        env.update({key: ('1' if enabled else '0') if i < 4 or key == 'llvm_user_sanitizer_flags'
                     else ('ON' if enabled else 'OFF')
                     for i, (key, enabled) in enumerate(zip(keys, requested))})
         result = subprocess.run(
@@ -191,7 +191,8 @@ for setting in ('', '0', '1', 'n', 'y', 'invalid'):
             setting not in ('0', 'n') or not any(requested))
         assert (result.returncode == 0) == expected, (setting, requested, result.stderr)
         if expected:
-            assert result.stdout == ('OFF' if setting in ('0', 'n') else 'ON')
+            enabled = setting in ('1', 'y') or (setting in ('', 'auto') and any(requested))
+            assert result.stdout == ('ON' if enabled else 'OFF')
         else:
             assert 'NATIVE_LLVM_BUILD_SANITIZERS' in result.stderr
 

@@ -74,7 +74,7 @@ class WhpConfigTests(unittest.TestCase):
     def test_native_llvm_sanitizer_runtimes_optional(self):
         mod = load_module()
         values = mod.default_values()
-        self.assertEqual(values['NATIVE_LLVM_BUILD_SANITIZERS'], 'y')
+        self.assertEqual(values['NATIVE_LLVM_BUILD_SANITIZERS'], 'auto')
         values.update(BOOTSTRAP_NATIVE_LLVM='y',
                       NATIVE_LLVM_BUILD_SANITIZERS='n')
         state = mod.ConfigState(values)

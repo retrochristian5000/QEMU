@@ -184,6 +184,8 @@ jobs:
       BOOTSTRAP_NATIVE_LLVM: '1'
       NATIVE_LLVM_CXX_STANDARD: '26'
       NATIVE_LLVM_CODEGEN_OPTIMIZE_SIZE: '1'
+      # This lane explicitly checks the installed UBSan runtime.
+      NATIVE_LLVM_BUILD_SANITIZERS: '1'
       WHP_SHELL_PROBE_ONLY: '1'
       MACOSX_DEPLOYMENT_TARGET: '26.0'
       JOBS: '4'

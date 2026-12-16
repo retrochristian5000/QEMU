@@ -295,7 +295,7 @@ validate_saved_configuration()
         return 1
     fi
     if [ "$(menu_value_or_default BOOTSTRAP_NATIVE_LLVM n)" = y ] &&
-       [ "$(menu_value_or_default NATIVE_LLVM_BUILD_SANITIZERS y)" = n ]; then
+       [ "$(menu_value_or_default NATIVE_LLVM_BUILD_SANITIZERS auto)" = n ]; then
         for sanitizer_key in QEMU_ASAN QEMU_UBSAN QEMU_TSAN \
             NATIVE_LLVM_VALIDATE_ASAN NATIVE_LLVM_ASAN_AUTO_DEBUG \
             NATIVE_LLVM_TSAN_OBJC NATIVE_LLVM_TSAN_OBJCXX NATIVE_LLVM_TSAN_LIBFFI; do
