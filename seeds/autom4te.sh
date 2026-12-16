@@ -173,6 +173,7 @@ autom4te=${pair%%'
 autoconf=${pair#*'
 '}
 case "${1:-}" in
+    --print-pair) printf '%s\n' "$pair" ;;
     --print-seed|--print-autom4te) printf '%s\n' "$autom4te" ;;
     --print-autoconf) printf '%s\n' "$autoconf" ;;
     --print-autoreconf) select_autoreconf ;;

@@ -156,8 +156,19 @@ if [ "$WHP_AUTOMAKE_MANAGED_REQUIRED" = 1 ]; then
     # This project self-hosts; a stale same-family seed must not block it.
     unset AUTOMAKE ACLOCAL WHP_AUTOMAKE_SEED WHP_ACLOCAL_SEED
 elif [ -n "${WHP_AUTOMAKE_SEED:-}" ] || [ -n "${WHP_ACLOCAL_SEED:-}" ]; then
-    AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed) || exit 1
-    ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
+    if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
+        # Both paths come from one complete pair admission.
+        whp_pair=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-pair) || exit 1
+        AUTOMAKE=${whp_pair%%'
+'*}
+        ACLOCAL=${whp_pair#*'
+'}
+        unset whp_pair
+    else
+        # Custom seed directories retain the single-tool adapter contract.
+        AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed) || exit 1
+        ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
+    fi
 fi
 
 WHP_AUTOMAKE_EXPLICIT=0
@@ -185,10 +196,22 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
    { [ "$BOOTSTRAP_AUTOMAKE" = auto ] && [ "$WHP_AUTOMAKE_CACHED" = 1 ]; }; then
     # Seed admission checks GNU identity and paired numeric versions
     # rather than accidentally mixing PATH Automake with another aclocal.
-    WHP_HOST_AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
-    WHP_HOST_ACLOCAL=
-    if [ -n "$WHP_HOST_AUTOMAKE" ]; then
-        WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
+    if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
+        WHP_HOST_AUTOMAKE=
+        WHP_HOST_ACLOCAL=
+        if whp_pair=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-pair 2>/dev/null); then
+            WHP_HOST_AUTOMAKE=${whp_pair%%'
+'*}
+            WHP_HOST_ACLOCAL=${whp_pair#*'
+'}
+        fi
+        unset whp_pair
+    else
+        WHP_HOST_AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
+        WHP_HOST_ACLOCAL=
+        if [ -n "$WHP_HOST_AUTOMAKE" ]; then
+            WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
+        fi
     fi
     WHP_NEED_AUTOMAKE=0
     if [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
@@ -335,8 +358,17 @@ if [ "$WHP_AUTOCONF_MANAGED_REQUIRED" = 1 ]; then
     # This project self-hosts; a stale same-family seed must not block it.
     unset AUTOCONF AUTOM4TE AUTORECONF WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED WHP_AUTORECONF_SEED
 elif [ -n "${WHP_AUTOM4TE_SEED:-}" ] || [ -n "${WHP_AUTOCONF_SEED:-}" ]; then
-    AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed) || exit 1
-    AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
+    if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
+        whp_pair=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-pair) || exit 1
+        AUTOM4TE=${whp_pair%%'
+'*}
+        AUTOCONF=${whp_pair#*'
+'}
+        unset whp_pair
+    else
+        AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed) || exit 1
+        AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
+    fi
 fi
 
 WHP_AUTOCONF_EXPLICIT=0
@@ -363,10 +395,22 @@ fi
 if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
    { [ "$BOOTSTRAP_AUTOCONF" = auto ] && [ "$WHP_AUTOCONF_CACHED" = 1 ]; }; then
     # Do not combine unrelated PATH Autoconf and autom4te executables.
-    WHP_HOST_AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed 2>/dev/null || true)
-    WHP_HOST_AUTOCONF=
-    if [ -n "$WHP_HOST_AUTOM4TE" ]; then
-        WHP_HOST_AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed 2>/dev/null || true)
+    if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
+        WHP_HOST_AUTOM4TE=
+        WHP_HOST_AUTOCONF=
+        if whp_pair=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-pair 2>/dev/null); then
+            WHP_HOST_AUTOM4TE=${whp_pair%%'
+'*}
+            WHP_HOST_AUTOCONF=${whp_pair#*'
+'}
+        fi
+        unset whp_pair
+    else
+        WHP_HOST_AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed 2>/dev/null || true)
+        WHP_HOST_AUTOCONF=
+        if [ -n "$WHP_HOST_AUTOM4TE" ]; then
+            WHP_HOST_AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed 2>/dev/null || true)
+        fi
     fi
     WHP_NEED_AUTOCONF=0
     if [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||

@@ -191,6 +191,7 @@ automake=${pair%%'
 aclocal=${pair#*'
 '}
 case "${1:-}" in
+    --print-pair) printf '%s\n' "$pair" ;;
     --print-seed|--print-automake) printf '%s\n' "$automake" ;;
     --print-aclocal) printf '%s\n' "$aclocal" ;;
     --check-macros) seed_check_macros "$automake" "$aclocal" ;;

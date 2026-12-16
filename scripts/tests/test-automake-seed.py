@@ -21,6 +21,9 @@ def fake(path: Path, version: str, *, family="GNU automake",
     system_dir = macro_path.parent / "aclocal"
     path.write_text(
         "#!/bin/sh\n"
+        'if [ "$1" = --version ] && [ -n "${WHP_TEST_VERSION_TRACE:-}" ]; then\n'
+        '  printf "%s\\n" "${0##*/}" >> "$WHP_TEST_VERSION_TRACE"\n'
+        'fi\n'
         'case "$1" in\n'
         '  --version) printf "%s\\n" "' + path.name + " (" + family + ") " + version + '";;\n'
         '  --print-ac-dir) printf "%s\\n" ' + shlex.quote(str(system_dir)) + ';;\n'
@@ -71,6 +74,14 @@ def main():
         result = run(env, "--print-seed")
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == str(am)
+
+        # One request must admit both tools without repeating their probes.
+        trace = root / "versions.log"
+        traced = dict(env, WHP_TEST_VERSION_TRACE=str(trace))
+        result = run(traced, "--print-pair")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [str(path) for path in (am, local)]
+        assert trace.read_text().splitlines() == ["automake", "aclocal"]
 
         result = run(env, "--print-aclocal")
         assert result.returncode == 0, result.stderr
@@ -126,6 +137,7 @@ def main():
 
         explicit = dict(env, WHP_ACLOCAL_SEED=str(wrong))
         assert run(explicit, "--check").returncode != 0
+        assert run(explicit, "--print-pair").returncode != 0
         assert run(explicit, "--print-seed", adapter=ACLOCAL_SEED).returncode != 0
 
         # aclocal alone pins its sibling Automake rather than the first

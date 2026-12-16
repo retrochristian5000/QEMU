@@ -15,6 +15,9 @@ def fake(path: Path, version: str, family: str = "GNU Autoconf"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "#!/bin/sh\n"
+        'if [ "$1" = --version ] && [ -n "${WHP_TEST_VERSION_TRACE:-}" ]; then\n'
+        '  printf "%s\\n" "${0##*/}" >> "$WHP_TEST_VERSION_TRACE"\n'
+        'fi\n'
         'case "$1" in\n'
         '  --version) printf "%s\\n" "' + path.name + " (" + family + ") " + version + '";;\n'
         '  --whp-autom4te-adapter-probe) exit 2;;\n'
@@ -51,6 +54,14 @@ def check():
             env.pop(name, None)
 
         assert run(env, "--print-seed").stdout.strip() == str(autom4te)
+
+        # One request must admit both tools without repeating their probes.
+        trace = root / "versions.log"
+        traced = dict(env, WHP_TEST_VERSION_TRACE=str(trace))
+        result = run(traced, "--print-pair")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [str(path) for path in (autom4te, autoconf)]
+        assert trace.read_text().splitlines() == ["autom4te", "autoconf"]
         assert run(env, "--print-autoconf").stdout.strip() == str(autoconf)
         assert run(env, "--check").returncode == 0
         assert run(env, "--help").stdout.strip() == "called:autom4te:--help"
@@ -78,6 +89,7 @@ def check():
         conflicting = dict(env, WHP_AUTOCONF_SEED=str(autoconf),
                            WHP_AUTOM4TE_SEED=str(other / "autom4te"))
         assert run(conflicting, "--print-seed").returncode != 0
+        assert run(conflicting, "--print-pair").returncode != 0
         assert "mismatch" in run(conflicting, "--print-seed").stderr
 
         # Reject forged GNU identity and recursive adapter selection.
