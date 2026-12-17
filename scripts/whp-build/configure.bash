@@ -573,7 +573,7 @@ local stale_ppc_config=""
 local stale_i386_config=""
 local host_tag=""
 local meson_gitlink=""
-local glib_source
+local glib_source glib_zlib_identity
 local glib_selected_prefix=""
 local glib_cache_missing=0
 
@@ -829,6 +829,11 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
         printf 'WHP_GLIB_CC_LD=%s\n' "${CC_LD:-}"
         printf 'WHP_GLIB_BOOTSTRAP_BLOB=%s\n' "$("${GIT:-git}" -C "$SOURCE_DIR" hash-object scripts/ensure-glib.py)"
         printf 'WHP_ZLIB_PREFIX=%s\n' "${WHP_ZLIB_PREFIX:-}"
+        if [[ -n "${WHP_ZLIB_PREFIX:-}" ]]; then
+            glib_zlib_identity="$("${PYTHON:-python3}" "$SOURCE_DIR/scripts/ensure-glib.py" \
+                --artifact-zlib-identity)" || return 1
+            printf 'WHP_GLIB_ZLIB_IDENTITY=%s\n' "$glib_zlib_identity"
+        fi
         glib_gettext_identity="$("${PYTHON:-python3}" "$SOURCE_DIR/scripts/ensure-glib.py" --gettext-identity)" || return 1
         printf 'WHP_GLIB_GETTEXT_IDENTITY=%s\n' "$glib_gettext_identity"
         # Include actual source state as well as the recorded parent gitlink.

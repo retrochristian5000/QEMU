@@ -306,6 +306,25 @@ def verify_artifact_zlib(inputs, prefix):
         )
 
 
+def artifact_zlib_identity(prefix):
+    """Track the staged archive, not just its path and reported version."""
+    if not prefix:
+        return ""
+    root = Path(prefix).resolve()
+    files = ["lib/libz.a", "include/zlib.h", "include/zconf.h"]
+    for directory in ("lib", "lib64", "libdata", "share"):
+        pc = f"{directory}/pkgconfig/zlib.pc"
+        if (root / pc).is_file():
+            files.append(pc)
+    hashes = {}
+    for relative in files:
+        path = root / relative
+        if not path.is_file():
+            raise RuntimeError(f"incomplete artifact zlib: missing {path}")
+        hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return {"prefix": str(root), "sha256": hashes}
+
+
 def translation_catalog_profile(env):
     """GTK/PulseAudio catalogs are independent of their libintl runtime."""
     enabled = env.get("WHP_TRANSLATION_CATALOGS", "0")
@@ -661,7 +680,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
             "CC_LD", "CXX", "CXXFLAGS", "CXX_LD", "OBJC", "OBJCFLAGS", "OBJC_LD",
             "OBJCXX", "OBJCXXFLAGS", "PATH", *SEARCH_ENV)},
         "inputs": inputs,
-        "artifact_zlib": artifact_zlib,
+        "artifact_zlib": artifact_zlib_identity(artifact_zlib),
         # Download permission is not a library ABI input. Online and offline
         # runs can reuse an identical validated installation.
         "profile": list(profile),
@@ -853,6 +872,15 @@ def main():
             print(json.dumps(gettext_provider(), sort_keys=True))
         except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
             print(f"error: WHP GLib gettext discovery failed: {describe_failure(exc)}",
+                  file=sys.stderr)
+            return 1
+        return 0
+    if sys.argv[1:] == ["--artifact-zlib-identity"]:
+        try:
+            print(json.dumps(artifact_zlib_identity(
+                os.environ.get("WHP_ZLIB_PREFIX", "")), sort_keys=True))
+        except (OSError, RuntimeError) as exc:
+            print(f"error: WHP GLib artifact zlib discovery failed: {exc}",
                   file=sys.stderr)
             return 1
         return 0

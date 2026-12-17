@@ -6,6 +6,7 @@ import importlib.util
 import json
 import signal
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -501,6 +502,60 @@ class BootstrapTest(unittest.TestCase):
                 self.assertEqual(setup.kwargs["env"]["CXXFLAGS"], "-g")
                 self.assertEqual(glib.os.environ["CXX"],
                                  "sccache clang++ -stdlib=libc++")
+
+    def test_staged_zlib_replacement_invalidates_glib(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            zlib = root / "zlib"
+            pc = zlib / "lib/pkgconfig/zlib.pc"
+            archive = zlib / "lib/libz.a"
+            for path in (pc, archive, zlib / "include/zlib.h",
+                         zlib / "include/zconf.h"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            args = argparse.Namespace(
+                mode="1", build_dir=str(root), install_prefix="", allow_source_init=True,
+                allow_download=False, cc="cc", ar="ar", pkg_config="pkg-config",
+                meson="meson", ninja="ninja", cflags="", ldflags="",
+                consumer_cflags="", consumer_ldflags="",
+            )
+            inputs = [{"requirement": "zlib", "pcfiledir": str(pc.parent),
+                       "version": "1.3.1", "flags": "-lz"}]
+            with mock.patch.dict(glib.os.environ, {"WHP_GLIB_TESTS": "0",
+                                                  "WHP_ZLIB_PREFIX": str(zlib)}), \
+                 mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+                 mock.patch.object(glib, "command", side_effect=lambda v: [v]), \
+                 mock.patch.object(glib, "tool_identity", side_effect=lambda v: v), \
+                 mock.patch.object(glib, "pinned_source", return_value=(root, "a" * 40)), \
+                 mock.patch.object(glib, "dependency_inputs", return_value=inputs), \
+                 mock.patch.object(glib, "gettext_provider", return_value={}), \
+                 mock.patch.object(glib, "probe"), \
+                 mock.patch.object(glib, "run", return_value=""):
+                glib.os.utime(archive, (1000, 1000))
+                old = glib.bootstrap(args)
+                self.assertEqual(glib.bootstrap(args), old)
+
+                stage = (ROOT / "scripts/whp-build/configure.bash").read_text()
+                start = '        if [[ -n "${WHP_ZLIB_PREFIX:-}" ]]; then\n'
+                fragment = start + stage.split(start, 1)[1].split(
+                    "        fi\n", 1)[0] + "        fi\n"
+
+                def configure_identity():
+                    line = subprocess.check_output(
+                        ["bash", "-ec", fragment], text=True,
+                        env={**glib.os.environ, "SOURCE_DIR": str(ROOT),
+                             "PYTHON": sys.executable},
+                    )
+                    self.assertTrue(line.startswith("WHP_GLIB_ZLIB_IDENTITY="))
+                    return json.loads(line.split("=", 1)[1])
+
+                before = configure_identity()
+                marker = json.loads((old / ".whp-glib-bootstrap").read_text())
+                self.assertEqual(before, marker["artifact_zlib"])
+                archive.write_bytes(b"changed")
+                glib.os.utime(archive, (1000, 1000))
+                self.assertNotEqual(glib.bootstrap(args), old)
+                self.assertNotEqual(configure_identity(), before)
 
     def test_wrap_mode_and_cache_reuse(self):
         with tempfile.TemporaryDirectory() as directory:
