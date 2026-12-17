@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import ast
+import contextlib
 import importlib.util
+import io
+import json
 import os
 import plistlib
 import shutil
@@ -356,6 +359,53 @@ def test_managed_pkg_config_handoff() -> None:
             assert "includedir mismatch" in str(exc)
         else:
             raise SystemExit("error: foreign libisofs include directory admitted")
+
+
+def test_runtime_owner_lookup_requires_explicit_install_prefix() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        prefix = root / "opt" / "vinroot"
+        build = prefix / "src/QEMU/build"
+        prefix.mkdir(parents=True)
+        record = prefix / ".whp-runtime-bootstrap.identity.json"
+        with mock.patch.dict(os.environ, {"PREFIX": str(prefix), "DESTDIR": "",
+                                         "WHP_BOOTSTRAP_RUNTIME_PREFIX": "0"}), \
+             mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+             mock.patch.object(helper, "select_c_compiler", return_value="/fixture/cc"), \
+             mock.patch.object(helper, "build_libisofs",
+                               side_effect=lambda build, cc, dest, shared: dest) as build_mock:
+
+            def run(*extra):
+                out, errors = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
+                    code = helper.main(["--build-dir", str(build), "--mode", "force", *extra])
+                return code, out.getvalue().strip(), errors.getvalue()
+
+            broken = b"\xffnot a UTF-8 identity\n"
+            record.write_bytes(broken)
+            code, chosen, error = run()
+            assert (code, chosen, error) == (0, str(build / "deps/libisofs"), "")
+            assert record.read_bytes() == broken
+            assert not build_mock.call_args.args[-1]
+
+            for stale in (b'{"build_root": "/previous/build"}\n', broken):
+                record.write_bytes(stale)
+                build_mock.reset_mock()
+                code, chosen, error = run("--install-prefix", str(prefix))
+                assert code == 1 and not chosen, error
+                assert "managed runtime prefix identity mismatch" in error, error
+                assert str(record) in error and str(build) in error, error
+                assert "GLib cache" not in error, error
+                assert record.read_bytes() == stale
+                build_mock.assert_not_called()
+
+            record.unlink()
+            code, chosen, error = run("--install-prefix", str(prefix))
+            assert code == 0 and chosen == str(prefix), error
+            assert json.loads(record.read_text(encoding="utf-8")) == {"build_root": str(build)}
+            assert build_mock.call_args.args[-1]
+            assert run("--install-prefix", str(prefix))[0] == 0
 
 
 def test_libisofs_uses_selected_compiler_and_pkg_config() -> None:
@@ -1869,6 +1919,7 @@ def main() -> int:
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
+    test_runtime_owner_lookup_requires_explicit_install_prefix()
     test_libisofs_uses_selected_compiler_and_pkg_config()
     test_pkg_config_overrides_survive_configure_chdir()
     test_libisofs_runs_after_platform_and_provider_selection()

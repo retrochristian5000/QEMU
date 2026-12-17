@@ -745,8 +745,13 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
         prefix.mkdir(parents=True, exist_ok=True)
         owner = prefix / ".whp-runtime-bootstrap"
         with cache_lock(owner):
-            record_cache_identity(owner, json.dumps({"build_root": str(build_root)},
-                                                    sort_keys=True) + "\n")
+            record_cache_identity(
+                owner, json.dumps({"build_root": str(build_root)}, sort_keys=True) + "\n",
+                kind="managed runtime prefix",
+                hint=(f"; expected owner build directory: {build_root}. "
+                      "Reuse that prefix's original build directory, select a fresh PREFIX, "
+                      "or disable WHP_BOOTSTRAP_RUNTIME_PREFIX for a private build."),
+            )
             yield
 
 
@@ -760,7 +765,8 @@ def claim_runtime_provider(prefix, provider, modules):
             pc = prefix / "lib/pkgconfig" / (module + ".pc")
             if pc.exists() or pc.is_symlink():
                 raise RuntimeError(f"refusing to overwrite unmanaged provider: {pc}")
-    record_cache_identity(claim, json.dumps({"provider": provider}) + "\n")
+    record_cache_identity(claim, json.dumps({"provider": provider}) + "\n",
+                          kind=f"managed {provider} provider")
 
 
 def selected_glib_prefix(dep_root, glib_prefix, install_prefix):
@@ -769,13 +775,15 @@ def selected_glib_prefix(dep_root, glib_prefix, install_prefix):
     return glib_prefix.parent == dep_root / "glib"
 
 
-def record_cache_identity(work, manifest):
+def record_cache_identity(work, manifest, *, kind="GLib cache", hint=""):
     record = work.parent / (work.name + ".identity.json")
     if record.is_symlink():
-        raise RuntimeError(f"refusing symlinked GLib identity: {record}")
+        raise RuntimeError(f"refusing symlinked {kind} identity: {record}{hint}")
     if record.exists():
-        if not record.is_file() or record.read_text(encoding="utf-8") != manifest:
-            raise RuntimeError(f"GLib cache identity mismatch: {record}")
+        # Compare the serialized record so invalid UTF-8 is reported as an
+        # ownership mismatch, not as an uncaught decoder exception.
+        if not record.is_file() or record.read_bytes() != manifest.encode("utf-8"):
+            raise RuntimeError(f"{kind} identity mismatch: {record}{hint}")
         return
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
                                      dir=work.parent, delete=False) as stamp:
