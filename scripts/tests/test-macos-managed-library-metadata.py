@@ -258,6 +258,29 @@ print("\\n".join(plan(["qemu-system-ppc"])[2]))
                             "--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib",
                         ])
 
+    def test_disabled_bootstraps_drop_inherited_managed_prefixes(self):
+        root = HYGIENE.parents[1]
+        prefix = str(Path(self.temp.name) / "old shared")
+        explicit_zlib = "/independent/zlib"
+        command = r'''
+source "$HOST_LIBRARIES"
+whp_normalize_auto_switch() { printf '%s\n' "$2"; }
+whp_prepare_qemu_host_libraries || exit
+whp_restore_managed_pkg_config zlib zlib .whp-zlib-bootstrap "${WHP_ZLIB_PREFIX:-}" || exit
+whp_restore_managed_pkg_config SDL3 sdl3 .whp-sdl-bootstrap "${WHP_SDL_PREFIX:-}" || exit
+whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap "${WHP_JACK_PREFIX:-}" || exit
+[[ -z "${SDL3_ROOT:-}" ]]
+[[ "$ZLIB_ROOT" == "$EXPECTED_ZLIB_ROOT" ]]
+'''
+        result = self.run_bash(
+            command, HOST_LIBRARIES=str(root / "scripts/whp-build/host-libraries.sh"),
+            WHP_HOST_OS="macos", BOOTSTRAP_ZLIB="0", BOOTSTRAP_SDL="0", BOOTSTRAP_JACK="0",
+            WHP_BOOTSTRAP_RUNTIME_PREFIX="0", PREFIX=prefix,
+            WHP_SDL_PREFIX=prefix, WHP_JACK_PREFIX=prefix, WHP_ZLIB_PREFIX=prefix,
+            SDL3_ROOT=prefix, ZLIB_ROOT=explicit_zlib, EXPECTED_ZLIB_ROOT=explicit_zlib,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(
             'whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap ""'

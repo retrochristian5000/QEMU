@@ -112,6 +112,17 @@ whp_optional_media_bootstrap_needed()
 
 whp_prepare_qemu_host_libraries()
 {
+    # These prefixes are results of this build's managed bootstraps, not
+    # caller overrides. A skipped stage must not leave a previous result
+    # for macOS hygiene to restore from a different build or shared prefix.
+    if [ -n "${WHP_SDL_PREFIX:-}" ] && [ "${SDL3_ROOT:-}" = "$WHP_SDL_PREFIX" ]; then
+        unset SDL3_ROOT
+    fi
+    if [ -n "${WHP_ZLIB_PREFIX:-}" ] && [ "${ZLIB_ROOT:-}" = "$WHP_ZLIB_PREFIX" ]; then
+        unset ZLIB_ROOT
+    fi
+    unset WHP_SDL_PREFIX WHP_JACK_PREFIX WHP_ZLIB_PREFIX
+
     # Artifact zlib is compiler-selected. Reuse bootstrap zlib only when native
     # LLVM did not promote CC; otherwise keep the two prefixes isolated.
     whp_prepare_zlib_phase artifact
