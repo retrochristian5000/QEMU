@@ -534,7 +534,9 @@ def test_launcher_drops_previous_private_pkg_config_path() -> None:
         def selected(shell, inherited, first, runtime=""):
             env = dict(os.environ, BUILD_DIR=str(current), PYTHON=sys.executable,
                        WHP_LIBISOFS_PREFIX=str(inherited),
-                       WHP_RUNTIME_INSTALL_PREFIX=str(runtime),
+                       PREFIX=str(runtime),
+                       WHP_BOOTSTRAP_RUNTIME_PREFIX="1" if runtime else "0",
+                       WHP_RUNTIME_INSTALL_PREFIX="/legacy/elsewhere",
                        PKG_CONFIG_PATH=os.pathsep.join(
                            (str(first / "lib/pkgconfig"), str(system / "lib/pkgconfig"))))
             return subprocess.check_output(

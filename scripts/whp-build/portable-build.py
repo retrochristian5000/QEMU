@@ -789,7 +789,8 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
     # its one-level-deep modules must locate the shared library at runtime.
     # Keep firmware/toolchain builds unaffected by these QEMU-only link args.
     if os.environ.get('WHP_SDL_PREFIX'):
-        if os.environ['WHP_SDL_PREFIX'] == os.environ.get('WHP_RUNTIME_INSTALL_PREFIX'):
+        if (values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y' and
+                os.environ['WHP_SDL_PREFIX'] == str(prefix)):
             configure_args.append(f'--extra-ldflags=-Wl,-rpath,{prefix}/lib')
         elif host_is_macos():
             configure_args.extend((

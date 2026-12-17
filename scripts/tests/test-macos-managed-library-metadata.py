@@ -127,7 +127,7 @@ exit "$status"
                     command, LIBRARY=lib, MODULE=module, MARKER=marker,
                     PREFIX=str(prefix), BUILD_DIR=str(alias), PYTHON=sys.executable,
                     WHP_BOOTSTRAP_RUNTIME_PREFIX="1",
-                    WHP_RUNTIME_INSTALL_PREFIX=str(prefix),
+                    WHP_RUNTIME_INSTALL_PREFIX="/legacy/elsewhere",
                 )
 
             for stale in (None, "", '{"build_root":', '{"build_root":"/other"}\n',
@@ -153,7 +153,7 @@ exit "$status"
         result = self.run_bash(
             'whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "$PREFIX"',
             PREFIX=str(prefix), WHP_BOOTSTRAP_RUNTIME_PREFIX="1",
-            WHP_RUNTIME_INSTALL_PREFIX=str(prefix), PYTHON=sys.executable,
+            WHP_RUNTIME_INSTALL_PREFIX="/legacy/elsewhere", PYTHON=sys.executable,
         )
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("runtime prefix", result.stderr)
@@ -202,12 +202,61 @@ whp_prepare_libisofs && whp_prepare_qemu_host_libraries
                     command, BOOTSTRAP_LIBISOFS="1", BOOTSTRAP_SDL="1", BOOTSTRAP_JACK="0",
                     HOST_OS="Darwin", SOURCE_DIR=str(source), PYTHON=sys.executable,
                     HOST_LIBRARIES=str(root / "scripts/whp-build/host-libraries.sh"),
-                    WHP_BOOTSTRAP_RUNTIME_PREFIX=policy, WHP_RUNTIME_INSTALL_PREFIX=shared,
+                    WHP_BOOTSTRAP_RUNTIME_PREFIX=policy, PREFIX=shared,
+                    WHP_RUNTIME_INSTALL_PREFIX="/legacy/elsewhere",
                     WHP_SHELL_PROBE_ONLY="0", WHP_PORTABLE_PROBE_ONLY="0",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 expected = shared if policy == "1" else ""
                 self.assertEqual(result.stderr.splitlines(), [f"--install-prefix={expected}"] * 2)
+
+    def test_runtime_link_paths_ignore_legacy_prefix_in_both_runners(self):
+        root = HYGIENE.parents[1]
+        artifact = root / "scripts/whp-build/artifact-policy.bash"
+        portable = root / "scripts/whp-build/portable-build.py"
+        shared = str(Path(self.temp.name).resolve() / "configured")
+        private = str(self.build / "deps/sdl3")
+        bash = '''
+HOST_OS=Linux
+QEMU_HOST_OPTIMIZATION=auto
+configure_args=()
+whp_strip_inherited_host_performance_overrides() { :; }
+whp_prepare_host_cpu_tuning() { :; }
+whp_apply_host_cpu_tuning() { :; }
+source "$1"
+printf '%s\\n' "${configure_args[@]}"
+'''
+        python = '''
+import pathlib, runpy, sys
+ns = runpy.run_path(sys.argv[1])
+plan = ns["build_plan"]
+plan.__globals__["USER_CONFIG"] = pathlib.Path(sys.argv[2])
+print("\\n".join(plan(["qemu-system-ppc"])[2]))
+'''
+        for policy, sdl, legacy in (
+            ("0", private, private),
+            ("1", shared, private),
+        ):
+            env = dict(os.environ, PREFIX=shared, WHP_BOOTSTRAP_RUNTIME_PREFIX=policy,
+                       WHP_RUNTIME_INSTALL_PREFIX=legacy, WHP_SDL_PREFIX=sdl,
+                       BUILD_DIR=str(self.build), WHP_HOST_KERNEL="Linux",
+                       WHP_HOST_ARCH="x86_64", QEMU_HOST_PGO="off")
+            for cmd in (
+                ["bash", "-ec", bash, "artifact", str(artifact)],
+                [sys.executable, "-c", python, str(portable), shared + "/no-profile"],
+            ):
+                with self.subTest(policy=policy, runner=cmd[0]):
+                    result = subprocess.run(cmd, env=env, capture_output=True,
+                                            text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    paths = [line for line in result.stdout.splitlines() if "-rpath," in line]
+                    if policy == "1":
+                        self.assertEqual(paths, [f"--extra-ldflags=-Wl,-rpath,{shared}/lib"])
+                    else:
+                        self.assertEqual(paths, [
+                            "--extra-ldflags=-Wl,-rpath,$ORIGIN/deps/sdl3/lib",
+                            "--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib",
+                        ])
 
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(

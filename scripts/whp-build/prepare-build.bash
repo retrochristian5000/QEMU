@@ -825,7 +825,7 @@ whp_prepare_libisofs()
         LIBISOFS_BOOTSTRAP_MODE=force
     fi
     if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
-        runtime_prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}"
+        runtime_prefix="${PREFIX:-}"
     fi
     WHP_LIBISOFS_PREFIX=$(
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-libisofs.py" \

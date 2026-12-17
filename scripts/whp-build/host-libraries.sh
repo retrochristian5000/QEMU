@@ -151,7 +151,7 @@ whp_prepare_qemu_host_libraries()
         # An inherited runtime prefix is not permission to use it.
         SDL_RUNTIME_PREFIX=
         if [ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" = 1 ]; then
-            SDL_RUNTIME_PREFIX=${WHP_RUNTIME_INSTALL_PREFIX:-}
+            SDL_RUNTIME_PREFIX=${PREFIX:-}
         fi
         WHP_SDL_PREFIX=$(
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-sdl.py" \

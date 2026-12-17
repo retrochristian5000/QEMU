@@ -65,7 +65,7 @@ whp_restore_managed_pkg_config()
     # Only bootstrap products in this QEMU build tree may cross the hygiene
     # boundary. An inherited prefix or unrelated installed .pc is not trusted.
     if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
-        runtime_prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}"
+        runtime_prefix="${PREFIX:-}"
     fi
     case "$prefix" in
         "$runtime_prefix")

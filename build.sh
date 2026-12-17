@@ -644,15 +644,12 @@ export WHP_BOOTSTRAP_RUNTIME_PREFIX
 # All runners share the same installation root, independently of source and build paths.
 PREFIX=$("$PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --print-prefix) || exit 1
 export PREFIX
-WHP_RUNTIME_INSTALL_PREFIX=
 if [ "$WHP_BOOTSTRAP_RUNTIME_PREFIX" = 1 ]; then
     case "$WHP_HOST_OS" in
         macos|linux) ;;
         *) printf 'error: managed runtime prefix supports native macOS and Linux only\n' >&2; exit 1 ;;
     esac
-    WHP_RUNTIME_INSTALL_PREFIX=$PREFIX
 fi
-export WHP_RUNTIME_INSTALL_PREFIX
 
 # Validate native LLVM selection before PGO recursion, managed Git, Cargo,
 # CMake, Ninja, or other optional host dependency work. Saved settings have
@@ -1344,11 +1341,11 @@ if [ -n "${WHP_LIBISOFS_PREFIX:-}" ] && [ -n "${PKG_CONFIG_PATH:-}" ]; then
 import os, sys
 from pathlib import Path
 
-inherited, build, runtime = sys.argv[1:]
+inherited, build, install_prefix, managed_runtime = sys.argv[1:]
 prefix = Path(inherited).resolve()
 current = (Path(build) / "deps/libisofs").resolve()
 search = os.environ.get("PKG_CONFIG_PATH", "")
-if runtime and prefix == Path(runtime).resolve():
+if managed_runtime == "1" and install_prefix and prefix == Path(install_prefix).resolve():
     print(search)
     sys.exit(0)
 
@@ -1370,7 +1367,7 @@ if private:
     search = os.pathsep.join(p for p in search.split(os.pathsep)
                              if p and os.path.realpath(p) not in owned)
 print(search)
-' "$WHP_LIBISOFS_PREFIX" "$BUILD_DIR" "${WHP_RUNTIME_INSTALL_PREFIX:-}") || exit 1
+' "$WHP_LIBISOFS_PREFIX" "$BUILD_DIR" "${PREFIX:-}" "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}") || exit 1
     export PKG_CONFIG_PATH
 fi
 WHP_LIBISOFS_PREFIX=
