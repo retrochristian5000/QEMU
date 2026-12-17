@@ -258,19 +258,42 @@ class BootstrapTest(unittest.TestCase):
     def test_header_origin_rejects_same_version_foreign_headers(self):
         with tempfile.TemporaryDirectory(prefix="glib test ") as directory:
             prefix = Path(directory)
-            header = prefix / "include/glib-2.0/glib.h"
-            config = prefix / "lib/glib-2.0/include/glibconfig.h"
-            def escape(path):
-                return str(path).replace(" ", "\\ ")
-            good = "whp-glib-probe: " + escape(header) + " " + escape(config)
-            glib.verify_header_origin(good, prefix)
-            bad = "whp-glib-probe: /external/glib.h " + escape(config)
-            with self.assertRaisesRegex(RuntimeError, "header glib.h"):
-                glib.verify_header_origin(bad, prefix)
+            include = prefix / "include/glib-2.0"
+            headers = {
+                "glib.h": include / "glib.h",
+                "glibconfig.h": prefix / "lib/glib-2.0/include/glibconfig.h",
+                "glib-object.h": include / "glib-object.h",
+                "gio.h": include / "gio/gio.h",
+                "gmodule.h": include / "gmodule.h",
+            }
+
+            def deps(paths):
+                return "whp-glib-probe: " + " ".join(
+                    str(path).replace(" ", "\\ ") for path in paths
+                )
+
+            glib.verify_header_origin(deps(headers.values()), prefix)
+            for name in headers:
+                with self.subTest(header=name), self.assertRaisesRegex(
+                    RuntimeError, f"header {name}",
+                ):
+                    mixed = {**headers, name: Path("/external") / name}
+                    glib.verify_header_origin(deps(mixed.values()), prefix)
             with self.assertRaisesRegex(RuntimeError, "header glibconfig.h"):
                 glib.verify_header_origin(
-                    "whp-glib-probe: " + escape(header), prefix
+                    deps(path for name, path in headers.items()
+                         if name != "glibconfig.h"), prefix,
                 )
+
+            # Identical filenames are not proof of ownership if the selected
+            # installation's header is a symlink to another provider.
+            headers["gio.h"].parent.mkdir(parents=True)
+            with tempfile.TemporaryDirectory() as outside:
+                foreign = Path(outside) / "gio.h"
+                foreign.touch()
+                headers["gio.h"].symlink_to(foreign)
+                with self.assertRaisesRegex(RuntimeError, "header gio.h"):
+                    glib.verify_header_origin(deps(headers.values()), prefix)
 
     def test_managed_probe_rejects_wrong_headers_before_linking(self):
         prefix = Path("/private")

@@ -209,14 +209,20 @@ def validate_managed_flags(flags, label):
 def verify_header_origin(dependencies, prefix):
     # GCC/Clang -M uses make escaping for spaces and line continuations.
     headers = shlex.split(dependencies.replace("\\\n", " "))
+    prefix = prefix.resolve()
+    include = prefix / "include/glib-2.0"
     expected = {
-        "glib.h": prefix / "include/glib-2.0/glib.h",
+        "glib.h": include / "glib.h",
         "glibconfig.h": prefix / "lib/glib-2.0/include/glibconfig.h",
+        "glib-object.h": include / "glib-object.h",
+        "gio.h": include / "gio/gio.h",
+        "gmodule.h": include / "gmodule.h",
     }
     for name, path in expected.items():
         actual = {Path(item).resolve() for item in headers
                   if Path(item).name == name}
-        if actual != {path.resolve()}:
+        selected = path.resolve()
+        if not selected.is_relative_to(prefix) or actual != {selected}:
             raise RuntimeError(
                 f"managed GLib header {name} selected from "
                 f"{sorted(str(item) for item in actual)}; expected {path}"
