@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker, is_libtool_environment
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "29"
+LIBISOFS_BOOTSTRAP_SCHEMA = "30"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -68,10 +68,10 @@ QEMU_UNUSED_SOURCE_FILES = (
     "Roadmap",
 )
 
-# These variables belong to Autoconf/Automake's generated utility layer.
-# Inheriting them from QEMU's caller can replace locally detected install,
-# directory-creation, or symlink commands with unrelated values. Keep
-# compiler/binutils variables out of this list: those are intentional inputs.
+# Autoconf/Automake owns its utility commands and Make source paths.
+# Do not inherit the parent Make invocation, which can override srcdir or
+# VPATH even when the generated Makefile sets them. Tool choices such as
+# MAKE_CMD, CC and AR are intentional inputs and are not stripped here.
 AUTOTOOLS_UTILITY_ENV = (
     "INSTALL",
     "INSTALL_PROGRAM",
@@ -81,6 +81,12 @@ AUTOTOOLS_UTILITY_ENV = (
     "MKDIR_P",
     "mkdir_p",
     "LN_S",
+    "MAKEFLAGS",
+    "GNUMAKEFLAGS",
+    "MFLAGS",
+    "MAKEOVERRIDES",
+    "MAKEFILES",
+    "VPATH",
 )
 
 DEPENDENCY_FLAG_ENV = (
@@ -336,7 +342,7 @@ def select_gnu_make() -> str:
         except RuntimeError:
             continue
         if version.startswith("GNU Make "):
-            return path
+            return str(pathlib.Path(path).absolute())
         if requested:
             raise RuntimeError(
                 f"MAKE_CMD/MAKE must select GNU Make, not: {path}"
@@ -389,7 +395,7 @@ def select_sed() -> str:
             or not semantic_sed_usable(str(path))
         ):
             raise RuntimeError(f"SED is not a usable sed executable: {candidate}")
-        return str(path)
+        return str(pathlib.Path(path).absolute())
 
     adapter = seed_directory(ROOT) / "sed.sh"
     if not adapter.is_file() or not os.access(adapter, os.X_OK):
@@ -414,7 +420,7 @@ def select_sed() -> str:
             "QEMU sed.sh could not resolve a usable libisofs bootstrap sed"
             + (f": {detail}" if detail else "")
         )
-    return path
+    return str(pathlib.Path(path).absolute())
 
 
 def isolate_autotools_utility_env(env: dict[str, str]) -> None:
@@ -560,7 +566,7 @@ def select_gnu_m4() -> str:
             "GNU M4 selection failed: "
             + (completed.stderr.strip() or "no usable GNU M4")
         )
-    return selected
+    return str(pathlib.Path(selected).absolute())
 
 def select_gnu_libtool(env_name: str, names: tuple[str, ...]) -> str:
     role = {"LIBTOOL": "libtool", "LIBTOOLIZE": "libtoolize"}[env_name]
@@ -577,7 +583,7 @@ def select_gnu_libtool(env_name: str, names: tuple[str, ...]) -> str:
     path = completed.stdout.rstrip("\n")
     if not path or "\n" in path or "\r" in path:
         raise RuntimeError(f"invalid GNU {role} seed output")
-    return path
+    return str(pathlib.Path(path).absolute())
 
 
 def resolve_autotool(env_name: str, default_name: str) -> str:
@@ -597,7 +603,7 @@ def resolve_autotool(env_name: str, default_name: str) -> str:
     )
     if not path or not pathlib.Path(path).is_file() or not os.access(path, os.X_OK):
         raise RuntimeError(f"{env_name or default_name} is not executable: {candidate}")
-    return str(path)
+    return str(pathlib.Path(path).absolute())
 
 
 def gnu_automake_version(path: str) -> str:
@@ -654,7 +660,7 @@ def select_c_compiler() -> str:
         candidate = argv[0]
         path = candidate if pathlib.Path(candidate).is_absolute() else shutil.which(candidate)
         if path and pathlib.Path(path).exists():
-            return str(path)
+            return str(pathlib.Path(path).absolute())
         raise RuntimeError(f"CC is not executable: {candidate}")
 
     if platform.system() == "Darwin" and shutil.which("xcrun"):
@@ -663,7 +669,7 @@ def select_c_compiler() -> str:
     for name in ("clang", "cc", "gcc"):
         path = shutil.which(name)
         if path:
-            return path
+            return str(pathlib.Path(path).absolute())
     raise RuntimeError("a host C compiler is required to bootstrap libisofs")
 
 
@@ -694,7 +700,7 @@ def resolve_shell(requested: str, env_name: str) -> str:
     )
     if not path or not pathlib.Path(path).exists() or not shell_usable(str(path)):
         raise RuntimeError(f"{env_name} is not a usable shell: {candidate}")
-    return str(path)
+    return str(pathlib.Path(path).absolute())
 
 
 def select_config_shell() -> str:
@@ -706,7 +712,7 @@ def select_config_shell() -> str:
     for name in ("bash", "sh"):
         path = shutil.which(name)
         if path and shell_usable(path):
-            return path
+            return str(pathlib.Path(path).absolute())
     raise RuntimeError("a usable configuration shell is required to bootstrap libisofs")
 
 

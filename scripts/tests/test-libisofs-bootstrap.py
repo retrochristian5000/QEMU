@@ -3,6 +3,7 @@
 
 import importlib.util
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -446,6 +447,76 @@ def test_libisofs_triple_cache_boundary() -> None:
             "-mmacosx-version-min=27.2", "-D_DARWIN_C_SOURCE=1",
         ]
         assert probe.call_args.kwargs["env"] == env
+
+
+def test_relative_tools_survive_out_of_tree_build() -> None:
+    helper = load_helper_module()
+    make = helper.select_gnu_make()
+    with tempfile.TemporaryDirectory(prefix="whp-libisofs-tools-") as tmp:
+        root = Path(tmp).resolve()
+        (root / "tools").mkdir()
+        build = root / "build"
+        build.mkdir()
+        launcher = root / "tools/make"
+        launcher.symlink_to(make)
+        sed = root / "tools/sed"
+        sed.symlink_to(shutil.which("sed"))
+        shell = root / "tools/sh"
+        shell.symlink_to("/bin/sh")
+        old_cwd = Path.cwd()
+        try:
+            os.chdir(root)
+            with mock.patch.dict(os.environ, {
+                "MAKE_CMD": "./tools/make",
+                "AUTOCONF": "./tools/make",
+                "CC": "./tools/make",
+                "SED": "./tools/sed",
+            }):
+                tools = (
+                    (helper.select_gnu_make(), launcher, ["--version"]),
+                    (helper.resolve_autotool("AUTOCONF", "autoconf"),
+                     launcher, ["--version"]),
+                    (helper.select_c_compiler(), launcher, ["--version"]),
+                    (helper.select_sed(), sed, ["-n", "1p"]),
+                    (helper.resolve_shell("./tools/sh", "CONFIG_SHELL"),
+                     shell, ["-c", "exit 0"]),
+                )
+        finally:
+            os.chdir(old_cwd)
+        for tool, expected, args in tools:
+            assert Path(tool) == expected, tool
+            subprocess.run([tool, *args], cwd=build, input="fixture\n",
+                           check=True, capture_output=True, text=True)
+
+
+def test_parent_make_paths_stay_out_of_libisofs() -> None:
+    helper = load_helper_module()
+    make = helper.select_gnu_make()
+    with tempfile.TemporaryDirectory(prefix="whp-libisofs-make-path-") as tmp:
+        root = Path(tmp)
+        for name in ("source", "caller"):
+            path = root / name / "origin"
+            path.parent.mkdir()
+            path.write_text(name + "\n", encoding="utf-8")
+        (root / "Makefile").write_text(
+            'srcdir := source\n'
+            'VPATH := $(srcdir)\n'
+            'all: origin\n'
+            '\t@cat "$<"\n', encoding="utf-8",
+        )
+        (root / "caller.mk").write_text(
+            "override srcdir := caller\n", encoding="utf-8",
+        )
+        for variable, value in (
+            ("MAKEFLAGS", "srcdir=caller"),
+            ("GNUMAKEFLAGS", "VPATH=caller"),
+            ("MAKEFILES", "caller.mk"),
+        ):
+            env = {"PATH": os.defpath, variable: value}
+            helper.isolate_autotools_utility_env(env)
+            result = subprocess.run([make, "all"], cwd=root, env=env,
+                                    check=True, capture_output=True, text=True)
+            assert result.stdout.strip() == "source", (variable, result.stdout)
 
 
 def test_autotools_utility_isolation() -> None:
@@ -1531,6 +1602,8 @@ def main() -> int:
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
+    test_relative_tools_survive_out_of_tree_build()
+    test_parent_make_paths_stay_out_of_libisofs()
     test_autotools_utility_isolation()
     test_dependency_flag_isolation()
     test_libisofs_triple_cache_boundary()
