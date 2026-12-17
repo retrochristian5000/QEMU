@@ -52,18 +52,19 @@ resolve_candidate()
     [ -n "$value" ] || return 1
 
     case "$value" in
-        */*)
-            candidate=$value
-            [ -x "$candidate" ] || return 1
-            ;;
-        *[[:space:]]*)
-            return 1
-            ;;
-        *)
-            candidate=$(command -v "$value" 2>/dev/null || true)
-            [ -n "$candidate" ] && [ -x "$candidate" ] || return 1
-            ;;
+        */*) candidate=$value ;;
+        *[[:space:]]*) return 1 ;;
+        *) candidate=$(command -v "$value" 2>/dev/null) || return 1 ;;
     esac
+    # Export an executable path that remains valid after changing cwd.
+    case "$candidate" in
+        *'
+'*|*"$(printf '\r')"*) return 1 ;;
+        /*) ;;
+        */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || return 1 ;;
+        *) return 1 ;;
+    esac
+    [ -f "$candidate" ] && [ -x "$candidate" ] || return 1
 
     is_self "$candidate" && return 3
     semantic_probe "$candidate" || return 1

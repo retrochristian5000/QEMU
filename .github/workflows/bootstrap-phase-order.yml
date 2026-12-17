@@ -13,6 +13,8 @@ on:
       - 'scripts/tests/test-configure-pkg-config-changeover.py'
       - 'toolchains/meson'
       - 'seeds/git.sh'
+      - 'seeds/sed.sh'
+      - 'scripts/tests/test-seed-path-handoff.py'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
       - 'scripts/tests/test-build-source-update.py'
@@ -56,6 +58,8 @@ on:
       - 'scripts/tests/test-configure-pkg-config-changeover.py'
       - 'toolchains/meson'
       - 'seeds/git.sh'
+      - 'seeds/sed.sh'
+      - 'scripts/tests/test-seed-path-handoff.py'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
       - 'scripts/tests/test-build-source-update.py'
@@ -104,6 +108,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Verify public build launcher permissions
         run: sh scripts/tests/test-build-launcher-permissions.sh
+      - name: Verify Git and sed seed path handoffs
+        run: python3 scripts/tests/test-seed-path-handoff.py
       - name: Verify out-of-tree configure source path
         run: python3 scripts/tests/test-configure-source-path.py
       - name: Verify pkg-config provider changeovers
