@@ -1337,24 +1337,41 @@ BOOTSTRAP_LIBISOFS=$(whp_normalize_auto_switch BOOTSTRAP_LIBISOFS "$BOOTSTRAP_LI
 export BOOTSTRAP_LIBISOFS
 
 # This prefix is an output of the current bootstrap, not a caller override.
-# Drop stale private libisofs search entries without removing a shared
-# runtime prefix that may also carry SDL or other selected dependencies.
-if [ -n "${WHP_LIBISOFS_PREFIX:-}" ] &&
-   [ "$WHP_LIBISOFS_PREFIX" != "${WHP_RUNTIME_INSTALL_PREFIX:-}" ]; then
-    case "$WHP_LIBISOFS_PREFIX" in
-        "${BUILD_DIR%/}"/deps/libisofs)
-            WHP_LIBISOFS_FILTERED_PC=$("$PYTHON" -c '
+# An inherited private prefix can belong to a different build directory.
+# Leave shared runtime prefixes alone: they can also carry SDL and GLib.
+if [ -n "${WHP_LIBISOFS_PREFIX:-}" ] && [ -n "${PKG_CONFIG_PATH:-}" ]; then
+    PKG_CONFIG_PATH=$("$PYTHON" -c '
 import os, sys
-prefix = sys.argv[1]
-owned = {os.path.join(prefix, d, "pkgconfig")
-         for d in ("lib", "lib64", "libdata", "share")}
-print(os.pathsep.join(p for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep)
-                      if p and p not in owned))
-' "$WHP_LIBISOFS_PREFIX") || exit 1
-            PKG_CONFIG_PATH=$WHP_LIBISOFS_FILTERED_PC
-            export PKG_CONFIG_PATH
-            unset WHP_LIBISOFS_FILTERED_PC ;;
-    esac
+from pathlib import Path
+
+inherited, build, runtime = sys.argv[1:]
+prefix = Path(inherited).resolve()
+current = (Path(build) / "deps/libisofs").resolve()
+search = os.environ.get("PKG_CONFIG_PATH", "")
+if runtime and prefix == Path(runtime).resolve():
+    print(search)
+    sys.exit(0)
+
+# Prove ownership before removing search paths from a different build.
+# Shared installs have INSTALL_PREFIX in the same bootstrap marker.
+try:
+    with (prefix / ".whp-libisofs-bootstrap").open("rb") as marker:
+        shared = any(line.startswith(b"INSTALL_PREFIX=") for line in marker)
+        private_layout = Path(os.path.normpath(inherited)).parts[-2:] == ("deps", "libisofs")
+        private = not shared and private_layout
+except FileNotFoundError:
+    private = prefix == current
+except OSError:
+    private = False
+
+if private:
+    owned = {os.path.realpath(prefix / d / "pkgconfig")
+             for d in ("lib", "lib64", "libdata", "share")}
+    search = os.pathsep.join(p for p in search.split(os.pathsep)
+                             if p and os.path.realpath(p) not in owned)
+print(search)
+' "$WHP_LIBISOFS_PREFIX" "$BUILD_DIR" "${WHP_RUNTIME_INSTALL_PREFIX:-}") || exit 1
+    export PKG_CONFIG_PATH
 fi
 WHP_LIBISOFS_PREFIX=
 export WHP_LIBISOFS_PREFIX

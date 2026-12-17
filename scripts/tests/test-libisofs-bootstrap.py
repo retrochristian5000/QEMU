@@ -340,6 +340,53 @@ def test_managed_pkg_config_handoff() -> None:
             raise SystemExit("error: foreign libisofs include directory admitted")
 
 
+def test_launcher_drops_previous_private_pkg_config_path() -> None:
+    pkgconf = shutil.which("pkg-config")
+    if not pkgconf:
+        return
+    # Run the launcher's real environment handoff without building QEMU.
+    build = (ROOT / "build.sh").read_text(encoding="utf-8")
+    begin = build.index("# This prefix is an output of the current bootstrap")
+    end = build.index("# libisofs is used only", begin)
+    handoff = build[begin:end] + '\n"$1" --variable=prefix libisofs-1\n'
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        current = root / "new-build"
+        previous = root / "other build/deps/libisofs"
+        system = root / "system"
+        shared = root / "shared-build/deps/libisofs"
+        for prefix in (previous, system, shared):
+            pc = prefix / "lib/pkgconfig/libisofs-1.pc"
+            pc.parent.mkdir(parents=True)
+            pc.write_text(f"prefix={prefix}\nName: libisofs\n"
+                          "Description: libisofs fixture\nVersion: 1.5.9\n",
+                          encoding="utf-8")
+        (previous / ".whp-libisofs-bootstrap").write_text(
+            "LIBISOFS_GIT_COMMIT=private\n", encoding="utf-8")
+        (shared / ".whp-libisofs-bootstrap").write_text(
+            f"INSTALL_PREFIX={shared}\nLIBISOFS_GIT_COMMIT=shared\n",
+            encoding="utf-8")
+        alias = root / "aliased build"
+        alias.symlink_to(previous.parent.parent, target_is_directory=True)
+
+        def selected(shell, inherited, first, runtime=""):
+            env = dict(os.environ, BUILD_DIR=str(current), PYTHON=sys.executable,
+                       WHP_LIBISOFS_PREFIX=str(inherited),
+                       WHP_RUNTIME_INSTALL_PREFIX=str(runtime),
+                       PKG_CONFIG_PATH=os.pathsep.join(
+                           (str(first / "lib/pkgconfig"), str(system / "lib/pkgconfig"))))
+            return subprocess.check_output(
+                [shell, "-eu", "-c", handoff, "launcher", pkgconf],
+                cwd=root, env=env, text=True,
+            ).strip()
+
+        for shell in ("sh", "bash"):
+            assert selected(shell, previous, previous) == str(system), shell
+            assert selected(shell, previous, alias / "deps/libisofs") == str(system), shell
+            assert selected(shell, shared, shared) == str(shared), shell
+            assert selected(shell, previous, previous, previous) == str(previous), shell
+
+
 def test_libtoolize_data_handoff() -> None:
     helper = load_helper_module()
     with tempfile.TemporaryDirectory() as tmp:
@@ -1654,6 +1701,7 @@ def main() -> int:
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
+    test_launcher_drops_previous_private_pkg_config_path()
     test_relative_tools_survive_out_of_tree_build()
     test_parent_make_paths_stay_out_of_libisofs()
     test_autotools_utility_isolation()
