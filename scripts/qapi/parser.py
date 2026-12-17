@@ -23,7 +23,6 @@ from typing import (
     Mapping,
     Match,
     Optional,
-    Set,
     Union,
 )
 
@@ -75,8 +74,8 @@ class QAPISchemaParser:
 
     :param fname: Source file name.
     :param previously_included:
-        The absolute names of previously included source files,
-        if being invoked from another parser.
+        A mapping from physical paths to the first spelling of each
+        included file, if being invoked from another parser.
     :param incl_info:
        `QAPISourceInfo` belonging to the parent module.
        ``None`` implies this is the root module.
@@ -89,11 +88,12 @@ class QAPISchemaParser:
     """
     def __init__(self,
                  fname: str,
-                 previously_included: Optional[Set[str]] = None,
+                 previously_included: Optional[Dict[str, str]] = None,
                  incl_info: Optional[QAPISourceInfo] = None):
         self._fname = fname
-        self._included = previously_included or set()
-        self._included.add(os.path.abspath(self._fname))
+        self._included = (previously_included
+                          if previously_included is not None else {})
+        self._included[os.path.realpath(fname)] = fname
         self.src = ''
 
         # Lexer state (see `accept` for details):
@@ -155,14 +155,7 @@ class QAPISchemaParser:
                 if not isinstance(include, str):
                     raise QAPISemError(info,
                                        "value of 'include' must be a string")
-                incl_fname = os.path.join(os.path.dirname(self._fname),
-                                          include)
-                self._add_expr({'include': incl_fname}, info)
-                exprs_include = self._include(include, info, incl_fname,
-                                              self._included)
-                if exprs_include:
-                    self.exprs.extend(exprs_include.exprs)
-                    self.docs.extend(exprs_include.docs)
+                self._include(include, info)
             elif "pragma" in expr:
                 self.reject_expr_doc(cur_doc)
                 if len(expr) != 1:
@@ -194,31 +187,32 @@ class QAPISchemaParser:
                 "documentation for '%s' is not followed by the definition"
                 % doc.symbol)
 
-    @staticmethod
-    def _include(include: str,
-                 info: QAPISourceInfo,
-                 incl_fname: str,
-                 previously_included: Set[str]
-                 ) -> Optional['QAPISchemaParser']:
-        incl_abs_fname = os.path.abspath(incl_fname)
-        # catch inclusion cycle
+    def _include(self, include: str, info: QAPISourceInfo) -> None:
+        incl_fname = os.path.join(os.path.dirname(self._fname), include)
+        real_fname = os.path.realpath(incl_fname)
+        # Check the actual file, not just the spelling used to reach it.
         inf: Optional[QAPISourceInfo] = info
         while inf:
-            if incl_abs_fname == os.path.abspath(inf.fname):
+            if real_fname == os.path.realpath(inf.fname):
                 raise QAPISemError(info, "inclusion loop for %s" % include)
             inf = inf.parent
 
-        # skip multiple include of the same file
-        if incl_abs_fname in previously_included:
-            return None
+        # Keep the first module name and diagnostic spelling. Later aliases
+        # refer to that module rather than generating an empty second one.
+        first_fname = self._included.get(real_fname)
+        self._add_expr({'include': first_fname or incl_fname}, info)
+        if first_fname is not None:
+            return
 
         try:
-            return QAPISchemaParser(incl_fname, previously_included, info)
+            parser = QAPISchemaParser(incl_fname, self._included, info)
         except OSError as err:
             raise QAPISemError(
                 info,
                 f"can't read include file '{incl_fname}': {err.strerror}"
             ) from err
+        self.exprs.extend(parser.exprs)
+        self.docs.extend(parser.docs)
 
     @staticmethod
     def _pragma(name: str, value: object, info: QAPISourceInfo) -> None:

@@ -223,6 +223,12 @@ test('QAPI schema regression tests', python,
      args: files('test-qapi.py') + schemas,
      env: test_env, suite: ['qapi-schema', 'qapi-frontend'])
 
+if host_os != 'windows'
+  test('QAPI schema include paths', python,
+       args: files('test-qapi-paths.py'),
+       env: test_env, suite: ['qapi-schema', 'qapi-frontend'])
+endif
+
 diff = find_program('diff')
 
 custom_target('QAPI doc',
