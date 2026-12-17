@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+import ast
 import importlib.util
 import os
 import plistlib
@@ -365,6 +366,74 @@ def test_libisofs_uses_selected_compiler_and_pkg_config() -> None:
                 compile_flags=["-arch", "arm64e", "-isysroot", "/selected/SDK",
                                "-mmacosx-version-min=14.0"],
             )
+
+
+def test_pkg_config_overrides_survive_configure_chdir() -> None:
+    pkgconf = shutil.which("pkg-config")
+    if not pkgconf:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        launch = root / "launch"
+        output = root / "out"
+        tools = launch / "tool dir"
+        search = launch / "pc symlink"
+        metadata = launch / "metadata"
+        defaults = launch / "defaults"
+        for directory in (tools, metadata, defaults, output):
+            directory.mkdir(parents=True, exist_ok=True)
+        search.symlink_to(metadata, target_is_directory=True)
+        (tools / "custom-pkg-config").symlink_to(pkgconf)
+        for directory, name, version in (
+            (metadata, "libisofs-1", "1.5.9"),
+            (defaults, "libisofs-1", "1.2.3"),
+            (defaults, "whp-fallback", "2.0"),
+        ):
+            (directory / (name + ".pc")).write_text(
+                f"Name: {name}\nDescription: metadata fixture\nVersion: {version}\n",
+                encoding="utf-8",
+            )
+        env = dict(os.environ, SOURCE_DIR=str(ROOT), HOST_OS="Darwin",
+                   WHP_MACOS_DEPENDENCY_PROVIDER="system", MACOS_ARCH_FLAGS="0",
+                   DEVELOPER_DIR="/developer", SDKROOT="/SDK", MACOS_SDK_VERSION="14",
+                   CC="cc", CXX="c++", OBJC="cc", CC_FOR_BUILD="cc",
+                   CXX_FOR_BUILD="c++", OBJC_FOR_BUILD="cc", STRIP_FOR_BUILD="strip",
+                   PKG_CONFIG="./tool dir/custom-pkg-config", WHP_PKG_CONFIG_SEED=pkgconf,
+                   PKG_CONFIG_PATH="pc symlink::/absolute/unchanged",
+                   PKG_CONFIG_LIBDIR="defaults", BUILD_SEEDS_DIR=str(ROOT / "seeds"))
+        configure = (ROOT / "configure").read_text(encoding="utf-8")
+        quote_start = configure.index("  meson_quote() {")
+        quote_end = configure.index("\n\n", quote_start)
+        machine_start = configure.index('  echo "nm = [$(meson_quote $nm)]"')
+        machine_end = configure.index('  echo "ranlib =', machine_start)
+        script = r'''
+source "$SOURCE_DIR/scripts/whp-build/prepare-build.bash"
+whp_prepare_host_tools
+[[ "$("$PKG_CONFIG" --modversion libisofs-1)" == 1.5.9 ]]
+cd "$1"
+[[ "$("$PKG_CONFIG" --modversion libisofs-1)" == 1.5.9 ]]
+[[ "$("$PKG_CONFIG" --modversion whp-fallback)" == 2.0 ]]
+[[ "$PKG_CONFIG_PATH" == "$2/pc symlink::/absolute/unchanged" ]]
+[[ "$PKG_CONFIG_LIBDIR" == "$2/defaults" ]]
+[[ "$PKG_CONFIG_FOR_BUILD" == "$WHP_PKG_CONFIG_SEED" ]]
+export PKG_CONFIG_LIBDIR=
+whp_prepare_host_tools
+[[ ${PKG_CONFIG_LIBDIR+x} == x && -z "$PKG_CONFIG_LIBDIR" ]]
+pkg_config="$PKG_CONFIG"
+python="$3"
+cross="./config-meson.cross.new"
+nm=nm
+''' + configure[quote_start:quote_end] + "\n" + configure[machine_start:machine_end]
+        result = subprocess.run(
+            ["bash", "-euc", script, "pkg-config-test", str(output), str(launch), sys.executable],
+            cwd=launch, env=env, capture_output=True, text=True, timeout=10,
+        )
+        assert result.returncode == 0, f"pkg-config configure handoff: {result.stderr}"
+        machine = (output / "config-meson.cross.new").read_text(encoding="utf-8")
+        for key in ("pkgconfig", "pkg-config"):
+            line = next(line for line in machine.splitlines() if line.startswith(key + " = "))
+            command = ast.literal_eval(line.split("=", 1)[1].strip())
+            assert command == [str(tools / "custom-pkg-config")], line
 
 
 def test_libisofs_runs_after_platform_and_provider_selection() -> None:
@@ -1782,6 +1851,7 @@ def main() -> int:
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
     test_libisofs_uses_selected_compiler_and_pkg_config()
+    test_pkg_config_overrides_survive_configure_chdir()
     test_libisofs_runs_after_platform_and_provider_selection()
     test_launcher_drops_previous_private_pkg_config_path()
     test_relative_tools_survive_out_of_tree_build()

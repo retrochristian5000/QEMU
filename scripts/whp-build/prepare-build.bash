@@ -432,9 +432,27 @@ whp_validate_homebrew_prefix_for_arch()
     fi
 }
 
+# pkg-config is used both here and from the separate QEMU build directory.
+# Anchor caller-relative entries, but retain order, empty fields and aliases.
+whp_anchor_pkg_config_paths()
+{
+    local remaining="$1" base="$2" result="" entry
+    while :; do
+        entry="${remaining%%:*}"
+        case "$entry" in
+            ""|/*) ;;
+            *) entry="${base%/}/$entry" ;;
+        esac
+        case "$remaining" in
+            *:*) result+="$entry:"; remaining="${remaining#*:}" ;;
+            *) printf '%s\n' "$result$entry"; return ;;
+        esac
+    done
+}
+
 whp_prepare_host_tools()
 {
-    local selected_brew=""
+    local selected_brew="" pkg_config_cwd
     if [[ "$HOST_OS" == Darwin ]]; then
         # The macOS wrapper owns SDK and compiler-family selection when it is
         # active. Keep those strict checks inside the macOS adapter instead of
@@ -540,6 +558,27 @@ whp_prepare_host_tools()
             system) ;;
         esac
         export WHP_MACOS_DEPENDENCY_PROVIDER
+
+        # Freeze the host-role override independently of the build-machine
+        # seed. Otherwise the bootstrap can probe one tool/metadata tree
+        # and configure can look up the same relative spelling elsewhere.
+        pkg_config_cwd="$(pwd -P)" || return 1
+        case "${PKG_CONFIG:-}" in
+            /*) ;;
+            */*)
+                PKG_CONFIG="$(WHP_PKG_CONFIG_SEED= PKG_CONFIG_FOR_BUILD= \
+                    PKG_CONFIG="$PKG_CONFIG" /bin/sh "$SEEDS_DIR/pkg-config.sh" --print-seed)" || return 1
+                export PKG_CONFIG
+                ;;
+        esac
+        if [[ ${PKG_CONFIG_PATH+x} ]]; then
+            PKG_CONFIG_PATH="$(whp_anchor_pkg_config_paths "$PKG_CONFIG_PATH" "$pkg_config_cwd")" || return 1
+            export PKG_CONFIG_PATH
+        fi
+        if [[ ${PKG_CONFIG_LIBDIR+x} ]]; then
+            PKG_CONFIG_LIBDIR="$(whp_anchor_pkg_config_paths "$PKG_CONFIG_LIBDIR" "$pkg_config_cwd")" || return 1
+            export PKG_CONFIG_LIBDIR
+        fi
     else
         # Build-machine programs execute on this machine, even when the
         # configured QEMU CC/CXX/OBJC build for a different host architecture

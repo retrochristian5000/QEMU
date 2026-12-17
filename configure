@@ -2169,8 +2169,19 @@ if test "$skip_meson" = no; then
   echo "ar = [$(meson_quote $ar)]" >> $cross
   echo "dlltool = [$(meson_quote $dlltool)]" >> $cross
   echo "nm = [$(meson_quote $nm)]" >> $cross
-  echo "pkgconfig = [$(meson_quote $pkg_config)]" >> $cross
-  echo "pkg-config = [$(meson_quote $pkg_config)]" >> $cross
+  # pkg-config overrides can name a literal executable containing spaces.
+  # Keep the legacy argument-list path for non-file command strings.
+  if test -f "$pkg_config" && test -x "$pkg_config"; then
+    pkg_config_meson=$($python -c '
+import sys
+path = sys.argv[1].replace("\\", "\\\\").replace(chr(39), "\\" + chr(39))
+print(chr(39) + path + chr(39))
+' "$pkg_config") || error_exit "Could not encode pkg-config executable path"
+  else
+    pkg_config_meson=$(meson_quote $pkg_config)
+  fi
+  echo "pkgconfig = [$pkg_config_meson]" >> $cross
+  echo "pkg-config = [$pkg_config_meson]" >> $cross
   echo "ranlib = [$(meson_quote $ranlib)]" >> $cross
   echo "readelf = [$(meson_quote $readelf)]" >> $cross
   if has $sdl2_config; then
