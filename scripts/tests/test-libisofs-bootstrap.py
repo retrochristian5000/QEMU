@@ -4,6 +4,7 @@
 import importlib.util
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -58,8 +59,6 @@ exit 1
 
 
 def test_standalone_libtoolize_call() -> None:
-    import subprocess
-
     bootstrap = ROOT / "toolchains/libisofs/bootstrap"
     if not bootstrap.is_file():
         return
@@ -137,6 +136,60 @@ def test_gnu_m4_selector() -> None:
                 os.environ.pop("M4", None)
             else:
                 os.environ["M4"] = old_m4
+
+
+def test_libtoolize_selector(helper) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Path(tmp) / "libtoolize"
+        candidate.touch()
+        candidate.chmod(0o755)
+        with mock.patch.dict(
+            os.environ, {"PATH": os.defpath, "LIBTOOLIZE": str(candidate)},
+            clear=True,
+        ):
+            for banner in ("libtoolize (GNU libtool) 2.5.4", "Apple libtool"):
+                candidate.write_text(
+                    f"#!/bin/sh\nprintf '%s\\n' '{banner}'\n", encoding="utf-8",
+                )
+                try:
+                    selected = helper.select_gnu_libtool(
+                        "LIBTOOLIZE", ("glibtoolize", "libtoolize")
+                    )
+                except RuntimeError as exc:
+                    assert banner == "Apple libtool", str(exc)
+                    assert "requested GNU libtoolize is unusable" in str(exc)
+                else:
+                    assert banner.startswith("libtoolize (GNU libtool)")
+                    assert selected == str(candidate)
+
+
+def test_macos_workflow_schema(workflow: str, schema: str) -> None:
+    for arch in ("arm64", "arm64e"):
+        step = workflow.split(
+            f"      - name: Bootstrap pinned libisofs as {arch}\n", 1
+        )[1].split("\n      - name: ", 1)[0]
+        commands = [
+            line.strip() for line in step.splitlines()
+            if line.strip().startswith("schema=")
+            or ("grep " in line and "LIBISOFS_BOOTSTRAP_SCHEMA=" in line)
+        ]
+        assert len([line for line in commands if line.startswith("grep ")]) == 1
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "marker"
+            for value, expected in ((schema, 0), ("stale", 1), (None, 1)):
+                marker.write_text(
+                    f"LIBISOFS_BOOTSTRAP_SCHEMA={value}\n" if value else "",
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    ["sh", "-ec", 'marker=$1\n' + "\n".join(commands),
+                     "check-schema", str(marker)],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                assert result.returncode == expected, (
+                    f"{arch}: schema {value!r} returned {result.returncode}, "
+                    f"expected {expected}: {result.stderr}"
+                )
 
 
 def test_command_failure_diagnostics() -> None:
@@ -552,7 +605,7 @@ def test_private_install_surface_contract() -> None:
         try:
             helper.verify_private_install_surface(prefix)
         except RuntimeError as exc:
-            if "non-private artifacts" not in str(exc):
+            if "**/doc/html" not in str(exc):
                 raise SystemExit(
                     "error: private-install rejection lost artifact detail"
                 )
@@ -890,7 +943,6 @@ def main() -> int:
         "static build source-path isolation",
     )
     require(helper, '"--disable-libjte"', "minimal libisofs bootstrap")
-    require(helper, 'LIBISOFS_BOOTSTRAP_SCHEMA = "28"', "bootstrap schema")
     require(helper, '"-Wl,-fatal_warnings"', "Darwin deployment mismatch rejection")
     require(helper, "def select_config_shell(", "configuration shell selector")
     require(helper, 'env["CONFIG_SHELL"] = config_shell', "CONFIG_SHELL routing")
@@ -975,7 +1027,7 @@ def main() -> int:
     require(helper, '"--gnu", "--version"', "GNU M4 capability probe")
     require(helper, 'env["M4"] = m4', "GNU M4 Autotools handoff")
     require(helper, 'f"M4={m4}\\n"', "GNU M4 workspace identity")
-    require(helper, '"GNU libtool" in version', "GNU Libtool validation")
+    test_libtoolize_selector(helper_module)
     if '("glibtool", "libtool")' in helper:
         raise SystemExit(
             "error: libisofs bootstrap still selects a global libtool driver"
@@ -1419,6 +1471,7 @@ def main() -> int:
         "forced dependency diagnostic",
     )
 
+    test_macos_workflow_schema(workflow, helper_module.LIBISOFS_BOOTSTRAP_SCHEMA)
     require(workflow, "autoconf automake", "Autotools CI dependencies")
     require(workflow, "libtool", "libtool CI dependency")
     if "glib libisofs libslirp" in workflow:

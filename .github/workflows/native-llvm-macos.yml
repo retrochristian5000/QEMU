@@ -446,7 +446,8 @@ jobs:
           read -r -a archive_arch_list <<< "$archive_archs"
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=27' "$marker"
+          schema="$(python3 -c 'import runpy; print(runpy.run_path("scripts/ensure-libisofs.py")["LIBISOFS_BOOTSTRAP_SCHEMA"])')"
+          grep -Fxq "LIBISOFS_BOOTSTRAP_SCHEMA=$schema" "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"
@@ -521,7 +522,8 @@ jobs:
           test "${#archive_arch_list[@]}" -eq 1
           test "${archive_arch_list[0]}" = arm64e
           # The bootstrap has already linked and run a dylib consumer.
-          grep -Fxq 'LIBISOFS_BOOTSTRAP_SCHEMA=27' "$marker"
+          schema="$(python3 -c 'import runpy; print(runpy.run_path("scripts/ensure-libisofs.py")["LIBISOFS_BOOTSTRAP_SCHEMA"])')"
+          grep -Fxq "LIBISOFS_BOOTSTRAP_SCHEMA=$schema" "$marker"
           grep -Fxq 'WHP_MACOS_ARCH=arm64e' "$marker"
           grep -Fq "CONFIG_SHELL=$WHP_BUILD_BASH|" "$marker"
           grep -Fxq "SED=$SED" "$marker"
