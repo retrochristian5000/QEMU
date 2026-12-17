@@ -10,6 +10,8 @@ on:
       - 'scripts/whp-build/configure.bash'
       - 'scripts/tests/test-build-launcher-permissions.sh'
       - 'scripts/tests/test-configure-source-path.py'
+      - 'scripts/tests/test-configure-pkg-config-changeover.py'
+      - 'toolchains/meson'
       - 'seeds/git.sh'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
@@ -51,6 +53,8 @@ on:
       - 'scripts/whp-build/configure.bash'
       - 'scripts/tests/test-build-launcher-permissions.sh'
       - 'scripts/tests/test-configure-source-path.py'
+      - 'scripts/tests/test-configure-pkg-config-changeover.py'
+      - 'toolchains/meson'
       - 'seeds/git.sh'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
@@ -102,6 +106,10 @@ jobs:
         run: sh scripts/tests/test-build-launcher-permissions.sh
       - name: Verify out-of-tree configure source path
         run: python3 scripts/tests/test-configure-source-path.py
+      - name: Verify pkg-config provider changeovers
+        run: |
+          git submodule update --init --depth 1 toolchains/meson
+          python3 scripts/tests/test-configure-pkg-config-changeover.py
       - name: Verify bootstrap phase order
         run: python3 scripts/tests/test-bootstrap-phase-order.py
       - name: Validate CMake seed and real downstream configure
