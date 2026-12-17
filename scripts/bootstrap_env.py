@@ -585,6 +585,45 @@ def select_native_cc(root: pathlib.Path) -> str:
     return path
 
 
+RUNTIME_OWNER_MARKER = ".whp-runtime-bootstrap"
+
+
+def validate_runtime_owner(prefix, build_root):
+    """Check the shared prefix owner without rewriting an existing record."""
+    prefix = pathlib.Path(prefix)
+    record = prefix / (RUNTIME_OWNER_MARKER + ".identity.json")
+    expected = pathlib.Path(build_root)
+    try:
+        expected = expected.resolve()
+        if not prefix.is_absolute() or prefix == pathlib.Path("/") or prefix.resolve() != prefix:
+            raise ValueError("invalid or symlinked prefix")
+        if record.is_symlink() or not record.is_file():
+            raise ValueError("missing or symlinked identity")
+        # Preserve object pairs so duplicate build_root entries are not
+        # silently accepted. Whitespace and JSON escaping are immaterial.
+        fields = json.loads(record.read_bytes(), object_pairs_hook=list)
+        if (not isinstance(fields, list) or len(fields) != 1 or
+                not isinstance(fields[0], tuple) or fields[0][0] != "build_root" or
+                not isinstance(fields[0][1], str)):
+            raise ValueError("invalid identity record")
+        owner = pathlib.Path(fields[0][1])
+        if not owner.is_absolute():
+            raise ValueError("recorded build directory is not absolute")
+        if owner != expected:
+            # On a case-insensitive volume, two physical spellings can be
+            # the same directory. Do not let a retargeted symlink move ownership.
+            if (owner.resolve() != owner or not owner.is_dir() or
+                    not expected.is_dir() or not owner.samefile(expected)):
+                raise ValueError(f"recorded owner is {owner}")
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError(
+            f"managed runtime prefix identity mismatch: {record}; "
+            f"expected owner build directory: {expected} ({exc}). "
+            "Reuse that prefix's original build directory, select a fresh PREFIX, "
+            "or disable WHP_BOOTSTRAP_RUNTIME_PREFIX for a private build."
+        ) from exc
+
+
 def runtime_prefix_context(build_root, work_dir, install_prefix, provider, modules):
     """Share the GLib normal-prefix ownership/locking contract on POSIX."""
     from contextlib import nullcontext
@@ -616,6 +655,12 @@ def runtime_prefix_context(build_root, work_dir, install_prefix, provider, modul
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--validate-runtime-owner":
+        try:
+            validate_runtime_owner(*sys.argv[2:])
+        except RuntimeError as exc:
+            sys.exit(f"error: {exc}")
+        sys.exit(0)
     # Shell consumers need flag groups, not executable shell source.
     if len(sys.argv) != 5 or sys.argv[1] != "--darwin-target-flags":
         sys.exit("usage: bootstrap_env.py --darwin-target-flags SDK ARCH DEPLOYMENT")

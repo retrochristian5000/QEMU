@@ -22,7 +22,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import compiler_target_identity
+from bootstrap_env import RUNTIME_OWNER_MARKER, compiler_target_identity, validate_runtime_owner
 MODULES = ("glib-2.0", "gobject-2.0", "gio-2.0", "gio-unix-2.0",
            "gmodule-2.0", "gmodule-export-2.0", "gmodule-no-export-2.0")
 INPUTS = ("libffi >= 3.4.8", "libpcre2-8 >= 10.42", "zlib")
@@ -743,15 +743,15 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
             yield
             return
         prefix.mkdir(parents=True, exist_ok=True)
-        owner = prefix / ".whp-runtime-bootstrap"
+        owner = prefix / RUNTIME_OWNER_MARKER
         with cache_lock(owner):
-            record_cache_identity(
-                owner, json.dumps({"build_root": str(build_root)}, sort_keys=True) + "\n",
-                kind="managed runtime prefix",
-                hint=(f"; expected owner build directory: {build_root}. "
-                      "Reuse that prefix's original build directory, select a fresh PREFIX, "
-                      "or disable WHP_BOOTSTRAP_RUNTIME_PREFIX for a private build."),
-            )
+            record = owner.with_name(owner.name + ".identity.json")
+            if record.exists() or record.is_symlink():
+                validate_runtime_owner(prefix, build_root)
+            else:
+                manifest = json.dumps({"build_root": str(build_root.resolve())},
+                                      sort_keys=True) + "\n"
+                record_cache_identity(owner, manifest, kind="managed runtime prefix")
             yield
 
 

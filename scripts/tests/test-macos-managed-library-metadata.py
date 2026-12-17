@@ -140,10 +140,14 @@ exit "$status"
                     self.assertNotEqual(result.returncode, 0, result.stderr)
                     self.assertIn("runtime prefix", result.stderr)
                     self.assertEqual(result.stdout, "\n\n")
-            owner.write_text(correct, encoding="utf-8")
-            result = restore()
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.splitlines(), [str(pcdir), str(prefix)])
+            reformatted = json.dumps({"build_root": str(self.build.resolve())}, indent=2)
+            for valid in (correct, reformatted):
+                with self.subTest(module=module, valid=valid):
+                    owner.write_text(valid, encoding="utf-8")
+                    result = restore()
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), [str(pcdir), str(prefix)])
+                    self.assertEqual(owner.read_text(encoding="utf-8"), valid)
             owner.unlink()
 
     def test_explicit_shared_prefix_under_deps_still_needs_identity(self):

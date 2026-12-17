@@ -406,6 +406,17 @@ def test_runtime_owner_lookup_requires_explicit_install_prefix() -> None:
             assert json.loads(record.read_text(encoding="utf-8")) == {"build_root": str(build)}
             assert build_mock.call_args.args[-1]
             assert run("--install-prefix", str(prefix))[0] == 0
+            reformatted = json.dumps({"build_root": str(build)}, indent=2)
+            record.write_text(reformatted, encoding="utf-8")
+            code, chosen, error = run("--install-prefix", str(prefix))
+            assert code == 0 and chosen == str(prefix), error
+            assert record.read_text(encoding="utf-8") == reformatted
+
+            duplicate = '{"build_root":"/other","build_root":' + json.dumps(str(build)) + '}'
+            record.write_text(duplicate, encoding="utf-8")
+            code, chosen, error = run("--install-prefix", str(prefix))
+            assert code == 1 and "identity mismatch" in error
+            assert record.read_text(encoding="utf-8") == duplicate
 
 
 def test_libisofs_uses_selected_compiler_and_pkg_config() -> None:

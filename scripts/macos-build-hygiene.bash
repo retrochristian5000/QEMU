@@ -34,26 +34,8 @@ whp_append_colon_path()
 
 whp_validate_runtime_prefix_owner()
 {
-    "${PYTHON:-python3}" - "$1" "$BUILD_DIR" <<'PYTHON'
-import json
-from pathlib import Path
-import sys
-
-prefix, build = map(Path, sys.argv[1:])
-identity = prefix / ".whp-runtime-bootstrap.identity.json"
-try:
-    if not prefix.is_absolute() or prefix == Path("/") or prefix.resolve() != prefix:
-        raise ValueError("invalid or symlinked prefix")
-    if identity.is_symlink() or not identity.is_file():
-        raise ValueError("missing or symlinked identity")
-    # Use the same canonical record as ensure-glib.py's shared-prefix
-    # lock, including the physical build path and trailing newline.
-    expected = json.dumps({"build_root": str(build.resolve())}, sort_keys=True) + "\n"
-    if identity.read_bytes() != expected.encode("utf-8"):
-        raise ValueError("identity does not match this build directory")
-except (OSError, RuntimeError, ValueError) as exc:
-    sys.exit(f"error: unvalidated managed runtime prefix: {identity} ({exc})")
-PYTHON
+    "${PYTHON:-python3}" "$(dirname -- "${BASH_SOURCE[0]}")/bootstrap_env.py" \
+        --validate-runtime-owner "$1" "$BUILD_DIR"
 }
 
 whp_restore_managed_pkg_config()
