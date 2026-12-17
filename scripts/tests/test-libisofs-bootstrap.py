@@ -698,6 +698,42 @@ def test_macos_deployment_contract() -> None:
                     "error: major-only arm64e deployment target was rejected"
                 )
 
+def test_archive_cache_tracks_library_source() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libisofs-source-id-") as tmp:
+        root = Path(tmp)
+        source = root / "archive"
+        lib = source / "libisofs"
+        lib.mkdir(parents=True)
+        (source / "configure.ac").write_text("# fixture\n", encoding="utf-8")
+        code = lib / "ecma119.c"
+        code.write_bytes(b"before")
+        with mock.patch.object(helper, "SUBMODULE_DIR", source):
+            original = helper.archive_source_signature()
+            os.utime(code, (1000, 1000))
+            assert helper.archive_source_signature() == original
+            code.write_bytes(b"after!")
+            os.utime(code, (1000, 1000))
+            updated = helper.archive_source_signature()
+            assert updated != original, "stale cache key after changing ecma119.c"
+            code.unlink()
+            assert helper.archive_source_signature() != updated
+
+        work = root / "work"
+        source_copy = work / "source"
+        prefix = root / "prefix"
+        source_copy.mkdir(parents=True)
+        obj = work / "ecma119.o"
+        obj.write_bytes(b"old object")
+        old_marker = helper.marker_text(original, "unchanged tools\n")
+        new_marker = helper.marker_text(updated, "unchanged tools\n")
+        (work / ".whp-libisofs-workspace").write_text(old_marker, encoding="utf-8")
+        assert not helper.prepare_workspace(
+            work, prefix, source_copy, new_marker, incremental=True,
+        )
+        assert not obj.exists(), "a changed source identity kept stale objects"
+
+
 def test_incremental_workspace() -> None:
     helper = load_helper_module()
     if not hasattr(helper, "incremental_build_enabled"):
@@ -1507,6 +1543,7 @@ def main() -> int:
     test_private_install_surface_contract()
     test_macho_library_architecture_contract()
     test_macos_deployment_contract()
+    test_archive_cache_tracks_library_source()
     test_incremental_workspace()
     print("WHP libisofs bootstrap wiring: verified")
     return 0

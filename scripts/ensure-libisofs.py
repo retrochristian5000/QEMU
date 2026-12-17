@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker, is_libtool_environment
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "28"
+LIBISOFS_BOOTSTRAP_SCHEMA = "29"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -266,26 +266,24 @@ def git_checkout_available() -> bool:
 
 
 def archive_source_signature() -> str:
-    candidates = (
-        SUBMODULE_DIR / "configure.ac",
-        SUBMODULE_DIR / "acinclude.m4",
-        SUBMODULE_DIR / "Makefile.am",
-        SUBMODULE_DIR / "libisofs-1.pc.in",
-        SUBMODULE_DIR / "libisofs" / "libisofs.h",
-        SUBMODULE_DIR / "libisofs" / "messages.c",
-    )
-    if not candidates[0].is_file():
+    if not (SUBMODULE_DIR / "configure.ac").is_file():
         raise RuntimeError(
             f"bundled libisofs source is unavailable: {SUBMODULE_DIR}; "
             "initialize toolchains/libisofs or use a Git checkout"
         )
     digest = hashlib.sha256()
-    for path in candidates:
+    # Unlike a Git checkout, an archive has no commit ID covering every file.
+    # Use names and contents, not extraction timestamps, for its identity.
+    for path in sorted(SUBMODULE_DIR.rglob("*")):
+        relative = path.relative_to(SUBMODULE_DIR)
+        if ".git" in relative.parts:
+            continue
+        if path.is_symlink() and path.is_dir():
+            raise RuntimeError(f"unsupported libisofs archive directory symlink: {relative}")
         if path.is_file():
-            digest.update(str(path.relative_to(SUBMODULE_DIR)).encode("utf-8"))
+            digest.update(os.fsencode(relative))
             digest.update(b"\0")
-            digest.update(path.read_bytes())
-            digest.update(b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
     return f"archive-{digest.hexdigest()}"
 
 
@@ -1228,13 +1226,12 @@ def prepare_workspace(
             reuse = False
 
     if reuse:
-        # Refresh only the copied source. Keep the configured object tree and
-        # installed prefix so Make can rebuild just what the new source needs.
+        # Same inputs: keep the configured objects and installed prefix.
         shutil.rmtree(source_copy, ignore_errors=True)
         return True
 
-    # A changed compiler/SDK/architecture/Libtool/configure profile cannot
-    # safely share objects. WHP_INCREMENTAL_BUILD=0 also deliberately lands
+    # Changed source or build settings cannot safely share objects.
+    # WHP_INCREMENTAL_BUILD=0 also deliberately lands
     # here even when the workspace marker is otherwise compatible.
     shutil.rmtree(work_dir, ignore_errors=True)
     if not shared_prefix:
@@ -1484,7 +1481,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         work_dir,
         prefix,
         source_copy,
-        workspace_marker,
+        marker,
         incremental=incremental,
         shared_prefix=shared_prefix,
     )
@@ -1563,9 +1560,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
 
     # Publish reuse state only after install and validation have succeeded.
     # A failed build therefore cannot bless a new ABI/configuration identity.
-    (work_dir / ".whp-libisofs-workspace").write_text(
-        workspace_marker, encoding="utf-8"
-    )
+    (work_dir / ".whp-libisofs-workspace").write_text(marker, encoding="utf-8")
     (prefix / ".whp-libisofs-bootstrap").write_text(marker, encoding="utf-8")
     return prefix
 
