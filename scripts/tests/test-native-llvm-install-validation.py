@@ -77,6 +77,11 @@ probe = (
     "host_tag=aarch64\n"
     "host_id=aarch64-apple-darwin\n"
     'darwin_cmake_arch="$WHP_TEST_ARCH"\n'
+    "llvm_build_sanitizers=ON\n"
+    "darwin_arm64e_compat_builtins=OFF\n"
+    'if [[ "$darwin_cmake_arch" == arm64e ]]; then\n'
+    "  darwin_arm64e_compat_builtins=ON\n"
+    "fi\n"
     "sdkroot=/mock/MacOSX.sdk\n"
     'deployment_target="$WHP_TEST_DEPLOYMENT"\n'
     'case "$darwin_cmake_arch" in\n'

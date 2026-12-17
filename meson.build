@@ -1009,6 +1009,7 @@ libisofs = not_found
 if host_os == 'darwin' and (not get_option('libisofs').auto() or have_block)
   libisofs_probe = '''
     #include <sys/types.h>
+    #include <stdint.h>
     #include <time.h>
     #include <libisofs.h>
     int main(void) {

@@ -264,6 +264,10 @@ test -n "$src" && test -f "$src" || {
     printf '%s\n' 'probe source was not materialized' >&2
     exit 41
 }
+grep -Fq '#include <stdint.h>' "$src" || {
+    printf '%s\n' 'probe source lost fixed-width integer types' >&2
+    exit 44
+}
 grep -Fq 'iso_init()' "$src" || {
     printf '%s\n' 'probe source lost libisofs API call' >&2
     exit 42
@@ -1465,6 +1469,11 @@ def main() -> int:
     require(meson, "static: get_option('prefer_static')", "explicit link preference")
     require(meson, "#include <sys/types.h>", "Meson libisofs POSIX types")
     require(meson, "#include <time.h>", "Meson libisofs time types")
+    require(
+        meson,
+        "#include <stdint.h>\n    #include <time.h>\n    #include <libisofs.h>",
+        "Meson libisofs fixed-width integer types",
+    )
     require(
         meson,
         "libisofs consumer link failed (check iconv and pkg-config dependencies)",

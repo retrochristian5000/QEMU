@@ -818,6 +818,7 @@ def libisofs_link_probe(
 
     source = """#include <sys/types.h>
 #include <sys/stat.h>
+#include <stdint.h>
 #include <time.h>
 #include <libisofs.h>
 #ifdef __APPLE__
