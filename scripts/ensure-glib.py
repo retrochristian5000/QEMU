@@ -4,6 +4,7 @@
 
 import argparse
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import json
@@ -748,10 +749,28 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
         try:
             state.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise RuntimeError(
-                f"cannot create shared runtime state at {state}; use a prefix with "
-                "a writable parent/state directory or disable WHP_BOOTSTRAP_RUNTIME_PREFIX"
-            ) from exc
+            fallback = state != prefix and exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
+            if fallback:
+                try:
+                    state.lstat()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    # Inaccessible state is not proof that no owner exists.
+                    fallback = False
+                else:
+                    fallback = False
+            if not fallback:
+                raise RuntimeError(
+                    f"cannot create shared runtime state at {state}; use a prefix with "
+                    "a writable parent/state directory or disable WHP_BOOTSTRAP_RUNTIME_PREFIX"
+                ) from exc
+            print(f"WHP runtime: cannot create {state}; keeping shared state in {prefix}",
+                  file=sys.stderr)
+            # Creating the legacy lock makes this location sticky. The check
+            # under that lock still rejects an external directory appearing
+            # concurrently, so we never install under both lock layouts.
+            state = prefix
         owner = state / RUNTIME_OWNER_MARKER
         with cache_lock(owner):
             if runtime_prefix_state_dir(prefix) != state:

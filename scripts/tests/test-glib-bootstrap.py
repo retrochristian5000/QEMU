@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Unit checks for the GLib bootstrap without downloading or building GLib."""
 import argparse
+import errno
 import importlib.util
 import json
 import signal
@@ -123,6 +124,57 @@ class BootstrapTest(unittest.TestCase):
                 with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
                     self.fail("existing provider was silently reclaimed")
             self.assertFalse(owner.exists())
+
+    def test_writable_prefix_can_fall_back_when_parent_is_not_writable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            parent = root / "opt"
+            prefix, build = parent / "vinroot", root / "build"
+            prefix.mkdir(parents=True)
+            build.mkdir()
+            external = parent / ".whp-runtime-state" / prefix.name
+            mkdir = Path.mkdir
+
+            def deny_sibling(path, *args, **kwargs):
+                if path == external:
+                    raise PermissionError(errno.EACCES, "Permission denied", str(path))
+                return mkdir(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "mkdir", new=deny_sibling):
+                with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                    glib.claim_runtime_provider(prefix, "libisofs", ("libisofs-1",))
+            self.assertFalse(external.exists())
+            self.assertTrue((prefix / ".whp-runtime-bootstrap.lock").is_file())
+            self.assertEqual(json.loads(
+                (prefix / ".whp-runtime-bootstrap.identity.json").read_text()
+            ), {"build_root": str(build)})
+            self.assertTrue((prefix / ".whp-runtime-libisofs.identity.json").is_file())
+
+            # If permissions later improve, the prefix still uses the same lock.
+            with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                glib.claim_runtime_provider(prefix, "libisofs", ("libisofs-1",))
+            self.assertFalse(external.exists())
+
+    def test_runtime_state_failure_does_not_bypass_existing_external_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            prefix, build = root / "install", root / "build"
+            prefix.mkdir()
+            build.mkdir()
+            external = root / ".whp-runtime-state" / prefix.name
+            external.mkdir(parents=True)
+            mkdir = Path.mkdir
+
+            def deny_sibling(path, *args, **kwargs):
+                if path == external:
+                    raise PermissionError(errno.EACCES, "Permission denied", str(path))
+                return mkdir(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "mkdir", new=deny_sibling):
+                with self.assertRaisesRegex(RuntimeError, "cannot create shared runtime state"):
+                    with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                        self.fail("an existing state directory must not be bypassed")
+            self.assertFalse((prefix / ".whp-runtime-bootstrap.lock").exists())
 
     def test_signal_diagnostics(self):
         direct = subprocess.CalledProcessError(-signal.SIGSEGV,

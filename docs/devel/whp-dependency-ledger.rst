@@ -330,10 +330,12 @@ build directory if it must survive removal of the latter. Use a dedicated
 QEMU prefix: a single build tree owns the shared\ninstallation, and provider upgrades replace the installed version in place.\nExisting unmanaged provider pkg-config files are rejected. This is not a\ngeneral package manager or a complete collision/rollback mechanism. Old\nhashed provider directories from the previous layout are not removed.
 New shared prefixes keep the owner record, provider claims and lock in
 a sibling directory, ``<prefix-parent>/.whp-runtime-state/<prefix-name>``.
-All build trees targeting the same prefix use the same location. The
-prefix parent must permit creation of that directory unless it is
-already provisioned and writable. Do not run older build scripts against
-a prefix using the new layout. Existing prefixes with in-prefix ownership
+All build trees targeting the same prefix use the same location. If the
+prefix itself is writable but its parent does not allow creation of a new
+sibling state directory, the build uses the legacy in-prefix state layout.
+An existing external state directory is never bypassed. Do not run older
+build scripts against a prefix using the new layout. Existing prefixes
+with in-prefix ownership
 files or locks keep using them; QEMU neither moves nor deletes them.
 Per-library install-validation markers, such as
 ``.whp-libisofs-bootstrap``, remain beside the installed libraries.
