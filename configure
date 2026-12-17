@@ -10,8 +10,23 @@ unset CLICOLOR_FORCE GREP_OPTIONS BASH_ENV ENV MAIL MAILPATH CDPATH
 # Don't allow CCACHE, if present, to use cached results of compile tests!
 export CCACHE_RECACHE=yes
 
-# make source path absolute
-source_path=$(cd "$(dirname -- "$0")"; pwd)
+# Find the checkout even when configure is linked into a build directory.
+configure_entry=$0
+configure_link_count=0
+while test -L "$configure_entry"; do
+    configure_link_count=$((configure_link_count + 1))
+    if test "$configure_link_count" -gt 16; then
+        printf 'ERROR: too many configure symlinks: %s\n' "$0" >&2
+        exit 1
+    fi
+    configure_link=$(readlink "$configure_entry") || exit 1
+    case "$configure_link" in
+        /*) configure_entry=$configure_link ;;
+        *) configure_entry=$(dirname -- "$configure_entry")/$configure_link ;;
+    esac
+done
+source_path=$(cd -P -- "$(dirname -- "$configure_entry")" && pwd -P) || exit 1
+unset configure_entry configure_link_count configure_link
 
 if test "$PWD" -ef "$source_path"
 then

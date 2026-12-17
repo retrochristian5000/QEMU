@@ -9,6 +9,7 @@ on:
       - 'scripts/whp-build/prepare-build.bash'
       - 'scripts/whp-build/configure.bash'
       - 'scripts/tests/test-build-launcher-permissions.sh'
+      - 'scripts/tests/test-configure-source-path.py'
       - 'seeds/git.sh'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
@@ -49,6 +50,7 @@ on:
       - 'scripts/whp-build/prepare-build.bash'
       - 'scripts/whp-build/configure.bash'
       - 'scripts/tests/test-build-launcher-permissions.sh'
+      - 'scripts/tests/test-configure-source-path.py'
       - 'seeds/git.sh'
       - 'seeds/cmake.sh'
       - 'scripts/whp-build/update-source.sh'
@@ -98,6 +100,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Verify public build launcher permissions
         run: sh scripts/tests/test-build-launcher-permissions.sh
+      - name: Verify out-of-tree configure source path
+        run: python3 scripts/tests/test-configure-source-path.py
       - name: Verify bootstrap phase order
         run: python3 scripts/tests/test-bootstrap-phase-order.py
       - name: Validate CMake seed and real downstream configure
