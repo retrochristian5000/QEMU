@@ -77,7 +77,14 @@ def test_standalone_libtoolize_call() -> None:
             return str(path)
 
         for name in ("aclocal", "automake", "autoconf"):
-            fake(name, 'printf "%s\\n" "GNU automake 1.17"')
+            fake(name, f'printf "%s\\n" "{name} (GNU automake) 1.17"')
+        failed_version = fake("failed-aclocal",
+                              'printf "%s\\n" "aclocal (GNU automake) 1.17"; exit 9')
+        foreign_version = fake("foreign-aclocal",
+                               'printf "%s\\n" "aclocal (other suite) 1.17"')
+        older_version = fake("older-aclocal",
+                             'printf "%s\\n" "aclocal (GNU automake) 1.16"')
+        poison_sed = 'printf "PATH sed was called\\n" >&2; exit 99'
         bad = fake("glibtoolize", 'printf "%s\\n" "GNU libtool"; exit 1')
         good = fake("libtoolize", '''
 if [ "$1" = --version ]; then
@@ -108,6 +115,16 @@ done
         assert run(LIBTOOLIZE=bad).returncode != 0
         assert not (root / "invoked").exists()
         assert run(LIBTOOLIZE=good).returncode == 0
+        (root / "invoked").unlink()
+
+        for broken in (failed_version, foreign_version, older_version):
+            rejected = run(ACLOCAL=broken, LIBTOOLIZE=good)
+            assert rejected.returncode != 0, rejected.stdout
+            assert not (root / "invoked").exists()
+        fake("sed", poison_sed)
+        result = run(LIBTOOLIZE=good)
+        assert result.returncode == 0, result.stderr
+        assert "PATH sed was called" not in result.stderr
 
 
 def test_gnu_m4_selector() -> None:
