@@ -3,6 +3,7 @@
 
 import importlib.util
 import os
+import plistlib
 import shutil
 import stat
 import subprocess
@@ -768,6 +769,57 @@ def test_macos_deployment_contract() -> None:
                 raise SystemExit(
                     "error: major-only arm64e deployment target was rejected"
                 )
+
+def test_sdk_metadata_replacement_invalidates_cache() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libisofs-sdk-cache-") as tmp:
+        root = Path(tmp)
+        sdk = root / "Fixture SDK.sdk"
+        sdk.mkdir()
+        settings = sdk / "SDKSettings.json"
+        settings.write_text('{"Version":"27.2","Fixture":"old"}\n', encoding="utf-8")
+        os.utime(settings, (1000, 1000))
+        prefix = root / "install"
+        for relative, contents in (
+            ("lib/libisofs.dylib", b"test library"),
+            ("lib/pkgconfig/libisofs-1.pc", b"Version: 1.5.9\n"),
+            ("include/libisofs/libisofs.h", b"test header"),
+        ):
+            path = prefix / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+
+        def marker():
+            workspace = helper.workspace_marker_text(
+                cc="clang", cc_id="clang fixture", sdkroot=str(sdk),
+                arch="arm64e", deployment="27.2", config_shell="/bin/sh",
+                libtoolize="", libtoolize_id="", automake="", aclocal="",
+                automake_version="", autoconf="", autoconf_version="", m4="",
+                m4_id="", sed="", cflags="", cppflags="", ldflags="",
+            )
+            return helper.marker_text("same-source", workspace)
+
+        with mock.patch.dict(os.environ, {"MACOS_SDK_VERSION": "27.2"}), \
+             mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+             mock.patch.object(helper, "shell_identity", return_value="/bin/sh"):
+            original = marker()
+            cache = prefix / ".whp-libisofs-bootstrap"
+            cache.write_text(original, encoding="utf-8")
+            assert helper.cache_valid(prefix, marker())
+            settings.write_text('{"Version":"27.2","Fixture":"new"}\n', encoding="utf-8")
+            os.utime(settings, (1000, 1000))
+            assert not helper.cache_valid(prefix, marker())
+
+            # A missing JSON target must not hide a usable plist fallback.
+            fallback = sdk / "SDKSettings.plist"
+            fallback.write_bytes(plistlib.dumps({"Version": "27.2", "Fixture": "old"}))
+            settings.unlink()
+            settings.symlink_to("not-present.json")
+            fallback_marker = marker()
+            assert fallback_marker != original
+            fallback.write_bytes(plistlib.dumps({"Version": "27.2", "Fixture": "new"}))
+            assert marker() != fallback_marker
+
 
 def test_archive_cache_tracks_library_source() -> None:
     helper = load_helper_module()
@@ -1616,6 +1668,7 @@ def main() -> int:
     test_private_install_surface_contract()
     test_macho_library_architecture_contract()
     test_macos_deployment_contract()
+    test_sdk_metadata_replacement_invalidates_cache()
     test_archive_cache_tracks_library_source()
     test_incremental_workspace()
     print("WHP libisofs bootstrap wiring: verified")

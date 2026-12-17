@@ -23,7 +23,7 @@ from bootstrap_env import reconcile_submodule, select_native_sdk, runtime_prefix
 from bootstrap_env import compiler_target_marker, is_libtool_environment
 SUBMODULE_REL = pathlib.Path("toolchains/libisofs")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-LIBISOFS_BOOTSTRAP_SCHEMA = "30"
+LIBISOFS_BOOTSTRAP_SCHEMA = "31"
 LIBISOFS_MIN_VERSION = (1, 1, 2)
 PKG_NAME = "libisofs-1"
 LIBISOFS_C_STANDARD = "gnu11"
@@ -1134,6 +1134,22 @@ def incremental_build_enabled() -> bool:
     )
 
 
+def sdk_settings_marker(sdkroot: str) -> str:
+    if not sdkroot:
+        return ""
+    # Track both metadata paths under the selected SDK. A version string
+    # alone cannot distinguish a replacement at the same path or a
+    # switch from SDKSettings.json to SDKSettings.plist.
+    sdk = pathlib.Path(sdkroot)
+    fields = []
+    for name in ("SDKSettings.json", "SDKSettings.plist"):
+        path = sdk / name
+        value = (hashlib.sha256(path.read_bytes()).hexdigest()
+                 if path.is_file() else "missing")
+        fields.append(f"{name}:{value}")
+    return "SDK_SETTINGS=" + " ".join(fields) + "\n"
+
+
 def workspace_marker_text(
     cc: str,
     cc_id: str,
@@ -1162,6 +1178,7 @@ def workspace_marker_text(
         f"HOST_SYSTEM={platform.system()}\n"
         f"HOST_MACHINE={platform.machine()}\n"
         f"SDKROOT={sdkroot}\n"
+        f"{sdk_settings_marker(sdkroot)}"
         f"MACOS_SDK_VERSION={os.environ.get('MACOS_SDK_VERSION', '')}\n"
         f"MACOS_SDK_VERSION_RAW={os.environ.get('MACOS_SDK_VERSION_RAW', '')}\n"
         f"MACOS_SDK_BUILD_VERSION={os.environ.get('MACOS_SDK_BUILD_VERSION', '')}\n"
