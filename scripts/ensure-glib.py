@@ -22,7 +22,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import RUNTIME_OWNER_MARKER, compiler_target_identity, validate_runtime_owner
+from bootstrap_env import (RUNTIME_OWNER_MARKER, compiler_target_identity,
+                           runtime_prefix_state_dir, validate_runtime_owner)
 MODULES = ("glib-2.0", "gobject-2.0", "gio-2.0", "gio-unix-2.0",
            "gmodule-2.0", "gmodule-export-2.0", "gmodule-no-export-2.0")
 INPUTS = ("libffi >= 3.4.8", "libpcre2-8 >= 10.42", "zlib")
@@ -743,12 +744,29 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
             yield
             return
         prefix.mkdir(parents=True, exist_ok=True)
-        owner = prefix / RUNTIME_OWNER_MARKER
+        state = runtime_prefix_state_dir(prefix)
+        try:
+            state.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise RuntimeError(
+                f"cannot create shared runtime state at {state}; use a prefix with "
+                "a writable parent/state directory or disable WHP_BOOTSTRAP_RUNTIME_PREFIX"
+            ) from exc
+        owner = state / RUNTIME_OWNER_MARKER
         with cache_lock(owner):
+            if runtime_prefix_state_dir(prefix) != state:
+                raise RuntimeError(f"managed runtime state changed while locking {prefix}")
             record = owner.with_name(owner.name + ".identity.json")
             if record.exists() or record.is_symlink():
                 validate_runtime_owner(prefix, build_root)
             else:
+                claim = next(state.glob(".whp-runtime-*.identity.json"), None)
+                if claim is not None:
+                    raise RuntimeError(
+                        f"missing managed runtime prefix identity: {record}; "
+                        f"existing provider claim: {claim}. "
+                        "Restore the original owner record or choose a fresh prefix."
+                    )
                 manifest = json.dumps({"build_root": str(build_root.resolve())},
                                       sort_keys=True) + "\n"
                 record_cache_identity(owner, manifest, kind="managed runtime prefix")
@@ -758,7 +776,7 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
 def claim_runtime_provider(prefix, provider, modules):
     # A dedicated QEMU prefix may be upgraded by its owning build tree.
     # Refuse to take over an existing, independently installed provider.
-    claim = prefix / (".whp-runtime-" + provider)
+    claim = runtime_prefix_state_dir(prefix) / (".whp-runtime-" + provider)
     record = claim.with_name(claim.name + ".identity.json")
     if not record.exists() and not record.is_symlink():
         for module in modules:

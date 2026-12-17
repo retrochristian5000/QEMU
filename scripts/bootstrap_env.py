@@ -588,15 +588,38 @@ def select_native_cc(root: pathlib.Path) -> str:
 RUNTIME_OWNER_MARKER = ".whp-runtime-bootstrap"
 
 
+def runtime_prefix_state_dir(prefix):
+    """Choose exactly one state/lock location for a physical install prefix."""
+    prefix = pathlib.Path(prefix)
+    if not prefix.is_absolute() or prefix == pathlib.Path("/") or prefix.resolve() != prefix:
+        raise RuntimeError(f"invalid or symlinked managed runtime prefix: {prefix}")
+    root_name = ".whp-runtime-state"
+    if prefix.name.casefold() == root_name:
+        raise RuntimeError(f"managed runtime prefix is a reserved state directory: {prefix}")
+
+    # Keep the original basename, so case aliases on a case-insensitive
+    # filesystem refer to the same registry entry as well as the same prefix.
+    external = prefix.parent / root_name / prefix.name
+    legacy_lock = prefix / (RUNTIME_OWNER_MARKER + ".lock")
+    legacy = (legacy_lock.exists() or legacy_lock.is_symlink() or
+              any(prefix.glob(".whp-runtime-*.identity.json")))
+    if legacy and (external.exists() or external.is_symlink()):
+        raise RuntimeError(
+            f"both legacy and external managed runtime state exist: {prefix}, {external}"
+        )
+    state = prefix if legacy else external
+    if state.resolve() != state or (state.exists() and not state.is_dir()):
+        raise RuntimeError(f"invalid or symlinked managed runtime state directory: {state}")
+    return state
+
+
 def validate_runtime_owner(prefix, build_root):
     """Check the shared prefix owner without rewriting an existing record."""
-    prefix = pathlib.Path(prefix)
-    record = prefix / (RUNTIME_OWNER_MARKER + ".identity.json")
+    state = runtime_prefix_state_dir(prefix)
+    record = state / (RUNTIME_OWNER_MARKER + ".identity.json")
     expected = pathlib.Path(build_root)
     try:
         expected = expected.resolve()
-        if not prefix.is_absolute() or prefix == pathlib.Path("/") or prefix.resolve() != prefix:
-            raise ValueError("invalid or symlinked prefix")
         if record.is_symlink() or not record.is_file():
             raise ValueError("missing or symlinked identity")
         # Preserve object pairs so duplicate build_root entries are not

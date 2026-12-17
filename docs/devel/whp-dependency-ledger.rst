@@ -328,8 +328,17 @@ bundle, does not package system or Homebrew dependencies, and does not
 copy build-only tools into the final prefix. Keep the prefix outside the
 build directory if it must survive removal of the latter. Use a dedicated
 QEMU prefix: a single build tree owns the shared\ninstallation, and provider upgrades replace the installed version in place.\nExisting unmanaged provider pkg-config files are rejected. This is not a\ngeneral package manager or a complete collision/rollback mechanism. Old\nhashed provider directories from the previous layout are not removed.
-Distribution licensing remains the
-distributor's responsibility.
+New shared prefixes keep the owner record, provider claims and lock in
+a sibling directory, ``<prefix-parent>/.whp-runtime-state/<prefix-name>``.
+All build trees targeting the same prefix use the same location. The
+prefix parent must permit creation of that directory unless it is
+already provisioned and writable. Do not run older build scripts against
+a prefix using the new layout. Existing prefixes with in-prefix ownership
+files or locks keep using them; QEMU neither moves nor deletes them.
+Per-library install-validation markers, such as
+``.whp-libisofs-bootstrap``, remain beside the installed libraries.
+The running QEMU executable does not need either kind of bookkeeping.
+Distribution licensing remains the distributor's responsibility.
 
 Optional Bash in the final QEMU installation prefix
 --------------------------------------------------

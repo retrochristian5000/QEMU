@@ -317,6 +317,25 @@ whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap "${WHP_JACK_PREFIX:
         self.assertIn("outside the QEMU build dependencies", wrong.stderr)
         self.assertFalse((prefix / ".whp-runtime-bootstrap.identity.json").exists())
 
+    def test_shared_metadata_uses_external_owner_record(self):
+        root = Path(self.temp.name).resolve()
+        prefix = root / "new shared install"
+        state = root / ".whp-runtime-state" / prefix.name
+        state.mkdir(parents=True)
+        (state / ".whp-runtime-bootstrap.identity.json").write_text(
+            json.dumps({"build_root": str(self.build.resolve())}), encoding="utf-8"
+        )
+        pcdir = prefix / "lib/pkgconfig"
+        pcdir.mkdir(parents=True)
+        (prefix / ".whp-libisofs-bootstrap").touch()
+        (pcdir / "libisofs-1.pc").touch()
+        result = self.run_bash(
+            'whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "$PREFIX"',
+            PREFIX=str(prefix), WHP_BOOTSTRAP_RUNTIME_PREFIX="1", PYTHON=sys.executable,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(prefix.glob(".whp-runtime-*")))
+
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(
             'whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap ""'

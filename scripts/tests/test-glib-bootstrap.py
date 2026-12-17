@@ -67,6 +67,63 @@ class BootstrapTest(unittest.TestCase):
                 with glib.dependency_install_lock(work, prefix, root / "different", str(prefix)):
                     pass
 
+    def test_new_shared_prefix_keeps_ownership_outside_install(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            prefix = root / "install"
+            state = root / ".whp-runtime-state" / prefix.name
+            record = state / ".whp-runtime-bootstrap.identity.json"
+            claim = state / ".whp-runtime-libisofs.identity.json"
+            lock = state / ".whp-runtime-bootstrap.lock"
+            build, other = root / "build", root / "other"
+            build.mkdir()
+            other.mkdir()
+            with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                glib.claim_runtime_provider(prefix, "libisofs", ("libisofs-1",))
+                self.assertTrue(lock.is_file())
+                self.assertEqual(json.loads(record.read_text()), {"build_root": str(build)})
+                self.assertEqual(json.loads(claim.read_text()), {"provider": "libisofs"})
+                self.assertEqual(list(prefix.iterdir()), [])
+                with self.assertRaisesRegex(RuntimeError, "already being prepared"):
+                    with glib.dependency_install_lock(other / "work", prefix, other, str(prefix)):
+                        self.fail("another build acquired the shared lock")
+            with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
+                with glib.dependency_install_lock(other / "work", prefix, other, str(prefix)):
+                    self.fail("another build claimed the prefix")
+            with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                glib.claim_runtime_provider(prefix, "libisofs", ("libisofs-1",))
+            self.assertEqual(list(prefix.iterdir()), [])
+
+            # Do not switch to a second lock if an old checkout has started
+            # writing legacy state to the same prefix.
+            (prefix / ".whp-runtime-bootstrap.lock").touch()
+            with self.assertRaisesRegex(RuntimeError, "both legacy and external"):
+                with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                    self.fail("ambiguous shared state was accepted")
+
+    def test_existing_runtime_prefix_preserves_legacy_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            prefix, build = root / "install", root / "build"
+            prefix.mkdir()
+            build.mkdir()
+            owner = prefix / ".whp-runtime-bootstrap.identity.json"
+            claim = prefix / ".whp-runtime-libisofs.identity.json"
+            original = json.dumps({"build_root": str(build)}, indent=2)
+            owner.write_text(original, encoding="utf-8")
+            claim.write_text(json.dumps({"provider": "libisofs"}) + "\n", encoding="utf-8")
+            with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                glib.claim_runtime_provider(prefix, "libisofs", ("libisofs-1",))
+            self.assertEqual(owner.read_text(encoding="utf-8"), original)
+            self.assertTrue(claim.is_file())
+            self.assertFalse((root / ".whp-runtime-state").exists())
+
+            owner.unlink()
+            with self.assertRaisesRegex(RuntimeError, "missing managed runtime prefix identity"):
+                with glib.dependency_install_lock(build / "work", prefix, build, str(prefix)):
+                    self.fail("existing provider was silently reclaimed")
+            self.assertFalse(owner.exists())
+
     def test_signal_diagnostics(self):
         direct = subprocess.CalledProcessError(-signal.SIGSEGV,
                                                ["clang", "file name.c"])
