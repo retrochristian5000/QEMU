@@ -158,6 +158,57 @@ exit "$status"
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("runtime prefix", result.stderr)
 
+    def test_private_handoff_ignores_inherited_runtime_prefix(self):
+        prefix, pcdir = self.make_pkg(
+            "private", "libisofs-1", ".whp-libisofs-bootstrap", "lib"
+        )
+        (prefix / ".whp-runtime-bootstrap.identity.json").write_text(
+            "foreign runtime marker\n", encoding="utf-8"
+        )
+        result = self.run_bash(
+            'unset PKG_CONFIG_PATH; '
+            'whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "$PREFIX" && '
+            'printf "%s\\n" "$PKG_CONFIG_PATH"',
+            PREFIX=str(prefix), WHP_RUNTIME_INSTALL_PREFIX=str(prefix),
+            WHP_BOOTSTRAP_RUNTIME_PREFIX="0", PYTHON="/python-must-not-be-called",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(pcdir))
+
+    def test_bootstrap_helpers_only_forward_explicit_shared_prefix(self):
+        source = Path(self.temp.name) / "stub-source"
+        scripts = source / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("libisofs", "sdl"):
+            (scripts / f"ensure-{name}.py").write_text(
+                'import sys\n'
+                'print(next(s for s in sys.argv if s.startswith("--install-prefix=")), '
+                'file=sys.stderr)\n', encoding="utf-8"
+            )
+        root = HYGIENE.parents[1]
+        prepare = (root / "scripts/whp-build/prepare-build.bash").read_text(encoding="utf-8")
+        a = prepare.index("whp_prepare_libisofs()")
+        b = prepare.index("\nwhp_prepare_build()", a)
+        command = prepare[a:b] + '''
+source "$HOST_LIBRARIES"
+whp_prepare_zlib_phase() { :; }
+whp_optional_media_bootstrap_needed() { [[ "$1" == sdl ]]; }
+whp_prepare_libisofs && whp_prepare_qemu_host_libraries
+'''
+        shared = str(Path(self.temp.name) / "shared install")
+        for policy in ("0", "1"):
+            with self.subTest(policy=policy):
+                result = self.run_bash(
+                    command, BOOTSTRAP_LIBISOFS="1", BOOTSTRAP_SDL="1", BOOTSTRAP_JACK="0",
+                    HOST_OS="Darwin", SOURCE_DIR=str(source), PYTHON=sys.executable,
+                    HOST_LIBRARIES=str(root / "scripts/whp-build/host-libraries.sh"),
+                    WHP_BOOTSTRAP_RUNTIME_PREFIX=policy, WHP_RUNTIME_INSTALL_PREFIX=shared,
+                    WHP_SHELL_PROBE_ONLY="0", WHP_PORTABLE_PROBE_ONLY="0",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = shared if policy == "1" else ""
+                self.assertEqual(result.stderr.splitlines(), [f"--install-prefix={expected}"] * 2)
+
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(
             'whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap ""'

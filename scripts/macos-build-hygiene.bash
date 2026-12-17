@@ -59,15 +59,17 @@ PYTHON
 whp_restore_managed_pkg_config()
 {
     local library="$1" module="$2" marker="$3" prefix="$4"
-    local pc_dir found=0
+    local pc_dir found=0 runtime_prefix=""
 
     [[ -n "$prefix" ]] || return 0
     # Only bootstrap products in this QEMU build tree may cross the hygiene
     # boundary. An inherited prefix or unrelated installed .pc is not trusted.
+    if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
+        runtime_prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}"
+    fi
     case "$prefix" in
-        "${WHP_RUNTIME_INSTALL_PREFIX:-}")
-            if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" != 1 ||
-                  ( "$module" != sdl3 && "$module" != libisofs-1 ) ||
+        "$runtime_prefix")
+            if [[ ( "$module" != sdl3 && "$module" != libisofs-1 ) ||
                   -L "$prefix/$marker" ]]; then
                 printf 'error: unvalidated managed runtime prefix: %s\n' "$prefix" >&2
                 return 1

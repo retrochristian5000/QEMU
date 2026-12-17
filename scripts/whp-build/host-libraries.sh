@@ -148,11 +148,16 @@ whp_prepare_qemu_host_libraries()
         if [ "$BOOTSTRAP_SDL" = 1 ]; then
             SDL_BOOTSTRAP_MODE=force
         fi
+        # An inherited runtime prefix is not permission to use it.
+        SDL_RUNTIME_PREFIX=
+        if [ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" = 1 ]; then
+            SDL_RUNTIME_PREFIX=${WHP_RUNTIME_INSTALL_PREFIX:-}
+        fi
         WHP_SDL_PREFIX=$(
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-sdl.py" \
-                --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$SDL_BOOTSTRAP_MODE"
+                --build-dir "$BUILD_DIR" --install-prefix="$SDL_RUNTIME_PREFIX" --mode "$SDL_BOOTSTRAP_MODE"
         ) || exit 1
-        unset SDL_BOOTSTRAP_MODE
+        unset SDL_BOOTSTRAP_MODE SDL_RUNTIME_PREFIX
 
         if [ -n "$WHP_SDL_PREFIX" ]; then
             WHP_SDL_PC_PATH=

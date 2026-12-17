@@ -819,14 +819,17 @@ whp_prepare_libisofs()
           "${WHP_PORTABLE_PROBE_ONLY:-0}" == 1 || "${BOOTSTRAP_LIBISOFS:-auto}" == 0 ]]; then
         return 0
     fi
-    local LIBISOFS_BOOTSTRAP_MODE=auto
+    local LIBISOFS_BOOTSTRAP_MODE=auto runtime_prefix=""
     local WHP_LIBISOFS_PC_PATH= WHP_LIBISOFS_PC_DIR
     if [[ "${BOOTSTRAP_LIBISOFS:-auto}" == 1 ]]; then
         LIBISOFS_BOOTSTRAP_MODE=force
     fi
+    if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
+        runtime_prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}"
+    fi
     WHP_LIBISOFS_PREFIX=$(
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-libisofs.py" \
-            --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$LIBISOFS_BOOTSTRAP_MODE"
+            --build-dir "$BUILD_DIR" --install-prefix="$runtime_prefix" --mode "$LIBISOFS_BOOTSTRAP_MODE"
     ) || return 1
 
     if [ -n "$WHP_LIBISOFS_PREFIX" ]; then
