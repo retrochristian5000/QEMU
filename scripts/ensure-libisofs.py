@@ -654,7 +654,11 @@ def select_autoconf() -> tuple[str, str]:
 def select_c_compiler() -> str:
     requested = os.environ.get("CC")
     if requested:
-        argv = shlex.split(requested)
+        argv = [requested] if pathlib.Path(requested).is_file() else shlex.split(requested)
+        # The main runner can wrap its final artifact compiler. Do not
+        # route the independent libisofs Autotools build through that cache.
+        if len(argv) == 2 and pathlib.Path(argv[0]).name in ("ccache", "sccache"):
+            argv.pop(0)
         if len(argv) != 1:
             raise RuntimeError("CC must name exactly one executable")
         candidate = argv[0]
@@ -744,6 +748,12 @@ def version_tuple(value: str) -> tuple[int, ...]:
 
 
 def pkg_config() -> str | None:
+    requested = os.environ.get("PKG_CONFIG")
+    if requested:
+        tool = shutil.which(requested)
+        if tool is None:
+            raise RuntimeError(f"PKG_CONFIG is not executable: {requested}")
+        return tool
     return shutil.which("pkg-config") or shutil.which("pkgconf")
 
 

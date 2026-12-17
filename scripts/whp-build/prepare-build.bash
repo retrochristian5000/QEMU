@@ -771,6 +771,46 @@ whp_prepare_configure_args()
     fi
 }
 
+# The Darwin wrapper has validated the final compiler, SDK, and deployment
+# target. Host-tool preparation must also select the package provider before
+# auto mode decides whether to reuse its libisofs or build the pinned fork.
+whp_prepare_libisofs()
+{
+    if [[ "$HOST_OS" != Darwin || "${WHP_SHELL_PROBE_ONLY:-0}" == 1 ||
+          "${WHP_PORTABLE_PROBE_ONLY:-0}" == 1 || "${BOOTSTRAP_LIBISOFS:-auto}" == 0 ]]; then
+        return 0
+    fi
+    local LIBISOFS_BOOTSTRAP_MODE=auto
+    local WHP_LIBISOFS_PC_PATH= WHP_LIBISOFS_PC_DIR
+    if [[ "${BOOTSTRAP_LIBISOFS:-auto}" == 1 ]]; then
+        LIBISOFS_BOOTSTRAP_MODE=force
+    fi
+    WHP_LIBISOFS_PREFIX=$(
+        "$PYTHON" "$SOURCE_DIR/scripts/ensure-libisofs.py" \
+            --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$LIBISOFS_BOOTSTRAP_MODE"
+    ) || return 1
+
+    if [ -n "$WHP_LIBISOFS_PREFIX" ]; then
+        for WHP_LIBISOFS_PC_DIR in \
+            "$WHP_LIBISOFS_PREFIX/lib/pkgconfig" \
+            "$WHP_LIBISOFS_PREFIX/lib64/pkgconfig" \
+            "$WHP_LIBISOFS_PREFIX/libdata/pkgconfig" \
+            "$WHP_LIBISOFS_PREFIX/share/pkgconfig"; do
+            if [ -f "$WHP_LIBISOFS_PC_DIR/libisofs-1.pc" ]; then
+                WHP_LIBISOFS_PC_PATH="${WHP_LIBISOFS_PC_PATH:+$WHP_LIBISOFS_PC_PATH:}$WHP_LIBISOFS_PC_DIR"
+            fi
+        done
+        if [ -n "$WHP_LIBISOFS_PC_PATH" ]; then
+            PKG_CONFIG_PATH="$WHP_LIBISOFS_PC_PATH${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+            export PKG_CONFIG_PATH
+        else
+            printf 'error: managed libisofs handoff has no libisofs-1.pc: %s\n' "$WHP_LIBISOFS_PREFIX" >&2
+            return 1
+        fi
+        export WHP_LIBISOFS_PREFIX
+    fi
+}
+
 whp_prepare_build()
 {
     whp_prepare_host_identity
@@ -778,5 +818,6 @@ whp_prepare_build()
     whp_apply_requested_build_targets "$@"
     whp_prepare_host_tools
     whp_prepare_build_tools
+    whp_prepare_libisofs || return 1
     whp_prepare_configure_args
 }

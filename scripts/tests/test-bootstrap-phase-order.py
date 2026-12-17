@@ -264,25 +264,24 @@ deferred_comment = build.index(
     "These libraries are linked into QEMU itself. Stage them only after"
 )
 libtool_hook = build.index("scripts/ensure-libtool.py")
-libisofs_hook = build.index("scripts/ensure-libisofs.py")
 gettext_hook = build.index("scripts/ensure-gettext.py")
 
 archive_recheck = build.index('whp_archive_tool_signature_now="$AR|$RANLIB|$NM"')
 tool_handoff = build.index("AR=$(whp_libtool_marker_tool AR)")
-if not llvm_hook < libtool_hook < tool_handoff < archive_recheck < gettext_hook < deferred_comment < libisofs_hook:
+if not llvm_hook < libtool_hook < tool_handoff < archive_recheck < gettext_hook < deferred_comment:
     raise SystemExit(
-        "error: expected LLVM -> Libtool -> archive validation -> gettext -> zlib/SDL/JACK -> libisofs"
+        "error: expected LLVM -> Libtool -> archive validation -> gettext -> zlib/SDL/JACK"
     )
 
 # Execute the actual post-Libtool boundary with stub consumers. A failed
-# replacement archive pair must stop the build before either consumer runs.
+# replacement archive pair must stop the launcher before its library consumers run.
 boundary_start = build.rindex('if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then',
                              0, archive_recheck)
 boundary_end = build.index('BOOTSTRAP_LIBISOFS=', boundary_start)
 boundary = build[boundary_start:boundary_end]
 for changed, valid, expected, success in (
-    (False, True, ["libraries", "libisofs"], True),
-    (True, True, ["validate", "libraries", "libisofs"], True),
+    (False, True, ["libraries", "runner"], True),
+    (True, True, ["validate", "libraries", "runner"], True),
     (True, False, ["validate"], False),
 ):
     script = (
@@ -293,7 +292,7 @@ for changed, valid, expected, success in (
         + '\nwhp_archive_toolchain_smoke() { printf "validate\\n"; return '
         + ('0' if valid else '1') + '; }\n'
         + 'whp_prepare_qemu_host_libraries() { printf "libraries\\n"; }\n'
-        + boundary + '\nprintf "libisofs\\n"\n'
+        + boundary + '\nprintf "runner\\n"\n'
     )
     result = subprocess.run(["/bin/sh", "-c", script], text=True,
                             capture_output=True, timeout=10)

@@ -1376,47 +1376,6 @@ fi
 WHP_LIBISOFS_PREFIX=
 export WHP_LIBISOFS_PREFIX
 
-# libisofs is used only by the Darwin metadata-assisted ISO path. Keep Meson's
-# dependency detection authoritative, but reject host headers which fail
-# Clang's strict-prototype contract. auto uses a compatible host libisofs when
-# available and otherwise stages the pinned WHP fork. 1 forces the fork.
-if [ "$WHP_HOST_OS" = macos ] &&
-   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-   [ "$BOOTSTRAP_LIBISOFS" != 0 ]; then
-    LIBISOFS_BOOTSTRAP_MODE=auto
-    if [ "$BOOTSTRAP_LIBISOFS" = 1 ]; then
-        LIBISOFS_BOOTSTRAP_MODE=force
-    fi
-    WHP_LIBISOFS_PREFIX=$(
-        "$PYTHON" "$SOURCE_DIR/scripts/ensure-libisofs.py" \
-            --build-dir "$BUILD_DIR" --install-prefix="${WHP_RUNTIME_INSTALL_PREFIX:-}" --mode "$LIBISOFS_BOOTSTRAP_MODE"
-    ) || exit 1
-    unset LIBISOFS_BOOTSTRAP_MODE
-
-    if [ -n "$WHP_LIBISOFS_PREFIX" ]; then
-        WHP_LIBISOFS_PC_PATH=
-        for WHP_LIBISOFS_PC_DIR in \
-            "$WHP_LIBISOFS_PREFIX/lib/pkgconfig" \
-            "$WHP_LIBISOFS_PREFIX/lib64/pkgconfig" \
-            "$WHP_LIBISOFS_PREFIX/libdata/pkgconfig" \
-            "$WHP_LIBISOFS_PREFIX/share/pkgconfig"; do
-            if [ -f "$WHP_LIBISOFS_PC_DIR/libisofs-1.pc" ]; then
-                WHP_LIBISOFS_PC_PATH="${WHP_LIBISOFS_PC_PATH:+$WHP_LIBISOFS_PC_PATH:}$WHP_LIBISOFS_PC_DIR"
-            fi
-        done
-        if [ -n "$WHP_LIBISOFS_PC_PATH" ]; then
-            PKG_CONFIG_PATH="$WHP_LIBISOFS_PC_PATH${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-            export PKG_CONFIG_PATH
-        else
-            printf 'error: managed libisofs handoff has no libisofs-1.pc: %s\n' "$WHP_LIBISOFS_PREFIX" >&2
-            exit 1
-        fi
-        export WHP_LIBISOFS_PREFIX
-        unset WHP_LIBISOFS_PC_PATH WHP_LIBISOFS_PC_DIR
-    fi
-fi
-
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" = 1 ]; then
     printf 'WHP orchestration shell: %s\n' "$WHP_BUILD_FRONTEND_KIND"
     whp_exec_bash -c '

@@ -340,6 +340,82 @@ def test_managed_pkg_config_handoff() -> None:
             raise SystemExit("error: foreign libisofs include directory admitted")
 
 
+def test_libisofs_uses_selected_compiler_and_pkg_config() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        compiler = root / "selected clang"
+        compiler.touch()
+        compiler.chmod(0o755)
+        pkgconf = root / "selected pkgconf"
+        pkgconf.write_text("#!/bin/sh\nprintf '%s\\n' /selected/provider\n",
+                           encoding="utf-8")
+        pkgconf.chmod(0o755)
+        with mock.patch.dict(os.environ, {
+            "CC": f"sccache '{compiler}'",
+            "PKG_CONFIG": str(pkgconf),
+        }), mock.patch.object(helper, "macos_settings",
+                             return_value=("/selected/SDK", "arm64e", "14.0")), \
+             mock.patch.object(helper, "libisofs_link_probe", return_value=True) as link:
+            cc = helper.select_c_compiler()
+            assert cc == str(compiler)
+            assert helper.system_libisofs_usable(cc)
+            link.assert_called_once_with(
+                str(compiler), str(pkgconf), static=False,
+                compile_flags=["-arch", "arm64e", "-isysroot", "/selected/SDK",
+                               "-mmacosx-version-min=14.0"],
+            )
+
+
+def test_libisofs_runs_after_platform_and_provider_selection() -> None:
+    # Exercise the production preparation sequence and its libisofs stage.
+    # Stub unrelated toolchain/configuration work, not the handoff.
+    prepare = (ROOT / "scripts/whp-build/prepare-build.bash").read_text(encoding="utf-8")
+    body = prepare[prepare.index("flag_string_has_lto()"):]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prefix = root / "managed"
+        (prefix / "lib/pkgconfig").mkdir(parents=True)
+        (prefix / "lib/pkgconfig/libisofs-1.pc").touch()
+        provider = root / "ports/bin/pkgconf"
+        helper = root / "scripts/ensure-libisofs.py"
+        helper.parent.mkdir()
+        helper.write_text(
+            "import os, sys\n"
+            "assert os.environ['WHP_MACOS_ARCH'] == 'arm64e'\n"
+            "assert os.environ['MACOSX_DEPLOYMENT_TARGET'] == '14.0'\n"
+            "assert os.environ['PKG_CONFIG'] == os.environ['TEST_PKG_CONFIG']\n"
+            "assert os.environ['PKG_CONFIG_PATH'] == '/selected/ports/pkgconfig'\n"
+            "assert os.environ['WHP_ZLIB_PREFIX'] == '/artifact/zlib'\n"
+            "assert sys.argv[-2:] == ['--mode', 'force']\n"
+            "print(os.environ['TEST_LIBISOFS_PREFIX'])\n",
+            encoding="utf-8",
+        )
+        fixture = r'''
+whp_prepare_host_identity() { HOST_OS=Darwin; }
+whp_prepare_build_defaults() { :; }
+whp_apply_requested_build_targets() { :; }
+whp_prepare_host_tools() {
+    export WHP_MACOS_ARCH=arm64e MACOSX_DEPLOYMENT_TARGET=14.0
+    export PKG_CONFIG="$TEST_PKG_CONFIG" PKG_CONFIG_PATH=/selected/ports/pkgconfig
+}
+whp_prepare_build_tools() { :; }
+whp_prepare_configure_args() {
+    [[ "${WHP_LIBISOFS_PREFIX:-}" == "$TEST_LIBISOFS_PREFIX" ]]
+    [[ "$PKG_CONFIG_PATH" == "$TEST_LIBISOFS_PREFIX/lib/pkgconfig:/selected/ports/pkgconfig" ]]
+}
+whp_prepare_build
+'''
+        env = dict(os.environ, SOURCE_DIR=str(root), BUILD_DIR=str(root / "build"),
+                   PYTHON=sys.executable, WHP_ZLIB_PREFIX="/artifact/zlib",
+                   TEST_PKG_CONFIG=str(provider), TEST_LIBISOFS_PREFIX=str(prefix),
+                   BOOTSTRAP_LIBISOFS="1", WHP_SHELL_PROBE_ONLY="0",
+                   WHP_PORTABLE_PROBE_ONLY="0")
+        result = subprocess.run(["bash", "-euc", body + fixture], env=env,
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 0, f"libisofs phase handoff: {result.stderr}"
+
+
 def test_launcher_drops_previous_private_pkg_config_path() -> None:
     pkgconf = shutil.which("pkg-config")
     if not pkgconf:
@@ -347,7 +423,7 @@ def test_launcher_drops_previous_private_pkg_config_path() -> None:
     # Run the launcher's real environment handoff without building QEMU.
     build = (ROOT / "build.sh").read_text(encoding="utf-8")
     begin = build.index("# This prefix is an output of the current bootstrap")
-    end = build.index("# libisofs is used only", begin)
+    end = build.index('if [ "${WHP_SHELL_PROBE_ONLY:-0}" = 1 ]; then', begin)
     handoff = build[begin:end] + '\n"$1" --variable=prefix libisofs-1\n'
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -1086,8 +1162,12 @@ def main() -> int:
         "BOOTSTRAP_LIBISOFS=${BOOTSTRAP_LIBISOFS:-auto}",
         "libisofs bootstrap default",
     )
-    require(build, "scripts/ensure-libisofs.py", "libisofs bootstrap hook")
-    require(build, "LIBISOFS_BOOTSTRAP_MODE=force", "forced fork policy")
+    prepare = (ROOT / "scripts/whp-build/prepare-build.bash").read_text(encoding="utf-8")
+    require(prepare, "scripts/ensure-libisofs.py", "libisofs bootstrap hook")
+    require(prepare, "LIBISOFS_BOOTSTRAP_MODE=force", "forced fork policy")
+    assert "scripts/ensure-libisofs.py" not in build, "libisofs ran before Darwin setup"
+    runner = (ROOT / "builder.bash").read_text(encoding="utf-8")
+    assert runner.index('whp_prepare_build "$@"') < runner.index("whp_configure_build")
     require(build, "WHP_LIBISOFS_PREFIX", "private libisofs prefix")
     require(build, "PKG_CONFIG_PATH=", "libisofs pkg-config handoff")
 
@@ -1701,6 +1781,8 @@ def main() -> int:
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
+    test_libisofs_uses_selected_compiler_and_pkg_config()
+    test_libisofs_runs_after_platform_and_provider_selection()
     test_launcher_drops_previous_private_pkg_config_path()
     test_relative_tools_survive_out_of_tree_build()
     test_parent_make_paths_stay_out_of_libisofs()
