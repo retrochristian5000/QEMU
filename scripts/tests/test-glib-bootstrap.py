@@ -462,6 +462,46 @@ class BootstrapTest(unittest.TestCase):
         with mock.patch.object(glib.platform, "system", return_value="Linux"):
             self.assertEqual(glib.darwin_objc(cc, flags, []), (None, []))
 
+    def test_bypass_unwraps_explicit_objc_and_cxx_for_meson(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = argparse.Namespace(
+                build_dir=str(root), install_prefix="", mode="1",
+                allow_source_init=True, allow_download=False,
+                cc="sccache clang -arch arm64", ar="ar", pkg_config="pkg-config",
+                meson="meson", ninja="ninja", cflags="", ldflags="",
+                consumer_cflags="", consumer_ldflags="",
+            )
+            with mock.patch.dict(glib.os.environ, {
+                    "WHP_GLIB_SCCACHE_MODE": "bypass",
+                    "OBJC": "sccache clang -isysroot /SDK",
+                    "CXX": "sccache clang++ -stdlib=libc++",
+                    "CXXFLAGS": "-g",
+            }, clear=True), \
+                 mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+                 mock.patch.object(glib.shutil, "which",
+                                   side_effect=lambda name: f"/tools/{Path(name).name}"), \
+                 mock.patch.object(glib, "compiler_target_identity", return_value={}), \
+                 mock.patch.object(glib, "tool_identity", side_effect=lambda v: v), \
+                 mock.patch.object(glib, "pinned_source", return_value=(root, "a" * 40)), \
+                 mock.patch.object(glib, "dependency_inputs", return_value=[]), \
+                 mock.patch.object(glib, "gettext_provider", return_value={}), \
+                 mock.patch.object(glib, "probe"), \
+                 mock.patch.object(glib, "run", return_value="") as run:
+                glib.bootstrap(args)
+                setup = run.call_args_list[0]
+                argv = setup.args[0]
+                native = Path(argv[argv.index("--native-file") + 1]).read_text()
+                self.assertIn("c = ['/tools/clang', '-arch', 'arm64']", native)
+                self.assertIn("objc = ['/tools/clang', '-isysroot', '/SDK']", native)
+                self.assertIn("objc_args = ['-arch', 'arm64']", native)
+                self.assertIn("cpp = ['/tools/clang++', '-stdlib=libc++']", native)
+                self.assertNotIn("sccache", native)
+                self.assertNotIn("CXX", setup.kwargs["env"])
+                self.assertEqual(setup.kwargs["env"]["CXXFLAGS"], "-g")
+                self.assertEqual(glib.os.environ["CXX"],
+                                 "sccache clang++ -stdlib=libc++")
+
     def test_wrap_mode_and_cache_reuse(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

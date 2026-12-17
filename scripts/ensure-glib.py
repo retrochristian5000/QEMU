@@ -419,14 +419,14 @@ def glib_sccache_environment(mode):
                 os.environ[key] = value
 
 
-def glib_c_compiler(cc, mode):
-    """Select the managed C compiler without changing its flags."""
+def glib_c_compiler(cc, mode, *, language="C"):
+    """Select a managed compiler without changing its flags."""
     wrapped = Path(cc[0]).name == "sccache"
     if mode in ("recache", "no-cache") and not wrapped:
         raise RuntimeError(f"WHP_GLIB_SCCACHE_MODE={mode} requires sccache")
     if mode == "bypass" and wrapped:
         if len(cc) < 2:
-            raise RuntimeError("sccache command lacks its C compiler")
+            raise RuntimeError(f"sccache command lacks its {language} compiler")
         compiler = shutil.which(cc[1])
         if not compiler:
             raise RuntimeError(f"compiler unavailable behind cache: {cc[1]}")
@@ -533,12 +533,14 @@ def glib_build_flags(cc, cflags, ldflags, setting):
     return normalized, option
 
 
-def darwin_objc(cc, cflags, ldflags):
+def darwin_objc(cc, cflags, ldflags, cache_mode="inherit"):
     """Use the selected C driver/SDK for GLib's Objective-C framework checks."""
     if platform.system() != "Darwin":
         return None, []
     explicit = os.environ.get("OBJC", "")
     objc = command(explicit) if explicit else list(cc)
+    if explicit and cache_mode == "bypass":
+        objc = glib_c_compiler(objc, cache_mode, language="Objective-C")
     flags = [*cflags, *shlex.split(os.environ.get("OBJCFLAGS", ""))]
     # A separate Objective-C command still needs the architecture and SDK
     # selectors embedded in the C driver command (not just its CFLAGS).
@@ -603,7 +605,14 @@ def bootstrap_with_cache_mode(args, cache_mode):
         profile += ("-Doptimization=" + optimization,)
         print(f"WHP GLib: Meson optimization level: {optimization}", file=sys.stderr)
 
-    objc, objc_flags = darwin_objc(cc, cflags, ldflags)
+    objc, objc_flags = darwin_objc(cc, cflags, ldflags, cache_mode)
+    # GLib also probes an optional C++ compiler. Strip its explicit launcher
+    # in bypass mode without replacing Meson's discovery on other builds.
+    cxx = None
+    explicit_cxx = os.environ.get("CXX", "")
+    if cache_mode == "bypass" and explicit_cxx:
+        cxx = glib_c_compiler(command(explicit_cxx), cache_mode, language="C++")
+        validate_managed_flags(cxx[1:], "C++ compiler command")
     if objc:
         validate_managed_flags(objc[1:], "Objective-C compiler command")
         validate_managed_flags(objc_flags, "Objective-C flags")
@@ -635,7 +644,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
         "host": [platform.system(), platform.machine()],
         "tools": [tool_identity(tool)
                   for tool in (cc, ar, pc, meson, ninja, [sys.executable]) +
-                  ((objc,) if objc else ())],
+                  ((objc,) if objc else ()) + ((cxx,) if cxx else ())],
         "compiler_targets": {
             "c": compiler_target_identity(cc, cflags),
             "objc": compiler_target_identity(objc, objc_flags) if objc else None,
@@ -674,7 +683,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
         return prepare_cache(args, source, revision, manifest, prefix, work,
                              cc, ar, pc, meson, ninja, cflags, ldflags,
                              consumer_cflags, consumer_ldflags, profile,
-                             run_tests, objc, objc_flags)
+                             run_tests, objc, objc_flags, cxx=cxx)
 
 
 def dependency_root(build_root, install_prefix=""):
@@ -755,7 +764,7 @@ def record_cache_identity(work, manifest):
 
 def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
                   meson, ninja, cflags, ldflags, consumer_cflags,
-                  consumer_ldflags, profile, run_tests, objc, objc_flags):
+                  consumer_ldflags, profile, run_tests, objc, objc_flags, *, cxx=None):
     marker = prefix / ".whp-glib-bootstrap"
     if marker.is_symlink():
         raise RuntimeError(f"refusing symlinked GLib marker: {marker}")
@@ -783,6 +792,7 @@ def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
         "\npython = " + machine_array([sys.executable]) +
         "\npkg-config = " + machine_array(pc) +
         ("\nobjc = " + machine_array(objc) if objc else "") +
+        ("\ncpp = " + machine_array(cxx) if cxx else "") +
         "\n[built-in options]\nc_args = " + machine_array(cflags) +
         "\nc_link_args = " + machine_array(cflags + ldflags) +
         ("\nobjc_args = " + machine_array(objc_flags) +
@@ -793,6 +803,8 @@ def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
     env = pc_environment()
     for key in ("CC", "AR", "CFLAGS", "CPPFLAGS", "LDFLAGS", "DESTDIR"):
         env.pop(key, None)
+    if cxx:
+        env.pop("CXX", None)
     if objc:
         env.pop("OBJC", None)
         env.pop("OBJCFLAGS", None)
