@@ -393,6 +393,65 @@ class HostTripletAdmission(unittest.TestCase):
         self.assertIn("powerpc-elf", SOURCE)
 
 
+class BootstrapSDKPaths(unittest.TestCase):
+    def test_relative_launch_ignores_cdpath(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "scripts").mkdir()
+            (root / "shadow" / "scripts").mkdir(parents=True)
+            checkout = root / "checkout"
+            checkout.symlink_to(root, target_is_directory=True)
+            for name, stop in (
+                ("bootstrap-powerpc-toolchain.bash", "\nclear_inherited_libtool_environment()"),
+                ("bootstrap-native-clang.bash", '\nsource "$SOURCE_DIR/scripts'),
+            ):
+                with self.subTest(script=name):
+                    original = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+                    prefix = original[:original.index(stop)]
+                    entry = root / "scripts" / name
+                    entry.write_text(prefix + '\nprintf "%s\\n%s\\n" "$SCRIPT_DIR" "$SOURCE_DIR" >&2\n',
+                                     encoding="utf-8")
+                    result = subprocess.run(
+                        ["/bin/bash", f"scripts/{name}"], cwd=checkout,
+                        env=dict(os.environ, CDPATH=str(root / "shadow")),
+                        text=True, capture_output=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr.splitlines(), [str(root / "scripts"), str(root)])
+
+    def test_sdk_cache_tracks_json_and_plist_independently(self):
+        start = SOURCE.index("\nsdk_settings_identity=")
+        end = SOURCE.index("\nmarker=", start)
+        script = "set -euo pipefail\n" + SOURCE[start:end] + '\nprintf "%s\\n" "$sdk_settings_identity"\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp) / "SDK with spaces"
+            sdk.mkdir()
+            json = sdk / "SDKSettings.json"
+            plist = sdk / "SDKSettings.plist"
+            json.write_text('{"Version":"13.3"}\n', encoding="utf-8")
+            plist.write_text("<plist><string>13.0</string></plist>\n", encoding="utf-8")
+
+            def identity():
+                return subprocess.check_output(
+                    ["/bin/bash", "-c", script], text=True, timeout=10,
+                    env=dict(os.environ, SDKROOT=str(sdk)),
+                )
+
+            first = identity()
+            self.assertEqual(first, identity())
+            plist.write_text("<plist><string>13.1</string></plist>\n", encoding="utf-8")
+            second = identity()
+            self.assertNotEqual(first, second)
+            json.write_text('{"Version":"13.4"}\n', encoding="utf-8")
+            third = identity()
+            self.assertNotEqual(second, third)
+            json.unlink()
+            fallback = identity()
+            self.assertNotEqual(third, fallback)
+            plist.write_text("<plist><string>13.2</string></plist>\n", encoding="utf-8")
+            self.assertNotEqual(fallback, identity())
+
+
 class SourceCacheIdentity(unittest.TestCase):
     def test_binutils_configure_incremental(self):
         if not shutil.which("make") or not shutil.which("cc"):

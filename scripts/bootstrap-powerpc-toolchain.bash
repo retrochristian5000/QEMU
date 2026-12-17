@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SOURCE_DIR="$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P)"
 
 clear_inherited_libtool_environment()
 {
@@ -494,10 +494,16 @@ host_cxx_identity=$(compiler_cache_identity "$TOOLCHAIN_HOST_CXX") || {
     exit 1
 }
 sdk_settings_identity=
-if [[ -n "${SDKROOT:-}" && -f "$SDKROOT/SDKSettings.json" ]]; then
-    sdk_settings_identity=$(cksum < "$SDKROOT/SDKSettings.json")
-elif [[ -n "${SDKROOT:-}" && -f "$SDKROOT/SDKSettings.plist" ]]; then
-    sdk_settings_identity=$(cksum < "$SDKROOT/SDKSettings.plist")
+if [[ -n "${SDKROOT:-}" ]]; then
+    # Apple's deployment resolver can fall back to the plist even when
+    # the JSON file exists (for example, if a specific key is missing).
+    for sdk_settings_file in SDKSettings.json SDKSettings.plist; do
+        sdk_settings_checksum=missing
+        if [[ -f "$SDKROOT/$sdk_settings_file" ]]; then
+            sdk_settings_checksum=$(cksum < "$SDKROOT/$sdk_settings_file")
+        fi
+        sdk_settings_identity="${sdk_settings_identity:+$sdk_settings_identity;}$sdk_settings_file:$sdk_settings_checksum"
+    done
 fi
 marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER

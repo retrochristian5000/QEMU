@@ -7,8 +7,8 @@ set -euo pipefail
 exec 3>&1
 exec 1>&2
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SOURCE_DIR="$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P)"
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"
