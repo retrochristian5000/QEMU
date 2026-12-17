@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Validate restoration of QEMU-managed library metadata after macOS hygiene."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -53,7 +55,7 @@ class ManagedMetadataTest(unittest.TestCase):
         result = self.run_bash("\n".join(cmds))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip().split(":"), list(reversed(pcdirs)))
-        self.assertIn("managed library metadata: JACK", result.stderr)
+        self.assertIn("managed library metadata: jack", result.stderr)
 
     def test_managed_library_forwarders_include_share_pkgconfig(self):
         root = HYGIENE.parents[1]
@@ -67,7 +69,7 @@ class ManagedMetadataTest(unittest.TestCase):
                 )
         self.assertIn(
             '"$WHP_LIBISOFS_PREFIX/share/pkgconfig"',
-            (root / "build.sh").read_text(encoding="utf-8"),
+            (root / "scripts/whp-build/prepare-build.bash").read_text(encoding="utf-8"),
         )
         self.assertIn(
             '"$prefix/share/pkgconfig/sdl3.pc"',
@@ -98,6 +100,63 @@ class ManagedMetadataTest(unittest.TestCase):
             PREFIX=str(prefix),
         )
         self.assertIn("no jack.pc", missing_pc.stderr)
+
+    def test_shared_runtime_checks_identity_before_restoring_paths(self):
+        prefix = Path(self.temp.name).resolve() / "shared runtime"
+        pcdir = prefix / "lib" / "pkgconfig"
+        pcdir.mkdir(parents=True)
+        owner = prefix / ".whp-runtime-bootstrap.identity.json"
+        command = '''
+unset PKG_CONFIG_PATH CMAKE_PREFIX_PATH
+whp_restore_managed_pkg_config "$LIBRARY" "$MODULE" "$MARKER" "$PREFIX"
+status=$?
+printf '%s\\n%s\\n' "${PKG_CONFIG_PATH:-}" "${CMAKE_PREFIX_PATH:-}"
+exit "$status"
+'''
+        alias = Path(self.temp.name) / "build alias"
+        alias.symlink_to(self.build, target_is_directory=True)
+        correct = json.dumps({"build_root": str(self.build.resolve())},
+                             sort_keys=True) + "\n"
+        for lib, module in (("libisofs", "libisofs-1"), ("sdl", "sdl3")):
+            marker = f".whp-{lib}-bootstrap"
+            (prefix / marker).touch()
+            (pcdir / f"{module}.pc").touch()
+
+            def restore():
+                return self.run_bash(
+                    command, LIBRARY=lib, MODULE=module, MARKER=marker,
+                    PREFIX=str(prefix), BUILD_DIR=str(alias), PYTHON=sys.executable,
+                    WHP_BOOTSTRAP_RUNTIME_PREFIX="1",
+                    WHP_RUNTIME_INSTALL_PREFIX=str(prefix),
+                )
+
+            for stale in (None, "", '{"build_root":', '{"build_root":"/other"}\n',
+                          '{"build_root":null}\n', '[]\n'):
+                with self.subTest(module=module, identity=stale):
+                    owner.unlink(missing_ok=True)
+                    if stale is not None:
+                        owner.write_text(stale, encoding="utf-8")
+                    result = restore()
+                    self.assertNotEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("runtime prefix", result.stderr)
+                    self.assertEqual(result.stdout, "\n\n")
+            owner.write_text(correct, encoding="utf-8")
+            result = restore()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [str(pcdir), str(prefix)])
+            owner.unlink()
+
+    def test_explicit_shared_prefix_under_deps_still_needs_identity(self):
+        prefix, _ = self.make_pkg(
+            "shared", "libisofs-1", ".whp-libisofs-bootstrap", "lib"
+        )
+        result = self.run_bash(
+            'whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "$PREFIX"',
+            PREFIX=str(prefix), WHP_BOOTSTRAP_RUNTIME_PREFIX="1",
+            WHP_RUNTIME_INSTALL_PREFIX=str(prefix), PYTHON=sys.executable,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertIn("runtime prefix", result.stderr)
 
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(

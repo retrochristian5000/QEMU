@@ -32,6 +32,30 @@ whp_append_colon_path()
     export "$variable"
 }
 
+whp_validate_runtime_prefix_owner()
+{
+    "${PYTHON:-python3}" - "$1" "$BUILD_DIR" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+prefix, build = map(Path, sys.argv[1:])
+identity = prefix / ".whp-runtime-bootstrap.identity.json"
+try:
+    if not prefix.is_absolute() or prefix == Path("/") or prefix.resolve() != prefix:
+        raise ValueError("invalid or symlinked prefix")
+    if identity.is_symlink() or not identity.is_file():
+        raise ValueError("missing or symlinked identity")
+    # Use the same canonical record as ensure-glib.py's shared-prefix
+    # lock, including the physical build path and trailing newline.
+    expected = json.dumps({"build_root": str(build.resolve())}, sort_keys=True) + "\n"
+    if identity.read_bytes() != expected.encode("utf-8"):
+        raise ValueError("identity does not match this build directory")
+except (OSError, RuntimeError, ValueError) as exc:
+    sys.exit(f"error: unvalidated managed runtime prefix: {identity} ({exc})")
+PYTHON
+}
+
 whp_restore_managed_pkg_config()
 {
     local library="$1" module="$2" marker="$3" prefix="$4"
@@ -41,16 +65,15 @@ whp_restore_managed_pkg_config()
     # Only bootstrap products in this QEMU build tree may cross the hygiene
     # boundary. An inherited prefix or unrelated installed .pc is not trusted.
     case "$prefix" in
-        "${BUILD_DIR%/}"/deps/*) ;;
         "${WHP_RUNTIME_INSTALL_PREFIX:-}")
             if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" != 1 ||
                   ( "$module" != sdl3 && "$module" != libisofs-1 ) ||
-                  ! -f "$prefix/.whp-runtime-bootstrap.identity.json" ||
-                  -L "$prefix/.whp-runtime-bootstrap.identity.json" ||
                   -L "$prefix/$marker" ]]; then
                 printf 'error: unvalidated managed runtime prefix: %s\n' "$prefix" >&2
                 return 1
-            fi ;;
+            fi
+            whp_validate_runtime_prefix_owner "$prefix" || return 1 ;;
+        "${BUILD_DIR%/}"/deps/*) ;;
         *)
             printf 'error: %s metadata prefix is outside the QEMU build dependencies: %s\n' \
                 "$library" "$prefix" >&2
