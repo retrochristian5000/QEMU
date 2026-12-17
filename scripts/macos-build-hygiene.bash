@@ -59,7 +59,7 @@ PYTHON
 whp_restore_managed_pkg_config()
 {
     local library="$1" module="$2" marker="$3" prefix="$4"
-    local pc_dir found=0 runtime_prefix=""
+    local pc_dir found=0 runtime_prefix="" physical_build
 
     [[ -n "$prefix" ]] || return 0
     # Only bootstrap products in this QEMU build tree may cross the hygiene
@@ -77,9 +77,15 @@ whp_restore_managed_pkg_config()
             whp_validate_runtime_prefix_owner "$prefix" || return 1 ;;
         "${BUILD_DIR%/}"/deps/*) ;;
         *)
-            printf 'error: %s metadata prefix is outside the QEMU build dependencies: %s\n' \
-                "$library" "$prefix" >&2
-            return 1 ;;
+            # Bootstrappers return a physical dependency path; BUILD_DIR
+            # may still use the caller's spelling through a checkout alias.
+            # Compare path components, not the final installation PREFIX.
+            physical_build="$(CDPATH= cd -P -- "$BUILD_DIR" 2>/dev/null && pwd -P)" || physical_build=
+            if [[ -z "$physical_build" || "$prefix" != "${physical_build%/}"/deps/* ]]; then
+                printf 'error: %s metadata prefix is outside the QEMU build dependencies: %s\n' \
+                    "$library" "$prefix" >&2
+                return 1
+            fi ;;
     esac
     if [[ ! -f "$prefix/$marker" ]]; then
         printf 'error: %s bootstrap marker is missing: %s/%s\n' \

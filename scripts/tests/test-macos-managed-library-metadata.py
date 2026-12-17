@@ -281,6 +281,38 @@ whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap "${WHP_JACK_PREFIX:
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_nested_checkout_accepts_physical_private_deps_with_build_alias(self):
+        prefix = Path(self.temp.name).resolve() / "opt/vinroot"
+        checkout = prefix / "src/QEMU"
+        build = checkout / "build/native"
+        private = build / "deps/libisofs"
+        pcdir = private / "lib/pkgconfig"
+        pcdir.mkdir(parents=True)
+        (private / ".whp-libisofs-bootstrap").touch()
+        (pcdir / "libisofs-1.pc").touch()
+        alias = prefix / "checkout alias"
+        alias.symlink_to(checkout, target_is_directory=True)
+
+        def restore(dep_prefix):
+            return self.run_bash(
+                'unset PKG_CONFIG_PATH; '
+                'whp_restore_managed_pkg_config libisofs libisofs-1 .whp-libisofs-bootstrap "$DEP" && '
+                'printf "%s\\n" "$PKG_CONFIG_PATH"',
+                PREFIX=str(prefix), BUILD_DIR=str(alias / "build/native"),
+                DEP=str(dep_prefix), WHP_BOOTSTRAP_RUNTIME_PREFIX="0",
+                PYTHON="/python-must-not-read-shared-identity",
+            )
+
+        selected = restore(private)
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        self.assertEqual(selected.stdout.strip(), str(pcdir))
+
+        # The final PREFIX itself is not a private dependency prefix.
+        wrong = restore(prefix)
+        self.assertNotEqual(wrong.returncode, 0, wrong.stderr)
+        self.assertIn("outside the QEMU build dependencies", wrong.stderr)
+        self.assertFalse((prefix / ".whp-runtime-bootstrap.identity.json").exists())
+
     def test_empty_optional_prefix_is_noop(self):
         result = self.run_bash(
             'whp_restore_managed_pkg_config JACK jack .whp-jack-bootstrap ""'
