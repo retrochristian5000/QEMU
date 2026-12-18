@@ -1195,6 +1195,50 @@ def test_archive_cache_tracks_library_source() -> None:
         assert not obj.exists(), "a changed source identity kept stale objects"
 
 
+def test_shared_prefix_install_permission_check() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        prefix = root / "install prefix"
+        prefix.mkdir()
+
+        # Fresh shared prefixes need not contain a precreated install tree.
+        helper.validate_shared_install_directories(prefix)
+        assert not list(prefix.iterdir()), "preflight created install directories"
+
+        headers = prefix / "include/libisofs"
+        headers.mkdir(parents=True)
+        if getattr(os, 'geteuid', lambda: 0)() != 0:
+            for directory in (headers, prefix / "lib"):
+                directory.mkdir(parents=True, exist_ok=True)
+                directory.chmod(0o555)
+                try:
+                    try:
+                        helper.validate_shared_install_directories(prefix)
+                    except RuntimeError as exc:
+                        assert "cannot write managed libisofs install directory" in str(exc)
+                        assert str(directory) in str(exc)
+                        assert "WHP_BOOTSTRAP_RUNTIME_PREFIX" in str(exc)
+                    else:
+                        raise AssertionError(f"preflight accepted read-only directory {directory}")
+                    assert stat.S_IMODE(directory.stat().st_mode) == 0o555
+                finally:
+                    directory.chmod(0o755)
+
+        headers.rmdir()
+        outside = root / "unrelated"
+        outside.mkdir()
+        headers.symlink_to(outside, target_is_directory=True)
+        try:
+            helper.validate_shared_install_directories(prefix)
+        except RuntimeError as exc:
+            assert "refusing symlinked libisofs install directory" in str(exc)
+            assert str(headers) in str(exc)
+        else:
+            raise AssertionError("preflight accepted redirected header directory")
+        assert not list(outside.iterdir())
+        assert not list(prefix.rglob(".whp-libisofs-write-*"))
+
 def test_cache_stamp_replaces_readonly_file_atomically() -> None:
     helper = load_helper_module()
     with tempfile.TemporaryDirectory() as tmp:
@@ -2054,6 +2098,7 @@ def main() -> int:
     test_macos_deployment_contract()
     test_sdk_metadata_replacement_invalidates_cache()
     test_archive_cache_tracks_library_source()
+    test_shared_prefix_install_permission_check()
     test_cache_stamp_replaces_readonly_file_atomically()
     test_incremental_workspace()
     print("WHP libisofs bootstrap wiring: verified")

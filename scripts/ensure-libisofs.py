@@ -10,6 +10,7 @@ import pathlib
 import platform
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1433,6 +1434,41 @@ def bootstrap(build_root: pathlib.Path, cc: str, install_prefix: str = "") -> pa
         return build_libisofs(build_root, cc, prefix, bool(install_prefix))
 
 
+def validate_shared_install_directories(prefix: pathlib.Path) -> None:
+    """Probe libisofs write destinations without creating install directories."""
+    checked = set()
+    for relative in (".", "lib", "lib/pkgconfig", "include/libisofs"):
+        destination = prefix / relative
+        ancestor = destination
+        try:
+            if destination.resolve() != destination:
+                raise RuntimeError(f"refusing symlinked libisofs install directory: {destination}")
+            while True:
+                try:
+                    info = ancestor.lstat()
+                except FileNotFoundError:
+                    if ancestor == prefix:
+                        raise
+                    ancestor = ancestor.parent
+                else:
+                    if not stat.S_ISDIR(info.st_mode):
+                        raise RuntimeError(f"libisofs install path is not a directory: {ancestor}")
+                    break
+            if ancestor not in checked:
+                # Try a real create/remove: mode bits alone miss ACLs and
+                # read-only mounts, and do not model the current credentials.
+                with tempfile.NamedTemporaryFile(dir=ancestor, prefix=".whp-libisofs-write-"):
+                    pass
+                checked.add(ancestor)
+        except OSError as exc:
+            raise RuntimeError(
+                f"cannot write managed libisofs install directory {destination} "
+                f"(checked {ancestor}): {exc.strerror or exc}. "
+                "Choose a writable PREFIX or disable WHP_BOOTSTRAP_RUNTIME_PREFIX "
+                "for a private build."
+            ) from exc
+
+
 def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
                    shared_prefix: bool) -> pathlib.Path:
     revision = ensure_libisofs_source()
@@ -1564,6 +1600,11 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
             incremental = False
         else:
             return prefix
+
+    # A cache hit needs no install writes. Check only when about to rebuild
+    # into the selected shared prefix, before touching the workspace.
+    if shared_prefix:
+        validate_shared_install_directories(prefix)
 
     # Migrate only an archive belonging to a previously managed install.
     old_archive = prefix / "lib/libisofs.a"
