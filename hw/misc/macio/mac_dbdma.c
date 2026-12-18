@@ -625,6 +625,12 @@ static void dbdma_control_write(DBDMA_channel *ch)
      * logic to ensure all cases are covered.
      */
 
+    /*
+     * Software can set or clear the device status bits separately. Channel
+     * programs use these bits for conditional branches, waits and interrupts.
+     */
+    status = (status & ~(mask & DEVSTAT)) | (value & mask & DEVSTAT);
+
     /* Setting RUN will tentatively activate the channel
      */
     if ((mask & RUN) && (value & RUN)) {
@@ -905,6 +911,8 @@ static void mac_dbdma_reset(DeviceState *d)
 
     for (i = 0; i < DBDMA_CHANNELS; i++) {
         memset(s->channels[i].regs, 0, DBDMA_SIZE);
+        /* The device drops its in-flight transfer when it resets. */
+        s->channels[i].io.processing = false;
     }
 }
 
