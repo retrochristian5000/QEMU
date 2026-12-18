@@ -328,6 +328,7 @@ def test_exact_managed_library_probe() -> None:
     library = Path("/managed/lib/libisofs.dylib")
     diagnostics = []
     with mock.patch.object(helper, "pkg_config_flags", return_value=["-I/managed/include", "-L/other/lib", "-lisofs"]), \
+         mock.patch.object(helper, "verify_managed_header"), \
          mock.patch.object(helper, "run_text", return_value="") as run:
         assert helper.libisofs_link_probe("/cc", "/pkgconf", static=False,
                                          expected_library=library, diagnostics=diagnostics)
@@ -359,6 +360,71 @@ def test_managed_pkg_config_handoff() -> None:
             assert "includedir mismatch" in str(exc)
         else:
             raise SystemExit("error: foreign libisofs include directory admitted")
+
+
+def test_real_libisofs_pkg_config_paths() -> None:
+    helper = load_helper_module()
+    pkgconf = shutil.which("pkg-config") or shutil.which("pkgconf")
+    cc = shutil.which("cc")
+    if not pkgconf or not cc:
+        return
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td).resolve()
+        prefix = root / "managed"
+        pc_dir = prefix / "lib/pkgconfig"
+        include = prefix / "include/libisofs"
+        foreign = root / "foreign"
+        for path in (pc_dir, include, foreign):
+            path.mkdir(parents=True)
+        for path in (include, foreign):
+            (path / "libisofs.h").write_text("/* test header */\n")
+        pc = pc_dir / "libisofs-1.pc"
+        env = os.environ.copy()
+        helper.isolate_dependency_flag_env(env)
+        env.update(PKG_CONFIG_PATH=str(pc_dir), PKG_CONFIG_LIBDIR=str(pc_dir))
+
+        def write_pc(include_flag, libdir="${prefix}/lib"):
+            pc.write_text(
+                f"prefix={prefix}\nlibdir={libdir}\nincludedir=${{prefix}}/include\n"
+                "Name: libisofs\nDescription: pkg-config handoff fixture\nVersion: 1.5.9\n"
+                f"Cflags: -I{include_flag}\nLibs: -L${{libdir}} -lisofs\n"
+            )
+
+        # This spelling resolves to the right on-disk directory, but
+        # QEMU's Meson checks the reported path verbatim.
+        alias = root / "alias"
+        alias.symlink_to(prefix, target_is_directory=True)
+        write_pc(include, f"{alias}/lib")
+        try:
+            helper.verify_managed_pkg_config(pkgconf, prefix, env)
+        except RuntimeError as exc:
+            assert "libdir mismatch" in str(exc)
+        else:
+            raise AssertionError("bootstrap admitted libdir that Meson rejects")
+
+        # The variable can be correct while Cflags actually chooses a
+        # different libisofs.h. Exercise pkg-config and the real compiler
+        # preprocessor, while stubbing Darwin linking/execution on Linux.
+        real_run = helper.run_text
+        def run(command, **kwargs):
+            if kwargs.get("stage") in ("compile and link libisofs consumer probe",
+                                        "execute libisofs consumer probe"):
+                return ""
+            return real_run(command, **kwargs)
+
+        library = prefix / "lib/libisofs.dylib"
+        with mock.patch.object(helper, "run_text", side_effect=run):
+            write_pc(foreign)
+            helper.verify_managed_pkg_config(pkgconf, prefix, env)
+            diagnostics = []
+            assert not helper.libisofs_link_probe(
+                cc, pkgconf, static=False, expected_library=library,
+                env=env, diagnostics=diagnostics)
+            assert str(foreign / "libisofs.h") in diagnostics[-1], diagnostics
+
+            write_pc(include)
+            assert helper.libisofs_link_probe(
+                cc, pkgconf, static=False, expected_library=library, env=env)
 
 
 def test_runtime_owner_lookup_requires_explicit_install_prefix() -> None:
@@ -1930,6 +1996,7 @@ def main() -> int:
     test_consumer_probe_materializes_source()
     test_exact_managed_library_probe()
     test_managed_pkg_config_handoff()
+    test_real_libisofs_pkg_config_paths()
     test_runtime_owner_lookup_requires_explicit_install_prefix()
     test_libisofs_uses_selected_compiler_and_pkg_config()
     test_pkg_config_overrides_survive_configure_chdir()

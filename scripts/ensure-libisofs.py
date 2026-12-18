@@ -791,6 +791,36 @@ def pkg_config_flags(
     )
 
 
+def verify_managed_header(
+    cc: str,
+    pkgconf: str,
+    probe: pathlib.Path,
+    library: pathlib.Path,
+    compile_flags: list[str],
+    env: dict[str, str] | None,
+) -> None:
+    """Check the header selected by Cflags, not merely includedir."""
+    cflags = shlex.split(run_text([pkgconf, "--cflags", PKG_NAME],
+                                 stage="resolve libisofs pkg-config Cflags", env=env))
+    dependencies = run_text(
+        [cc, *libisofs_c_policy_flags(), *compile_flags, *cflags,
+         "-M", "-MT", "whp-libisofs-probe", str(probe)],
+        stage="resolve managed libisofs consumer header", cwd=probe.parent, env=env,
+    )
+    headers = set()
+    for item in shlex.split(dependencies.partition(":")[2].replace("\\\n", " ")):
+        path = pathlib.Path(item)
+        if path.name == "libisofs.h":
+            headers.add((probe.parent / path).resolve())
+    prefix = library.parent.parent.resolve()
+    expected = (prefix / "include/libisofs/libisofs.h").resolve()
+    if not expected.is_relative_to(prefix) or headers != {expected}:
+        raise RuntimeError(
+            f"managed libisofs Cflags selected libisofs.h from "
+            f"{sorted(str(path) for path in headers)}; expected {expected}"
+        )
+
+
 def libisofs_link_probe(
     cc: str,
     pkgconf: str,
@@ -890,6 +920,9 @@ int main(int argc, char **argv)
             str(binary),
         ]
         try:
+            if expected_library is not None:
+                verify_managed_header(cc, pkgconf, probe, expected_library,
+                                      compile_flags or [], env)
             run_text(
                 compile_command,
                 stage="compile and link libisofs consumer probe",
@@ -930,8 +963,8 @@ def verify_managed_pkg_config(pkgconf: str, prefix: pathlib.Path,
         ("includedir", prefix / "include"),
     ):
         value = pkg_config_variable(pkgconf, name, env)
-        actual = pathlib.Path(value)
-        if not actual.is_absolute() or actual.resolve() != expected.resolve():
+        # QEMU's Meson handoff compares these variable values verbatim.
+        if value != str(expected):
             raise RuntimeError(
                 f"libisofs pkg-config {name} mismatch: expected {expected}, "
                 f"found {value!r}"
