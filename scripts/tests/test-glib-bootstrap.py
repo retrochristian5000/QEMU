@@ -6,6 +6,7 @@ import errno
 import importlib.util
 import json
 import signal
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -344,6 +345,54 @@ class BootstrapTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "selected from"):
                 glib.probe(["pkg-config"], ["cc"], [], [], Path("/private"))
 
+    def test_managed_probe_rejects_stale_pc_prefix_even_with_valid_flags(self):
+        pkg_config = shutil.which("pkg-config")
+        if not pkg_config:
+            self.skipTest("pkg-config is not installed")
+        with tempfile.TemporaryDirectory(prefix="glib-pc-") as directory:
+            prefix = Path(directory).resolve()
+            pc_dir = prefix / "lib/pkgconfig"
+            pc_dir.mkdir(parents=True)
+            headers = (
+                "include/glib-2.0/glib.h", "include/glib-2.0/glib-object.h",
+                "include/glib-2.0/gio/gio.h", "include/glib-2.0/gmodule.h",
+                "lib/glib-2.0/include/glibconfig.h",
+            )
+            for module in glib.MODULES:
+                declared = prefix / "old-install" if module == "gio-2.0" else prefix
+                (pc_dir / f"{module}.pc").write_text(
+                    f"prefix={declared}\nName: {module}\nDescription: Fixture\n"
+                    f"Version: 2.88.0\nCflags: -I'{prefix}/include/glib-2.0'\n"
+                    f"Libs: -L'{prefix}/lib' -lglib-2.0\n",
+                    encoding="utf-8",
+                )
+
+            pkg_run = glib.run
+            compiler_calls = []
+            def command(argv, **kwargs):
+                if argv[0] == pkg_config:
+                    return pkg_run(argv, **kwargs)
+                compiler_calls.append(argv)
+                if "-M" in argv:
+                    return "whp-glib-probe: " + " ".join(
+                        str(prefix / header).replace(" ", "\\ ")
+                        for header in headers
+                    )
+                if argv[0] == "cc":
+                    return ""
+                return "\n".join(str(prefix / "lib" / f"lib{idx}.so")
+                                 for idx in range(4))
+
+            with mock.patch.object(glib, "run", side_effect=command):
+                with self.assertRaisesRegex(RuntimeError, r"gio-2.0 pkg-config prefix"):
+                    glib.probe([pkg_config], ["cc"], [], [], prefix)
+                self.assertEqual(compiler_calls, [])
+                pc = pc_dir / "gio-2.0.pc"
+                pc.write_text(pc.read_text().replace(
+                    f"prefix={prefix}/old-install", f"prefix={prefix}"))
+                glib.probe([pkg_config], ["cc"], [], [], prefix)
+                self.assertTrue(compiler_calls)
+
     def test_explicit_glib_flags_rejected(self):
         for flags in (
             ["-I/opt/homebrew/include/glib-2.0"],
@@ -412,6 +461,8 @@ class BootstrapTest(unittest.TestCase):
                     return ""
                 if argv[1] == "--variable=pcfiledir":
                     return "/private/lib/pkgconfig"
+                if argv[1] == "--variable=prefix":
+                    return "/private"
                 if argv[1] == "--cflags":
                     return "-I/private/include/glib-2.0"
                 if argv[1] == "--libs":

@@ -242,6 +242,13 @@ def probe(pc, cc, cflags, ldflags, prefix=None):
             if actual != expected:
                 raise RuntimeError(f"{module} selected from {actual}, "
                                    f"expected {expected}")
+            # Match QEMU's Meson provider check: the .pc file can be in
+            # the right directory and still declare an old install prefix.
+            declared = run([*pc, "--variable=prefix", module], env=env)
+            if declared != str(prefix):
+                raise RuntimeError(
+                    f"{module} pkg-config prefix is {declared!r}; expected {str(prefix)!r}"
+                )
     includes = shlex.split(run([*pc, "--cflags", *MODULES], env=env))
     libraries = shlex.split(run([*pc, "--libs", *MODULES], env=env))
     extra = [f"-Wl,-rpath,{prefix / 'lib'}"] if prefix else []
