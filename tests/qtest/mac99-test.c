@@ -349,6 +349,87 @@ static void test_mac99_7400_l2cr(void)
     unlink(path);
 }
 
+/* A warm reset must clear BATs even when the previous guest enabled them. */
+static void test_7400_bat_reset(gconstpointer opaque)
+{
+    const char *machine = opaque;
+    static const uint32_t code[] = {
+        0x7cf082a6, /* mfspr r7,IBAT0U */
+        0x90e04000, /* stw r7,0x4000(0) */
+        0x7cf182a6, /* mfspr r7,IBAT0L */
+        0x90e04004, /* stw r7,0x4004(0) */
+        0x7cf882a6, /* mfspr r7,DBAT0U */
+        0x90e04008, /* stw r7,0x4008(0) */
+        0x7cf982a6, /* mfspr r7,DBAT0L */
+        0x90e0400c, /* stw r7,0x400c(0) */
+        0x3cc00010, /* lis r6,0x10: physical address 0x00100000 */
+        0x60c60002, /* ori r6,r6,2: read/write */
+        0x7cd183a6, /* mtspr IBAT0L,r6 */
+        0x7cd983a6, /* mtspr DBAT0L,r6 */
+        0x3cc04000, /* lis r6,0x4000: effective address 0x40000000 */
+        0x60c60002, /* ori r6,r6,2: valid in supervisor state */
+        0x7cd083a6, /* mtspr IBAT0U,r6 */
+        0x7cd883a6, /* mtspr DBAT0U,r6 */
+        0x7cf082a6, /* mfspr r7,IBAT0U */
+        0x90e04010, /* stw r7,0x4010(0): verify write */
+        0x7cf882a6, /* mfspr r7,DBAT0U */
+        0x90e04014, /* stw r7,0x4014(0): verify write */
+        0x80e04018, /* lwz r7,0x4018(0) */
+        0x38e70001, /* addi r7,r7,1 */
+        0x90e04018, /* stw r7,0x4018(0): increment boot count */
+        0x48000000, /* b . */
+    };
+    uint32_t rom[0x100 / sizeof(uint32_t) + ARRAY_SIZE(code)] = { 0 };
+    uint8_t results[28];
+    g_autofree char *path = NULL;
+    g_autofree char *quoted = NULL;
+    QTestState *qts;
+    int fd;
+
+    if (!qtest_has_accel("tcg")) {
+        g_test_skip("TCG is unavailable");
+        return;
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(code); i++) {
+        rom[0x100 / sizeof(uint32_t) + i] = cpu_to_be32(code[i]);
+    }
+    fd = g_file_open_tmp("qtest-mac99-bat-reset-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const char *)rom, sizeof(rom),
+                                      NULL));
+    quoted = g_shell_quote(path);
+    qts = qtest_initf("-M %s -cpu 7400 -nodefaults -accel tcg -bios %s",
+                     machine, quoted);
+    unlink(path);
+
+    for (unsigned boot = 0; boot < 2; boot++) {
+        int64_t deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+
+        do {
+            qtest_memread(qts, 0x4000, results, sizeof(results));
+            if (ldl_be_p(results + 24) == boot + 1) {
+                break;
+            }
+            g_usleep(1000);
+        } while (g_get_monotonic_time() < deadline);
+
+        g_assert_cmphex(ldl_be_p(results + 24), ==, boot + 1);
+        for (unsigned i = 0; i < 16; i += 4) {
+            g_assert_cmphex(ldl_be_p(results + i), ==, 0);
+        }
+        g_assert_cmphex(ldl_be_p(results + 16), ==, 0x40000002);
+        g_assert_cmphex(ldl_be_p(results + 20), ==, 0x40000002);
+
+        if (boot == 0) {
+            qtest_qmp_assert_success(qts, "{ 'execute': 'stop' }");
+            qtest_system_reset(qts);
+            qtest_qmp_assert_success(qts, "{ 'execute': 'cont' }");
+        }
+    }
+    qtest_quit(qts);
+}
+
 /* Check the board-specific read-only MPC7400 PLL straps across reset. */
 static void test_mac99_7400_hid1(gconstpointer opaque)
 {
@@ -1272,6 +1353,8 @@ int main(int argc, char **argv)
 #endif
     }
     if (qtest_has_machine("mac99")) {
+        qtest_add_data_func("mac99/tcg/7400-bat-reset", "mac99",
+                            test_7400_bat_reset);
         qtest_add_func("mac99/tcg/7400-l2cr", test_mac99_7400_l2cr);
         qtest_add_data_func("mac99/tcg/7400-hid1", "mac99",
                             test_mac99_7400_hid1);
@@ -1337,6 +1420,8 @@ int main(int argc, char **argv)
 #endif
     }
     if (qtest_has_machine("powermac3_1")) {
+        qtest_add_data_func("powermac3_1/tcg/7400-bat-reset", "powermac3_1",
+                            test_7400_bat_reset);
         qtest_add_data_func("powermac3_1/tcg/7400-hid1", "powermac3_1",
                             test_mac99_7400_hid1);
         qtest_add_data_func("powermac3_1/tcg/7400-hid0", "powermac3_1",

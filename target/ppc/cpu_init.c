@@ -7352,6 +7352,14 @@ static void ppc_cpu_reset_hold(Object *obj, ResetType type)
 #if !defined(CONFIG_USER_ONLY)
     env->nip = env->hreset_vector | env->excp_prefix;
 
+    /*
+     * BATs are stored outside env->spr[], so resetting the SPR defaults
+     * does not clear them. Discard mappings left by the previous guest
+     * before firmware enables translation again after a warm reset.
+     */
+    memset(env->IBAT, 0, sizeof(env->IBAT));
+    memset(env->DBAT, 0, sizeof(env->DBAT));
+
     if (tcg_enabled()) {
         cpu_breakpoint_remove_all(cs, BP_CPU);
         cpu_watchpoint_remove_all(cs, BP_CPU);
