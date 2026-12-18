@@ -803,14 +803,23 @@ validate_source_triplets()
     target_canonical="$("$source_dir/config.sub" "$TOOLCHAIN_TARGET")" || return 1
     if [[ "$build_canonical" != "$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET" ||
           "$host_canonical" != "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" ]]; then
-        # GNU config.sub may canonicalize arm64/aarch64 or the Darwin kernel
-        # spelling. Admit only proven Apple host ABI aliases; preserve strict
-        # matching for every other platform and vendor.
-        if [[ "$(uname -s)" != Darwin ]] ||
-           ! toolchain_build_host_triplets_match \
-               "$build_canonical" "$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET" Darwin ||
-           ! toolchain_build_host_triplets_match \
+        local system requested
+        system="$(uname -s)"
+        requested="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET"
+        if [[ "$system" == Darwin ]] &&
+           toolchain_build_host_triplets_match "$build_canonical" "$requested" Darwin &&
+           toolchain_build_host_triplets_match \
                "$host_canonical" "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" Darwin; then
+            : # Already validated Apple host ABI alias.
+        elif [[ "$system" == Linux && "$requested" == "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" &&
+                "$requested" =~ ^([^-]+)-(linux-[^-].*)$ ]] &&
+             [[ "$build_canonical" == "${BASH_REMATCH[1]}-pc-${BASH_REMATCH[2]}" ||
+                "$build_canonical" == "${BASH_REMATCH[1]}-unknown-${BASH_REMATCH[2]}" ]]; then
+            # A native compiler may omit the vendor in -dumpmachine. Admit
+            # only insertion of the default vendor (no CPU or ABI rewrite).
+            # The equality check below still requires the same canonical host.
+            :
+        else
             printf '%s\n' \
                 "error: $project canonicalized GNU build/host identities incompatibly." \
                 "GNU build:       $TOOLCHAIN_CONFIGURE_BUILD_TRIPLET -> $build_canonical" \

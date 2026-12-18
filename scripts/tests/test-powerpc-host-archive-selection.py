@@ -315,6 +315,56 @@ class HostTripletAdmission(unittest.TestCase):
                         (result.stdout, result.stderr),
                     )
 
+    def test_gnu_config_sub_inserts_only_the_missing_native_linux_vendor(self):
+        script = (
+            "set -euo pipefail\n"
+            + source_function("validate_source_triplets") + "\n"
+            + 'uname() { printf "%s\\n" Linux; }\n'
+            + 'TOOLCHAIN_TARGET="$1"\n'
+            + 'TOOLCHAIN_BUILD_TRIPLET="$2"\n'
+            + 'TOOLCHAIN_HOST_TRIPLET="$3"\n'
+            + 'TOOLCHAIN_CONFIGURE_BUILD_TRIPLET="$2"\n'
+            + 'TOOLCHAIN_CONFIGURE_HOST_TRIPLET="$3"\n'
+            + 'validate_source_triplets "$4" regression\n'
+        )
+        with tempfile.TemporaryDirectory(prefix="whp-gnu-linux-triplet-") as temp:
+            config_sub = Path(temp) / "config.sub"
+            config_sub.write_text(
+                '#!/bin/sh\n'
+                'case "$1" in\n'
+                '  x86_64-linux-gnu) echo x86_64-pc-linux-gnu ;;\n'
+                '  aarch64-linux-gnu) echo aarch64-unknown-linux-gnu ;;\n'
+                '  arm-linux-gnueabihf) echo arm-unknown-linux-gnueabi ;;\n'
+                '  i686-linux-gnu) echo i586-pc-linux-gnu ;;\n'
+                '  x86_64-custom-linux-gnu) echo x86_64-pc-linux-gnu ;;\n'
+                '  *) printf "%s\\n" "$1" ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            config_sub.chmod(0o700)
+            for build, host, target, accepted in (
+                ("x86_64-linux-gnu", "x86_64-linux-gnu", "powerpc-none-elf", True),
+                ("aarch64-linux-gnu", "aarch64-linux-gnu", "i386-none-elf", True),
+                ("x86_64-pc-linux-gnu", "x86_64-pc-linux-gnu",
+                 "powerpcle-none-elf", True),
+                ("arm-linux-gnueabihf", "arm-linux-gnueabihf",
+                 "powerpc-none-elf", False),
+                ("i686-linux-gnu", "i686-linux-gnu", "i386-none-elf", False),
+                ("x86_64-custom-linux-gnu", "x86_64-custom-linux-gnu",
+                 "powerpc-none-elf", False),
+                ("x86_64-linux-gnu", "aarch64-linux-gnu", "powerpc-none-elf", False),
+            ):
+                with self.subTest(build=build, host=host, target=target):
+                    result = subprocess.run(
+                        ["/bin/bash", "-c", script, "--", target, build, host, temp],
+                        capture_output=True, text=True, timeout=10, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted,
+                                     (result.stdout, result.stderr))
+                    if accepted:
+                        self.assertIn(f"target: {target} (canonical {target})",
+                                      result.stdout)
+
     def test_host_compilers_do_not_inherit_cross_artifact_compilers(self):
         assignments = [
             line for line in SOURCE.splitlines()
