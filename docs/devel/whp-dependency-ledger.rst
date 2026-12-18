@@ -2440,8 +2440,8 @@ Perl native dependency inventory (macOS and other Unix hosts)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Perl prerequisite ordering must distinguish **managed builds** from
-**bootstrap roots**. The pre-Perl phase compiles bootstrap zlib for the Git
-bootstrap role, while it *selects and validates* seed GNU Make, Git, C,
+**bootstrap roots**. The pre-Perl phase prepares bootstrap zlib when managed
+Git is requested, while it *selects and validates* seed GNU Make, Git, C,
 shell, Python, and on macOS xcrun/SDK. The pinned GNU Make fork cannot be
 promoted here: its current maintainer-source build requires Automake and
 Autoconf, which run after Perl. Forcing that promotion earlier would create
@@ -2452,8 +2452,8 @@ source, rather than trusting executable permission alone.
 
 The ordering is deliberately two-level: ``build.sh`` selects the
 independent AWK/cp/grep/sed/Git/Make/compiler and (on macOS) xcrun/SDK
-roots before it sources ``host-tools.sh``. That stage prepares bootstrap
-zlib, then attempts managed Perl using its original Perl seed. Inside
+roots before it sources ``host-tools.sh``. That stage prepares Git's zlib
+if needed, then attempts managed Perl using its original Perl seed. Inside
 ``ensure-perl.py``, native compiler/SDK/Make and the independently
 validated ``ar -> ranlib`` pair are checked **before** reconciling the
 pinned Perl source. A missing archiver cannot cause an unnecessary source
@@ -2818,7 +2818,9 @@ seed sed, seed Git, and Python form the bootstrap roots. The low-dependency orde
 ``seed Git -> bootstrap-zlib -> managed Perl -> Automake -> managed Gawk ->
 Autoconf -> managed Make -> managed sed -> managed Git -> Ninja ->
 Bash``. The root Perl seed is selected before managed Perl and remains
-available for rebuilding it. Independent small sources
+available for rebuilding it. With ``BOOTSTRAP_GIT=0``, the Git-only zlib
+stage is skipped; QEMU still resolves artifact zlib after native LLVM, when
+enabled. Independent small sources
 are prepared before larger trees when their own prerequisites are satisfied;
 size never overrides required dependency edges. These generators and host
 tools are resolved before the optional native LLVM compiler build.

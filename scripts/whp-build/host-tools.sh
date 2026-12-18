@@ -17,9 +17,23 @@ if [ "${WHP_GIT_SEED_SELECTED:-0}" != 1 ] ||
 fi
 
 # Git needs zlib before native LLVM, but QEMU's zlib must not inherit that
-# build-machine compiler. Prepare an isolated bootstrap role here; the artifact
-# role is resolved again after compiler promotion.
-whp_prepare_bootstrap_zlib
+# build-machine compiler. Only prepare the isolated bootstrap role if managed
+# Git will consume it. The artifact role still runs with the QEMU compiler.
+BOOTSTRAP_GIT=$(whp_normalize_auto_switch BOOTSTRAP_GIT "${BOOTSTRAP_GIT:-auto}") || exit 1
+export BOOTSTRAP_GIT
+
+whp_managed_git_requested()
+{
+    [ "$BOOTSTRAP_GIT" != 0 ] &&
+    [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+    [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+    [ "$WHP_HOST_OS" != windows ]
+}
+
+unset WHP_GIT_ZLIB_PREFIX
+if whp_managed_git_requested; then
+    whp_prepare_bootstrap_zlib
+fi
 
 # Build managed Perl before the Autotools source generators. Perl's own
 # Configure/miniperl bootstraps using the independent host seeds.
@@ -703,13 +717,7 @@ fi
 printf 'QEMU sed: %s (%s)\n' "$SED" "$WHP_SED_KIND" >&2
 unset WHP_SED_DIR WHP_SED_KIND
 
-BOOTSTRAP_GIT=$(whp_normalize_auto_switch BOOTSTRAP_GIT "${BOOTSTRAP_GIT:-auto}") || exit 1
-export BOOTSTRAP_GIT
-
-if [ "$BOOTSTRAP_GIT" != 0 ] &&
-   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-   [ "$WHP_HOST_OS" != windows ]; then
+if whp_managed_git_requested; then
     WHP_GIT_MODE=auto
     [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_MODE=force
     WHP_GIT_PREFIX=$(

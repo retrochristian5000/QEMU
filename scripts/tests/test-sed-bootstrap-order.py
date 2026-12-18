@@ -67,7 +67,7 @@ def main() -> int:
     automake_pos = host_tools.index("BOOTSTRAP_AUTOMAKE=$(whp_normalize_auto_switch")
     autoconf_pos = host_tools.index("BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch")
     sed_pos = host_tools.index("BOOTSTRAP_SED=$(whp_normalize_auto_switch")
-    git_pos = host_tools.index("BOOTSTRAP_GIT=$(whp_normalize_auto_switch")
+    git_pos = host_tools.index("scripts/ensure-git.py")
     bash_pos = host_tools.index("BOOTSTRAP_BASH=$(whp_normalize_auto_switch")
     if not automake_pos < autoconf_pos < sed_pos < git_pos < bash_pos:
         raise SystemExit(

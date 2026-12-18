@@ -222,6 +222,52 @@ if host_tools.count("whp_prepare_bootstrap_zlib") != 1:
 if host_tools.count("scripts/ensure-ninja.py") != 2:
     raise SystemExit("error: Ninja should have one resolver stage with two fallbacks")
 
+# Execute the host-tool decision with the real zlib helper and a failing
+# build command. A disabled Git lane must not let that failure block LLVM
+# or pass an inherited bootstrap prefix to the later QEMU artifact phase.
+early_zlib = host_tools[
+    host_tools.index("# Git needs zlib before native LLVM"):
+    host_tools.index("# Build managed Perl before")
+]
+early_zlib_script = (
+    'set -eu\n. "$1"\n. "$2"\n'
+    'seed_python() { printf "%s\\n" "$*" >&2; return 1; }\n'
+    'PYTHON=seed_python\n' + early_zlib
+    + '\nprintf "prefix=%s\\n" "${WHP_GIT_ZLIB_PREFIX-unset}"\n'
+)
+for git, os_name, shell_probe, portable_probe, needs_zlib in (
+    ("0", "macos", "0", "0", False),
+    ("n", "linux", "0", "0", False),
+    ("1", "windows", "0", "0", False),
+    ("1", "macos", "1", "0", False),
+    ("1", "linux", "0", "1", False),
+    ("auto", "macos", "0", "0", True),
+    ("1", "linux", "0", "0", True),
+):
+    env = dict(os.environ, BOOTSTRAP_GIT=git, BOOTSTRAP_ZLIB="1",
+               WHP_HOST_OS=os_name, WHP_SHELL_PROBE_ONLY=shell_probe,
+               WHP_PORTABLE_PROBE_ONLY=portable_probe,
+               WHP_GIT_ZLIB_PREFIX="/stale", SOURCE_DIR=str(ROOT),
+               BUILD_DIR="/build", CC_FOR_BUILD="/seed/cc")
+    result = subprocess.run(
+        ["/bin/sh", "-c", early_zlib_script, "early-zlib",
+         str(ROOT / "scripts/whp-build/shell-functions.sh"),
+         str(ROOT / "scripts/whp-build/host-libraries.sh")],
+        env=env, text=True, capture_output=True, check=False,
+    )
+    expected_error = (
+        f"{ROOT / 'scripts/ensure-zlib.py'} --build-dir /build "
+        "--mode force --role bootstrap --cc /seed/cc\n"
+        if needs_zlib else ""
+    )
+    if (result.returncode, result.stdout, result.stderr) != (
+        (1, "", expected_error) if needs_zlib else (0, "prefix=unset\n", "")
+    ):
+        raise SystemExit(
+            f"error: unexpected Git/zlib result for {git}/{os_name}/"
+            f"{shell_probe}/{portable_probe}: {result}"
+        )
+
 # Early zlib must stay on the seed GNU Make/C toolchain; the two roles are
 # separate so native LLVM does not retroactively change Git's zlib ABI.
 require(
@@ -579,7 +625,10 @@ with tempfile.TemporaryDirectory() as directory:
         trace.write_text("", encoding="utf-8")
         command = (
             'set -eu\nWHP_GIT_SEED_SELECTED=0\n'
-            'whp_python_usable() { return 0; }\n' + git_selection + '\n'
+            'whp_python_usable() { return 0; }\n'
+            'whp_command_dir() { printf "%s\\n" "${1%/*}"; }\n'
+            'whp_publish_tool_path() { [ "$1:$2" = /fake:managed ]; }\n'
+            + git_selection + '\n'
             'if [ "$REFRESH" = 1 ]; then whp_select_seed_git; fi\n'
             + python_branch + '\n' + late_branch + '\n'
         )
