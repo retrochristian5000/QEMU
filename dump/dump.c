@@ -966,6 +966,16 @@ static bool note_name_equal(DumpState *s,
     return name_size == len && memcmp(note + head_size, name, len) == 0;
 }
 
+static void kdump_set_offsets(DumpState *s, uint32_t sub_hdr_blocks,
+                              uint32_t bitmap_blocks, uint32_t block_size)
+{
+    uint64_t header_blocks = DISKDUMP_HEADER_BLOCKS + (uint64_t)sub_hdr_blocks;
+
+    /* Compute file offsets at their full width, not in 32-bit blocks. */
+    s->offset_dump_bitmap = header_blocks * block_size;
+    s->offset_page = (header_blocks + bitmap_blocks) * block_size;
+}
+
 /* write common header, sub header and elf note to vmcore */
 static void create_header32(DumpState *s, Error **errp)
 {
@@ -1063,13 +1073,7 @@ static void create_header32(DumpState *s, Error **errp)
         goto out;
     }
 
-    /* get offset of dump_bitmap */
-    s->offset_dump_bitmap = (DISKDUMP_HEADER_BLOCKS + sub_hdr_size) *
-                             block_size;
-
-    /* get offset of page */
-    s->offset_page = (DISKDUMP_HEADER_BLOCKS + sub_hdr_size + bitmap_blocks) *
-                     block_size;
+    kdump_set_offsets(s, sub_hdr_size, bitmap_blocks, block_size);
 
 out:
     g_free(dh);
@@ -1175,13 +1179,7 @@ static void create_header64(DumpState *s, Error **errp)
         goto out;
     }
 
-    /* get offset of dump_bitmap */
-    s->offset_dump_bitmap = (DISKDUMP_HEADER_BLOCKS + sub_hdr_size) *
-                             block_size;
-
-    /* get offset of page */
-    s->offset_page = (DISKDUMP_HEADER_BLOCKS + sub_hdr_size + bitmap_blocks) *
-                     block_size;
+    kdump_set_offsets(s, sub_hdr_size, bitmap_blocks, block_size);
 
 out:
     g_free(dh);
