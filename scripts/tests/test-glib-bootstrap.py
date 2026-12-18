@@ -69,6 +69,56 @@ class BootstrapTest(unittest.TestCase):
                 with glib.dependency_install_lock(work, prefix, root / "different", str(prefix)):
                     pass
 
+    def test_existing_provider_claim_rejects_redirected_metadata(self):
+        from bootstrap_env import runtime_prefix_context
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build = root / "build"
+            prefix = root / "install"
+            original = root / "foreign.pc"
+            original.write_text("keep foreign metadata\n")
+
+            for provider, module in (("glib", "glib-2.0"), ("libisofs", "libisofs-1")):
+                with self.subTest(provider=provider):
+                    work = build / "bootstrap" / provider
+                    def acquire():
+                        return runtime_prefix_context(
+                            build, work, str(prefix), provider, (module,))
+                    with acquire():
+                        pc = prefix / "lib/pkgconfig" / (module + ".pc")
+                        pc.parent.mkdir(parents=True, exist_ok=True)
+                        pc.write_text("existing managed metadata\n")
+                    with acquire():
+                        self.assertTrue(pc.is_file())
+                    pc.unlink()
+
+                    for entry in ("symlink", "dangling symlink", "hard link", "directory", "fifo"):
+                        with self.subTest(entry=entry):
+                            if entry == "symlink":
+                                pc.symlink_to(original)
+                            elif entry == "dangling symlink":
+                                pc.symlink_to(root / "missing.pc")
+                            elif entry == "hard link":
+                                glib.os.link(original, pc)
+                            elif entry == "directory":
+                                pc.mkdir()
+                            else:
+                                glib.os.mkfifo(pc)
+                            try:
+                                with self.assertRaisesRegex(
+                                    RuntimeError, r"unsafe managed pkg-config entry"
+                                ) as failure:
+                                    with acquire():
+                                        self.fail("redirected metadata admitted after ownership claim")
+                                self.assertIn(str(pc), str(failure.exception))
+                                self.assertEqual(original.read_text(), "keep foreign metadata\n")
+                            finally:
+                                if entry == "directory":
+                                    pc.rmdir()
+                                else:
+                                    pc.unlink()
+
     def test_new_shared_prefix_keeps_ownership_outside_install(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

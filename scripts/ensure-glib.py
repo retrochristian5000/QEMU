@@ -804,11 +804,22 @@ def claim_runtime_provider(prefix, provider, modules):
     # Refuse to take over an existing, independently installed provider.
     claim = runtime_prefix_state_dir(prefix) / (".whp-runtime-" + provider)
     record = claim.with_name(claim.name + ".identity.json")
-    if not record.exists() and not record.is_symlink():
-        for module in modules:
-            pc = prefix / "lib/pkgconfig" / (module + ".pc")
-            if pc.exists() or pc.is_symlink():
-                raise RuntimeError(f"refusing to overwrite unmanaged provider: {pc}")
+    claimed = record.exists() or record.is_symlink()
+    for module in modules:
+        pc = prefix / "lib/pkgconfig" / (module + ".pc")
+        try:
+            info = pc.lstat()
+        except FileNotFoundError:
+            continue
+        if not claimed:
+            raise RuntimeError(f"refusing to overwrite unmanaged provider: {pc}")
+        # A provider claim authorizes replacing its regular metadata, not
+        # writing through aliases or treating a directory as a .pc file.
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise RuntimeError(
+                f"unsafe managed pkg-config entry: {pc}; "
+                "expected a regular file with no other hard links"
+            )
     record_cache_identity(claim, json.dumps({"provider": provider}) + "\n",
                           kind=f"managed {provider} provider")
 
