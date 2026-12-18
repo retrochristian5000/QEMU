@@ -2409,6 +2409,9 @@ preserve_env BOOTSTRAP_GLIB
 preserve_env WHP_BOOTSTRAP_RUNTIME_PREFIX
 preserve_env BOOTSTRAP_GTK
 preserve_env BOOTSTRAP_PULSEAUDIO
+# Libisofs is prepared by the launcher, not rediscovered by configure like
+# GLib. Replay its exact provider alongside PKG_CONFIG_PATH on regeneration.
+preserve_env WHP_LIBISOFS_PREFIX
 preserve_env PKG_CONFIG
 preserve_env PKG_CONFIG_LIBDIR
 preserve_env PKG_CONFIG_PATH
