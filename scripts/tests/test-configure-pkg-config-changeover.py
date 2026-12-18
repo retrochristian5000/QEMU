@@ -27,7 +27,7 @@ functions = [
 start = CONFIGURE.index("  # Persist the selected search path as a Meson option")
 end = CONFIGURE.index("  # An explicit internal provider", start)
 handoff = "".join(functions) + CONFIGURE[start:end]
-status_start = CONFIGURE.index("cat <<EOD >config.status")
+status_start = CONFIGURE.index("# Stage config.status")
 status_end = CONFIGURE.index('rm -r "$TMPDIR1"', status_start)
 save_status = CONFIGURE[status_start:status_end]
 

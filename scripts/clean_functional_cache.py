@@ -41,5 +41,17 @@ for file in cache_dir.iterdir():
     # Delete files older than half of a year (183 days * 24h * 60m * 60s)
     if age > 15811200:
         print(f"Removing {cache_dir}/{file.name}.")
-        file.chmod(stat.S_IWRITE)
-        file.unlink()
+        try:
+            file.unlink()
+        except PermissionError:
+            # POSIX deletion depends on directory permissions, not the
+            # file's write bit. Windows can refuse read-only files; only
+            # change that attribute on a file with no other hard links.
+            if os.name != "nt":
+                raise
+            info = file.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                    info.st_mode & stat.S_IWRITE):
+                raise
+            file.chmod(info.st_mode | stat.S_IWRITE)
+            file.unlink()

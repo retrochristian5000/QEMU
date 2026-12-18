@@ -8,6 +8,7 @@ import os
 import pathlib
 import platform
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -175,9 +176,10 @@ class WhpIncrementalTests(unittest.TestCase):
                    PKG_CONFIG_LIBDIR='', PKG_CONFIG_SYSROOT_DIR='/sdk root')
         env.pop('OBJC', None)
         with tempfile.TemporaryDirectory() as td:
-            subprocess.run(['sh', '-c', source[start:end] + '\n' +
-                            '\n'.join(f'preserve_env {name}' for name in names)],
-                           env=env, cwd=td, check=True)
+            with (pathlib.Path(td) / 'config.status').open('w') as status:
+                subprocess.run(['sh', '-c', source[start:end] + '\n' +
+                                '\n'.join(f'preserve_env {name}' for name in names)],
+                               env=env, cwd=td, stdout=status, check=True)
             inherited = dict(env, CPPFLAGS='wrong', OBJC='wrong',
                              PKG_CONFIG_LIBDIR='/foreign',
                              PKG_CONFIG_SYSROOT_DIR='/foreign-sdk')
@@ -190,6 +192,77 @@ class WhpIncrementalTests(unittest.TestCase):
             self.assertEqual(result.split(b'\0'), [
                 env['CPPFLAGS'].encode(), b'x', b'', b'/sdk root', b'', b''])
             self.assertFalse((pathlib.Path(td) / 'sentinel').exists())
+
+    def test_config_status_replaces_only_after_successful_chmod(self):
+        source = (ROOT / 'configure').read_text(encoding='utf-8')
+        helpers = source[source.index('quote_sh() {'):source.index(
+            '\n}\n', source.index('error_exit() {')) + 3]
+        start = source.index('# Stage config.status')
+        body = source[start:source.index('rm -r "$TMPDIR1"', start)]
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            status = root / 'config.status'
+            status.write_text('previous working script\n')
+            status.chmod(0o444)
+            fake_bin = root / 'bin'
+            fake_bin.mkdir()
+            chmod = fake_bin / 'chmod'
+            chmod.write_text('#!/bin/sh\nexit 1\n')
+            chmod.chmod(0o700)
+
+            def publish(env):
+                return subprocess.run(
+                    ['/bin/sh', '-c', helpers + '\n' + body], env=env, cwd=td,
+                    text=True, capture_output=True, timeout=10,
+                )
+
+            env = os.environ.copy()
+            with status.open() as old:
+                failure = publish(dict(env, PATH=str(fake_bin) + os.pathsep + os.defpath))
+                self.assertNotEqual(failure.returncode, 0)
+                self.assertIn('Could not publish config.status', failure.stderr)
+                self.assertEqual(status.read_text(), 'previous working script\n')
+                self.assertEqual(status.stat().st_mode & 0o777, 0o444)
+                success = publish(env)
+                self.assertEqual(success.returncode, 0, success.stderr)
+                self.assertEqual(old.read(), 'previous working script\n')
+            self.assertTrue(status.read_text().startswith('#!/bin/sh\n'))
+            self.assertTrue(status.stat().st_mode & 0o100)
+            self.assertEqual(list(root.glob('config.status.*')), [])
+
+            destination = root / 'unrelated'
+            destination.write_text('keep this file\n')
+            status.unlink()
+            status.symlink_to(destination)
+            failure = publish(env)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertTrue(status.is_symlink())
+            self.assertEqual(destination.read_text(), 'keep this file\n')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX permits unlinking read-only files')
+    def test_functional_cache_cleanup_does_not_chmod_link_targets(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            cache = root / 'download'
+            cache.mkdir()
+            sentinel = root / 'keep'
+            sentinel.write_text('outside the cache\n')
+            sentinel.chmod(0o444)
+            hardlink = cache / ('a' * 64)
+            symlink = cache / ('b' * 64)
+            hardlink.hardlink_to(sentinel)
+            symlink.symlink_to(sentinel)
+            for entry in (hardlink, symlink):
+                entry.with_suffix('.stamp').write_text('1\n')
+            subprocess.run(
+                [sys.executable, str(ROOT / 'scripts/clean_functional_cache.py')],
+                env=dict(os.environ, QEMU_TEST_CACHE_DIR=td),
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            self.assertFalse(hardlink.exists())
+            self.assertFalse(symlink.is_symlink())
+            self.assertEqual(sentinel.read_text(), 'outside the cache\n')
+            self.assertEqual(sentinel.stat().st_mode & 0o777, 0o444)
 
     def test_unchanged_portable_records_keep_mtime(self):
         mod = load_portable_build()
