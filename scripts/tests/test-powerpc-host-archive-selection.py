@@ -661,6 +661,106 @@ make -s -C "$gcc_build" "FAIL=$5"
             self.assertTrue(obj.is_file())
             self.assertEqual((root / "count").read_text().count("configure"), 8)
 
+    def test_gcc_reconfigure_retains_only_compatible_host_math(self):
+        if not all(shutil.which(tool) for tool in ("cksum", "find")):
+            self.skipTest("cksum and find are required")
+        script = (
+            "set -euo pipefail\n"
+            + source_function("configure_gnu_incremental") + "\n"
+            + source_function("gcc_host_math_cache_matches") + "\n"
+            + source_function("gcc_clean_except_host_math") + "\n"
+            + source_function("gcc_host_math_build_identity") + "\n"
+            + r'''
+source "$1"
+root="$2"
+gcc_build="$root/build"
+gcc_src="$root/src"
+TOOLCHAIN_DIR="$root/prefix"
+gcc_math_kind=fork
+gcc_math_identity=math-sources-v1
+binutils_config_identity=host-tools-v1
+MAKE_CMD=make
+hash_cmd=(cksum)
+gcc_configure_args=("$gcc_src/configure")
+common_host_env=("CFLAGS=$4")
+target_tool_env=("PATH=$PATH")
+gcc_host_math_identity="$(gcc_host_math_build_identity)"
+configure_gnu_incremental GCC .whp-gcc-config "$gcc_build" \
+    "$3:$gcc_host_math_identity" "$5" "$gcc_src/configure"
+'''
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, build = root / "src", root / "build"
+            source.mkdir()
+            (source / "config.sub").write_text("canonicalizer\n")
+            (source / "Makefile.in").write_text("parent makefile\n")
+            cfg = source / "configure"
+            cfg.write_text(
+                '#!/bin/sh\nset -eu\n'
+                'if [ "${1-}" != --no-recursion ]; then\n'
+                '  rm -f gmp/Makefile mpfr/Makefile mpc/Makefile\n'
+                'fi\n'
+                'printf "HOST_SUBDIR = .\\n" > Makefile\n'
+                'printf "configured\\n" > config.status\n'
+            )
+            cfg.chmod(0o755)
+            for library in ("gmp", "mpfr", "mpc"):
+                leaf = source / library
+                leaf.mkdir()
+                (leaf / "configure").write_text("#!/bin/sh\nexit 0\n")
+                (leaf / "configure").chmod(0o755)
+
+            def configure(pin, flags="-O2", force="0"):
+                env = os.environ.copy()
+                env.pop("CONFIG_SITE", None)
+                result = subprocess.run(
+                    ["bash", "-c", script, "--",
+                     str(ROOT / "scripts/whp-build/gcc-host-math.bash"),
+                     tmp, pin, flags, force],
+                    capture_output=True, text=True, timeout=15, env=env,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            def populate():
+                for library in ("gmp", "mpfr", "mpc"):
+                    leaf = build / library
+                    leaf.mkdir(exist_ok=True)
+                    (leaf / "Makefile").write_text("configured\n")
+                    (leaf / "config.status").write_text("configured\n")
+                    (leaf / "built.o").write_text(library)
+                (build / "gcc").mkdir(exist_ok=True)
+                (build / "gcc" / "driver.o").write_text("old GCC")
+
+            configure("gcc-a")
+            populate()
+            old = (build / "mpfr" / "built.o").stat().st_mtime_ns
+            self.assertIn("retaining host math:", configure("gcc-b"))
+            self.assertEqual((build / "mpfr" / "built.o").stat().st_mtime_ns, old)
+            self.assertFalse((build / "gcc" / "driver.o").exists())
+            self.assertTrue((build / "mpc" / "built.o").exists())
+            self.assertTrue((build / "mpfr" / "Makefile").exists())
+
+            (build / "mpfr" / "config.status").unlink()
+            configure("gcc-c")
+            self.assertTrue((build / "gmp" / "built.o").exists())
+            self.assertFalse((build / "mpfr").exists())
+            self.assertFalse((build / "mpc").exists())
+
+            populate()
+            (source / "mpfr" / "src.c").write_text("new MPFR source\n")
+            self.assertNotIn("retaining host math:", configure("gcc-c"))
+            self.assertFalse((build / "mpfr").exists())
+
+            populate()
+            self.assertNotIn("retaining host math:", configure("gcc-c", flags="-O0"))
+            self.assertFalse((build / "mpfr").exists())
+
+            populate()
+            self.assertNotIn("retaining host math:", configure("gcc-c", flags="-O0", force="1"))
+            self.assertFalse((build / "mpfr").exists())
+
     def test_compiler_identity(self):
         script = (
             "set -euo pipefail\n" + source_function("set_command") + "\n"

@@ -887,11 +887,86 @@ configure_gnu_incremental()
         printf 'GNU firmware %s configuration unchanged; reusing %s\n' "$project" "$build"
         return 0
     fi
-    rm -rf -- "$build" || return 1
+    if [[ "$project" == GCC && "$force" == 0 && -n "${gcc_host_math_identity:-}" ]] &&
+       gcc_host_math_cache_matches "$build" "$gcc_host_math_identity"; then
+        gcc_clean_except_host_math "$build" || return 1
+        # Top-level GCC configure otherwise removes existing subdirectory
+        # Makefiles to force their reconfiguration. We already discarded
+        # all unrelated build state; keep the validated math Makefiles.
+        set -- "$@" --no-recursion
+    else
+        rm -rf -- "$build" || return 1
+    fi
     mkdir -p "$build" || return 1
     (cd "$build" && "$@") || return 1
     [[ -s "$build/Makefile" && -s "$build/config.status" ]] || return 1
+    if [[ "$project" == GCC && -n "${gcc_host_math_identity:-}" ]] &&
+       grep -Fxq 'HOST_SUBDIR = .' "$build/Makefile"; then
+        printf '%s\n' "$gcc_host_math_identity" > "$build/.whp-gcc-host-math" || return 1
+    fi
     printf '%s\n' "$identity" > "$stamp"
+}
+
+gcc_host_math_cache_matches()
+{
+    local build="$1" identity="$2" stamp="$1/.whp-gcc-host-math"
+    [[ ! -L "$build" && ! -L "$stamp" && -s "$stamp" &&
+       "$(cat "$stamp")" == "$identity" ]]
+}
+
+gcc_clean_except_host_math()
+{
+    local build="$1" library path
+    # Keep only the configured prefix of GMP -> MPFR -> MPC. If a
+    # prerequisite's configure was interrupted, discard it and its users.
+    local keep=' ' ready=1
+    for library in gmp mpfr mpc; do
+        path="$build/$library"
+        if [[ "$ready" == 1 && ! -L "$path" && -s "$path/Makefile" &&
+              -s "$path/config.status" ]]; then
+            keep="$keep$library "
+        else
+            ready=0
+        fi
+    done
+    for path in "$build"/* "$build"/.[!.]* "$build"/..?*; do
+        [[ -e "$path" || -L "$path" ]] || continue
+        case "$keep" in
+            *" ${path##*/} "*) ;;
+            *) rm -rf -- "$path" || return 1 ;;
+        esac
+    done
+    if [[ "$keep" != ' ' ]]; then
+        printf 'GNU firmware GCC configuration changed; retaining host math:%s\n' "$keep"
+    fi
+}
+
+gcc_host_math_build_identity()
+{
+    local library digest site
+    local site_files=("$TOOLCHAIN_DIR/share/config.site" "$TOOLCHAIN_DIR/etc/config.site")
+    [[ "$gcc_math_kind" == fork ]] || return 1
+    if [[ -n "${CONFIG_SITE:-}" ]]; then
+        read -r -a site_files <<< "$CONFIG_SITE"
+    fi
+    {
+        # The main GCC source pin is deliberately excluded. Top-level
+        # configure/Makefile changes can affect how GCC builds its host libs.
+        printf 'GCC_HOST_MATH_BUILD_SCHEMA=1\n%s\n%s\n' "$gcc_math_identity" "$binutils_config_identity"
+        printf '%q\n' "$MAKE_CMD" "${gcc_configure_args[@]}" "${common_host_env[@]}" "${target_tool_env[@]}"
+        "${hash_cmd[@]}" "$gcc_src/configure" "$gcc_src/Makefile.in" "$gcc_src/config.sub" || return 1
+        for library in gmp mpfr mpc; do
+            [[ -x "$gcc_src/$library/configure" ]] || return 1
+            digest=$(whp_gcc_math_generated_digest "$gcc_src/$library") || return 1
+            printf '%s=%s\n' "$library" "$digest" || return 1
+        done
+        for site in ${site_files[@]+"${site_files[@]}"}; do
+            case "$site" in /*) ;; *) site="$gcc_build/$site" ;; esac
+            if [[ -f "$site" ]]; then
+                "${hash_cmd[@]}" "$site" || return 1
+            fi
+        done
+    } | "${hash_cmd[@]}"
 }
 
 gcc_incremental_identity()
@@ -904,6 +979,9 @@ gcc_incremental_identity()
 
     {
         printf 'GCC_CONFIG_SCHEMA=1\n%s\n%s\n' "$expected_marker" "$binutils_config_identity"
+        if [[ -n "${gcc_host_math_identity:-}" ]]; then
+            printf 'GCC_HOST_MATH_BUILD=%s\n' "$gcc_host_math_identity"
+        fi
         printf '%q\n' "$MAKE_CMD" "${gcc_configure_args[@]}" "${gcc_make_args[@]}" \
             "${common_host_env[@]}" "${target_tool_env[@]}"
         "${hash_cmd[@]}" "$gcc_src/configure" "$gcc_src/config.sub" || return 1
@@ -1408,6 +1486,7 @@ gcc_configure_args=(
     --disable-werror
     --enable-languages=c
 )
+gcc_host_math_identity="$(gcc_host_math_build_identity)" || gcc_host_math_identity=
 gcc_config_identity="$(gcc_incremental_identity)" || exit 1
 configure_gnu_incremental GCC .whp-gcc-config \
     "$gcc_build" "$gcc_config_identity" "$TOOLCHAIN_FORCE_REBUILD" \
