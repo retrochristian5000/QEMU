@@ -68,9 +68,58 @@ static void test_edid_input(void)
     }
 }
 
+static const uint8_t *find_established_timings_iii(const uint8_t *edid)
+{
+    for (size_t i = 54; i < 126; i += 18) {
+        if (edid[i] == 0 && edid[i + 1] == 0 && edid[i + 3] == 0xf7) {
+            return edid + i;
+        }
+    }
+    return NULL;
+}
+
+static bool has_standard_timing(const uint8_t *edid, uint8_t h, uint8_t v)
+{
+    for (size_t i = 38; i < 54; i += 2) {
+        if (edid[i] == h && edid[i + 1] == v) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void test_edid_established_timings_iii(void)
+{
+    uint8_t edid[256] = { 0 };
+    qemu_edid_info info = { 0 };
+    const uint8_t *timings;
+
+    /* 1920x1200 at 60 Hz belongs to both timing lists. */
+    qemu_edid_generate(edid, sizeof(edid), &info);
+    g_assert_true(has_standard_timing(edid, 0xd1, 0x00));
+    timings = find_established_timings_iii(edid);
+    g_assert_nonnull(timings);
+    g_assert_cmphex(timings[10] & 0x01, ==, 0x01);
+    check_edid(edid, sizeof(edid));
+
+    /* A size cap still filters both lists; keep 1440x900, not 1920x1200. */
+    memset(edid, 0, sizeof(edid));
+    info = (qemu_edid_info) { .maxx = 1440, .maxy = 900 };
+    qemu_edid_generate(edid, sizeof(edid), &info);
+    timings = find_established_timings_iii(edid);
+    g_assert_nonnull(timings);
+    g_assert_cmphex(timings[8] & 0x20, ==, 0x20);
+    g_assert_cmphex(timings[10] & 0x01, ==, 0);
+    g_assert_true(has_standard_timing(edid, 0x95, 0x00));
+    g_assert_false(has_standard_timing(edid, 0xd1, 0x00));
+    check_edid(edid, sizeof(edid));
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/edid/input-profiles", test_edid_input);
+    g_test_add_func("/edid/established-timings-iii",
+                    test_edid_established_timings_iii);
     return g_test_run();
 }

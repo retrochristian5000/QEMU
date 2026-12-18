@@ -147,7 +147,10 @@ static void edid_fill_modes(uint8_t *edid, uint8_t *xtra3, uint8_t *dta,
             if (rc == 0) {
                 std += 2;
             }
-        } else if (mode->xtra3 && xtra3) {
+        }
+
+        /* Some guests read the descriptor but not the standard timings. */
+        if (mode->xtra3 && xtra3) {
             xtra3[mode->xtra3] |= (1 << mode->bit);
         }
 
