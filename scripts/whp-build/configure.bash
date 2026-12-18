@@ -555,6 +555,43 @@ whp_configure_meson_identity()
     printf '%s\n' "${current:-$pin}"
 }
 
+# Cache stamps and pkg-config files can outlive the installed artifacts.
+# This is a cheap presence check; configure owns the full GLib validation
+# and repair under the normal bootstrap lock.
+whp_configure_glib_cache_ready()
+{
+    local marker="$BUILD_DIR/.whp-glib-provider" prefix extension artifact module
+    if [[ ! -e "$marker" && ! -L "$marker" ]]; then
+        # Auto mode can legitimately use an unmanaged system provider.
+        [[ "${BOOTSTRAP_GLIB:-0}" != 1 && "${BOOTSTRAP_GLIB:-0}" != y ]]
+        return
+    fi
+    [[ -f "$marker" ]] && IFS= read -r prefix < "$marker" && [[ -n "$prefix" ]] ||
+        return 1
+    if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
+        [[ "$prefix" == "${PREFIX%/}" ]] || return 1
+    else
+        [[ "$prefix" == "$BUILD_DIR"/deps/glib/* ]] || return 1
+    fi
+    case "$HOST_OS" in
+        Darwin) extension=dylib ;;
+        Linux) extension=so ;;
+        *) return 1 ;;
+    esac
+
+    for module in glib-2.0 gobject-2.0 gio-2.0 gio-unix-2.0 gmodule-2.0 \
+                  gmodule-export-2.0 gmodule-no-export-2.0; do
+        [[ -f "$prefix/lib/pkgconfig/$module.pc" &&
+           -s "$prefix/lib/pkgconfig/$module.pc" ]] || return 1
+    done
+    for artifact in .whp-glib-bootstrap \
+                    lib/lib{glib,gobject,gio,gmodule}-2.0."$extension" \
+                    include/glib-2.0/{glib.h,glib-object.h,gmodule.h,gio/gio.h} \
+                    lib/glib-2.0/include/glibconfig.h; do
+        [[ -f "$prefix/$artifact" && -s "$prefix/$artifact" ]] || return 1
+    done
+}
+
 whp_configure_build()
 {
 local ppc_custom_devices=0
@@ -574,26 +611,12 @@ local stale_i386_config=""
 local host_tag=""
 local meson_gitlink=""
 local glib_source glib_zlib_identity
-local glib_selected_prefix=""
-local glib_cache_missing=0
 
 # BUILD_DIR is persistent state, not scratch space.  Establish ownership before
 # configuration so a source checkout or host ABI can never silently take over
 # another tree.
 whp_configure_validate_build_tree_owner || return 1
 meson_gitlink="$(whp_configure_meson_identity)" || return 1
-if [[ -f "$BUILD_DIR/.whp-glib-provider" ]]; then
-    IFS= read -r glib_selected_prefix < "$BUILD_DIR/.whp-glib-provider" || return 1
-    if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 ]]; then
-        [[ "$glib_selected_prefix" == "${PREFIX%/}" ]] || glib_cache_missing=1
-    else
-        [[ "$glib_selected_prefix" == "$BUILD_DIR"/deps/glib/* ]] || glib_cache_missing=1
-    fi
-    if [[ ! -f "$glib_selected_prefix/.whp-glib-bootstrap" ||
-          ! -f "$glib_selected_prefix/lib/pkgconfig/glib-2.0.pc" ]]; then
-        glib_cache_missing=1
-    fi
-fi
 # Resolve indexed Clang PGO data before Meson configures -Db_pgo=use.
 # Keep this inside the validated, WHP-owned QEMU build directory.
 if [[ "${QEMU_HOST_PGO:-off}" == use ]]; then
@@ -864,7 +887,7 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 } > "$config_candidate"
 
 if [[ ! -f "$BUILD_DIR/build.ninja" ]] ||
-   [[ "$glib_cache_missing" == 1 ]] ||
+   ! whp_configure_glib_cache_ready ||
    [[ "${BOOTSTRAP_GTK:-0}" == 1 || "${BOOTSTRAP_GTK:-0}" == y ]] ||
    [[ "${BOOTSTRAP_PULSEAUDIO:-0}" == 1 || "${BOOTSTRAP_PULSEAUDIO:-0}" == y ]] ||
    [[ "$HOST_OS" == Darwin && "${BOOTSTRAP_GLIB:-0}" != 0 &&

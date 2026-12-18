@@ -965,6 +965,71 @@ printf '%s\n' "$BUILD_QEMU_IMG"
             )
         self.assertEqual(result.stdout.strip(), '1')
 
+    def test_bash_reconfigures_after_partial_glib_cache_cleanup(self):
+        script = r'''
+set -eo pipefail
+source "$1"
+export SOURCE_DIR="$2" BUILD_DIR="$3" HOST_OS="$4"
+export BOOTSTRAP_GLIB=1 WHP_BOOTSTRAP_RUNTIME_PREFIX=0 WHP_MESON_PROVIDER=system
+export PYTHON=true GIT=true PKG_CONFIG=true HOST_ARCH=arm64
+export WHP_INCREMENTAL_BUILD=1
+QEMU_TARGET_LIST=
+configure_args=()
+# Validate the real incremental decision, not the unrelated owner metadata,
+# toolchain probes or the underlying compile/install.
+whp_configure_validate_build_tree_owner() { :; }
+whp_configure_build
+whp_configure_build
+test "$(wc -l < "$BUILD_DIR/configure.calls")" -eq 1
+for file in "${@:5}"; do
+    mv "$file" "$file.saved"
+    before=$(wc -l < "$BUILD_DIR/configure.calls")
+    whp_configure_build
+    test "$(wc -l < "$BUILD_DIR/configure.calls")" -eq "$((before + 1))" ||
+        { printf 'Skipped configure after removing %s\n' "$file" >&2; exit 1; }
+    mv "$file.saved" "$file"
+done
+'''
+        for host, extension in (('Linux', 'so'), ('Darwin', 'dylib')):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                source = root / 'source'
+                build = root / 'build'
+                prefix = build / 'deps' / 'glib' / 'key with spaces'
+                source.mkdir()
+                configure = source / 'configure'
+                configure.write_text(
+                    '#!/bin/sh\necho configure >> configure.calls\ntouch build.ninja\n')
+                configure.chmod(0o755)
+                artifacts = [
+                    '.whp-glib-bootstrap',
+                    *[f'lib/pkgconfig/{name}.pc' for name in (
+                        'glib-2.0', 'gobject-2.0', 'gio-2.0', 'gio-unix-2.0',
+                        'gmodule-2.0', 'gmodule-export-2.0', 'gmodule-no-export-2.0')],
+                    *[f'lib/lib{name}-2.0.{extension}' for name in (
+                        'glib', 'gobject', 'gio', 'gmodule')],
+                    'include/glib-2.0/glib.h', 'include/glib-2.0/glib-object.h',
+                    'include/glib-2.0/gio/gio.h', 'include/glib-2.0/gmodule.h',
+                    'lib/glib-2.0/include/glibconfig.h',
+                ]
+                for artifact in artifacts:
+                    path = prefix / artifact
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('installed\n')
+                provider = build / '.whp-glib-provider'
+                provider.write_text(f'{prefix}\n')
+                result = subprocess.run(
+                    ['bash', '-c', script, 'bash',
+                     str(ROOT / 'scripts/whp-build/configure.bash'),
+                     str(source), str(build), host,
+                     str(prefix / f'lib/libgio-2.0.{extension}'),
+                     str(prefix / 'lib/pkgconfig/gobject-2.0.pc'),
+                     str(prefix / 'lib/glib-2.0/include/glibconfig.h'),
+                     str(provider)],
+                    text=True, capture_output=True, timeout=20,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_bash_incremental_reconfigure_unions_existing_target_set(self):
         script = r'''
 set -euo pipefail
