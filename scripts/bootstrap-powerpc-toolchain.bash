@@ -18,10 +18,21 @@ clear_inherited_libtool_environment()
     done < <(compgen -e)
     # Recursive make flags can otherwise reintroduce LIBTOOL= overrides.
     # This bootstrap controls its own make parallelism and tool arguments.
-    unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES
+    unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL
 }
 
 clear_inherited_libtool_environment
+
+clear_inherited_terminal_environment()
+{
+    # Terminal launch metadata is not a toolchain input. The Binutils
+    # configure key includes its effective environment and feeds the GCC
+    # key, so inheriting a fresh terminal session ID would restart both.
+    unset TERM_SESSION_ID TERM_PROGRAM TERM_PROGRAM_VERSION
+    unset ITERM_SESSION_ID ITERM_PROFILE WINDOWID
+}
+
+clear_inherited_terminal_environment
 
 TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-none-elf}"
 target_family=powerpc

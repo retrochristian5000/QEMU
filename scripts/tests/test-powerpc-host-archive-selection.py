@@ -614,8 +614,13 @@ class SourceCacheIdentity(unittest.TestCase):
     def test_gcc_retry_keeps_objects_only_with_matching_inputs(self):
         if not all(shutil.which(tool) for tool in ("make", "cc", "cksum")):
             self.skipTest("Make, a host C compiler, and cksum are required")
+        start = SOURCE.index('\nbinutils_config_identity="$(\n')
+        end = SOURCE.index("\nconfigure_gnu_incremental Binutils", start)
+        binutils_identity = SOURCE[start:end]
         script = (
             "set -euo pipefail\n"
+            + source_function("clear_inherited_libtool_environment") + "\n"
+            + source_function("clear_inherited_terminal_environment") + "\n"
             + source_function("configure_gnu_incremental") + "\n"
             + source_function("gcc_incremental_identity") + "\n"
             + r'''
@@ -628,12 +633,17 @@ staged_toolchain="$root/install-root"
 binutils_tools=(as)
 hash_cmd=(cksum)
 expected_marker="$2"
-binutils_config_identity=binutils-v1
+binutils_build="$root/binutils-build"
+binutils_src="$gcc_src"
+binutils_configure_args=("$binutils_src/configure")
 MAKE_CMD=make
 gcc_configure_args=("$gcc_src/configure" "$root/count" "$3")
 gcc_make_args=(MAKEINFO=true)
 common_host_env=(CC=cc)
 target_tool_env=("PATH=$staged_toolchain/bin:$PATH")
+clear_inherited_libtool_environment
+clear_inherited_terminal_environment
+''' + binutils_identity + r'''
 identity="$(gcc_incremental_identity)"
 configure_gnu_incremental GCC .whp-gcc-config "$gcc_build" "$identity" "$4" \
     env "${common_host_env[@]}" "${target_tool_env[@]}" "${gcc_configure_args[@]}"
@@ -665,7 +675,10 @@ make -s -C "$gcc_build" "FAIL=$5"
             assembler.write_text("assembler one\n")
             site = root / "site"
             site.write_text("# configure site one\n")
-            env = dict(os.environ, CONFIG_SITE=str(site))
+            env = dict(os.environ, CONFIG_SITE=str(site), MAKELEVEL="1",
+                       TERM_SESSION_ID="first", TERM_PROGRAM="Terminal",
+                       TERM_PROGRAM_VERSION="1", ITERM_SESSION_ID="first",
+                       ITERM_PROFILE="first", WINDOWID="1")
 
             def invoke(source_pin="gcc-a", flags="default", force="0", fail="0"):
                 return subprocess.run(
@@ -679,6 +692,10 @@ make -s -C "$gcc_build" "FAIL=$5"
             original = obj.stat().st_mtime_ns
             assembler.unlink()
             assembler.write_text("assembler one\n")
+            env.update(MAKELEVEL="2", TERM_SESSION_ID="second",
+                       TERM_PROGRAM="iTerm.app", TERM_PROGRAM_VERSION="2",
+                       ITERM_SESSION_ID="second", ITERM_PROFILE="second",
+                       WINDOWID="2")
             result = invoke()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("GCC configuration unchanged", result.stdout)
@@ -686,6 +703,7 @@ make -s -C "$gcc_build" "FAIL=$5"
             self.assertEqual((root / "count").read_text().count("configure"), 1)
 
             for change, kwargs in (
+                (lambda: env.update(SOURCE_DATE_EPOCH="12345"), {}),
                 (lambda: assembler.write_text("assembler two\n"), {}),
                 (lambda: site.write_text("# configure site two\n"), {}),
                 (lambda: None, {"source_pin": "gcc-b"}),
@@ -703,7 +721,7 @@ make -s -C "$gcc_build" "FAIL=$5"
             result = invoke()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(obj.is_file())
-            self.assertEqual((root / "count").read_text().count("configure"), 8)
+            self.assertEqual((root / "count").read_text().count("configure"), 9)
 
     def test_gcc_reconfigure_retains_only_compatible_host_math(self):
         if not all(shutil.which(tool) for tool in ("cksum", "find")):
