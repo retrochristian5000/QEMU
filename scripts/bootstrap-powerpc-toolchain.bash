@@ -875,15 +875,15 @@ common_host_env=(
     "LDFLAGS=$TOOLCHAIN_HOST_LDFLAGS"
 )
 
-configure_binutils_incremental()
+configure_gnu_incremental()
 {
-    local build="$1" identity="$2" force="$3"
-    shift 3
-    local stamp="$build/.whp-binutils-config"
-    if [[ "$force" == 0 && -s "$build/Makefile" &&
-          -s "$build/config.status" && -f "$stamp" &&
+    local project="$1" stamp_name="$2" build="$3" identity="$4" force="$5"
+    shift 5
+    local stamp="$build/$stamp_name"
+    if [[ "$force" == 0 && ! -L "$build" && -s "$build/Makefile" &&
+          -s "$build/config.status" && -f "$stamp" && ! -L "$stamp" &&
           "$(cat "$stamp")" == "$identity" ]]; then
-        printf 'GNU firmware Binutils configuration unchanged; reusing %s\n' "$build"
+        printf 'GNU firmware %s configuration unchanged; reusing %s\n' "$project" "$build"
         return 0
     fi
     rm -rf -- "$build" || return 1
@@ -891,6 +891,39 @@ configure_binutils_incremental()
     (cd "$build" && "$@") || return 1
     [[ -s "$build/Makefile" && -s "$build/config.status" ]] || return 1
     printf '%s\n' "$identity" > "$stamp"
+}
+
+gcc_incremental_identity()
+{
+    local tool site library file
+    local site_files=("$TOOLCHAIN_DIR/share/config.site" "$TOOLCHAIN_DIR/etc/config.site")
+    if [[ -n "${CONFIG_SITE:-}" ]]; then
+        read -r -a site_files <<< "$CONFIG_SITE"
+    fi
+
+    {
+        printf 'GCC_CONFIG_SCHEMA=1\n%s\n%s\n' "$expected_marker" "$binutils_config_identity"
+        printf '%q\n' "$MAKE_CMD" "${gcc_configure_args[@]}" "${gcc_make_args[@]}" \
+            "${common_host_env[@]}" "${target_tool_env[@]}"
+        "${hash_cmd[@]}" "$gcc_src/configure" "$gcc_src/config.sub" || return 1
+        # A retried Binutils install can have fresh mtimes but identical
+        # binaries. Hash the tool bytes rather than the install timestamps.
+        for tool in "${binutils_tools[@]}"; do
+            "${hash_cmd[@]}" "$staged_toolchain/bin/${TOOLCHAIN_TARGET}-$tool" || return 1
+        done
+        for library in gmp mpfr mpc; do
+            file="$gcc_src/$library/configure"
+            if [[ -f "$file" ]]; then
+                "${hash_cmd[@]}" "$file" || return 1
+            fi
+        done
+        for site in ${site_files[@]+"${site_files[@]}"}; do
+            case "$site" in /*) ;; *) site="$gcc_build/$site" ;; esac
+            if [[ -f "$site" ]]; then
+                "${hash_cmd[@]}" "$site" || return 1
+            fi
+        done
+    } | "${hash_cmd[@]}"
 }
 
 prepare_target_tool_layout()
@@ -1135,7 +1168,10 @@ if [[ "$target_family" == x86 && -f "$binutils_src/bfd/test-x86-elf-targets.sh" 
     sh "$binutils_src/bfd/test-x86-elf-targets.sh"
 fi
 
-stage_root="$TOOLCHAIN_WORK_DIR/install-root.$$"
+# GCC records target-tool paths in its Makefiles. The work directory is
+# locked above, so retries can stage in the same location without publishing
+# partially built tools. The stage is still cleaned and repopulated each run.
+stage_root="$TOOLCHAIN_WORK_DIR/install-root"
 staged_toolchain="$stage_root$TOOLCHAIN_DIR"
 rm -rf "$stage_root"
 mkdir -p "$stage_root" "$(dirname "$TOOLCHAIN_DIR")"
@@ -1190,8 +1226,8 @@ binutils_config_identity="$(
         done
     } | "${hash_cmd[@]}"
 )" || exit 1
-configure_binutils_incremental "$binutils_build" "$binutils_config_identity" \
-    "$TOOLCHAIN_FORCE_REBUILD" env "${common_host_env[@]}" \
+configure_gnu_incremental Binutils .whp-binutils-config \
+    "$binutils_build" "$binutils_config_identity" "$TOOLCHAIN_FORCE_REBUILD" env "${common_host_env[@]}" \
     "${binutils_configure_args[@]}"
 (
     cd "$binutils_build"
@@ -1223,6 +1259,10 @@ if [[ "$gcc_source_mode" == fork ]]; then
     bootstrap_stage="exporting pinned GCC fork"
     # Export committed files, not the potentially dirty submodule checkout.
     # GCC prerequisite downloads and generated files remain in the work tree.
+    if [[ ! -f "$gcc_src/.whp-extracted" || -L "$gcc_src/.whp-extracted" ||
+          "$(cat "$gcc_src/.whp-extracted")" != "$gcc_revision" ]]; then
+        rm -f "$gcc_build/.whp-gcc-config"
+    fi
     whp_gnu_fork_export "$gcc_src" "$gcc_submodule" "$gcc_revision" \
         ./contrib/gcc_update --touch || exit 1
 
@@ -1230,6 +1270,10 @@ else
     bootstrap_stage="downloading and verifying GCC"
     download_and_verify "$GCC_URL" "$gcc_tar" "$GCC_SHA256"
     bootstrap_stage="extracting GCC"
+    if [[ ! -f "$gcc_src/.whp-extracted" ||
+          "$(cat "$gcc_src/.whp-extracted")" != "$GCC_SHA256" ]]; then
+        rm -f "$gcc_build/.whp-gcc-config"
+    fi
     extract_archive "$gcc_tar" "$gcc_src" "$GCC_SHA256"
 fi
 validate_source_triplets "$gcc_src" GCC
@@ -1316,6 +1360,7 @@ if [[ "$gcc_math_kind" == fork ]]; then
 fi
 
 target_tool_env=(
+    "PATH=$staged_toolchain/bin:$PATH"
     "AR_FOR_TARGET=$staged_toolchain/bin/${TOOLCHAIN_TARGET}-ar"
     "AS_FOR_TARGET=$staged_toolchain/bin/${TOOLCHAIN_TARGET}-as"
     "LD_FOR_TARGET=$staged_toolchain/bin/${TOOLCHAIN_TARGET}-ld"
@@ -1328,41 +1373,43 @@ target_tool_env=(
 )
 
 bootstrap_stage="configuring and building GCC"
-rm -rf "$gcc_build"
-mkdir -p "$gcc_build"
+gcc_configure_args=(
+    "$gcc_src/configure"
+    --build="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET"
+    --host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET"
+    --target="$TOOLCHAIN_TARGET"
+    --prefix="$TOOLCHAIN_DIR"
+    --with-build-time-tools="$staged_toolchain/$TOOLCHAIN_TARGET/bin"
+    --with-sysroot
+    ${host_configure_args[@]+"${host_configure_args[@]}"}
+    ${gcc_math_args[@]+"${gcc_math_args[@]}"}
+    "${gcc_target_config[@]}"
+    --with-newlib
+    --without-headers
+    --without-isl
+    --without-zstd
+    --disable-bootstrap
+    --disable-decimal-float
+    --disable-libatomic
+    --disable-libgomp
+    --disable-libquadmath
+    --disable-libsanitizer
+    --disable-libssp
+    --disable-libstdcxx
+    --disable-lto
+    --disable-multilib
+    --disable-nls
+    --disable-shared
+    --disable-threads
+    --disable-werror
+    --enable-languages=c
+)
+gcc_config_identity="$(gcc_incremental_identity)" || exit 1
+configure_gnu_incremental GCC .whp-gcc-config \
+    "$gcc_build" "$gcc_config_identity" "$TOOLCHAIN_FORCE_REBUILD" \
+    env "${common_host_env[@]}" "${target_tool_env[@]}" "${gcc_configure_args[@]}"
 (
     cd "$gcc_build"
-    export PATH="$staged_toolchain/bin:$PATH"
-    env "${common_host_env[@]}" "${target_tool_env[@]}" \
-        "$gcc_src/configure" \
-        --build="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET" \
-        --host="$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" \
-        --target="$TOOLCHAIN_TARGET" \
-        --prefix="$TOOLCHAIN_DIR" \
-        --with-build-time-tools="$staged_toolchain/$TOOLCHAIN_TARGET/bin" \
-        --with-sysroot \
-        "${host_configure_args[@]}" \
-        ${gcc_math_args[@]+"${gcc_math_args[@]}"} \
-        "${gcc_target_config[@]}" \
-        --with-newlib \
-        --without-headers \
-        --without-isl \
-        --without-zstd \
-        --disable-bootstrap \
-        --disable-decimal-float \
-        --disable-libatomic \
-        --disable-libgomp \
-        --disable-libquadmath \
-        --disable-libsanitizer \
-        --disable-libssp \
-        --disable-libstdcxx \
-        --disable-lto \
-        --disable-multilib \
-        --disable-nls \
-        --disable-shared \
-        --disable-threads \
-        --disable-werror \
-        --enable-languages=c
     env "${common_host_env[@]}" "${target_tool_env[@]}" \
         STAGE1_CFLAGS="$TOOLCHAIN_HOST_CFLAGS" \
         "$MAKE_CMD" -j"$JOBS" "${gcc_make_args[@]}" \

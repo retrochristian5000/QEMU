@@ -508,8 +508,8 @@ class SourceCacheIdentity(unittest.TestCase):
             self.skipTest("Make and a host C compiler are required")
         script = (
             "set -euo pipefail\n"
-            + source_function("configure_binutils_incremental")
-            + '\nconfigure_binutils_incremental "$@"\n'
+            + source_function("configure_gnu_incremental")
+            + '\nconfigure_gnu_incremental Binutils .whp-binutils-config "$@"\n'
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -556,6 +556,100 @@ class SourceCacheIdentity(unittest.TestCase):
             self.assertFalse((build / ".whp-binutils-config").exists())
             self.assertEqual(invoke("C").returncode, 0)
             self.assertEqual(count.read_text().count("configure"), 5)
+
+    def test_gcc_retry_keeps_objects_only_with_matching_inputs(self):
+        if not all(shutil.which(tool) for tool in ("make", "cc", "cksum")):
+            self.skipTest("Make, a host C compiler, and cksum are required")
+        script = (
+            "set -euo pipefail\n"
+            + source_function("configure_gnu_incremental") + "\n"
+            + source_function("gcc_incremental_identity") + "\n"
+            + r'''
+root="$1"
+gcc_build="$root/build"
+gcc_src="$root/src"
+TOOLCHAIN_DIR="$root/prefix"
+TOOLCHAIN_TARGET=powerpc-none-elf
+staged_toolchain="$root/install-root"
+binutils_tools=(as)
+hash_cmd=(cksum)
+expected_marker="$2"
+binutils_config_identity=binutils-v1
+MAKE_CMD=make
+gcc_configure_args=("$gcc_src/configure" "$root/count" "$3")
+gcc_make_args=(MAKEINFO=true)
+common_host_env=(CC=cc)
+target_tool_env=("PATH=$staged_toolchain/bin:$PATH")
+identity="$(gcc_incremental_identity)"
+configure_gnu_incremental GCC .whp-gcc-config "$gcc_build" "$identity" "$4" \
+    env "${common_host_env[@]}" "${target_tool_env[@]}" "${gcc_configure_args[@]}"
+make -s -C "$gcc_build" "FAIL=$5"
+'''
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "src"
+            source.mkdir()
+            (source / "config.sub").write_text("fixture\n")
+            (source / "source.c").write_text("int fixture(void) { return 1; }\n")
+            cfg = source / "configure"
+            cfg.write_text(
+                '#!/bin/sh\nset -eu\n'
+                'echo configure >> "$1"\n'
+                'test "$2" != broken || exit 6\n'
+                'printf "configured\\n" > config.status\n'
+                'printf "all: fixture.o\\n\\t@test x\\$(FAIL) != x1\\n'
+                'fixture.o: %s/source.c\\n\\tcc -c \\$< -o \\$@\\n" '
+                '"$(dirname "$0")" > Makefile\n'
+            )
+            cfg.chmod(0o755)
+            obj = root / "build" / "fixture.o"
+            stamp = obj.with_name(".whp-gcc-config")
+            tool_dir = root / "install-root" / "bin"
+            tool_dir.mkdir(parents=True)
+            assembler = tool_dir / "powerpc-none-elf-as"
+            assembler.write_text("assembler one\n")
+            site = root / "site"
+            site.write_text("# configure site one\n")
+            env = dict(os.environ, CONFIG_SITE=str(site))
+
+            def invoke(source_pin="gcc-a", flags="default", force="0", fail="0"):
+                return subprocess.run(
+                    ["bash", "-c", script, "--", tmp, source_pin, flags, force, fail],
+                    env=env, capture_output=True, text=True, timeout=15,
+                )
+
+            result = invoke(fail="1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(stamp.is_file(), result.stderr)
+            original = obj.stat().st_mtime_ns
+            assembler.unlink()
+            assembler.write_text("assembler one\n")
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("GCC configuration unchanged", result.stdout)
+            self.assertEqual(obj.stat().st_mtime_ns, original)
+            self.assertEqual((root / "count").read_text().count("configure"), 1)
+
+            for change, kwargs in (
+                (lambda: assembler.write_text("assembler two\n"), {}),
+                (lambda: site.write_text("# configure site two\n"), {}),
+                (lambda: None, {"source_pin": "gcc-b"}),
+                (lambda: None, {"source_pin": "gcc-b", "flags": "new"}),
+                (lambda: None, {"source_pin": "gcc-b", "flags": "new", "force": "1"}),
+            ):
+                change()
+                result = invoke(**kwargs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("configuration unchanged", result.stdout)
+
+            self.assertNotEqual(invoke(flags="broken").returncode, 0)
+            self.assertFalse(stamp.exists())
+            self.assertFalse(obj.exists())
+            result = invoke()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(obj.is_file())
+            self.assertEqual((root / "count").read_text().count("configure"), 8)
 
     def test_compiler_identity(self):
         script = (
