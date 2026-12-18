@@ -754,7 +754,14 @@ def pkg_config() -> str | None:
         if tool is None:
             raise RuntimeError(f"PKG_CONFIG is not executable: {requested}")
         return tool
-    return shutil.which("pkg-config") or shutil.which("pkgconf")
+    if not (shutil.which("pkg-config") or shutil.which("pkgconf")):
+        return None
+    # Build-machine overrides are independent of the QEMU host metadata tool.
+    env = dict(os.environ, WHP_PKG_CONFIG_SEED="", PKG_CONFIG_FOR_BUILD="")
+    return run_text(
+        ["/bin/sh", str(seed_directory(ROOT) / "pkg-config.sh"), "--print-seed"],
+        stage="select libisofs pkg-config tool", env=env,
+    )
 
 
 def libisofs_c_policy_flags() -> list[str]:

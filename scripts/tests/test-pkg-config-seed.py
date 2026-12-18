@@ -5,6 +5,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -104,6 +105,50 @@ class PkgConfigSeedTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("metadata probe passed", result.stdout)
 
+    def test_configure_native_pkgconf_without_pkg_config(self):
+        self.pkgconfig.unlink()
+        source = (ROOT / "configure").read_text(encoding="utf-8")
+        begin = source.index('pkg_config="${PKG_CONFIG-')
+        end = source.index('if test ! -z "$cpu" ; then', begin)
+        script = 'has() { command -v "$1" >/dev/null 2>&1; }\n' + source[begin:end]
+        script += '\nprintf "%s\\n" "$pkg_config"'
+        env = {
+            "PATH": str(self.bin), "source_path": str(ROOT),
+            "cross_compile": "no", "cross_prefix": "",
+            "WHP_PKG_CONFIG_SEED": str(self.fake("build-only-pkgconf")),
+            "PKG_CONFIG_FOR_BUILD": str(self.fake("other-native-pkgconf")),
+        }
+        def selected(**overrides):
+            result = subprocess.run(
+                ["/bin/sh", "-c", script],
+                env={**env, **overrides}, text=True, capture_output=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        self.assertEqual(selected(), str(self.pkgconf))
+        self.assertEqual(
+            selected(cross_compile="yes", cross_prefix="aarch64-linux-gnu-"),
+            "aarch64-linux-gnu-pkg-config",
+        )
+        self.assertEqual(selected(PKG_CONFIG="/explicit/host/pkg-config"),
+                         "/explicit/host/pkg-config")
+
+    def test_libisofs_and_host_seed_skip_unusable_default(self):
+        self.pkgconfig.write_text("#!/bin/sh\nexit 1\n")
+        env = {
+            "PATH": str(self.bin), "HOME": self.temp.name,
+            "WHP_PKG_CONFIG_SEED": str(self.fake("build-only-pkgconf")),
+        }
+        result = subprocess.run(
+            [sys.executable, "-c",
+             'import runpy,sys; print(runpy.run_path(sys.argv[1])["pkg_config"]())',
+             str(ROOT / "scripts/ensure-libisofs.py")],
+            env=env, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.pkgconf))
+
     def test_macports_preserves_native_override_and_empty_path(self):
         prefix = self.bin / "macports"
         bindir = prefix / "bin"
@@ -146,10 +191,11 @@ class PkgConfigSeedTest(unittest.TestCase):
 
     def test_provider_selection_precedes_host_seed(self):
         source = PREPARE.read_text(encoding="utf-8")
-        self.assertIn('seeds/pkg-config.sh', source)
+        seed_call = '"$SEEDS_DIR/pkg-config.sh" --print-seed'
+        self.assertIn(seed_call, source)
         self.assertLess(
             source.index('export WHP_MACOS_DEPENDENCY_PROVIDER'),
-            source.index('seeds/pkg-config.sh'),
+            source.index(seed_call),
         )
         self.assertIn('export PKG_CONFIG_FOR_BUILD', source)
         self.assertNotIn('PKG_CONFIG="$(/bin/sh', source)

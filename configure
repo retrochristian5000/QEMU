@@ -341,7 +341,6 @@ strip="${STRIP-${cross_prefix}strip}"
 widl="${WIDL-${cross_prefix}widl}"
 windres="${WINDRES-${cross_prefix}windres}"
 windmc="${WINDMC-${cross_prefix}windmc}"
-pkg_config="${PKG_CONFIG-${cross_prefix}pkg-config}"
 sdl2_config="${SDL2_CONFIG-${cross_prefix}sdl2-config}"
 
 rustc="${RUSTC-rustc}"
@@ -393,6 +392,17 @@ else
   # might be going to just print the --help text, or it might
   # be the result of a missing compiler.
   host_os=bogus
+fi
+
+pkg_config="${PKG_CONFIG-${cross_prefix}pkg-config}"
+# Native QEMU and its dependency bootstraps should agree on the metadata
+# tool, even if only pkgconf is installed. Do not use build-machine
+# overrides or second-guess an explicit target tool or cross prefix.
+if test "$cross_compile" = no && test -z "${PKG_CONFIG+x}" &&
+   { has pkg-config || has pkgconf; }; then
+  pkg_config=$(WHP_PKG_CONFIG_SEED= PKG_CONFIG_FOR_BUILD= /bin/sh \
+    "${BUILD_SEEDS_DIR:-$source_path/seeds}/pkg-config.sh" --print-seed) ||
+    error_exit "Could not select a native pkg-config tool"
 fi
 
 if test ! -z "$cpu" ; then
