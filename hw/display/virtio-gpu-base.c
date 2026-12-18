@@ -59,12 +59,13 @@ virtio_gpu_base_generate_edid(VirtIOGPUBase *g, int scanout,
 {
     size_t output_idx;
     VirtIOGPUOutputList *node;
+    uint32_t refresh_rate = g->req_state[scanout].refresh_rate;
     qemu_edid_info info = {
         .width_mm = g->req_state[scanout].width_mm,
         .height_mm = g->req_state[scanout].height_mm,
         .prefx = g->req_state[scanout].width,
         .prefy = g->req_state[scanout].height,
-        .refresh_rate = g->req_state[scanout].refresh_rate,
+        .refresh_rate = refresh_rate ? refresh_rate : g->conf.refresh_rate,
     };
 
     for (output_idx = 0, node = g->conf.outputs;
@@ -192,6 +193,11 @@ virtio_gpu_base_device_realize(DeviceState *qdev,
 
     if (g->conf.max_outputs > VIRTIO_GPU_MAX_SCANOUTS) {
         error_setg(errp, "invalid max_outputs > %d", VIRTIO_GPU_MAX_SCANOUTS);
+        return false;
+    }
+
+    if (g->conf.refresh_rate && g->conf.refresh_rate < 1000) {
+        error_setg(errp, "refresh_rate is in mHz, e.g. 60000 for 60 Hz");
         return false;
     }
 

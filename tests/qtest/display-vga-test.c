@@ -12,6 +12,11 @@
 #include "hw/pci/pci_ids.h"
 #include "hw/pci/pci_regs.h"
 #include "libqtest.h"
+#include "libqos/libqos-pc.h"
+#include "libqos/virtio-pci.h"
+#include "qemu/bswap.h"
+#include "standard-headers/linux/virtio_config.h"
+#include "standard-headers/linux/virtio_gpu.h"
 #include "qobject/qdict.h"
 #include "qobject/qlist.h"
 
@@ -47,6 +52,71 @@ static void test_vga(gconstpointer data)
 
     qts = qtest_initf("-vga none -device %s", (const char *)data);
     qtest_quit(qts);
+}
+
+static void test_virtio_gpu_edid_refresh(gconstpointer opaque)
+{
+    unsigned refresh_mhz = GPOINTER_TO_UINT(opaque);
+    unsigned expected_hz = refresh_mhz ? refresh_mhz / 1000 : 75;
+    QOSState *qs = qtest_pc_boot("-machine pc -nodefaults -vga none "
+                                "-device virtio-gpu-pci,addr=08.0,"
+                                "max_outputs=2,disable-legacy=on,refresh_rate=%u",
+                                refresh_mhz);
+    QPCIAddress addr = { .devfn = QPCI_DEVFN(8, 0) };
+    QVirtioPCIDevice *pci = virtio_pci_new(qs->pcibus, &addr);
+    QVirtioDevice *dev;
+    QVirtQueue *vq;
+    struct virtio_gpu_cmd_get_edid req = {
+        .hdr.type = cpu_to_le32(VIRTIO_GPU_CMD_GET_EDID),
+    };
+    struct virtio_gpu_resp_edid resp;
+    uint64_t request = guest_alloc(&qs->alloc, sizeof(req));
+    uint64_t response = guest_alloc(&qs->alloc, sizeof(resp));
+
+    g_assert_nonnull(pci);
+    dev = &pci->vdev;
+    qvirtio_pci_start_hw(&pci->obj);
+    qvirtio_set_features(dev, (1ULL << VIRTIO_F_VERSION_1) |
+                             (1ULL << VIRTIO_GPU_F_EDID));
+    vq = qvirtqueue_setup(dev, &qs->alloc, 0);
+    qvirtio_set_driver_ok(dev);
+
+    for (unsigned i = 0; i < 2; i++) {
+        uint32_t head;
+        const uint8_t *dtd;
+        uint32_t htotal, vtotal, pixel_clock;
+
+        req.scanout = cpu_to_le32(i);
+        qtest_memwrite(qs->qts, request, &req, sizeof(req));
+        head = qvirtqueue_add(qs->qts, vq, request, sizeof(req), false, true);
+        qvirtqueue_add(qs->qts, vq, response, sizeof(resp), true, false);
+        qvirtqueue_kick(qs->qts, dev, vq, head);
+        qvirtio_wait_used_elem(qs->qts, dev, vq, head, NULL,
+                               5 * G_USEC_PER_SEC);
+        qtest_memread(qs->qts, response, &resp, sizeof(resp));
+
+        g_assert_cmphex(le32_to_cpu(resp.hdr.type), ==,
+                        VIRTIO_GPU_RESP_OK_EDID);
+        g_assert_cmpuint(le32_to_cpu(resp.size), >=, 128);
+
+        /* First detailed timing descriptor: dot clock / total pixels. */
+        dtd = &resp.edid[54];
+        pixel_clock = lduw_le_p(dtd) * 10000;
+        htotal = dtd[2] + ((dtd[4] & 0xf0) << 4) +
+                 dtd[3] + ((dtd[4] & 0x0f) << 8);
+        vtotal = dtd[5] + ((dtd[7] & 0xf0) << 4) +
+                 dtd[6] + ((dtd[7] & 0x0f) << 8);
+        g_assert_cmpuint(htotal * vtotal, >, 0);
+        g_assert_cmpuint((pixel_clock + htotal * vtotal / 2) /
+                         (htotal * vtotal), ==,
+                         expected_hz);
+    }
+
+    qvirtqueue_cleanup(dev->bus, vq, &qs->alloc);
+    guest_free(&qs->alloc, response);
+    guest_free(&qs->alloc, request);
+    qos_object_destroy(&pci->obj);
+    qtest_pc_shutdown(qs);
 }
 
 static void vga_seq_write(QTestState *qts, uint8_t index, uint8_t value)
@@ -4748,6 +4818,18 @@ int main(int argc, char **argv)
                 qtest_add_data_func(path, board, test_cirrus_board_wiring);
             }
         }
+    }
+
+    if ((!strcmp(arch, "i386") || !strcmp(arch, "x86_64")) &&
+        qtest_has_machine("pc") && qtest_has_device("virtio-gpu-pci")) {
+        qtest_add_data_func("/display/virtio-gpu/refresh-default",
+                            GUINT_TO_POINTER(0), test_virtio_gpu_edid_refresh);
+        qtest_add_data_func("/display/virtio-gpu/refresh-60hz",
+                            GUINT_TO_POINTER(60000),
+                            test_virtio_gpu_edid_refresh);
+        qtest_add_data_func("/display/virtio-gpu/refresh-120hz",
+                            GUINT_TO_POINTER(120000),
+                            test_virtio_gpu_edid_refresh);
     }
 
     for (int i = 0; i < ARRAY_SIZE(devices); i++) {
