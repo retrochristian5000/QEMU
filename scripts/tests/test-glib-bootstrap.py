@@ -227,6 +227,47 @@ class BootstrapTest(unittest.TestCase):
                         self.fail("an existing state directory must not be bypassed")
             self.assertFalse((prefix / ".whp-runtime-bootstrap.lock").exists())
 
+    def test_runtime_state_diagnostics_preserve_filesystem_error(self):
+        for code, message, permission_hint in (
+            (errno.EACCES, "Permission denied", True),
+            (errno.EROFS, "Read-only file system", True),
+            (errno.ENOSPC, "No space left on device", False),
+            (errno.EIO, "Input/output error", False),
+        ):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                prefix, build = root / "install", root / "build"
+                prefix.mkdir()
+                build.mkdir()
+                external = root / ".whp-runtime-state" / prefix.name
+                # Existing state must never be bypassed, even on a
+                # permission or read-only-filesystem error.
+                external.mkdir(parents=True)
+                mkdir = Path.mkdir
+
+                def fail_state(path, *args, **kwargs):
+                    if path == external:
+                        raise OSError(code, message, str(external.parent))
+                    return mkdir(path, *args, **kwargs)
+
+                with mock.patch.object(Path, "mkdir", new=fail_state):
+                    with self.assertRaises(RuntimeError) as caught:
+                        with glib.dependency_install_lock(
+                            build / "work", prefix, build, str(prefix)
+                        ):
+                            self.fail("failed state directory must not be bypassed")
+                diagnostic = str(caught.exception)
+                self.assertIn(str(external), diagnostic)
+                self.assertIn(
+                    f"{external.parent}: {message} ({errno.errorcode[code]})",
+                    diagnostic,
+                )
+                self.assertEqual(
+                    "disable WHP_BOOTSTRAP_RUNTIME_PREFIX" in diagnostic,
+                    permission_hint,
+                )
+                self.assertFalse((prefix / ".whp-runtime-bootstrap.lock").exists())
+
     def test_signal_diagnostics(self):
         direct = subprocess.CalledProcessError(-signal.SIGSEGV,
                                                ["clang", "file name.c"])

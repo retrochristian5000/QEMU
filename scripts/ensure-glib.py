@@ -767,13 +767,23 @@ def dependency_install_lock(work, prefix, build_root, install_prefix):
                     fallback = False
                 else:
                     fallback = False
+            # Keep the original failed path (which may be a parent) and
+            # errno visible through the provider's top-level error handler.
+            failed_path = exc.filename or state
+            reason = errno.errorcode.get(exc.errno, str(exc.errno))
+            detail = f"{failed_path}: {exc.strerror or exc} ({reason})"
             if not fallback:
+                hint = (
+                    "; use a prefix with a writable parent/state directory "
+                    "or disable WHP_BOOTSTRAP_RUNTIME_PREFIX"
+                    if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
+                    else ""
+                )
                 raise RuntimeError(
-                    f"cannot create shared runtime state at {state}; use a prefix with "
-                    "a writable parent/state directory or disable WHP_BOOTSTRAP_RUNTIME_PREFIX"
+                    f"cannot create shared runtime state at {state}: {detail}{hint}"
                 ) from exc
-            print(f"WHP runtime: cannot create {state}; keeping shared state in {prefix}",
-                  file=sys.stderr)
+            print(f"WHP runtime: cannot create shared state ({detail}); "
+                  f"keeping shared state in {prefix}", file=sys.stderr)
             # Creating the legacy lock makes this location sticky. The check
             # under that lock still rejects an external directory appearing
             # concurrently, so we never install under both lock layouts.
