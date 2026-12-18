@@ -1195,6 +1195,42 @@ def test_archive_cache_tracks_library_source() -> None:
         assert not obj.exists(), "a changed source identity kept stale objects"
 
 
+def test_cache_stamp_replaces_readonly_file_atomically() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        stamp = root / ".whp-libisofs-workspace"
+        stamp.write_text("old cache\n")
+        stamp.chmod(0o444)
+        with stamp.open() as previous:
+            helper.publish_cache_stamp(stamp, "validated cache\n")
+            assert previous.read() == "old cache\n"
+            assert stat.S_IMODE(os.fstat(previous.fileno()).st_mode) == 0o444
+        assert stamp.read_text() == "validated cache\n"
+        assert list(root.iterdir()) == [stamp]
+
+        with mock.patch.object(Path, "replace", side_effect=PermissionError("rename denied")):
+            try:
+                helper.publish_cache_stamp(stamp, "do not publish\n")
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("cache stamp replacement swallowed a permission error")
+        assert stamp.read_text() == "validated cache\n"
+        assert list(root.iterdir()) == [stamp], "failed publish left a temporary stamp"
+
+        link = root / ".whp-libisofs-bootstrap"
+        link.symlink_to(stamp)
+        try:
+            helper.publish_cache_stamp(link, "do not follow\n")
+        except RuntimeError as exc:
+            assert "symlinked" in str(exc)
+        else:
+            raise AssertionError("symlinked stamp accepted")
+        assert link.is_symlink()
+        assert stamp.read_text() == "validated cache\n"
+
+
 def test_incremental_workspace() -> None:
     helper = load_helper_module()
     if not hasattr(helper, "incremental_build_enabled"):
@@ -2018,6 +2054,7 @@ def main() -> int:
     test_macos_deployment_contract()
     test_sdk_metadata_replacement_invalidates_cache()
     test_archive_cache_tracks_library_source()
+    test_cache_stamp_replaces_readonly_file_atomically()
     test_incremental_workspace()
     print("WHP libisofs bootstrap wiring: verified")
     return 0

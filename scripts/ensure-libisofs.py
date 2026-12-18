@@ -1263,6 +1263,25 @@ def marker_text(revision: str, workspace_marker: str) -> str:
     return workspace_marker + f"LIBISOFS_GIT_COMMIT={revision}\n"
 
 
+def publish_cache_stamp(path: pathlib.Path, contents: str) -> None:
+    """Replace generated metadata without writing through the old inode."""
+    if path.is_symlink():
+        raise RuntimeError(f"refusing symlinked libisofs cache stamp: {path}")
+
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent,
+            prefix=path.name + ".", delete=False,
+        ) as stamp:
+            temporary = pathlib.Path(stamp.name)
+            stamp.write(contents)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def prune_qemu_bootstrap_source(source: pathlib.Path) -> None:
     """Remove maintainer-only material after Autotools generated the build."""
     for relative in QEMU_UNUSED_SOURCE_DIRS:
@@ -1288,6 +1307,8 @@ def prepare_workspace(
     shared_prefix: bool = False,
 ) -> bool:
     marker_file = work_dir / ".whp-libisofs-workspace"
+    if marker_file.is_symlink():
+        raise RuntimeError(f"refusing symlinked libisofs workspace stamp: {marker_file}")
     reuse = False
     if incremental and marker_file.is_file():
         try:
@@ -1528,9 +1549,10 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     workspace_marker += libisofs_target_marker(cc, env)
     workspace_marker += libtoolize_data_marker(libtoolize)
     workspace_marker += zlib_identity
+    cache_stamp = prefix / ".whp-libisofs-bootstrap"
+    if cache_stamp.is_symlink():
+        raise RuntimeError(f"refusing symlinked libisofs bootstrap marker: {cache_stamp}")
     if shared_prefix:
-        if (prefix / ".whp-libisofs-bootstrap").is_symlink():
-            raise RuntimeError("refusing symlinked libisofs bootstrap marker")
         workspace_marker += f"INSTALL_PREFIX={prefix}\n"
     marker = marker_text(revision, workspace_marker)
     if incremental and cache_valid(prefix, marker, shared_prefix):
@@ -1545,10 +1567,9 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
 
     # Migrate only an archive belonging to a previously managed install.
     old_archive = prefix / "lib/libisofs.a"
-    old_marker = prefix / ".whp-libisofs-bootstrap"
     migrate_archive = (
-        shared_prefix and old_marker.is_file()
-        and "STATIC=1\n" in old_marker.read_text(encoding="utf-8")
+        shared_prefix and cache_stamp.is_file()
+        and "STATIC=1\n" in cache_stamp.read_text(encoding="utf-8")
     )
     reused_workspace = prepare_workspace(
         work_dir,
@@ -1611,8 +1632,8 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
         cwd=object_dir,
         env=env,
     )
-    if shared_prefix:
-        (prefix / ".whp-libisofs-bootstrap").unlink(missing_ok=True)
+    # Neither a private nor a shared partial install is reusable.
+    cache_stamp.unlink(missing_ok=True)
     run_logged(
         [make, *LIBISOFS_INSTALL_TARGETS],
         stage="install private libisofs artifacts",
@@ -1633,8 +1654,8 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
 
     # Publish reuse state only after install and validation have succeeded.
     # A failed build therefore cannot bless a new ABI/configuration identity.
-    (work_dir / ".whp-libisofs-workspace").write_text(marker, encoding="utf-8")
-    (prefix / ".whp-libisofs-bootstrap").write_text(marker, encoding="utf-8")
+    publish_cache_stamp(work_dir / ".whp-libisofs-workspace", marker)
+    publish_cache_stamp(cache_stamp, marker)
     return prefix
 
 def main(argv: List[str]) -> int:
