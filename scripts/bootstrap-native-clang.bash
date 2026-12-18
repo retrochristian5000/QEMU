@@ -1124,7 +1124,7 @@ macos_seed_has_neon()
     (
         unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
         unset COMPILER_PATH GCC_EXEC_PREFIX
-        printf '%s\\n' \
+        printf '%s\n' \
             '#include <arm_neon.h>' \
             '#ifndef __ARM_NEON' \
             '#error missing AArch64 NEON support' \

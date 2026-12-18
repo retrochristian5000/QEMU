@@ -56,8 +56,15 @@ valid = all((
     '/fake/MacOSX.sdk' in args,
     '-Werror' in args,
     '-fsyntax-only' in args,
-    '#include <arm_neon.h>' in source,
-    'veorq_u8(a, b)' in source,
+    source.splitlines() == [
+        '#include <arm_neon.h>',
+        '#ifndef __ARM_NEON',
+        '#error missing AArch64 NEON support',
+        '#endif',
+        'uint8x16_t whp_seed_neon_xor(uint8x16_t a, uint8x16_t b) {',
+        '    return veorq_u8(a, b);',
+        '}',
+    ],
     os.environ.get('CPATH') is None,
 ))
 sys.exit(0 if valid else 1)
@@ -80,7 +87,7 @@ sys.exit(0 if valid else 1)
 
 bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
 assert bootstrap.index("macos_seed_has_neon()") < bootstrap.index(
-    'cmake --build "$LLVM_BUILD_DIR" --target distribution'
+    '"$cmake_cmd" --build "$LLVM_BUILD_DIR" --target distribution'
 )
 assert bootstrap.index("native_neon_headers_usable()") < bootstrap.index(
     'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0'

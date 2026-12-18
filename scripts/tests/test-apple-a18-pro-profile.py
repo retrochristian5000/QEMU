@@ -55,7 +55,10 @@ def source_profile():
     if not m:
         raise ValueError("Independent AppleA18Pro feature list not found")
     features = set(re.findall(r"\b(?:Feature\w+|HasV\w+)\b", m.group(1)))
-    required = {"HasV9_2aOps", "FeatureSME", "FeatureSME2", "FeaturePAuth"}
+    required = {
+        "HasV9_2aOps", "FeatureFPARMv8", "FeatureNEON", "FeatureSME",
+        "FeatureSME2", "FeaturePAuth",
+    }
     if not required <= features:
         raise ValueError("A18 Pro feature baseline changed")
     unproven = features.intersection(UNPROVEN)
