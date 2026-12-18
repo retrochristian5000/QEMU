@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "seeds/pkg-config.sh"
+PKGCONF = ROOT / "seeds/pkgconf.sh"
 PREPARE = ROOT / "scripts/whp-build/prepare-build.bash"
 
 
@@ -24,10 +25,12 @@ class PkgConfigSeedTest(unittest.TestCase):
 
     def fake(self, name):
         path = self.bin / name
+        about = '  --about) printf "pkgconf 2.2.0\\n" ;;\n' if name == "pkgconf" else ""
         path.write_text(
             '#!/bin/sh\n'
             'case "$1" in\n'
             '  --version) printf "2.2.0\\n" ;;\n'
+            f"{about}"
             '  --libs) printf "%s\\n" "$0" ;;\n'
             '  *) exit 1 ;;\n'
             'esac\n',
@@ -36,11 +39,11 @@ class PkgConfigSeedTest(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def run_seed(self, *args, **variables):
+    def run_seed(self, *args, seed=SEED, **variables):
         env = {"PATH": str(self.bin), "HOME": self.temp.name}
         env.update(variables)
         return subprocess.run(
-            ["/bin/sh", str(SEED), *args], env=env,
+            ["/bin/sh", str(seed), *args], env=env,
             text=True, capture_output=True, check=False,
         )
 
@@ -101,6 +104,61 @@ class PkgConfigSeedTest(unittest.TestCase):
             PKG_CONFIG_LIBDIR="/missing-target-libdir",
             PKG_CONFIG_PATH="/missing-target-overlay",
             PKG_CONFIG_SYSROOT_DIR="/missing-target-sysroot",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("metadata probe passed", result.stdout)
+
+    def test_strict_pkgconf_ignores_compatibility_overrides(self):
+        result = self.run_seed(
+            "--print-seed", seed=PKGCONF,
+            WHP_PKG_CONFIG_SEED=str(self.pkgconfig),
+            PKG_CONFIG_FOR_BUILD=str(self.pkgconfig),
+            PKG_CONFIG=str(self.pkgconfig),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.pkgconf))
+        result = self.run_seed("--print-seed", WHP_PKGCONF_SEED=str(self.pkgconf))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.pkgconfig))
+
+    def test_strict_pkgconf_never_falls_back_to_pkg_config(self):
+        self.pkgconf.unlink()
+        result = self.run_seed("--print-seed", seed=PKGCONF)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no usable pkgconf", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_strict_pkgconf_checks_implementation_not_filename(self):
+        alias = self.bin / "pkgconf-alias"
+        alias.symlink_to(self.pkgconfig)
+        result = self.run_seed("--print-seed", seed=PKGCONF, WHP_PKGCONF_SEED=str(alias))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("WHP_PKGCONF_SEED", result.stderr)
+
+        alias.unlink()
+        alias.symlink_to(self.pkgconf)
+        result = self.run_seed("--libs", "example", seed=PKGCONF, WHP_PKGCONF_SEED=str(alias))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(alias))
+
+    def test_strict_pkgconf_rejects_both_adapters(self):
+        for adapter in (SEED, PKGCONF):
+            with self.subTest(adapter=adapter):
+                result = self.run_seed("--print-seed", seed=PKGCONF,
+                                       WHP_PKGCONF_SEED=str(adapter))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("WHP_PKGCONF_SEED", result.stderr)
+
+    def test_strict_pkgconf_check_real_metadata(self):
+        import shutil
+        real = shutil.which("pkgconf")
+        if not real:
+            self.skipTest("no real pkgconf installed")
+        result = self.run_seed(
+            "--check", seed=PKGCONF, WHP_PKGCONF_SEED=real,
+            PATH=str(self.bin) + os.pathsep + os.defpath,
+            PKG_CONFIG_LIBDIR="/foreign/libdir",
+            PKG_CONFIG_SYSROOT_DIR="/foreign/sysroot",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("metadata probe passed", result.stdout)

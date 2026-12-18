@@ -3,6 +3,13 @@
 # Native build-machine pkg-config/pkgconf selection; not a package installer.
 set -eu
 
+# pkgconf.sh uses the same runner and metadata probe, with a strict selector.
+pkgconf_only=0
+if [ "${1:-}" = --whp-pkgconf-only ]; then
+    pkgconf_only=1
+    shift
+fi
+
 marker=whp-qemu-pkg-config-seed-adapter
 if [ "${1:-}" = --whp-pkg-config-adapter-probe ]; then
     printf '%s\n' "$marker"
@@ -28,11 +35,31 @@ resolve_pkg_config()
     [ "$identity" != "$marker" ] || exit 1
     version=$("$candidate" --version 2>/dev/null) || exit 1
     [ -n "$version" ] || exit 1
+    if [ "$pkgconf_only" = 1 ]; then
+        about=$("$candidate" --about 2>/dev/null) || exit 1
+        case "$about" in
+            'pkgconf '*) ;;
+            *) exit 1 ;;
+        esac
+    fi
     printf '%s\n' "$candidate"
 )
 
 select_pkg_config()
 {
+    if [ "$pkgconf_only" = 1 ]; then
+        candidate=${WHP_PKGCONF_SEED:-pkgconf}
+        if resolve_pkg_config "$candidate"; then
+            return 0
+        fi
+        if [ -n "${WHP_PKGCONF_SEED:-}" ]; then
+            printf 'error: WHP_PKGCONF_SEED is not a usable pkgconf: %s\n' "$candidate" >&2
+        else
+            printf 'error: no usable pkgconf found; set WHP_PKGCONF_SEED to a pkgconf executable\n' >&2
+        fi
+        return 1
+    fi
+
     # A build-machine override is authoritative, including after MacPorts
     # selects its isolated pkgconf or Homebrew installs an output wrapper.
     for name in WHP_PKG_CONFIG_SEED PKG_CONFIG_FOR_BUILD PKG_CONFIG; do
