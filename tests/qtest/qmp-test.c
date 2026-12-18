@@ -595,6 +595,52 @@ static void test_qmp_stream_eof(void)
 }
 #endif
 
+static void test_snapshot_load_reply_order(void)
+{
+    QTestState *qts = qtest_init(common_args);
+    bool replied = false;
+    bool stopped = false;
+    QDict *msg;
+
+    msg = qtest_qmp(qts, "{ 'execute': 'cont' }");
+    g_assert_true(qdict_haskey(msg, "return"));
+    qobject_unref(msg);
+
+    /*
+     * A load stops a running VM before checking for the snapshot.
+     * No image is needed to check that the reply precedes that work.
+     */
+    qtest_qmp_send(qts, "{ 'execute': 'snapshot-load', 'id': 'load',"
+                       "  'arguments': { 'job-id': 'snap', 'tag': 'missing',"
+                       "                 'vmstate': 'disk', 'devices': [] } }");
+    for (;;) {
+        const char *event;
+        bool concluded = false;
+
+        msg = qtest_qmp_receive_dict(qts);
+        event = qdict_get_try_str(msg, "event");
+        if (!event) {
+            g_assert_cmpstr(qdict_get_str(msg, "id"), ==, "load");
+            g_assert_true(qdict_haskey(msg, "return"));
+            replied = true;
+        } else if (g_str_equal(event, "STOP")) {
+            g_assert_true(replied);
+            stopped = true;
+        } else if (g_str_equal(event, "JOB_STATUS_CHANGE")) {
+            QDict *data = qdict_get_qdict(msg, "data");
+
+            concluded = g_str_equal(qdict_get_str(data, "status"), "concluded");
+        }
+        qobject_unref(msg);
+        if (concluded) {
+            break;
+        }
+    }
+    g_assert_true(stopped);
+
+    qtest_quit(qts);
+}
+
 static void test_qtest_log_domains(void)
 {
     g_assert_false(qtest_log_domain_enabled(NULL, "test"));
@@ -618,6 +664,8 @@ int main(int argc, char *argv[])
 
     qtest_add_func("qmp/protocol", test_qmp_protocol);
     qtest_add_func("qmp/log-domains", test_qtest_log_domains);
+    qtest_add_func("qmp/snapshot-load-reply-order",
+                   test_snapshot_load_reply_order);
 #ifndef _WIN32
     qtest_add_func("qmp/stream-eof", test_qmp_stream_eof);
     qtest_add_func("qmp/stream-chunks", test_qmp_stream_chunks);

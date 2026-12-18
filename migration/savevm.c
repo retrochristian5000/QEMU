@@ -3599,6 +3599,7 @@ typedef struct SnapshotJob {
     Coroutine *co;
     Error **errp;
     bool ret;
+    QEMUBHFunc *work;
 } SnapshotJob;
 
 static void qmp_snapshot_job_free(SnapshotJob *s)
@@ -3657,13 +3658,28 @@ static void snapshot_delete_job_bh(void *opaque)
     aio_co_wake(s->co);
 }
 
+/*
+ * Snapshot work can block the main loop. Schedule it from the iohandler
+ * context, in the same dispatch as the monitor coroutine that sends the
+ * command reply. The main AioContext runs the work on the next pass, after
+ * the reply has been sent. Job completion still reports the actual result.
+ */
+static void snapshot_job_after_answer_bh(void *opaque)
+{
+    Job *job = opaque;
+    SnapshotJob *s = container_of(job, SnapshotJob, common);
+
+    aio_bh_schedule_oneshot(qemu_get_aio_context(), s->work, job);
+}
+
 static int coroutine_fn snapshot_save_job_run(Job *job, Error **errp)
 {
     SnapshotJob *s = container_of(job, SnapshotJob, common);
     s->errp = errp;
     s->co = qemu_coroutine_self();
-    aio_bh_schedule_oneshot(qemu_get_aio_context(),
-                            snapshot_save_job_bh, job);
+    s->work = snapshot_save_job_bh;
+    aio_bh_schedule_oneshot(iohandler_get_aio_context(),
+                            snapshot_job_after_answer_bh, job);
     qemu_coroutine_yield();
     return s->ret ? 0 : -1;
 }
@@ -3673,8 +3689,9 @@ static int coroutine_fn snapshot_load_job_run(Job *job, Error **errp)
     SnapshotJob *s = container_of(job, SnapshotJob, common);
     s->errp = errp;
     s->co = qemu_coroutine_self();
-    aio_bh_schedule_oneshot(qemu_get_aio_context(),
-                            snapshot_load_job_bh, job);
+    s->work = snapshot_load_job_bh;
+    aio_bh_schedule_oneshot(iohandler_get_aio_context(),
+                            snapshot_job_after_answer_bh, job);
     qemu_coroutine_yield();
     return s->ret ? 0 : -1;
 }
@@ -3684,8 +3701,9 @@ static int coroutine_fn snapshot_delete_job_run(Job *job, Error **errp)
     SnapshotJob *s = container_of(job, SnapshotJob, common);
     s->errp = errp;
     s->co = qemu_coroutine_self();
-    aio_bh_schedule_oneshot(qemu_get_aio_context(),
-                            snapshot_delete_job_bh, job);
+    s->work = snapshot_delete_job_bh;
+    aio_bh_schedule_oneshot(iohandler_get_aio_context(),
+                            snapshot_job_after_answer_bh, job);
     qemu_coroutine_yield();
     return s->ret ? 0 : -1;
 }
