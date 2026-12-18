@@ -737,6 +737,30 @@ class BootstrapTest(unittest.TestCase):
         with mock.patch.object(glib.platform, "system", return_value="Linux"):
             self.assertEqual(glib.darwin_objc(cc, flags, []), (None, []))
 
+    def test_darwin_objc_does_not_inherit_c_language_selectors(self):
+        cc = ["/tools/clang", "-arch", "arm64", "-isysroot", "/SDK",
+              "-xc", "-std=gnu17"]
+        flags = ["-x", "c", "-ansi", "-Xclang", "-std=c99",
+                 "-I", "/include path", "-DHELLO=1", "-O2"]
+        shared = ["-Xclang", "-std=c99", "-I", "/include path",
+                  "-DHELLO=1", "-O2"]
+        with mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+             mock.patch.dict(glib.os.environ, {"OBJCFLAGS": "-std=gnu11"},
+                             clear=True):
+            objc, objcflags = glib.darwin_objc(cc, flags, [])
+            self.assertEqual(objc, cc[:5])
+            self.assertEqual(objcflags, shared + ["-std=gnu11"])
+            with mock.patch.dict(glib.os.environ, {
+                "OBJC": "/other/clang -x objective-c",
+                "OBJCFLAGS": "-fobjc-arc",
+            }, clear=True), mock.patch.object(glib, "command",
+                                              side_effect=glib.shlex.split):
+                objc, objcflags = glib.darwin_objc(cc, flags, [])
+                self.assertEqual(objc, ["/other/clang", "-x", "objective-c"])
+                self.assertEqual(objcflags[:4],
+                                 ["-isysroot", "/SDK", "-arch", "arm64"])
+                self.assertEqual(objcflags[4:], shared + ["-fobjc-arc"])
+
     def test_bypass_unwraps_explicit_objc_and_cxx_for_meson(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

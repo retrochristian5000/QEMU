@@ -567,15 +567,26 @@ def glib_build_flags(cc, cflags, ldflags, setting):
     return normalized, option
 
 
+def objc_inherited_c_flags(cflags):
+    """Reuse shared C driver options without forcing the C input dialect."""
+    for tokens, _, _ in glib_driver_options(cflags):
+        flag = tokens[0]
+        if flag in ("-ansi", "-x", "-xc", "-xc-header", "-xcpp-output",
+                    "-xnone") or flag.startswith(("-std=", "--std=")):
+            continue
+        yield from tokens
+
+
 def darwin_objc(cc, cflags, ldflags, cache_mode="inherit"):
     """Use the selected C driver/SDK for GLib's Objective-C framework checks."""
     if platform.system() != "Darwin":
         return None, []
     explicit = os.environ.get("OBJC", "")
-    objc = command(explicit) if explicit else list(cc)
+    objc = command(explicit) if explicit else list(objc_inherited_c_flags(cc))
     if explicit and cache_mode == "bypass":
         objc = glib_c_compiler(objc, cache_mode, language="Objective-C")
-    flags = [*cflags, *shlex.split(os.environ.get("OBJCFLAGS", ""))]
+    flags = [*objc_inherited_c_flags(cflags),
+             *shlex.split(os.environ.get("OBJCFLAGS", ""))]
     # A separate Objective-C command still needs the architecture and SDK
     # selectors embedded in the C driver command (not just its CFLAGS).
     selectors = {}
