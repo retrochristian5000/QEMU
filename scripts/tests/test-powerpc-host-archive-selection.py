@@ -34,9 +34,11 @@ TRIPLET_HELPERS = (
     + DARWIN_ABI_HELPERS + "\n"
     + source_function("toolchain_build_host_triplets_match") + "\n"
     + source_function("toolchain_darwin_build_matches_process") + "\n"
+    + source_function("toolchain_darwin_arm64e_gnu_host") + "\n"
     + 'case "$1" in\n'
     + '  roles) toolchain_build_host_triplets_match "$2" "$3" "$4" ;;\n'
     + '  process) toolchain_darwin_build_matches_process "$2" "$3" ;;\n'
+    + '  gnu-host) toolchain_darwin_arm64e_gnu_host "$2" "$3" ;;\n'
     + '  *) exit 2 ;;\n'
     + 'esac\n'
 )
@@ -248,7 +250,10 @@ class HostTripletAdmission(unittest.TestCase):
             ("x86_64-apple-macosx13.0", "x86_64", True),
             ("aarch64-unknown-darwin24.6", "arm64", False),
             ("aarch64-apple-ios17.0", "arm64", False),
-            ("arm64e-apple-macosx27.2", "arm64", False),
+            ("arm64e-apple-macosx27.2", "arm64", True),
+            ("arm64e-apple-darwin27.2", "arm64e", True),
+            ("aarch64-apple-darwin27.2", "arm64e", True),
+            ("arm64e-apple-macosx27.2", "x86_64", False),
             ("x86_64-apple-macosx15.6", "arm64", False),
             ("aarch64-apple-macosx15.6", "x86_64", False),
             ("aarch64-apple-macosx15.6-simulator", "arm64", False),
@@ -256,6 +261,45 @@ class HostTripletAdmission(unittest.TestCase):
             with self.subTest(triple=triple, process=process):
                 result = self.probe("process", triple, process)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
+
+    def test_arm64e_gnu_label_uses_kernel_release_and_keeps_abi_distinct(self):
+        for triple in ("arm64e-apple-macosx27.2", "arm64e-apple-darwin27.2"):
+            result = self.probe("gnu-host", triple, "27.3.0")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "aarch64-apple-darwin27.3.0")
+        for triple, kernel in (
+            ("aarch64-apple-darwin27.2", "27.3.0"),
+            ("arm64e-unknown-darwin27.2", "27.3.0"),
+            ("arm64e-apple-ios27.2", "27.3.0"),
+            ("arm64e-apple-darwin27.2", "not-darwin"),
+        ):
+            self.assertNotEqual(self.probe("gnu-host", triple, kernel).returncode, 0)
+
+    def test_arm64e_probe_requires_the_exact_slice_and_execution(self):
+        script = (
+            "set -euo pipefail\n"
+            + source_function("validate_darwin_host_executable") + "\n"
+            + 'xcrun() { printf "%s\\n" "$MOCK_ARCHES"; }\n'
+            + 'validate_darwin_host_executable "$1" "$2"\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "host-tool"
+            probe.write_text('#!/bin/sh\nexit "$MOCK_RUN_STATUS"\n')
+            probe.chmod(0o700)
+            for expected, arches, status, accepted in (
+                ("arm64e", "arm64e", "0", True),
+                ("arm64e", "arm64", "0", False),
+                ("arm64e", "arm64 arm64e", "0", False),
+                ("arm64e", "arm64e", "1", False),
+                ("arm64", "arm64 x86_64", "1", True),
+            ):
+                with self.subTest(arches=arches, status=status):
+                    result = subprocess.run(
+                        ["bash", "-c", script, "--", str(probe), expected],
+                        env=dict(os.environ, MOCK_ARCHES=arches, MOCK_RUN_STATUS=status),
+                        capture_output=True, text=True, timeout=10, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
     def test_gnu_config_sub_keeps_equivalent_macos_hosts_native(self):
         # The real validator must accept an Apple arm64 -> aarch64

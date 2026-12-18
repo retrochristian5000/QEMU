@@ -315,9 +315,23 @@ toolchain_darwin_build_matches_process()
     build_abi="$(macos_target_abi_key "$1")" || return 1
     case "$2:$build_abi" in
         arm64:aarch64-apple-macosx*|aarch64:aarch64-apple-macosx*|\
+        arm64e:aarch64-apple-macosx*|arm64:arm64e-apple-macosx*|\
+        aarch64:arm64e-apple-macosx*|arm64e:arm64e-apple-macosx*|\
         x86_64:x86_64-apple-macosx*) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+# GNU config.sub cannot name Apple's arm64e output ABI. Use the running
+# Darwin kernel for the AArch64 host dispatch, never the deployment minimum
+# from an LLVM macOS triple. The requested ABI stays in the marker and flags.
+toolchain_darwin_arm64e_gnu_host()
+{
+    local abi kernel="$2"
+    abi="$(macos_target_abi_key "$1")" || return 1
+    [[ "$abi" == arm64e-apple-macosx* &&
+       "$kernel" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || return 1
+    printf 'aarch64-apple-darwin%s\n' "$kernel"
 }
 
 if [[ -z "$TOOLCHAIN_BUILD_TRIPLET" ]]; then
@@ -412,9 +426,25 @@ if [[ "$(uname -s)" == Darwin ]]; then
             "CXX: $TOOLCHAIN_HOST_CXX ($toolchain_host_cxx_family)" >&2
         exit 1
     fi
-    case "$(uname -m)" in
-        arm64|aarch64) toolchain_darwin_arch=arm64 ;;
-        x86_64) toolchain_darwin_arch=x86_64 ;;
+    case "$TOOLCHAIN_BUILD_TRIPLET" in
+        arm64e-apple-*)
+            if [[ "$toolchain_host_cc_family" != clang ]]; then
+                printf 'error: the arm64e GCC host build requires a Clang C/C++ pair\n' >&2
+                exit 1
+            fi
+            toolchain_darwin_arch=arm64e
+            TOOLCHAIN_CONFIGURE_BUILD_TRIPLET="$(toolchain_darwin_arm64e_gnu_host \
+                "$TOOLCHAIN_BUILD_TRIPLET" "$(uname -r)")" || exit 1
+            TOOLCHAIN_CONFIGURE_HOST_TRIPLET="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET"
+            printf 'PowerPC GNU configure uses %s for the arm64e Clang host build\n' \
+                "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" >&2
+            ;;
+        *)
+            case "$(uname -m)" in
+                arm64|aarch64|arm64e) toolchain_darwin_arch=arm64 ;;
+                x86_64) toolchain_darwin_arch=x86_64 ;;
+            esac
+            ;;
     esac
     toolchain_darwin_flags="-isysroot $SDKROOT -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
     if [[ "$toolchain_host_cc_family" == clang ]]; then
@@ -458,6 +488,27 @@ binutils_is_usable()
     done
 }
 
+# An arm64e host tool must really contain that slice and be runnable
+# here. A fat binary containing plain arm64 could mask an arm64e failure.
+validate_darwin_host_executable()
+{
+    local output="$1" expected_arch="$2" arches
+    shift 2
+    arches="$(xcrun lipo -archs "$output" 2>/dev/null || true)"
+    if [[ " $arches " != *" $expected_arch "* ||
+          ( "$expected_arch" == arm64e && "$arches" != arm64e ) ]]; then
+        printf 'error: host compiler produced %s, expected %s: %s\n' \
+            "${arches:-unknown architecture}" "$expected_arch" "$output" >&2
+        return 1
+    fi
+    if [[ "$expected_arch" == arm64e ]] && ! "$output" "$@" >/dev/null 2>&1; then
+        printf '%s\n' \
+            "error: compiled arm64e host probe cannot run on this macOS installation: $output" \
+            'Use a plain arm64 host compiler, or a host that can run arm64e tools.' >&2
+        return 1
+    fi
+}
+
 toolchain_is_usable()
 {
     local prefix_dir="$1"
@@ -471,6 +522,11 @@ toolchain_is_usable()
     [[ ! -e "$prefix_dir/bin/${TOOLCHAIN_TARGET}-g++" &&
        ! -e "$prefix_dir/bin/${TOOLCHAIN_TARGET}-c++" ]] || return 1
 
+    if [[ "${toolchain_darwin_arch:-}" == arm64e ]] &&
+       ! validate_darwin_host_executable \
+           "$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc" arm64e -dumpmachine; then
+        return 1
+    fi
     case "$("$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc" -dumpmachine)" in
         "$TOOLCHAIN_TARGET") return 0 ;;
         powerpc-unknown-elf)
@@ -676,8 +732,7 @@ split_flags()
 validate_host_compilers()
 {
     local probe_dir="$TOOLCHAIN_WORK_DIR/host-probe"
-    local expected_arch=""
-    local arches
+    local output
 
     rm -rf "$probe_dir"
     mkdir -p "$probe_dir"
@@ -725,24 +780,8 @@ SOURCE
         ${ld_flags[@]+"${ld_flags[@]}"}
 
     if [[ "$(uname -s)" == Darwin ]]; then
-        # The running process ABI was admitted earlier. An explicit macOS
-        # spelling is as native as its Darwin counterpart; do not leave the
-        # expected Mach-O slice blank when POWERPC_TOOLCHAIN_HOST uses macosx.
-        case "$(uname -m)" in
-            arm64|aarch64) expected_arch=arm64 ;;
-            x86_64) expected_arch=x86_64 ;;
-            *) return 1 ;;
-        esac
         for output in "$probe_dir/host-c" "$probe_dir/host-cxx"; do
-            arches="$(xcrun lipo -archs "$output" 2>/dev/null || true)"
-            case " $arches " in
-                *" $expected_arch "*) ;;
-                *)
-                    printf 'error: host compiler produced %s, expected %s: %s\n' \
-                        "${arches:-unknown architecture}" "$expected_arch" "$output" >&2
-                    return 1
-                    ;;
-            esac
+            validate_darwin_host_executable "$output" "$toolchain_darwin_arch" || return 1
         done
     fi
 }
