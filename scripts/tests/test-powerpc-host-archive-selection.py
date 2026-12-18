@@ -557,6 +557,16 @@ class SourceCacheIdentity(unittest.TestCase):
             self.assertEqual(invoke("C").returncode, 0)
             self.assertEqual(count.read_text().count("configure"), 5)
 
+    def test_firmware_gcc_omits_coverage_and_plugins(self):
+        start = SOURCE.index("gcc_configure_args=(\n")
+        end = SOURCE.index("\n)\n", start)
+        options = SOURCE[start:end].splitlines()
+        self.assertIn("    --enable-languages=c", options)
+        self.assertIn("    --disable-gcov", options)
+        self.assertIn("    --disable-plugin", options)
+        self.assertIn("GCC_FIRMWARE_PROFILE=c-only-no-gcov-no-plugins", SOURCE)
+        self.assertIn("sed '/^GCC_/d'", SOURCE)
+
     def test_gcc_retry_keeps_objects_only_with_matching_inputs(self):
         if not all(shutil.which(tool) for tool in ("make", "cc", "cksum")):
             self.skipTest("Make, a host C compiler, and cksum are required")

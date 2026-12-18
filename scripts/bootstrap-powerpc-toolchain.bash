@@ -509,6 +509,7 @@ marker="$TOOLCHAIN_DIR/$toolchain_marker"
 expected_marker="$(cat <<MARKER
 BOOTSTRAP_SCHEMA=20
 GCC_HOST_MATH=$gcc_math_identity
+GCC_FIRMWARE_PROFILE=c-only-no-gcov-no-plugins
 BUILD_SYSTEM=$(uname -srm)
 BUILD_PROCESS_ARCH=$(uname -m)
 ROSETTA_TRANSLATED=$(sysctl -in sysctl.proc_translated 2>/dev/null || printf '0')
@@ -1396,6 +1397,9 @@ gcc_configure_args=(
     --disable-libsanitizer
     --disable-libssp
     --disable-libstdcxx
+    # Firmware does not use profile coverage tools or load compiler plugins.
+    --disable-gcov
+    --disable-plugin
     --disable-lto
     --disable-multilib
     --disable-nls
