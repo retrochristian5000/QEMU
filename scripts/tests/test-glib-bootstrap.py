@@ -885,6 +885,42 @@ class BootstrapTest(unittest.TestCase):
                 finally:
                     source.assert_not_called()
 
+    def test_glib_source_build_rejects_external_pch(self):
+        base = dict(
+            mode="1", cc="clang", ar="ar", pkg_config="pkg-config",
+            cflags="", ldflags="", consumer_cflags="", consumer_ldflags="",
+        )
+        cases = [
+            ({"cc": "sccache clang -include-pch /qemu/c.pch"}, {}, "C compiler command"),
+            ({"cflags": "-include-pch '/qemu/c header.pch'"}, {}, "CFLAGS/CPPFLAGS"),
+            ({}, {"CPPFLAGS": "-Xclang -include-pch -Xclang /qemu/c.pch"}, "CFLAGS/CPPFLAGS"),
+            ({"ldflags": "-include-pch /qemu/c.pch"}, {}, "LDFLAGS"),
+            ({}, {"CXX": "clang++ -fpch-preprocess"}, "CXX"),
+            ({}, {"CXXFLAGS": "-include /qemu/cxx.gch"}, "CXXFLAGS"),
+            ({}, {"OBJC": "clang -include-pch /qemu/objc.pch"}, "Objective-C compiler command"),
+            ({}, {"OBJCFLAGS": "-include-pch=/qemu/objc.pch"}, "Objective-C flags"),
+            ({}, {"OBJCXX": "clang++ -Xclang=-emit-pch"}, "OBJCXX"),
+            ({}, {"OBJCXXFLAGS": "-include-pch /qemu/objcxx.pch"}, "OBJCXXFLAGS"),
+        ]
+        for overrides, environment, label in cases:
+            with self.subTest(label=label), \
+                 mock.patch.dict(glib.os.environ, environment, clear=True), \
+                 mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+                 mock.patch.object(glib, "command", side_effect=glib.shlex.split), \
+                 mock.patch.object(glib, "pinned_source") as source, \
+                 self.assertRaisesRegex(RuntimeError, f"{label} contains PCH"):
+                try:
+                    glib.bootstrap(argparse.Namespace(**(base | overrides)))
+                finally:
+                    source.assert_not_called()
+
+    def test_glib_pch_guard_keeps_text_headers_and_driver_selectors(self):
+        glib.reject_glib_pch_flags(
+            ["-arch", "arm64e", "-isysroot", "/sdk", "-std=gnu11",
+             "-include", "/qemu/config.h", "-D", "FLAG=-include-pch",
+             "-Xpreprocessor", "-DNAME=pch"],
+            "test flags")
+
     def test_glib_lto_guard_preserves_isa_and_unrelated_arguments(self):
         glib.reject_glib_lto_flags(
             ["-arch", "arm64e", "-mtune=apple-a18-pro", "-march=armv8.3-a",

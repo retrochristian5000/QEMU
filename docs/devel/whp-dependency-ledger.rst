@@ -1829,6 +1829,12 @@ compiler flag changes or forced Homebrew linking is performed. NLS catalog
 generation remains disabled in the managed lightweight profile; the
 gettext runtime dependency is separate.
 
+The managed GLib build does not generate precompiled headers. Explicit
+external PCH flags in shared compiler commands or flags are rejected before
+they reach Meson on the source-build path. On Darwin, a C precompiled header
+cannot be reused by GLib's Objective-C Cocoa files, whether or not sccache
+is enabled. Ordinary textual forced includes and the cache policy are unchanged.
+
 The normal lightweight build remains unchanged. Managed builds reject
 explicit external GLib include, library and runtime search paths in
 compiler flags and search environments. QEMU-only extra flags are

@@ -484,7 +484,7 @@ GLIB_DRIVER_SELECTORS = ("-arch", "-isysroot", "-target", "--target",
 GLIB_DRIVER_OPERANDS = {
     "-Xclang", "-Xlinker", "-Xassembler", "-Xpreprocessor", "-mllvm",
     "-I", "-L", "-F", "-isystem", "-iquote", "-idirafter", "-iframework",
-    "-include", "-imacros", "-D", "-U", "-B", "-o", "-x", "-MF", "-MT",
+    "-include", "-include-pch", "-include-pth", "-imacros", "-D", "-U", "-B", "-o", "-x", "-MF", "-MT",
     "-MQ", "-dependency-file", "-fmodule-file", "-resource-dir",
     "-gcc-toolchain", "--gcc-toolchain", "-fuse-ld", "--ld-path",
 }
@@ -547,6 +547,38 @@ def reject_glib_lto_flags(flags, label):
                     f"managed GLib: {label} contains LTO option {candidate!r}; "
                     "use QEMU_HOST_LTO for QEMU or configure LTO in a "
                     "separate GLib build")
+
+
+GLIB_EXTERNAL_PCH_FLAGS = {
+    "-include-pch", "-include-pth", "-emit-pch", "-fpch-preprocess",
+}
+
+
+def reject_glib_pch_flags(flags, label):
+    # A precompiled header belongs to its original compiler, language and
+    # configuration. GLib's mixed-language probes cannot share caller PCHs.
+    for tokens, _, _ in glib_driver_options(flags):
+        flag = tokens[0]
+        if flag == "--":
+            break
+        if flag == "-Xclang":
+            candidate = tokens[1]
+        elif flag.startswith("-Xclang="):
+            candidate = flag.split("=", 1)[1]
+        elif flag == "-include" and tokens[1].endswith((".pch", ".gch", ".pth")):
+            candidate = "-include-pch"
+        else:
+            candidate = flag
+        if candidate.split("=", 1)[0] in GLIB_EXTERNAL_PCH_FLAGS:
+            raise RuntimeError(
+                f"managed GLib: {label} contains PCH option "
+                f"{' '.join(tokens)!r}; remove precompiled-header flags "
+                "from the shared toolchain or use a separate GLib build")
+
+
+def reject_glib_build_flags(flags, label):
+    reject_glib_lto_flags(flags, label)
+    reject_glib_pch_flags(flags, label)
 
 
 def glib_build_flags(cc, cflags, ldflags, setting):
@@ -656,7 +688,7 @@ def bootstrap_with_cache_mode(args, cache_mode):
     ldflags = shlex.split(args.ldflags)
     for label, flags in (("C compiler command", cc[1:]),
                          ("CFLAGS/CPPFLAGS", cflags), ("LDFLAGS", ldflags)):
-        reject_glib_lto_flags(flags, label)
+        reject_glib_build_flags(flags, label)
     consumer_cflags = cflags + shlex.split(args.consumer_cflags)
     consumer_ldflags = ldflags + shlex.split(args.consumer_ldflags)
     test_setting = os.environ.get("WHP_GLIB_TESTS", "0")
@@ -687,13 +719,13 @@ def bootstrap_with_cache_mode(args, cache_mode):
 
     objc, objc_flags = darwin_objc(cc, cflags, ldflags, cache_mode)
     # Meson may discover these optional compilers from its environment.
-    reject_glib_lto_flags(shlex.split(os.environ.get("CXX", ""))[1:], "CXX")
-    reject_glib_lto_flags(shlex.split(os.environ.get("CXXFLAGS", "")), "CXXFLAGS")
+    reject_glib_build_flags(shlex.split(os.environ.get("CXX", ""))[1:], "CXX")
+    reject_glib_build_flags(shlex.split(os.environ.get("CXXFLAGS", "")), "CXXFLAGS")
     if objc:
-        reject_glib_lto_flags(objc[1:], "Objective-C compiler command")
-        reject_glib_lto_flags(objc_flags, "Objective-C flags")
-        reject_glib_lto_flags(shlex.split(os.environ.get("OBJCXX", ""))[1:], "OBJCXX")
-        reject_glib_lto_flags(shlex.split(os.environ.get("OBJCXXFLAGS", "")), "OBJCXXFLAGS")
+        reject_glib_build_flags(objc[1:], "Objective-C compiler command")
+        reject_glib_build_flags(objc_flags, "Objective-C flags")
+        reject_glib_build_flags(shlex.split(os.environ.get("OBJCXX", ""))[1:], "OBJCXX")
+        reject_glib_build_flags(shlex.split(os.environ.get("OBJCXXFLAGS", "")), "OBJCXXFLAGS")
     # GLib also probes an optional C++ compiler. Strip its explicit launcher
     # in bypass mode without replacing Meson's discovery on other builds.
     cxx = None
