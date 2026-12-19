@@ -975,6 +975,39 @@ class BootstrapTest(unittest.TestCase):
              "-Wl,-rpath,/opt/lto/lib", "-Xlinker", "-dead_strip"],
             "test flags")
 
+    def test_arm64e_glib_requires_correct_probe_and_meson_targets(self):
+        arguments = argparse.Namespace(mode="1", cc="cc", ar="ar",
+                                       pkg_config="pkg-config", cflags="", ldflags="",
+                                       consumer_cflags="", consumer_ldflags="",
+                                       meson="meson", ninja="ninja",
+                                       allow_source_init=False)
+        with mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+             mock.patch.dict(glib.os.environ, {"WHP_MACOS_ARCH": "arm64e"}, clear=True), \
+             mock.patch.object(glib, "command", side_effect=lambda v: [v]):
+            self.assertIn("#ifndef __arm64e__", glib.probe_source())
+
+            def capture_profile(args, source, revision, manifest, prefix, work,
+                                cc, ar, pc, meson, ninja, cflags, ldflags,
+                                consumer_cflags, consumer_ldflags, profile,
+                                run_tests, objc, objc_flags, *, cxx=None):
+                self.assertIn("-Dwhp_require_arm64e=true", profile)
+                return prefix
+
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                arguments.build_dir = directory
+                arguments.install_prefix = ""
+                with mock.patch.object(glib, "pinned_source", return_value=(root, "a" * 40)), \
+                     mock.patch.object(glib, "tool_identity", side_effect=lambda v: v), \
+                     mock.patch.object(glib, "compiler_target_identity", return_value={}), \
+                     mock.patch.object(glib, "dependency_inputs", return_value=[]), \
+                     mock.patch.object(glib, "prepare_cache", side_effect=capture_profile) as prepared:
+                    glib.bootstrap(arguments)
+                    prepared.assert_called_once()
+
+            with mock.patch.dict(glib.os.environ, {"WHP_MACOS_ARCH": "arm64"}):
+                self.assertEqual(glib.probe_source(), glib.PROBE)
+
     def test_wrap_mode_and_cache_reuse(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

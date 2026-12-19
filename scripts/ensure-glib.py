@@ -231,6 +231,18 @@ def verify_header_origin(dependencies, prefix):
             )
 
 
+def requires_arm64e():
+    return platform.system() == "Darwin" and os.environ.get("WHP_MACOS_ARCH") == "arm64e"
+
+
+def probe_source():
+    if requires_arm64e():
+        return ('#ifndef __arm64e__\n'
+                '#error QEMU requires an arm64e GLib probe target\n'
+                '#endif\n' + PROBE)
+    return PROBE
+
+
 def probe(pc, cc, cflags, ldflags, prefix=None):
     env = pc_environment(prefix)
     run([*pc, "--exists", "glib-2.0 >= 2.66.0", *MODULES], env=env)
@@ -257,7 +269,7 @@ def probe(pc, cc, cflags, ldflags, prefix=None):
     with tempfile.TemporaryDirectory(prefix="whp-glib-probe-") as directory:
         source = Path(directory) / "probe.c"
         binary = Path(directory) / "probe"
-        source.write_text(PROBE, encoding="utf-8")
+        source.write_text(probe_source(), encoding="utf-8")
         if prefix:
             # Check the inherited include order before executing a probe
             # that may otherwise compile against foreign GLib headers.
@@ -727,6 +739,8 @@ def bootstrap_with_cache_mode(args, cache_mode):
         raise RuntimeError("WHP_GLIB_TESTS=1 requires BOOTSTRAP_GLIB=1")
     profile = tuple("-Dtests=true" if run_tests and arg == "-Dtests=false"
                     else arg for arg in MESON_PROFILE)
+    if requires_arm64e():
+        profile += ("-Dwhp_require_arm64e=true",)
     if args.mode == "auto":
         try:
             probe(pc, cc, consumer_cflags, consumer_ldflags)
