@@ -904,5 +904,112 @@ configure_gnu_incremental GCC .whp-gcc-config "$gcc_build" \
             self.assertFalse((dest / ".whp-extracted").exists())
 
 
+class FirmwareToolchainReuse(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="whp-firmware-reuse-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.scratch = self.root / "scratch"
+        self.scratch.mkdir()
+        self.prefix = self.root / "toolchain with spaces"
+        self.target = "i386-none-elf"
+        self.bin = self.prefix / "bin"
+        self.bin.mkdir(parents=True)
+        self.target_bin = self.prefix / self.target / "bin"
+        self.target_bin.mkdir(parents=True)
+        self.sysroot = self.prefix / self.target / "sys-root"
+        self.sysroot.mkdir()
+        self.tools = "as ar ld nm objcopy objdump readelf strip ranlib".split()
+        for tool in self.tools + ["cpp"]:
+            path = self.tool(tool, "exit 0")
+            if tool in self.tools:
+                (self.target_bin / tool).symlink_to(path)
+        self.tool("readelf", 'cat "$2"')
+        self.marker = self.prefix / ".marker"
+        self.marker.write_text("test-firmware-marker")
+        self.set_compiler()
+
+    def tool(self, name, commands):
+        path = self.bin / f"{self.target}-{name}"
+        if not path.exists():
+            path.touch(mode=0o755)
+        path.write_text(f"#!/bin/sh\nset -eu\n{commands}\n")
+        return path
+
+    def set_compiler(self, compile_body=None, sysroot='$WHP_TEST_SYSROOT'):
+        if compile_body is None:
+            compile_body = """while [ "$#" -gt 1 ] && [ "$1" != -o ]; do shift; done
+[ "$1" = -o ]
+printf '%s\\n' 'Class: ELF32' 'Machine: Intel 80386' 'Data: little endian' > "$2"
+"""
+        self.tool("gcc", f"""case "${{1:-}}" in
+-dumpmachine) printf '%s\\n' {self.target}; exit 0 ;;
+-print-sysroot) printf '%s\\n' "{sysroot}"; exit 0 ;;
+esac
+{compile_body}""")
+
+    def check_cache(self, expected):
+        helpers = (
+            "binutils_is_usable", "toolchain_is_usable", "validate_target_elf",
+            "validate_firmware_compiler_output", "validate_cached_toolchain",
+        )
+        # Use the real gate, with a sentinel in place of the downstream build.
+        start = SOURCE.index(
+            'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&\n   [[ -f "$marker" ]]'
+        )
+        end = SOURCE.index("\nfi\n", start) + 4
+        script = (
+            "set -euo pipefail\n"
+            + "\n".join(source_function(name) for name in helpers)
+            + '\nTOOLCHAIN_DIR=$1; TOOLCHAIN_TARGET=$2; marker=$3\n'
+              'expected_marker=test-firmware-marker; TOOLCHAIN_FORCE_REBUILD=0\n'
+              'toolchain_darwin_arch=; target_label=GNU; target_family=x86\n'
+              'target_machine="Intel 80386"; target_endian=little\n'
+              'target_byte_order=__ORDER_LITTLE_ENDIAN__\n'
+              'binutils_tools=(as ar ld nm objcopy objdump readelf strip ranlib)\n'
+              'firmware_tools=(gcc cpp "${binutils_tools[@]}")\n'
+            + SOURCE[start:end]
+            + '\nprintf "refresh\\n"\n'
+        )
+        result = subprocess.run(
+            ["/bin/bash", "-c", script, "--", str(self.prefix), self.target,
+             str(self.marker)],
+            env={"PATH": os.defpath, "TMPDIR": str(self.scratch),
+                 "WHP_TEST_SYSROOT": str(self.sysroot)},
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+        self.assertFalse(list(self.scratch.iterdir()))
+        if expected == "reuse":
+            self.assertIn("toolchain is current", result.stdout)
+            self.assertEqual(result.stderr, "")
+        else:
+            self.assertEqual(result.stdout, "refresh\n")
+            self.assertIn("cached toolchain failed validation", result.stderr)
+
+    def test_matching_installation_does_not_rebuild(self):
+        self.check_cache("reuse")
+
+    def test_marker_cannot_hide_a_missing_frontend(self):
+        self.set_compiler(compile_body="exit 1")
+        self.check_cache("refresh")
+
+    def test_marker_cannot_hide_a_missing_or_foreign_linker(self):
+        (self.target_bin / "ld").unlink()
+        self.check_cache("refresh")
+        (self.target_bin / "ld").symlink_to(self.bin / f"{self.target}-as")
+        self.check_cache("refresh")
+
+    def test_marker_cannot_hide_wrong_sysroot_or_missing_directory(self):
+        self.set_compiler(sysroot="/foreign/sys-root")
+        self.check_cache("refresh")
+        self.set_compiler()
+        self.sysroot.rmdir()
+        self.check_cache("refresh")
+
+    def test_marker_cannot_hide_an_incorrect_object_format(self):
+        self.tool("readelf", "printf '%s\\n' 'Class: ELF64' 'Machine: X86-64'")
+        self.check_cache("refresh")
+
+
 if __name__ == "__main__":
     unittest.main()

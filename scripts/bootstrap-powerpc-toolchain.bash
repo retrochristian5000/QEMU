@@ -495,7 +495,8 @@ binutils_is_usable()
 
     for tool in "${binutils_tools[@]}"; do
         [[ -x "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
-        [[ -e "$prefix_dir/$TOOLCHAIN_TARGET/bin/$tool" ]] || return 1
+        [[ "$prefix_dir/$TOOLCHAIN_TARGET/bin/$tool" -ef \
+           "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
     done
 }
 
@@ -525,6 +526,7 @@ toolchain_is_usable()
     local prefix_dir="$1"
     local tool
 
+    binutils_is_usable "$prefix_dir" || return 1
     for tool in "${firmware_tools[@]}"; do
         [[ -x "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
     done
@@ -616,13 +618,121 @@ TARGET_SYSROOT=$TOOLCHAIN_TARGET/sys-root
 MARKER
 )"
 
+# Require the selected 32-bit ELF machine and byte order.
+validate_target_elf()
+{
+    local reader="$1"
+    local object="$2"
+    local header
+
+    header="$(LC_ALL=C "$reader" -h "$object")" || return 1
+    if ! grep -Eq 'Class:[[:space:]]+ELF32[[:space:]]*$' <<< "$header" ||
+       ! grep -Eq "Machine:[[:space:]]+$target_machine[[:space:]]*$" <<< "$header" ||
+       ! grep -Eq "Data:.*$target_endian endian" <<< "$header"; then
+        printf 'error: expected ELF32 %s-endian %s: %s\n' \
+            "$target_endian" "$target_machine" "$object" >&2
+        return 1
+    fi
+}
+
+validate_firmware_compiler_output()
+{
+    local prefix_dir="$1"
+    local smoke_dir="$2"
+    local gcc="$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc"
+    local readelf="$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf"
+    local safe_path=/usr/bin:/bin
+    local sysroot
+
+    cat > "$smoke_dir/smoke.c" <<'SOURCE'
+#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ != 0
+#error compiler did not honor -ffreestanding
+#endif
+#ifdef WHP_X86
+#ifndef __i386__
+#error compiler is not targeting 32-bit x86
+#endif
+#else
+#if !defined(__powerpc__) && !defined(__POWERPC__) && !defined(__PPC__)
+#error compiler is not targeting PowerPC
+#endif
+#endif
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != WHP_TARGET_BYTE_ORDER
+#error compiler default byte order does not match target
+#endif
+#if !defined(__SIZEOF_POINTER__) || __SIZEOF_POINTER__ != 4
+#error compiler is not producing 32-bit pointers
+#endif
+int whp_firmware_toolchain_smoke(void) { return 0; }
+SOURCE
+
+    local compile_flags=(-m32 -mcpu=604 -msoft-float)
+    local link_flags=(-m32 -mcpu=604 -msoft-float)
+    if [[ "$target_family" == x86 ]]; then
+        # SeaBIOS needs a genuine i386 baseline even with an i586/i686 driver.
+        compile_flags=(-m16 -march=i386 -fno-pie -fno-stack-protector -DWHP_X86)
+        link_flags=(-m32 -march=i386 -no-pie)
+    fi
+    env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+        -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
+        PATH="$safe_path" \
+        "$gcc" "${compile_flags[@]}" -ffreestanding \
+        -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
+        -c "$smoke_dir/smoke.c" -o "$smoke_dir/smoke.o" || return 1
+
+    env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+        PATH="$safe_path" \
+        "$gcc" "${link_flags[@]}" -nostdlib -Wl,-r \
+        "$smoke_dir/smoke.o" -o "$smoke_dir/linked.o" || return 1
+
+    validate_target_elf "$readelf" "$smoke_dir/smoke.o" || return 1
+    validate_target_elf "$readelf" "$smoke_dir/linked.o" || return 1
+
+    sysroot="$(env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
+        PATH="$safe_path" "$gcc" -print-sysroot)" || return 1
+    case "$sysroot" in
+        "$prefix_dir/$TOOLCHAIN_TARGET/sys-root"|\
+        "$prefix_dir/$TOOLCHAIN_TARGET/sys-root/")
+            if [[ ! -d "$sysroot" ]]; then
+                printf 'error: installed cross GCC sysroot is missing: %s\n' \
+                    "$sysroot" >&2
+                return 1
+            fi
+            ;;
+        *)
+            printf '%s\n' \
+                'error: installed cross GCC reports an unexpected sysroot.' \
+                "reported: ${sysroot:-<empty>}" \
+                "expected: $prefix_dir/$TOOLCHAIN_TARGET/sys-root" >&2
+            return 1
+            ;;
+    esac
+}
+
+# The marker proves which inputs built the install, not that every tool is
+# still present and routed correctly. Probe in scratch, outside the install
+# and build trees, so a cache hit still needs neither sources nor Make.
+validate_cached_toolchain()
+{
+    local scratch
+    toolchain_is_usable "$1" || return 1
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/whp-gnu-firmware.XXXXXX")" || return 1
+    (
+        trap 'rm -rf -- "$scratch"' EXIT
+        validate_firmware_compiler_output "$1" "$scratch"
+    )
+}
+
 if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&
    [[ -f "$marker" ]] &&
-   [[ "$(cat "$marker")" == "$expected_marker" ]] &&
-   toolchain_is_usable "$TOOLCHAIN_DIR"; then
-    printf '%s bootstrap toolchain is current: %s/bin/%s-\n' \
-        "$target_label" "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
-    exit 0
+   [[ "$(cat "$marker")" == "$expected_marker" ]]; then
+    if validate_cached_toolchain "$TOOLCHAIN_DIR"; then
+        printf '%s bootstrap toolchain is current: %s/bin/%s-\n' \
+            "$target_label" "$TOOLCHAIN_DIR" "$TOOLCHAIN_TARGET"
+        exit 0
+    fi
+    printf '%s cached toolchain failed validation; refreshing the installation.\n' \
+        "$target_label" >&2
 fi
 
 # GNU Make is necessary only when materializing a cross-toolchain. Reuse
@@ -1068,23 +1178,6 @@ prepare_target_tool_layout()
     done
 }
 
-# Require the selected 32-bit ELF machine and byte order.
-validate_target_elf()
-{
-    local reader="$1"
-    local object="$2"
-    local header
-
-    header="$(LC_ALL=C "$reader" -h "$object")" || return 1
-    if ! grep -Eq 'Class:[[:space:]]+ELF32[[:space:]]*$' <<< "$header" ||
-       ! grep -Eq "Machine:[[:space:]]+$target_machine[[:space:]]*$" <<< "$header" ||
-       ! grep -Eq "Data:.*$target_endian endian" <<< "$header"; then
-        printf 'error: expected ELF32 %s-endian %s: %s\n' \
-            "$target_endian" "$target_machine" "$object" >&2
-        return 1
-    fi
-}
-
 validate_binutils_output()
 {
     local prefix_dir="$1"
@@ -1119,53 +1212,10 @@ validate_final_toolchain()
     local gcc="$prefix_dir/bin/${TOOLCHAIN_TARGET}-gcc"
     local readelf="$prefix_dir/bin/${TOOLCHAIN_TARGET}-readelf"
     local safe_path=/usr/bin:/bin
-    local sysroot
 
     rm -rf "$smoke_dir"
     mkdir -p "$smoke_dir"
-    cat > "$smoke_dir/smoke.c" <<'SOURCE'
-#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__ != 0
-#error compiler did not honor -ffreestanding
-#endif
-#ifdef WHP_X86
-#ifndef __i386__
-#error compiler is not targeting 32-bit x86
-#endif
-#else
-#if !defined(__powerpc__) && !defined(__POWERPC__) && !defined(__PPC__)
-#error compiler is not targeting PowerPC
-#endif
-#endif
-#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != WHP_TARGET_BYTE_ORDER
-#error compiler default byte order does not match target
-#endif
-#if !defined(__SIZEOF_POINTER__) || __SIZEOF_POINTER__ != 4
-#error compiler is not producing 32-bit pointers
-#endif
-int whp_firmware_toolchain_smoke(void) { return 0; }
-SOURCE
-
-    local compile_flags=(-m32 -mcpu=604 -msoft-float)
-    local link_flags=(-m32 -mcpu=604 -msoft-float)
-    if [[ "$target_family" == x86 ]]; then
-        # SeaBIOS needs a genuine i386 baseline even with an i586/i686 driver.
-        compile_flags=(-m16 -march=i386 -fno-pie -fno-stack-protector -DWHP_X86)
-        link_flags=(-m32 -march=i386 -no-pie)
-    fi
-    env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
-        -u CPATH -u C_INCLUDE_PATH -u CPLUS_INCLUDE_PATH \
-        PATH="$safe_path" \
-        "$gcc" "${compile_flags[@]}" -ffreestanding \
-        -DWHP_TARGET_BYTE_ORDER="$target_byte_order" \
-        -c "$smoke_dir/smoke.c" -o "$smoke_dir/smoke.o" || return 1
-
-    env -u GCC_EXEC_PREFIX -u COMPILER_PATH -u LIBRARY_PATH \
-        PATH="$safe_path" \
-        "$gcc" "${link_flags[@]}" -nostdlib -Wl,-r \
-        "$smoke_dir/smoke.o" -o "$smoke_dir/linked.o" || return 1
-
-    validate_target_elf "$readelf" "$smoke_dir/smoke.o" || return 1
-    validate_target_elf "$readelf" "$smoke_dir/linked.o" || return 1
+    validate_firmware_compiler_output "$prefix_dir" "$smoke_dir" || return 1
 
     if [[ "$target_family" == x86 ]]; then
         local default_macros default_cpu
@@ -1242,19 +1292,6 @@ SOURCE
             done
         fi
     fi
-
-    sysroot="$("$gcc" -print-sysroot)"
-    case "$sysroot" in
-        "$prefix_dir/$TOOLCHAIN_TARGET/sys-root"|\
-        "$prefix_dir/$TOOLCHAIN_TARGET/sys-root/") ;;
-        *)
-            printf '%s\n' \
-                'error: installed cross GCC reports an unexpected sysroot.' \
-                "reported: ${sysroot:-<empty>}" \
-                "expected: $prefix_dir/$TOOLCHAIN_TARGET/sys-root" >&2
-            return 1
-            ;;
-    esac
 }
 
 bootstrap_stage="validating host compiler and SDK"
