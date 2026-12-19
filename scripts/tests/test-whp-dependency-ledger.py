@@ -49,7 +49,21 @@ def main() -> int:
             or gettext.get("branch") != "master"):
         raise SystemExit("error: unexpected GNU gettext source provider")
 
+    pcre2_section = 'submodule "toolchains/pcre2"'
+    if pcre2_section not in parser:
+        raise SystemExit("error: optional PCRE2 source is not registered")
+    pcre2 = parser[pcre2_section]
+    if (pcre2.get("path") != "toolchains/pcre2"
+            or pcre2.get("url")
+            != "https://github.com/retrochristian5000/pcre2.git"):
+        raise SystemExit("error: unexpected optional PCRE2 source provider")
+
     required_contracts = {
+        "optional PCRE2 source boundary": (
+            "Optional forked PCRE2 provider for GLib",
+            "toolchains/pcre2", "libpcre2-8", "PCRE2_SUPPORT_JIT=OFF",
+            "the existing checksummed GLib fallback",
+        ),
         "optional GNU gettext source boundary": (
             "GNU gettext source boundary", "toolchains/gettext",
             "autopull.sh", "autogen.sh", "AUTOPOINT",

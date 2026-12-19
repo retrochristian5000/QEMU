@@ -1628,6 +1628,42 @@ execution remains in ``builder.bash``: this ledger describes edges, not
 a second executable schedule.  There is no evidence in this audit that
 QEMU's present bootstrap stages need a global reorder.
 
+Optional forked PCRE2 provider for GLib
+--------------------------------------
+
+``toolchains/pcre2`` pins the WHP PCRE2 repository at the 10.49 release,
+the same version as GLib's existing Meson fallback. It stays separate from
+LLVM, libisofs and the QEMU runtime prefix. Normal builds still use their
+installed provider or the existing checksummed GLib fallback; the fallback
+keeps its Apple SLJIT patch.
+
+To select the forked provider explicitly, build PCRE2 with the same native
+compiler, SDK, architecture and deployment target as GLib. For example,
+from the QEMU source root (pass platform-specific CMake settings as needed):
+
+.. code-block:: sh
+
+   git submodule update --init --checkout -- toolchains/pcre2
+   pcre2_prefix="$PWD/build/pcre2-private"
+   cmake -S toolchains/pcre2 -B build/pcre2-private-build \
+       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pcre2_prefix" \
+       -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF \
+       -DPCRE2_STATIC_PIC=ON -DPCRE2_SUPPORT_JIT=OFF
+   cmake --build build/pcre2-private-build
+   ctest --test-dir build/pcre2-private-build --output-on-failure
+   cmake --install build/pcre2-private-build
+   export PKG_CONFIG_PATH="$pcre2_prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+   pkg-config --variable=pcfiledir libpcre2-8
+   BOOTSTRAP_GLIB=1 WHP_BOOTSTRAP_RUNTIME_PREFIX=0 ./build.sh
+
+Check that ``pcfiledir`` reports the private directory above and GLib's
+Meson configuration finds ``libpcre2-8`` via pkg-config. This example
+uses PCRE2's interpreter, not optional SLJIT, and links the position-independent
+archive into GLib; it does not install a PCRE2 shared library into QEMU's
+runtime prefix. On Apple hosts, a custom arm64e GLib build must also use
+arm64e objects here (``CMAKE_OSX_ARCHITECTURES=arm64e`` with the matching
+SDK and minimum macOS version).
+
 Pinned GLib bootstrap prerequisites and early consumers
 ------------------------------------------------------
 

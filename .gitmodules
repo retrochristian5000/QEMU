@@ -119,6 +119,9 @@
 	url = https://github.com/retrochristian5000/Glib.git
 	branch = main
 	shallow = true
+[submodule "toolchains/pcre2"]
+	path = toolchains/pcre2
+	url = https://github.com/retrochristian5000/pcre2.git
 [submodule "toolchains/libisofs"]
 	path = toolchains/libisofs
 	url = https://github.com/retrochristian5000/libisofs.git
