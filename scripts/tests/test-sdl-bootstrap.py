@@ -79,6 +79,24 @@ def main() -> int:
     require(helper, 'and os.environ.get("NATIVE_LLVM_LDFLAG") == "-fuse-ld=lld"',
             "only disable Objective-C class stubs for selected LLD")
     require(helper, "find_shared_sdl(prefix)", "verify installed shared SDL3 artifact")
+    # SDL3 must follow QEMU's selected Mach-O ABI like the other bootstraps.
+    import importlib.util
+    import os
+    from unittest import mock
+    spec = importlib.util.spec_from_file_location("ensure_sdl_arch", ROOT / "scripts/ensure-sdl.py")
+    sdl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sdl)
+    with mock.patch.object(sdl.platform, "system", return_value="Darwin"), \
+         mock.patch.object(sdl.platform, "machine", return_value="arm64"):
+        for env, expected in (({"WHP_MACOS_ARCH": "arm64e"}, "arm64e"),
+                              ({}, "arm64"),
+                              ({"WHP_MACOS_ARCH": "arm64e", "SDL_MACOS_ARCH": "arm64"}, "arm64")):
+            with mock.patch.dict(os.environ, env, clear=False):
+                for key in ("WHP_MACOS_ARCH", "SDL_MACOS_ARCH"):
+                    if key not in env:
+                        os.environ.pop(key, None)
+                if sdl.macos_arch() != expected:
+                    raise SystemExit(f"error: SDL3 ABI for {env} is {sdl.macos_arch()}, not {expected}")
     if 'glob("**' in helper or ".rglob(" in helper.split("def find_pkgconfig_file", 1)[1].split("\ndef ", 1)[0]:
         raise SystemExit("error: SDL pkg-config lookup must use fixed prefix directories")
     for directory in ("lib", "lib64", "libdata", "share"):

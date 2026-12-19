@@ -371,4 +371,38 @@ EOF
     fi
 )
 
+# Managed libraries are built before the QEMU ABI is selected. An arm64
+# library must not end up linked into arm64e QEMU, where dyld refuses it.
+(
+    source "$SOURCE_DIR/scripts/macos-arch-policy.bash"
+    managed="$TEST_DIR/managed"
+    mkdir -p "$managed/sdl" "$managed/jack"
+    printf 'SDL_MACOS_ARCH=arm64e\n' > "$managed/sdl/.whp-sdl-bootstrap"
+    printf 'WHP_MACOS_ARCH=arm64\n' > "$managed/jack/.whp-jack-bootstrap"
+    WHP_SDL_PREFIX="$managed/sdl"
+    unset WHP_JACK_PREFIX WHP_ZLIB_PREFIX WHP_LIBISOFS_PREFIX
+
+    [[ "$(whp_macos_reconcile_managed_library_arch arm64e arm64e)" == arm64e ]]
+    [[ "$(whp_macos_reconcile_managed_library_arch arm64 auto)" == arm64 ]]
+
+    WHP_JACK_PREFIX="$managed/jack"
+    # Auto promotion keeps the documented arm64 fallback.
+    [[ "$(whp_macos_reconcile_managed_library_arch arm64e auto 2>/dev/null)" == arm64 ]]
+    # An explicit arm64e request fails and names the library.
+    if message="$(whp_macos_reconcile_managed_library_arch arm64e arm64e 2>&1 >/dev/null)"; then
+        printf 'error: arm64 JACK accepted for explicit arm64e\n' >&2
+        exit 1
+    fi
+    [[ "$message" == *'managed JACK was built for arm64, not arm64e'* ]]
+
+    # The SDL marker records its own field name.
+    printf 'WHP_MACOS_ARCH=arm64e\n' > "$managed/jack/.whp-jack-bootstrap"
+    printf 'SDL_MACOS_ARCH=arm64\n' > "$managed/sdl/.whp-sdl-bootstrap"
+    if whp_macos_reconcile_managed_library_arch arm64e arm64e >/dev/null 2>&1; then
+        printf 'error: arm64 SDL3 accepted for explicit arm64e\n' >&2
+        exit 1
+    fi
+)
+grep -Fq 'whp_macos_reconcile_managed_library_arch' "$SOURCE_DIR/scripts/macos-builder.bash"
+
 printf 'macOS architecture policy tests: passed\n'

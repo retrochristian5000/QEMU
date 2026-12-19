@@ -378,6 +378,41 @@ whp_macos_verify_ubsan_abi()
     fi
 }
 
+# Managed libraries are bootstrapped by build.sh before this builder selects
+# the QEMU ABI. An arm64 dylib links into arm64e QEMU, yet dyld will not load
+# it into an arm64e (keys-on) process. Compare each bootstrap's recorded ABI
+# with the selection: an auto-promoted arm64e falls back to arm64, an explicit
+# request fails. Prints the architecture to use.
+whp_macos_reconcile_managed_library_arch()
+{
+    local selected="$1" requested="$2"
+    local entry library prefix marker field recorded
+
+    [[ "$selected" == arm64e ]] || { printf '%s\n' "$selected"; return 0; }
+    for entry in \
+        "SDL3:${WHP_SDL_PREFIX:-}:.whp-sdl-bootstrap:SDL_MACOS_ARCH" \
+        "JACK:${WHP_JACK_PREFIX:-}:.whp-jack-bootstrap:WHP_MACOS_ARCH" \
+        "zlib:${WHP_ZLIB_PREFIX:-}:.whp-zlib-bootstrap:WHP_MACOS_ARCH" \
+        "libisofs:${WHP_LIBISOFS_PREFIX:-}:.whp-libisofs-bootstrap:WHP_MACOS_ARCH"; do
+        IFS=: read -r library prefix marker field <<< "$entry"
+        [[ -n "$prefix" && -f "$prefix/$marker" ]] || continue
+        recorded="$(sed -n "s/^$field=//p" "$prefix/$marker" | sed -n '1p')"
+        [[ "$recorded" == arm64e ]] && continue
+        if [[ "$requested" == auto ]]; then
+            printf 'macOS ABI: keeping arm64; managed %s was built for %s, not arm64e\n' \
+                "$library" "${recorded:-unknown}" >&2
+            printf '%s\n' arm64
+            return 0
+        fi
+        printf '%s\n' \
+            "error: managed $library was built for ${recorded:-an unrecorded ABI}, not arm64e." \
+            "dyld does not load arm64 dylibs into an arm64e process." \
+            "prefix: $prefix" >&2
+        return 1
+    done
+    printf '%s\n' arm64e
+}
+
 whp_select_macos_arch()
 {
     local compiler="$1"

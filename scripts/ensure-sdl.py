@@ -208,7 +208,12 @@ def macos_deployment_target(sdkroot: str) -> str:
 def macos_arch() -> str:
     if platform.system() != "Darwin":
         return ""
-    requested = os.environ.get("SDL_MACOS_ARCH", "auto")
+    # QEMU's selected Mach-O ABI, as for JACK, zlib and libisofs. A plain
+    # arm64 SDL3 links into arm64e QEMU but dyld refuses to load it there.
+    # SDL_MACOS_ARCH remains an explicit override.
+    requested = (os.environ.get("SDL_MACOS_ARCH")
+                 or os.environ.get("WHP_MACOS_ARCH")
+                 or "auto")
     if requested == "auto":
         machine = platform.machine().lower()
         if machine in ("aarch64", "arm64"):

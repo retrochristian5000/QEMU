@@ -413,8 +413,12 @@ if [[ -z "${LIPO:-}" ]]; then LIPO="$(whp_apple_find_tool lipo system)" || exit 
 export AR RANLIB NM STRIP LIPO
 
 reject_managed_flags
+macos_requested_arch="${WHP_MACOS_ARCH:-auto}"
 WHP_MACOS_ARCH="$(whp_select_macos_arch "$CC" "$SDKROOT" \
     "$MACOSX_DEPLOYMENT_TARGET" "$process_arch" "$CXX")" || exit 1
+WHP_MACOS_ARCH="$(whp_macos_reconcile_managed_library_arch \
+    "$WHP_MACOS_ARCH" "$macos_requested_arch")" || exit 1
+unset macos_requested_arch
 export WHP_MACOS_ARCH
 
 # The selected CPU subtype does not prevent Clang++ from compiling unsigned
