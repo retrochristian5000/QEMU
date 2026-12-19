@@ -200,7 +200,9 @@ class HostOptimizationTests(unittest.TestCase):
 
 
     def test_asan_instruments_objc_without_changing_normal_builds(self):
-        meson = (ROOT / 'meson.build').read_text(encoding='utf-8')
+        meson = "\n".join(p.read_text(encoding='utf-8') for p in
+                          [ROOT / 'meson.build',
+                           *sorted(ROOT.glob('meson/**/meson.build'))])
         self.assertIn("if 'objc' in all_languages", meson)
         self.assertIn("if not objc.has_argument('-fsanitize=address')", meson)
         self.assertIn("objc_asan_flags = ['-fsanitize=address', '-fno-omit-frame-pointer']", meson)

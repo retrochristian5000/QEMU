@@ -103,7 +103,6 @@ assert "#ifdef BUILD_DSO" in module_h
 # The first migration set consists only of subsystems QEMU already declares as
 # modules. These are optional host/backend boundaries rather than TCG/QOM core.
 for token, text in (
-    ("['coreaudio', coreaudio, files('coreaudio.m')]", audio),
     ("ui_modules += {'opengl' : opengl_ss}", ui),
     ("[curl, 'curl', files('curl.c')]", block),
     ("hw_usb_modules += {'host': usbhost_ss}", usb),
@@ -111,12 +110,18 @@ for token, text in (
 ):
     assert token in text, f"expected module-safe subsystem disappeared: {token}"
 
+# CoreAudio is the default macOS backend, so it stays built in: its QOM
+# type must register even when the optional audio backends are modules.
+assert "audio_ss.add(coreaudio, files('coreaudio.m'))" in audio
+assert "['coreaudio', coreaudio, files('coreaudio.m')]" not in audio
 assert "module_obj(TYPE_AUDIO_COREAUDIO);" in coreaudio
 
 # Keep the hot Apple display path inside the emulator for now. AppleGFX and
 # Cocoa were optimized as one tightly coupled Metal path; moving them behind a
 # DSO boundary before measurement would add a new ABI/relocation variable.
-assert "system_ss.add(when: cocoa, if_true: files('cocoa.m', 'cocoa-metal.m'))" in ui
+cocoa_begin = ui.index("system_ss.add(when: cocoa, if_true: files(")
+cocoa_block = ui[cocoa_begin:ui.index("))", cocoa_begin)]
+assert "'cocoa.m'" in cocoa_block and "'cocoa-metal.m'" in cocoa_block
 assert "system_ss.add(when: [pvg, 'CONFIG_MAC_PVG_PCI']" in display
 assert "system_ss.add(when: [pvg, 'CONFIG_MAC_PVG_MMIO']" in display
 

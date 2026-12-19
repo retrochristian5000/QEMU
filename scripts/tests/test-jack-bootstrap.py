@@ -16,9 +16,14 @@ def require(text: str, needle: str, label: str) -> None:
 def main() -> int:
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
-    build = (ROOT / "build.sh").read_text(encoding="utf-8")
+    # build.sh sources its phases from scripts/whp-build/.
+    build = "\n".join(p.read_text(encoding="utf-8") for p in
+                      [ROOT / "build.sh",
+                       *sorted(ROOT.glob("scripts/whp-build/*.sh"))])
     helper = (ROOT / "scripts/ensure-jack.py").read_text(encoding="utf-8")
-    meson = (ROOT / "meson.build").read_text(encoding="utf-8")
+    meson = "\n".join(p.read_text(encoding="utf-8") for p in
+                      [ROOT / "meson.build",
+                       *sorted(ROOT.glob("meson/**/meson.build"))])
 
     require(gitmodules, '[submodule "toolchains/jack"]', "JACK submodule declaration")
     require(gitmodules, "path = toolchains/jack", "JACK submodule path")
@@ -56,7 +61,12 @@ def main() -> int:
     require(build, "PKG_CONFIG_PATH=", "JACK pkg-config handoff")
 
     require(helper, 'toolchains/jack', "pinned JACK source path")
-    require(helper, '"submodule",', "lazy JACK submodule initialization")
+    # Lazy initialization goes through the shared submodule helper.
+    require(helper, "reconcile_submodule(ROOT, SUBMODULE_REL)",
+            "lazy JACK submodule initialization")
+    bootstrap_env = (ROOT / "scripts/bootstrap_env.py").read_text(encoding="utf-8")
+    require(bootstrap_env, 'run(parent, "submodule", "update", "--init"',
+            "shared lazy submodule initialization")
     require(helper, "JACK_GIT_COMMIT=", "JACK cache revision identity")
     require(helper, "JACK_BOOTSTRAP_SCHEMA", "JACK bootstrap cache schema")
     require(helper, '"--client-only"', "JACK client-only build profile")

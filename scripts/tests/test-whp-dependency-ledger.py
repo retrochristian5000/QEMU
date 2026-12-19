@@ -141,7 +141,8 @@ def main() -> int:
         ROOT / "scripts" / "bootstrap-native-clang.bash"
     ).read_text(encoding="utf-8")
     cache_hit = llvm_bootstrap.index(
-        'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 && -f "$marker"'
+        'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&\n'
+        '   native_llvm_installed_marker_matches'
     )
     cmake_seed = llvm_bootstrap.index(
         'cmake_cmd=$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake)'
@@ -161,8 +162,12 @@ def main() -> int:
     ):
         if option not in llvm_bootstrap:
             raise SystemExit("error: LLVM ABI/dependency policy drift: " + option)
+    # The native compiler stays the selector's first argument; arm64e adds
+    # the SDK and deployment target after it.
+    archive_args = llvm_bootstrap.index('bootstrap_archive_args=("$bootstrap_cc")')
     pair = llvm_bootstrap.index(
-        'scripts/whp-build/native-archive-pair.sh" "$bootstrap_cc"'
+        'scripts/whp-build/native-archive-pair.sh" "${bootstrap_archive_args[@]}"',
+        archive_args,
     )
     ar = llvm_bootstrap.index("bootstrap_native_ar=", pair)
     ranlib = llvm_bootstrap.index("bootstrap_native_ranlib=", ar)
@@ -248,7 +253,8 @@ def main() -> int:
             raise SystemExit(
                 f"error: macOS auto forces managed {name} without a capability miss"
             )
-        if f'if [ "$BOOTSTRAP_{name}" = 1 ]; then' not in segment:
+        # Force mode may share its branch with reuse of a cached managed copy.
+        if f'if [ "$BOOTSTRAP_{name}" = 1 ]' not in segment:
             raise SystemExit(f"error: explicit {name} force mode was lost")
         if probe not in host_tools:
             raise SystemExit(f"error: missing host capability test for {name}")
@@ -284,7 +290,9 @@ def main() -> int:
             != "https://github.com/retrochristian5000/Glib.git"):
         raise SystemExit("error: unexpected GLib source provider")
 
-    meson_source = (ROOT / "meson.build").read_text(encoding="utf-8")
+    # meson.build includes the meson/ subdirectories.
+    meson_files = [ROOT / "meson.build", *sorted(ROOT.glob("meson/**/meson.build"))]
+    meson_source = "\n".join(p.read_text(encoding="utf-8") for p in meson_files)
     hexagon_source = (ROOT / "target/hexagon/meson.build").read_text(
         encoding="utf-8"
     )
@@ -338,7 +346,7 @@ def main() -> int:
     # additional global seed or bootstrap prerequisites.
     native_files = {
         "QEMU Meson": (
-            ROOT / "meson.build",
+            meson_files,
             (
                 "glib_req_ver = '>=2.66.0'",
                 "dependency('glib-2.0'",
@@ -365,7 +373,8 @@ def main() -> int:
         ),
     }
     for label, (source_file, probes) in native_files.items():
-        source_text = source_file.read_text(encoding="utf-8")
+        sources = source_file if isinstance(source_file, list) else [source_file]
+        source_text = "\n".join(p.read_text(encoding="utf-8") for p in sources)
         for probe in probes:
             if probe not in source_text:
                 raise SystemExit(

@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 bootstrap = (ROOT / "scripts/bootstrap-native-clang.bash").read_text(
     encoding="utf-8"
 )
-meson = (ROOT / "meson.build").read_text(encoding="utf-8")
+# meson.build includes the meson/ subdirectories.
+meson = "\n".join(p.read_text(encoding="utf-8") for p in [ROOT / "meson.build", *sorted(ROOT.glob("meson/**/meson.build"))])
 
 subprocess.run(
     ["bash", "-n", str(ROOT / "scripts/bootstrap-native-clang.bash")],

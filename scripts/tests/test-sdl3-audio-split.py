@@ -2,7 +2,8 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-meson = (ROOT / "meson.build").read_text()
+# meson.build includes the meson/ subdirectories.
+meson = "\n".join(p.read_text(encoding="utf-8") for p in [ROOT / "meson.build", *sorted(ROOT.glob("meson/**/meson.build"))])
 options = (ROOT / "meson_options.txt").read_text()
 audio_meson = (ROOT / "audio/meson.build").read_text()
 sdlaudio = (ROOT / "audio/sdlaudio.c").read_text()
