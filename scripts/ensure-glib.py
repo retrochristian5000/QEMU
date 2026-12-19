@@ -517,6 +517,38 @@ def glib_driver_options(flags):
         i = end
 
 
+GLIB_LTO_FLAGS = {
+    "-flto", "-fno-lto", "-ffat-lto-objects", "-fno-fat-lto-objects",
+    "-object_path_lto", "-cache_path_lto", "-lto_library",
+    "-prune_interval_lto", "-prune_after_lto", "-max_relative_cache_size_lto",
+    "-flto-codegen-only",
+}
+
+
+def reject_glib_lto_flags(flags, label):
+    """Keep the managed dependency's ISA flags, but not consumer LTO options."""
+    for tokens, _, _ in glib_driver_options(flags):
+        flag = tokens[0]
+        if flag == "--":
+            break
+        if flag in ("-Xlinker", "-Xclang"):
+            candidates = tokens[1:]
+        elif flag.startswith(("-Xlinker=", "-Xclang=")):
+            candidates = [flag.split("=", 1)[1]]
+        elif flag.startswith("-Wl,"):
+            candidates = flag[4:].split(",")
+        else:
+            candidates = [flag]
+        for candidate in candidates:
+            option = candidate.split("=", 1)[0]
+            if (option in GLIB_LTO_FLAGS or
+                    option.startswith(("-flto-", "-fno-lto-", "--lto-", "--thinlto-"))):
+                raise RuntimeError(
+                    f"managed GLib: {label} contains LTO option {candidate!r}; "
+                    "use QEMU_HOST_LTO for QEMU or configure LTO in a "
+                    "separate GLib build")
+
+
 def glib_build_flags(cc, cflags, ldflags, setting):
     """Give Meson a single optimization policy and reject conflicting selectors."""
     levels = {"0", "1", "2", "3", "g"}
@@ -622,6 +654,9 @@ def bootstrap_with_cache_mode(args, cache_mode):
     pc = command(args.pkg_config)
     cflags = shlex.split(args.cflags) + shlex.split(os.environ.get("CPPFLAGS", ""))
     ldflags = shlex.split(args.ldflags)
+    for label, flags in (("C compiler command", cc[1:]),
+                         ("CFLAGS/CPPFLAGS", cflags), ("LDFLAGS", ldflags)):
+        reject_glib_lto_flags(flags, label)
     consumer_cflags = cflags + shlex.split(args.consumer_cflags)
     consumer_ldflags = ldflags + shlex.split(args.consumer_ldflags)
     test_setting = os.environ.get("WHP_GLIB_TESTS", "0")
@@ -651,6 +686,14 @@ def bootstrap_with_cache_mode(args, cache_mode):
         print(f"WHP GLib: Meson optimization level: {optimization}", file=sys.stderr)
 
     objc, objc_flags = darwin_objc(cc, cflags, ldflags, cache_mode)
+    # Meson may discover these optional compilers from its environment.
+    reject_glib_lto_flags(shlex.split(os.environ.get("CXX", ""))[1:], "CXX")
+    reject_glib_lto_flags(shlex.split(os.environ.get("CXXFLAGS", "")), "CXXFLAGS")
+    if objc:
+        reject_glib_lto_flags(objc[1:], "Objective-C compiler command")
+        reject_glib_lto_flags(objc_flags, "Objective-C flags")
+        reject_glib_lto_flags(shlex.split(os.environ.get("OBJCXX", ""))[1:], "OBJCXX")
+        reject_glib_lto_flags(shlex.split(os.environ.get("OBJCXXFLAGS", "")), "OBJCXXFLAGS")
     # GLib also probes an optional C++ compiler. Strip its explicit launcher
     # in bypass mode without replacing Meson's discovery on other builds.
     cxx = None

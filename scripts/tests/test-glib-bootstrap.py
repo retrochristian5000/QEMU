@@ -855,6 +855,43 @@ class BootstrapTest(unittest.TestCase):
                 self.assertNotEqual(glib.bootstrap(args), old)
                 self.assertNotEqual(configure_identity(), before)
 
+    def test_glib_source_build_rejects_lto_leaking_from_toolchain(self):
+        base = dict(
+            mode="1", cc="clang", ar="ar", pkg_config="pkg-config",
+            cflags="", ldflags="", consumer_cflags="", consumer_ldflags="",
+        )
+        cases = [
+            ({"cc": "clang -flto=thin"}, {}, "C compiler command"),
+            ({"cflags": "-Wall -flto=full"}, {}, "CFLAGS/CPPFLAGS"),
+            ({}, {"CPPFLAGS": "-flto"}, "CFLAGS/CPPFLAGS"),
+            ({"ldflags": "-Wl,-cache_path_lto,/cache"}, {}, "LDFLAGS"),
+            ({"ldflags": "-Xlinker --thinlto-jobs=8"}, {}, "LDFLAGS"),
+            ({}, {"CXX": "clang++ -flto=thin"}, "CXX"),
+            ({}, {"CXXFLAGS": "-fno-lto"}, "CXXFLAGS"),
+            ({}, {"OBJC": "clang -flto=thin"}, "Objective-C compiler command"),
+            ({}, {"OBJCFLAGS": "-flto=thin"}, "Objective-C flags"),
+            ({}, {"OBJCXX": "clang++ -flto=thin"}, "OBJCXX"),
+            ({}, {"OBJCXXFLAGS": "-flto=thin"}, "OBJCXXFLAGS"),
+        ]
+        for overrides, environment, label in cases:
+            with self.subTest(label=label), \
+                 mock.patch.dict(glib.os.environ, environment, clear=True), \
+                 mock.patch.object(glib.platform, "system", return_value="Darwin"), \
+                 mock.patch.object(glib, "command", side_effect=glib.shlex.split), \
+                 mock.patch.object(glib, "pinned_source") as source, \
+                 self.assertRaisesRegex(RuntimeError, f"{label} contains LTO"):
+                try:
+                    glib.bootstrap(argparse.Namespace(**(base | overrides)))
+                finally:
+                    source.assert_not_called()
+
+    def test_glib_lto_guard_preserves_isa_and_unrelated_arguments(self):
+        glib.reject_glib_lto_flags(
+            ["-arch", "arm64e", "-mtune=apple-a18-pro", "-march=armv8.3-a",
+             "-D", "TEST=-flto=thin", "-I", "/opt/lto/include",
+             "-Wl,-rpath,/opt/lto/lib", "-Xlinker", "-dead_strip"],
+            "test flags")
+
     def test_wrap_mode_and_cache_reuse(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -928,12 +965,14 @@ class BootstrapTest(unittest.TestCase):
                 run.reset_mock()
                 self.assertEqual(glib.bootstrap(args), prefix)
                 run.assert_not_called()
-                args.consumer_cflags = "-Wall"
-                args.consumer_ldflags = "-Wl,-dead_strip"
+                args.consumer_cflags = "-Wall -flto=thin"
+                args.consumer_ldflags = "-Wl,-dead_strip -Wl,-cache_path_lto,/qemu/cache"
                 with mock.patch.object(glib, "probe") as probe:
                     self.assertEqual(glib.bootstrap(args), prefix)
-                    self.assertEqual(probe.call_args.args[2], ["-Wall"])
-                    self.assertEqual(probe.call_args.args[3], ["-Wl,-dead_strip"])
+                    self.assertEqual(probe.call_args.args[2], ["-Wall", "-flto=thin"])
+                    self.assertEqual(probe.call_args.args[3],
+                                     ["-Wl,-dead_strip", "-Wl,-cache_path_lto,/qemu/cache"])
+                    self.assertNotIn("-flto", native.read_text())
                 run.assert_not_called()
                 args.consumer_cflags = ""
                 args.consumer_ldflags = ""
