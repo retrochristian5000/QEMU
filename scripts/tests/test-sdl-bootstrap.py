@@ -79,6 +79,10 @@ def main() -> int:
     require(helper, 'and os.environ.get("NATIVE_LLVM_LDFLAG") == "-fuse-ld=lld"',
             "only disable Objective-C class stubs for selected LLD")
     require(helper, "find_shared_sdl(prefix)", "verify installed shared SDL3 artifact")
+    if 'glob("**' in helper or ".rglob(" in helper.split("def find_pkgconfig_file", 1)[1].split("\ndef ", 1)[0]:
+        raise SystemExit("error: SDL pkg-config lookup must use fixed prefix directories")
+    for directory in ("lib", "lib64", "libdata", "share"):
+        require(helper, f'"{directory}"', f"SDL pkg-config directory {directory}")
     require(helper, '"-DSDL_INSTALL=ON"', "SDL install staging")
     require(helper, 'CMAKE_MAKE_PROGRAM', "selected Ninja handoff to SDL CMake")
     workflow = (ROOT / ".github/workflows/sdl-bootstrap.yml").read_text(

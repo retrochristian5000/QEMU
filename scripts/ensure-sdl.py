@@ -268,15 +268,12 @@ def system_sdl3_usable() -> bool:
 
 
 def find_pkgconfig_file(prefix: pathlib.Path) -> pathlib.Path | None:
-    candidates = (
-        prefix / "lib" / "pkgconfig" / "sdl3.pc",
-        prefix / "lib64" / "pkgconfig" / "sdl3.pc",
-        prefix / "libdata" / "pkgconfig" / "sdl3.pc",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate
-    for candidate in prefix.glob("**/pkgconfig/sdl3.pc"):
+    # Only the fixed pkg-config directories that the managed-prefix restore
+    # trusts. A recursive search returns matches in filesystem order and, in
+    # a shared prefix such as /usr/local, can reach another installation's
+    # sdl3.pc (Homebrew's Cellar, for one).
+    for directory in ("lib", "lib64", "libdata", "share"):
+        candidate = prefix / directory / "pkgconfig" / "sdl3.pc"
         if candidate.is_file():
             return candidate
     return None
