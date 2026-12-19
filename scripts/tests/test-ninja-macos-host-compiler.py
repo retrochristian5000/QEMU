@@ -108,6 +108,28 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
                 'arm64',
             )
 
+    def test_arm64e_host_uses_the_apple_silicon_selection_policy(self):
+        mod = load_bootstrap_module()
+        cxx, sdk = '/usr/bin/clang++', '/SDKs/MacOSX.sdk'
+        with mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(mod.platform, 'system', return_value='Darwin'), \
+             mock.patch.object(mod.platform, 'machine', return_value='arm64e'), \
+             mock.patch.object(mod, 'compiler_supports_macos_arch', return_value=True) as probe:
+            self.assertEqual(mod.select_host_macos_arch(cxx, sdk), 'arm64e')
+            probe.assert_called_once_with(cxx, sdk, 'arm64e')
+
+            probe.return_value = False
+            self.assertEqual(mod.select_host_macos_arch(cxx, sdk), 'arm64')
+            with mock.patch.dict(os.environ, {'NINJA_MACOS_ARCH': 'arm64e'}):
+                with self.assertRaisesRegex(RuntimeError, 'cannot be compiled'):
+                    mod.select_host_macos_arch(cxx, sdk)
+                probe.return_value = True
+                self.assertEqual(mod.select_host_macos_arch(cxx, sdk), 'arm64e')
+            probe.reset_mock()
+            with mock.patch.dict(os.environ, {'NINJA_MACOS_ARCH': 'arm64'}):
+                self.assertEqual(mod.select_host_macos_arch(cxx, sdk), 'arm64')
+            probe.assert_not_called()
+
     def test_explicit_arm64e_requires_successful_probe(self):
         mod = load_bootstrap_module()
         with mock.patch.dict(os.environ, {'NINJA_MACOS_ARCH': 'arm64e'}, clear=True), \
@@ -264,15 +286,25 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
 
         def compile_probe(command, **kwargs):
             source_seen.append(kwargs['input'])
+            env = kwargs['env']
+            self.assertNotIn('CPATH', env)
+            self.assertEqual(env['MACOSX_DEPLOYMENT_TARGET'], '15.2')
+            self.assertEqual(command[1:5], ['-arch', 'arm64e', '-isysroot', sdk])
+            self.assertIn('-Wl,-dead_strip', command)
+            self.assertNotIn('-Wl,-wrong', command)
             pathlib.Path(command[command.index('-o') + 1]).write_bytes(b'probe')
             return mock.Mock(returncode=0)
 
-        with mock.patch.object(mod.platform, 'system', return_value='Darwin'), \
+        sdk = '/SDKs/Native macOS.sdk'
+        with mock.patch.dict(os.environ, {'CPATH': '/target/include',
+                                          'LDFLAGS': '-Wl,-wrong',
+                                          'MACOSX_DEPLOYMENT_TARGET': '15.2'}, clear=True), \
+             mock.patch.object(mod.platform, 'system', return_value='Darwin'), \
              mock.patch.object(mod.subprocess, 'run', side_effect=compile_probe), \
              mock.patch.object(mod, 'binary_has_macos_arch', return_value=True) as check_slice, \
              mock.patch.object(mod, 'binary_is_usable', return_value=True) as run:
             self.assertTrue(mod.compiler_supports_macos_arch(
-                '/usr/bin/clang++', '/SDKs/MacOSX.sdk', 'arm64e'))
+                '/usr/bin/clang++', sdk, 'arm64e'))
             check_slice.assert_called_once()
             self.assertEqual(check_slice.call_args.args[1], 'arm64e')
             run.assert_called_once()
@@ -286,10 +318,10 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
             with mock.patch.object(mod, 'binary_has_macos_arch',
                                    return_value=False):
                 self.assertFalse(mod.compiler_supports_macos_arch(
-                    '/usr/bin/clang++', '/SDKs/MacOSX.sdk', 'arm64e'))
+                    '/usr/bin/clang++', sdk, 'arm64e'))
             with mock.patch.object(mod, 'binary_is_usable', return_value=False):
                 self.assertFalse(mod.compiler_supports_macos_arch(
-                    '/usr/bin/clang++', '/SDKs/MacOSX.sdk', 'arm64e'))
+                    '/usr/bin/clang++', sdk, 'arm64e'))
 
     def test_cached_auto_arm64e_requires_current_marker_slice_and_runtime(self):
         import tempfile
@@ -303,7 +335,7 @@ class NinjaMacOSHostCompilerTests(unittest.TestCase):
 
             with mock.patch.dict(os.environ, {}, clear=True), \
                  mock.patch.object(mod.platform, 'system', return_value='Darwin'), \
-                 mock.patch.object(mod.platform, 'machine', return_value='arm64'), \
+                 mock.patch.object(mod.platform, 'machine', return_value='arm64e'), \
                  mock.patch.object(mod, 'binary_has_macos_arch', return_value=True) as arch, \
                  mock.patch.object(mod, 'binary_is_usable', return_value=True) as run:
                 self.assertTrue(mod.cached_auto_arm64e_ninja(

@@ -24,6 +24,7 @@ from bootstrap_env import clean_host_environment, reconcile_submodule, select_na
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NINJA_BOOTSTRAP_SCHEMA='9'
+APPLE_SILICON_MACHINES = ('arm64', 'arm64e', 'aarch64')
 
 
 def run_text(command: List[str], cwd: pathlib.Path | None = None) -> str:
@@ -138,16 +139,20 @@ def compiler_supports_macos_arch(cxx: str, sdkroot: str, arch: str) -> bool:
             '}\n'
         )
 
+    # Probe the same sanitized SDK, target and linker flags as the actual
+    # bootstrap. Ambient recipe paths must not decide host ABI admission.
+    env = bootstrap_environment(cxx, sdkroot, macos_arch=arch)
     with tempfile.TemporaryDirectory(prefix='whp-ninja-arch-') as tmp:
         output = pathlib.Path(tmp) / 'probe'
         completed = subprocess.run(
             [
                 *argv,
-                '-arch', arch,
-                '-isysroot', sdkroot,
+                *shlex.split(env['CXXFLAGS']),
                 '-x', 'c++', '-',
+                *shlex.split(env['LDFLAGS']),
                 '-o', str(output),
             ],
+            env=env,
             input=source,
             text=True,
             stdout=subprocess.DEVNULL,
@@ -174,7 +179,7 @@ def select_host_macos_arch(cxx: str, sdkroot: str) -> str:
         )
 
     machine = platform.machine().lower()
-    if machine in ('arm64', 'aarch64'):
+    if machine in APPLE_SILICON_MACHINES:
         if requested == 'auto':
             if compiler_supports_macos_arch(cxx, sdkroot, 'arm64e'):
                 return 'arm64e'
@@ -466,7 +471,7 @@ def cached_auto_arm64e_ninja(
     """
     return (
         platform.system() == 'Darwin'
-        and platform.machine().lower() in ('arm64', 'aarch64')
+        and platform.machine().lower() in APPLE_SILICON_MACHINES
         and os.environ.get('NINJA_MACOS_ARCH', 'auto') == 'auto'
         and installed_marker_matches(marker, expected_marker)
         and binary_has_macos_arch(binary, 'arm64e')
