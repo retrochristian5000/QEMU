@@ -42,7 +42,7 @@ whp_find_gnu_make()
     # other tools to the early bootstrap. Never cross Rosetta architectures.
     if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
         case "$(uname -m 2>/dev/null || true)" in
-            arm64|aarch64) whp_make_brew_prefix=/opt/homebrew ;;
+            arm64|aarch64|arm64e) whp_make_brew_prefix=/opt/homebrew ;;
             x86_64) whp_make_brew_prefix=/usr/local ;;
             *) whp_make_brew_prefix= ;;
         esac

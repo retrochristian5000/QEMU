@@ -14,6 +14,12 @@ on:
       - 'scripts/whp-build/seed-bin/grep'
       - 'build.sh'
       - 'scripts/tests/test-grep-seed-adapter.bash'
+      - 'seeds/python.sh'
+      - 'seeds/cargo.sh'
+      - 'seeds/rustc.sh'
+      - 'seeds/make.sh'
+      - 'scripts/whp-build/gnu-make.bash'
+      - 'scripts/tests/test-seed-host-discovery.py'
       - 'scripts/tests/test-which-seed.sh'
       - 'scripts/whp-build/shell-functions.sh'
       - 'scripts/tests/test-whp-shell-functions.sh'
@@ -31,6 +37,12 @@ on:
       - 'scripts/whp-build/seed-bin/grep'
       - 'build.sh'
       - 'scripts/tests/test-grep-seed-adapter.bash'
+      - 'seeds/python.sh'
+      - 'seeds/cargo.sh'
+      - 'seeds/rustc.sh'
+      - 'seeds/make.sh'
+      - 'scripts/whp-build/gnu-make.bash'
+      - 'scripts/tests/test-seed-host-discovery.py'
       - 'scripts/tests/test-which-seed.sh'
       - 'scripts/whp-build/shell-functions.sh'
       - 'scripts/tests/test-whp-shell-functions.sh'
@@ -68,6 +80,8 @@ jobs:
         run: bash scripts/tests/test-awk-seed-adapter.bash
       - name: Verify early grep seed, recursion and grep semantics
         run: bash scripts/tests/test-grep-seed-adapter.bash
+      - name: Verify BSD and Apple Silicon seed discovery
+        run: python3 scripts/tests/test-seed-host-discovery.py -v
       - name: Verify AWK and grep before sed, Python, and Autotools
         run: python3 scripts/tests/test-sed-bootstrap-order.py
       - name: Validate portable shell entrypoints

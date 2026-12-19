@@ -108,7 +108,7 @@ select_rustc()
     # Homebrew might be absent from PATH at this early bootstrap stage.
     if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
         case "$(uname -m 2>/dev/null || true)" in
-            arm64|aarch64) brew=/opt/homebrew ;;
+            arm64|aarch64|arm64e) brew=/opt/homebrew ;;
             x86_64) brew=/usr/local ;;
             *) brew= ;;
         esac

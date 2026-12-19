@@ -57,6 +57,23 @@ select_cargo()
             return 0
         fi
     fi
+    # Match the rustc seed's native Homebrew fallback before PATH is set up.
+    # On Darwin, arm64e uses the Apple Silicon prefix, not the Rosetta prefix.
+    if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
+        case "$(uname -m 2>/dev/null || true)" in
+            arm64|aarch64|arm64e) brew=/opt/homebrew ;;
+            x86_64) brew=/usr/local ;;
+            *) brew= ;;
+        esac
+        if [ -n "$brew" ]; then
+            for candidate in "$brew/bin/cargo" "$brew/opt/rust/bin/cargo"; do
+                if selected=$(resolve_cargo "$candidate"); then
+                    printf '%s\n' "$selected"
+                    return 0
+                fi
+            done
+        fi
+    fi
     printf '%s\n' 'error: no usable host Cargo found for WHP Rust bootstrap' >&2
     return 1
 }

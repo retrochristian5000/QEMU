@@ -71,7 +71,7 @@ python_select()
     if [ "$host_os" = macos ]; then
         host_arch=${WHP_HOST_ARCH:-$(uname -m 2>/dev/null || true)}
         case "$host_arch" in
-            arm64|aarch64) brew_prefix=/opt/homebrew ;;
+            arm64|aarch64|arm64e) brew_prefix=/opt/homebrew ;;
             x86_64) brew_prefix=/usr/local ;;
             *) brew_prefix= ;;
         esac

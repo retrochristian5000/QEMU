@@ -94,7 +94,15 @@ select_seed()
         return 1
     done
 
-    for candidate in ggrep /usr/bin/grep /bin/grep grep; do
+    # Use the BSD base-system tool before a GNU override from PATH.
+    # The same semantic probe still gates every candidate and fallback.
+    case "$(uname -s 2>/dev/null || true)" in
+        Darwin|FreeBSD|OpenBSD|NetBSD|DragonFly)
+            set -- /usr/bin/grep /bin/grep grep ggrep ;;
+        *)
+            set -- ggrep /usr/bin/grep /bin/grep grep ;;
+    esac
+    for candidate do
         if seed=$(resolve_candidate "$candidate"); then
             printf '%s\n' "$seed"
             return 0
