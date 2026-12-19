@@ -644,7 +644,7 @@ class ManagedSccacheTests(unittest.TestCase):
                     bootstrap.verify_managed_executable(build, executable)
                 )
 
-    def test_cached_binary_skips_cargo(self):
+    def test_cached_binary_skips_cargo_only_for_matching_gitlink(self):
         with tempfile.TemporaryDirectory() as directory:
             build = pathlib.Path(directory)
             host = f'{bootstrap.platform.system().lower()}-{bootstrap.platform.machine().lower()}'
@@ -664,8 +664,12 @@ class ManagedSccacheTests(unittest.TestCase):
                 'native_producer': {'cc': '/native/clang', 'cxx': '/native/clang++'},
             }
             (prefix / '.whp-sccacher.json').write_text(json.dumps(identity))
-            with mock.patch.dict(os.environ, {'WHP_SCCACHE_BUILD_PROFILE': 'portable'}), \
-                 mock.patch.object(bootstrap, 'pinned_source', return_value=(build, 'a' * 40)), \
+            with mock.patch.dict(os.environ, {
+                    'WHP_SCCACHE_BUILD_PROFILE': 'portable',
+                    'CC_FOR_BUILD': '/native/clang',
+                    'CXX_FOR_BUILD': '/native/clang++',
+                }, clear=True), \
+                 mock.patch.object(bootstrap, 'pinned_source', return_value=(build, 'a' * 40)) as source, \
                  mock.patch.object(bootstrap, 'host_tools', return_value=('cargo', '/native/rustc', 'rustc 1.91.0', 'cargo 1.91.0')), \
                  mock.patch.object(bootstrap, 'rust_host_target',
                                    return_value='aarch64-apple-darwin'), \
@@ -674,6 +678,17 @@ class ManagedSccacheTests(unittest.TestCase):
                                    return_value=identity['native_producer']):
                 self.assertEqual(bootstrap.ensure(build), binary)
                 run.assert_called_once_with([str(binary), '--version'], capture=True)
+
+                source.return_value = (build, 'b' * 40)
+                run.reset_mock()
+                run.side_effect = RuntimeError('Cargo build attempted for new pin')
+                with self.assertRaisesRegex(RuntimeError, 'Cargo build attempted'):
+                    bootstrap.ensure(build)
+                self.assertEqual(run.call_args.args[0][:2], ['cargo', 'build'])
+                self.assertEqual(
+                    json.loads((prefix / '.whp-sccacher.json').read_text(encoding='utf-8')),
+                    identity,
+                )
 
     def test_qemu_selects_fork_after_host_dependencies_before_native_llvm(self):
         text = (ROOT / 'build.sh').read_text(encoding='utf-8')

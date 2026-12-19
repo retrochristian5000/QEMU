@@ -1,0 +1,106 @@
+name: WHP pinned sccacher bootstrap
+
+on:
+  push:
+    branches: [master]
+    paths: &sccacher_paths
+      - '.gitmodules'
+      - 'toolchains/sccacher'
+      - 'build.sh'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/ensure-sccache.py'
+      - 'scripts/tests/test-sccache-bootstrap.py'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'scripts/whp-config/config.py'
+      - 'scripts/whp-config/menu-options.def'
+      - 'seeds/cargo.sh'
+      - 'seeds/rustc.sh'
+      - 'seeds/cc.sh'
+      - 'seeds/cxx.sh'
+      - 'seeds/ar.sh'
+      - 'seeds/ranlib.sh'
+      - '.github/workflows/sccacher-bootstrap.yml'
+  pull_request:
+    paths: *sccacher_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-sccacher:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      WHP_SCCACHE_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test compiler cache routing and pin invalidation
+        run: python3 scripts/tests/test-sccache-bootstrap.py -v
+      - name: Build and verify the exact QEMU sccacher pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.91.0 --profile minimal
+          WHP_CARGO_SEED="$(rustup which --toolchain 1.91.0 cargo)"
+          WHP_RUSTC_SEED="$(rustup which --toolchain 1.91.0 rustc)"
+          GIT="$(command -v git)"
+          export WHP_CARGO_SEED WHP_RUSTC_SEED GIT
+          if [ "$(uname -s)" = Darwin ]; then
+            SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+            export SDKROOT
+          fi
+          CC_FOR_BUILD="$(sh seeds/cc.sh --print-cc)"
+          CXX_FOR_BUILD="$(sh seeds/cxx.sh --print-cxx)"
+          WHP_SCCACHE_BUILD_AR="$(sh seeds/ar.sh --print-seed)"
+          WHP_SCCACHE_BUILD_RANLIB="$(
+            WHP_AR_SEED="$WHP_SCCACHE_BUILD_AR" sh seeds/ranlib.sh --print-seed
+          )"
+          export CC_FOR_BUILD CXX_FOR_BUILD WHP_SCCACHE_BUILD_AR WHP_SCCACHE_BUILD_RANLIB
+          build_dir="$RUNNER_TEMP/whp-pinned-sccacher"
+          binary="$(python3 scripts/ensure-sccache.py --build-dir "$build_dir")"
+          python3 scripts/ensure-sccache.py --build-dir "$build_dir" --verify-executable "$binary"
+          reused="$(python3 scripts/ensure-sccache.py --build-dir "$build_dir" \
+            --cargo-offline 2> "$build_dir/sccacher-reuse.log")" || {
+              cat "$build_dir/sccacher-reuse.log" >&2
+              exit 1
+            }
+          test "$reused" = "$binary"
+          if grep -q '^WHP sccacher: building ' "$build_dir/sccacher-reuse.log"; then
+            cat "$build_dir/sccacher-reuse.log" >&2
+            exit 1
+          fi
+          printf 'WHP_TEST_SCCACHE=%s\nWHP_TEST_CC=%s\n' "$binary" "$CC_FOR_BUILD" >> "$GITHUB_ENV"
+      - name: Verify a local cache miss followed by a hit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/whp-pinned-sccacher"
+          export SCCACHE_DIR="$PWD/cache"
+          export SCCACHE_CONF="$PWD/sccache.toml"
+          : > "$SCCACHE_CONF"
+          trap '"$WHP_TEST_SCCACHE" --stop-server || true' EXIT
+          "$WHP_TEST_SCCACHE" --start-server
+          printf 'int whp_sccache_probe(void) { return 42; }\n' > probe.c
+          "$WHP_TEST_SCCACHE" "$WHP_TEST_CC" -c probe.c -o probe.o
+          mv probe.o cold.o
+          # Wait for the first compilation's asynchronous cache write.
+          for _ in {1..10}; do
+            "$WHP_TEST_SCCACHE" --show-stats --stats-format csv | tr -d '\r' > stats.csv
+            if grep -qx 'cache_writes,1,count' stats.csv; then
+              break
+            fi
+            sleep 1
+          done
+          grep -qx 'cache_writes,1,count' stats.csv
+          "$WHP_TEST_SCCACHE" "$WHP_TEST_CC" -c probe.c -o probe.o
+          cmp cold.o probe.o
+          "$WHP_TEST_SCCACHE" --show-stats --stats-format csv | tr -d '\r' | tee stats.csv
+          grep -qx 'cache_misses,1,count' stats.csv
+          grep -qx 'cache_hits,1,count' stats.csv
