@@ -17,12 +17,13 @@ import subprocess
 import sys
 import tempfile
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (
     GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
     reconcile_submodule, seed_directory, select_native_sdk,
 )
-
-ROOT = Path(__file__).resolve().parents[1]
 SUBMODULE = Path("toolchains/gettext")
 GNULIB_URL = "https://git.savannah.gnu.org/git/gnulib.git"
 

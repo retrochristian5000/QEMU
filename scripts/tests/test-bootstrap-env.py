@@ -400,6 +400,47 @@ for project in ("git", "automake", "autoconf", "make", "sed"):
     assert 'BOOTSTRAP_CFLAGS={bootstrap_cflags}' in source, project
     assert 'BOOTSTRAP_LDFLAGS={bootstrap_ldflags}' in source, project
 
+# Every script that imports bootstrap_env must find it from its own location,
+# not from the interpreter's implicit script-directory entry (absent with
+# -I, -P or PYTHONSAFEPATH) or the caller's working directory.
+import os
+import re
+import subprocess
+import sys
+
+importers = sorted(
+    path for path in (ROOT / "scripts").glob("ensure-*.py")
+    if re.search(r"^(from bootstrap_env import|import bootstrap_env)",
+                 path.read_text(encoding="utf-8"), re.M)
+)
+assert importers, "no bootstrap_env importers found"
+with tempfile.TemporaryDirectory() as elsewhere:
+    for path in importers:
+        source = path.read_text(encoding="utf-8")
+        first_import = re.search(r"^(from bootstrap_env import|import bootstrap_env)",
+                                 source, re.M).start()
+        assert "sys.path.insert(0, " in source[:first_import], (
+            f"{path.name} imports bootstrap_env before adding scripts/ to sys.path")
+        result = subprocess.run(
+            [sys.executable, "-I", str(path), "--help"], cwd=elsewhere,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            timeout=60, check=False)
+        assert "No module named 'bootstrap_env'" not in result.stderr, (
+            f"{path.name} cannot find bootstrap_env: {result.stderr}")
+
+    # macOS hygiene is sourced, then its functions run later. A relative
+    # BASH_SOURCE resolved at call time would follow any cd in between.
+    hygiene_check = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c",
+         'source scripts/macos-build-hygiene.bash || exit 2\n'
+         'cd "$ELSEWHERE" || exit 2\n'
+         'whp_validate_runtime_prefix_owner /nonexistent/prefix'],
+        cwd=ROOT, env={**os.environ, "ELSEWHERE": elsewhere,
+                       "BUILD_DIR": elsewhere, "PYTHON": sys.executable},
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        timeout=60, check=False)
+    assert "can't open file" not in hygiene_check.stderr, hygiene_check.stderr
+
 print("WHP native bootstrap environment and cache provenance: verified")
 
 # Only the explicit user input can replace the repository seed directory.

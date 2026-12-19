@@ -3,6 +3,11 @@
 # This file is sourced by macos-builder.bash.  Keep it compatible with the
 # Bash 3.2 shipped by macOS.
 
+# Resolve this file's directory once, while BASH_SOURCE still names it
+# relative to the sourcing shell's directory. Functions below may run after
+# a cd, where a call-time dirname would point at the wrong scripts/ tree.
+WHP_MACOS_HYGIENE_DIR=$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || return 1
+
 MACOS_ALLOW_INHERITED_SEARCH_PATHS="${MACOS_ALLOW_INHERITED_SEARCH_PATHS:-0}"
 MACOS_ALLOW_MIXED_HOMEBREW="${MACOS_ALLOW_MIXED_HOMEBREW:-0}"
 
@@ -34,7 +39,7 @@ whp_append_colon_path()
 
 whp_validate_runtime_prefix_owner()
 {
-    "${PYTHON:-python3}" "$(dirname -- "${BASH_SOURCE[0]}")/bootstrap_env.py" \
+    "${PYTHON:-python3}" "$WHP_MACOS_HYGIENE_DIR/bootstrap_env.py" \
         --validate-runtime-owner "$1" "$BUILD_DIR"
 }
 
