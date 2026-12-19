@@ -291,10 +291,9 @@ class CompilerCachePolicyTests(unittest.TestCase):
         self.assertEqual(env['CXX'], '/opt/bin/ccache /usr/bin/clang++')
         self.assertEqual(env['CCACHE_DIR'], str(cache_dir))
         self.assertEqual(env['CXXFLAGS'], '-isysroot /SDKs/MacOSX.sdk')
-        self.assertEqual(
-            env['LDFLAGS'],
-            '-isysroot /SDKs/MacOSX.sdk -Wl,-O2 -Wl,-dead_strip',
-        )
+        # Ninja's configure.py forwards CXXFLAGS to the link, so the SDK
+        # must not be repeated in LDFLAGS.
+        self.assertEqual(env['LDFLAGS'], '-Wl,-O2 -Wl,-dead_strip')
         self.assertNotIn('-Wl,-dead_strip', env['CXXFLAGS'])
 
     def test_ninja_bootstrap_strips_inherited_search_environment(self):

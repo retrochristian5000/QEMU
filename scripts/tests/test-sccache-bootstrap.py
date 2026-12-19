@@ -59,8 +59,8 @@ class ManagedSccacheTests(unittest.TestCase):
 
     def test_sccacher_uses_cargo_seed(self):
         source = BOOTSTRAP.read_text(encoding='utf-8')
-        self.assertIn("str(ROOT / 'seeds/cargo.sh')", source)
-        self.assertIn("str(ROOT / 'seeds/rustc.sh')", source)
+        self.assertIn("str(seed_directory(ROOT) / 'cargo.sh')", source)
+        self.assertIn("str(seed_directory(ROOT) / 'rustc.sh')", source)
         self.assertNotIn("shutil.which('cargo')", source)
         self.assertNotIn("shutil.which('rustc')", source)
 
@@ -687,7 +687,7 @@ class ManagedSccacheTests(unittest.TestCase):
                         host_tools.index('BOOTSTRAP_BASH=$('))
         self.assertIn('WHP_COMPILER_CACHE_CMD=$(', text)
         self.assertIn('COMPILER_CACHE=sccache', text)
-        self.assertLess(text.index('seeds/cxx.sh" --print-cxx'),
+        self.assertLess(text.index('"$SEEDS_DIR/cxx.sh" --print-cxx'),
                         text.index('scripts/ensure-sccache.py'))
         self.assertIn('export CXX_FOR_BUILD', text)
         ar = text.index('WHP_SCCACHE_BUILD_AR=$(')
