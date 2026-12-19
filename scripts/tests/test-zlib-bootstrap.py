@@ -4,6 +4,8 @@
 import importlib.util
 import pathlib
 import os
+import subprocess
+import tempfile
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -22,6 +24,64 @@ def load_helper():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def verify_zlib_provider_routing():
+    script = """
+set -eu
+. "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
+. "$SOURCE_DIR/scripts/whp-build/host-libraries.sh"
+seed_python()
+{
+    case "$*" in
+        *'--role bootstrap --cc /seed/cc')
+            printf '%s\n' "$BUILD_DIR/deps/git-zlib" ;;
+        *'--role artifact')
+            [ "$CC" = /artifact/cc ] || exit 9
+            printf '%s\n' "$BUILD_DIR/deps/zlib" ;;
+        *) exit 10 ;;
+    esac
+}
+PYTHON=seed_python
+whp_prepare_bootstrap_zlib
+whp_prepare_zlib_phase artifact
+printf '%s|%s|%s\n' "$WHP_GIT_ZLIB_PREFIX" "$WHP_ZLIB_PREFIX" "$ZLIB_ROOT"
+"""
+    for llvm in ("0", "1"):
+        result = subprocess.run(
+            ["/bin/sh", "-c", script],
+            env={"PATH": os.defpath, "SOURCE_DIR": str(ROOT),
+                 "BUILD_DIR": "/build", "CC_FOR_BUILD": "/seed/cc",
+                 "CC": "/artifact/cc", "BOOTSTRAP_NATIVE_LLVM": llvm,
+                 "BOOTSTRAP_ZLIB": "1"},
+            text=True, capture_output=True, check=True,
+        )
+        assert result.stdout == "/build/deps/git-zlib|/build/deps/zlib|/build/deps/zlib\n", result
+
+
+def verify_system_probe_search_path(helper):
+    with tempfile.TemporaryDirectory(prefix="whp-zlib-search-") as directory:
+        root = pathlib.Path(directory)
+        artifact = root / "deps/zlib/lib/pkgconfig"
+        bootstrap = root / "deps/git-zlib/lib/pkgconfig"
+        external = root / "external/pkgconfig"
+        for path in (artifact, bootstrap, external):
+            path.mkdir(parents=True)
+        alias = root / "alias"
+        alias.symlink_to(artifact, target_is_directory=True)
+        requested = os.pathsep.join(map(str, (alias, external, bootstrap)))
+        original = {"PKG_CONFIG_PATH": requested, "PKG_CONFIG_LIBDIR": str(artifact)}
+        with mock.patch.dict(os.environ, original, clear=True), \
+                mock.patch.object(helper, "pkg_config", return_value="pkgconf"), \
+                mock.patch.object(helper, "macos_settings", return_value=("", "", "")), \
+                mock.patch.object(helper.subprocess, "run") as run, \
+                mock.patch.object(helper, "run_text", return_value="-lz") as flags:
+            run.return_value.returncode = 0
+            assert helper.system_zlib_usable("cc", root)
+            expected = {"PKG_CONFIG_PATH": str(external), "PKG_CONFIG_LIBDIR": ""}
+            assert run.call_args_list[0].kwargs["env"] == expected
+            assert flags.call_args.kwargs["env"] == expected
+            assert dict(os.environ) == original
 
 
 def main() -> int:
@@ -73,6 +133,8 @@ def main() -> int:
         assert helper.select_git("bootstrap") == "/seed/git"
         assert helper.select_git("artifact") == "/managed/git"
 
+    verify_zlib_provider_routing()
+    verify_system_probe_search_path(helper)
     print("WHP zlib bootstrap wiring: verified")
     return 0
 

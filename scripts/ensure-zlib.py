@@ -244,17 +244,32 @@ def pkg_config() -> str | None:
     return shutil.which("pkg-config") or shutil.which("pkgconf")
 
 
-def system_zlib_usable(cc: str) -> bool:
+def system_zlib_usable(cc: str, build_root: pathlib.Path) -> bool:
     pkgconf = pkg_config()
     if not pkgconf:
         return False
+    # The system probe must not succeed against either output of this build.
+    # In particular, an old artifact zlib must not stand in for the host
+    # zlib needed before Git (and before the artifact compiler is ready).
+    env = os.environ.copy()
+    managed = tuple((build_root / "deps" / name).resolve()
+                    for name in ("git-zlib", "zlib"))
+    for key in ("PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"):
+        if key not in env:
+            continue
+        env[key] = os.pathsep.join(
+            entry for entry in env[key].split(os.pathsep)
+            if not entry or not any(pathlib.Path(entry).resolve().is_relative_to(p)
+                                    for p in managed)
+        )
     if subprocess.run(
-        [pkgconf, "--exists", PKG_NAME],
+        [pkgconf, "--exists", PKG_NAME], env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
     ).returncode != 0:
         return False
 
-    flags = shlex.split(run_text([pkgconf, "--cflags", "--libs", PKG_NAME]))
+    flags = shlex.split(run_text([pkgconf, "--cflags", "--libs", PKG_NAME],
+                                 env=env))
     sdkroot, arch, deployment = macos_settings()
     with tempfile.TemporaryDirectory(prefix="whp-zlib-probe-") as tmp:
         root = pathlib.Path(tmp)
@@ -447,12 +462,11 @@ def main(argv: List[str]) -> int:
 
     try:
         cc = select_c_compiler(args.cc)
-        if args.mode == "auto" and system_zlib_usable(cc):
+        build_root = pathlib.Path(args.build_dir).expanduser().resolve()
+        if args.mode == "auto" and system_zlib_usable(cc, build_root):
             print("WHP zlib bootstrap: host zlib is usable", file=sys.stderr)
             return 0
-        prefix = bootstrap(
-            pathlib.Path(args.build_dir).expanduser().resolve(), cc, args.role
-        )
+        prefix = bootstrap(build_root, cc, args.role)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         if args.mode == "auto":
             print(

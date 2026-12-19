@@ -29,9 +29,6 @@ whp_prepare_zlib_phase()
                     --build-dir "$BUILD_DIR" --mode "$ZLIB_BOOTSTRAP_MODE" \
                     --role bootstrap --cc "$CC_FOR_BUILD"
             ) || exit 1
-        elif [ "${BOOTSTRAP_NATIVE_LLVM:-0}" != 1 ] &&
-             [ -n "${WHP_GIT_ZLIB_PREFIX:-}" ]; then
-            WHP_ZLIB_PHASE_PREFIX=$WHP_GIT_ZLIB_PREFIX
         else
             WHP_ZLIB_PHASE_PREFIX=$(
                 "$PYTHON" "$SOURCE_DIR/scripts/ensure-zlib.py" \
@@ -123,8 +120,8 @@ whp_prepare_qemu_host_libraries()
     fi
     unset WHP_SDL_PREFIX WHP_JACK_PREFIX WHP_ZLIB_PREFIX
 
-    # Artifact zlib is compiler-selected. Reuse bootstrap zlib only when native
-    # LLVM did not promote CC; otherwise keep the two prefixes isolated.
+    # Artifact zlib uses the selected QEMU compiler, even if LLVM is off.
+    # CC may still differ from the CC_FOR_BUILD used to bootstrap Git.
     whp_prepare_zlib_phase artifact
 
     # GLib's independent host-library stage runs in configure after the final

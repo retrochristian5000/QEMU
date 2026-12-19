@@ -2950,8 +2950,10 @@ archive/binutils replacements.
 LLVM build their QEMU-facing preparation is deliberately deferred until after
 compiler promotion and Libtool's archive-tool handoff/revalidation. Artifact
 zlib uses ``deps/zlib``, separate from the
-pre-Git ``deps/git-zlib`` fallback. In a non-LLVM build the bootstrap zlib
-archive may be reused because no compiler promotion occurred. Libtool stays
+pre-Git ``deps/git-zlib`` fallback. Even without managed LLVM, the QEMU-facing
+stage checks its own compiler: ``CC`` may differ from Git's ``CC_FOR_BUILD``.
+Neither automatic system probe counts this build's private zlib directories
+as a system provider. Libtool stays
 after compiler promotion because its configure/cache records archive and
 binary-tool identities, and libisofs remains downstream of that Libtool
 selection.
