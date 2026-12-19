@@ -288,6 +288,23 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Build and stage pinned i386 firmware
+        if: matrix.target == 'i386'
+        run: |
+          sudo apt-get install -y --no-install-recommends nasm
+          git submodule update --init --depth 1 roms/seabios
+          test "$(git rev-parse HEAD:roms/seabios)" = "$(git -C roms/seabios rev-parse HEAD)"
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          make -C roms -j2 build-seabios-config-seabios-256k vgabios ide-option-rom \
+            SEABIOS_CROSS_PREFIX= "SEABIOS_BUILD_ROOT=$root" \
+            "SEABIOS_OUTPUT_DIR=$root/roms"
+          install -m 0644 "$root/seabios-256k/bios.bin" "$root/roms/bios-256k.bin"
+          install -m 0644 "$root/roms/bios-256k.bin" "$root/roms/bios-440bx.bin"
+          # QEMU's uninstalled build searches the Meson install-tree mirror.
+          data=build-ci/qemu-bundle/usr/local/share/qemu
+          test -d "$data"
+          install -m 0644 "$root"/roms/* "$data/"
+
       - name: Smoke-test Monorail PC 133 machine registration
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-monorail-pc133-machine.py --qemu build-ci/qemu-system-i386
@@ -409,13 +426,7 @@ jobs:
       - name: Boot pinned SeaBIOS with Cirrus PCI profiles
         if: matrix.target == 'i386'
         run: |
-          sudo apt-get install -y --no-install-recommends nasm
-          git submodule update --init --depth 1 roms/seabios
-          test "$(git rev-parse HEAD:roms/seabios)" = "$(git -C roms/seabios rev-parse HEAD)"
           root="$RUNNER_TEMP/whp-pci-firmware"
-          make -C roms build-seabios-config-seabios-256k seavgabios-cirrus \
-            SEABIOS_CROSS_PREFIX= "SEABIOS_BUILD_ROOT=$root" \
-            "SEABIOS_OUTPUT_DIR=$root/roms"
           python3 scripts/tests/test-pci-seabios-post.py \
             --qemu build-ci/qemu-system-i386 \
             --bios "$root/seabios-256k/bios.bin" \
@@ -440,6 +451,20 @@ jobs:
           ninja -C build-ci tests/qtest/x86-16bit-test
           build-ci/pyvenv/bin/python3 toolchains/meson/meson.py test -C build-ci --print-errorlogs \
             qtest-x86/x86-16bit-test
+
+      - name: Package and boot-test the i386 system emulator
+        if: matrix.target == 'i386'
+        run: scripts/ci/package-i386.sh build-ci "$RUNNER_TEMP/whp-pci-firmware/roms" "$RUNNER_TEMP/i386-package"
+
+      - name: Upload the i386 system emulator
+        if: matrix.target == 'i386'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: qemu-system-i386-linux-x86_64
+          path: |
+            ${{ runner.temp }}/i386-package/qemu-system-i386-linux-x86_64.tar.gz
+            ${{ runner.temp }}/i386-package/SHA256SUMS
+          if-no-files-found: error
 
       - name: Show build failure context
         if: failure()

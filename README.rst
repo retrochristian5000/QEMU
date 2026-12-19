@@ -43,6 +43,16 @@ folder in the source tree, and is built by `Sphinx
 <https://www.sphinx-doc.org/en/master/>`_.
 
 
+WHP i386 CI download
+====================
+
+Successful i386 jobs in the `WHP QEMU fast CI workflow
+<https://github.com/retrochristian5000/QEMU/actions/workflows/ci.yml>`_
+publish the ``qemu-system-i386-linux-x86_64`` artifact. It contains
+a boot-tested Linux x86-64 emulator, SeaBIOS and VGA ROMs, a checksum,
+and launch instructions. It is not a macOS or Windows binary, and is
+separate from the SeaBIOS-only releases.
+
 Building
 ========
 
