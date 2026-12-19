@@ -659,7 +659,7 @@ def runtime_prefix_context(build_root, work_dir, install_prefix, provider, modul
     if platform.system() not in ("Linux", "Darwin"):
         raise RuntimeError("managed runtime prefix currently supports native Linux and macOS")
     spec = importlib.util.spec_from_file_location(
-        "whp_runtime_prefix", pathlib.Path(__file__).with_name("ensure-glib.py"))
+        "whp_runtime_prefix", pathlib.Path(__file__).resolve().with_name("ensure-glib.py"))
     glib = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(glib)
     prefix = glib.dependency_root(build_root, install_prefix)

@@ -428,6 +428,32 @@ with tempfile.TemporaryDirectory() as elsewhere:
         assert "No module named 'bootstrap_env'" not in result.stderr, (
             f"{path.name} cannot find bootstrap_env: {result.stderr}")
 
+    # A sibling helper is found next to the real script, not next to a
+    # symlink that launched it.
+    links = pathlib.Path(elsewhere) / "links"
+    links.mkdir()
+    for path in sorted((ROOT / "scripts").glob("ensure-*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "bootstrap_env" not in source and "spec_from_file_location" not in source:
+            continue
+        # One directory per script, so no sibling symlink can stand in
+        # for a helper that the script must find in scripts/.
+        link = links / path.stem / path.name
+        link.parent.mkdir()
+        link.symlink_to(path)
+        result = subprocess.run(
+            [sys.executable, str(link), "--help"], cwd=elsewhere,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            timeout=60, check=False)
+        assert "No such file or directory" not in result.stderr and \
+            "No module named" not in result.stderr, (
+            f"{path.name} launched through a symlink: {result.stderr}")
+    for path in [ROOT / "scripts/bootstrap_env.py",
+                 *sorted((ROOT / "scripts").glob("ensure-*.py"))]:
+        source = path.read_text(encoding="utf-8")
+        assert not re.search(r"Path\(__file__\)\.(with_name|parent)", source), (
+            f"{path.name} locates a sibling without resolving __file__")
+
     # macOS hygiene is sourced, then its functions run later. A relative
     # BASH_SOURCE resolved at call time would follow any cd in between.
     hygiene_check = subprocess.run(

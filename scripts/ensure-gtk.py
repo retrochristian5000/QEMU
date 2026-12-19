@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 spec = importlib.util.spec_from_file_location(
-    "ensure_glib", Path(__file__).with_name("ensure-glib.py"))
+    "ensure_glib", Path(__file__).resolve().with_name("ensure-glib.py"))
 glib = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(glib)
 
