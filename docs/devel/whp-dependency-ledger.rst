@@ -1788,7 +1788,11 @@ installation lives under ``BUILD_DIR/deps/glib/<identity>``; no global
 installation is performed. The helper checks package origin, generated
 headers, link/run compatibility and loaded library paths. Its identity
 includes the actual pinned GLib/GVDB commits, compiler flags, SDK, tools
-and available host dependency metadata. Missing source submodules can be
+and available host dependency metadata. The outer incremental configure
+stamp also records libffi, PCRE2 and zlib pkg-config inputs. A changed
+provider or replacement of a standard development library filename forces
+validation even if its version and pkg-config path did not change.
+Missing source submodules can be
 initialized only when configure permits downloads. Missing libffi, PCRE2,
 and zlib pkg-config providers are deferred to the pinned Meson wraps;
 Meson receives ``default`` or ``nodownload`` according to the same QEMU

@@ -282,7 +282,32 @@ def machine_array(values):
                           for item in values) + "]"
 
 
-def dependency_inputs(pc):
+def dependency_files(pc, package, pcfiledir):
+    """Identify in-place provider updates without reading entire archives."""
+    module = package.split()[0]
+    libdir = run([*pc, "--variable=libdir", package])
+    paths = []
+    if Path(pcfiledir).is_absolute():
+        paths.append(Path(pcfiledir) / (module + ".pc"))
+    if Path(libdir).is_absolute():
+        library = "libz" if module == "zlib" else module
+        paths.extend(Path(libdir) / (library + suffix)
+                     for suffix in (".a", ".so", ".dylib"))
+    files = {}
+    for path in paths:
+        try:
+            metadata = path.stat()
+        except FileNotFoundError:
+            continue
+        files[str(path)] = {
+            "realpath": str(path.resolve()), "device": metadata.st_dev,
+            "inode": metadata.st_ino, "size": metadata.st_size,
+            "mtime_ns": metadata.st_mtime_ns, "ctime_ns": metadata.st_ctime_ns,
+        }
+    return files
+
+
+def dependency_inputs(pc, *, report_missing=True):
     """Fingerprint available host inputs; let Meson resolve missing ones."""
     inputs = []
     for package in INPUTS:
@@ -294,15 +319,18 @@ def dependency_inputs(pc):
             # A missing .pc provider is not fatal: the pinned wrap may be
             # available from the source/cache, even in offline mode.
             inputs.append({"requirement": package, "pkg_config": "unavailable"})
-            print(f"WHP GLib: {package} unavailable via pkg-config; "
-                  "deferring dependency resolution to Meson", file=sys.stderr)
+            if report_missing:
+                print(f"WHP GLib: {package} unavailable via pkg-config; "
+                      "deferring dependency resolution to Meson", file=sys.stderr)
             continue
+        pcfiledir = run([*pc, "--variable=pcfiledir", package])
         inputs.append({
             "requirement": package,
             "pkg_config": "available",
             "version": run([*pc, "--modversion", package]),
             "flags": run([*pc, "--cflags", "--libs", package]),
-            "pcfiledir": run([*pc, "--variable=pcfiledir", package]),
+            "pcfiledir": pcfiledir,
+            "files": dependency_files(pc, package, pcfiledir),
         })
     return inputs
 
@@ -1032,6 +1060,16 @@ def prepare_cache(args, source, revision, manifest, prefix, work, cc, ar, pc,
 def main():
     # The outer configuration cache uses the same provider identity as
     # the managed build. No dependency build or source checkout is needed.
+    if len(sys.argv) == 3 and sys.argv[1] == "--dependency-inputs":
+        try:
+            inputs = dependency_inputs(command(shlex.quote(sys.argv[2])),
+                                       report_missing=False)
+            print(json.dumps(inputs, sort_keys=True))
+        except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
+            print(f"error: WHP GLib dependency discovery failed: {describe_failure(exc)}",
+                  file=sys.stderr)
+            return 1
+        return 0
     if sys.argv[1:] == ["--gettext-identity"]:
         try:
             print(json.dumps(gettext_provider(), sort_keys=True))

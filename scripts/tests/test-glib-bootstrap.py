@@ -587,7 +587,8 @@ class BootstrapTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, argv)
             return {"--exists": "", "--modversion": "1.2.3",
                     "--cflags": "-I/host/include -lprovider",
-                    "--variable=pcfiledir": "/host/lib/pkgconfig"}[argv[1]]
+                    "--variable=pcfiledir": "/host/lib/pkgconfig",
+                    "--variable=libdir": "/host/lib"}[argv[1]]
 
         with mock.patch.object(glib, "run", side_effect=pkg_config):
             inputs = glib.dependency_inputs(["pkg-config"])
@@ -596,6 +597,52 @@ class BootstrapTest(unittest.TestCase):
         })
         self.assertEqual(inputs[1]["version"], "1.2.3")
         self.assertEqual(inputs[2]["pcfiledir"], "/host/lib/pkgconfig")
+
+    def test_glib_dependency_switch_invalidates_outer_configure(self):
+        pc = shutil.which("pkg-config") or shutil.which("pkgconf")
+        if not pc:
+            self.skipTest("pkg-config or pkgconf is required")
+        stage = (ROOT / "scripts/whp-build/configure.bash").read_text(encoding="utf-8")
+        # Exercise the same shell helper that contributes to the configure stamp.
+        self.assertIn('WHP_GLIB_DEPENDENCY_INPUTS=', stage)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            library = root / "lib/libpcre2-8.a"
+            metadata = root / "lib/pkgconfig/libpcre2-8.pc"
+            metadata.parent.mkdir(parents=True)
+
+            def read_identity():
+                env = {**glib.os.environ, "SOURCE_DIR": str(ROOT), "PYTHON": sys.executable,
+                       "PKG_CONFIG": pc, "PKG_CONFIG_LIBDIR": str(metadata.parent),
+                       "PKG_CONFIG_PATH": "", "PKG_CONFIG_SYSROOT_DIR": ""}
+                output = subprocess.check_output(
+                    ["bash", "-ec", '. "$1"; whp_configure_glib_dependency_identity',
+                     "glib-inputs", str(ROOT / "scripts/whp-build/configure.bash")],
+                    env=env, text=True)
+                return json.loads(output)
+
+            missing = read_identity()
+            self.assertNotIn("version", missing[1])
+            metadata.write_text(
+                f"prefix={root}\nlibdir=${{prefix}}/lib\n"
+                "Name: PCRE2 fixture\nDescription: GLib dependency test\n"
+                "Version: 10.49\nLibs: -L${libdir} -lpcre2-8\n",
+                encoding="utf-8")
+            library.write_bytes(b"original fixture")
+            before = read_identity()
+            self.assertEqual(before[1]["version"], "10.49")
+            self.assertEqual(before, read_identity())
+            # Replace the archive without changing package version, flags,
+            # path, size, or its recorded mtime.
+            previous = library.stat()
+            replacement = library.with_suffix(".new")
+            replacement.write_bytes(b"modified fixture")
+            glib.os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+            replacement.replace(library)
+            self.assertEqual(library.stat().st_size, previous.st_size)
+            self.assertNotEqual(before, read_identity())
+            metadata.unlink()
+            self.assertEqual(missing, read_identity())
 
     def test_pkg_config_execution_error_is_not_missing_dependency(self):
         with mock.patch.object(glib, "run", side_effect=

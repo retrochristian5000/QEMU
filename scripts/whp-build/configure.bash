@@ -555,6 +555,19 @@ whp_configure_meson_identity()
     printf '%s\n' "${current:-$pin}"
 }
 
+whp_configure_glib_dependency_identity()
+{
+    local pc
+    if [[ ${PKG_CONFIG+x} ]]; then
+        pc=$PKG_CONFIG
+    else
+        pc=$(WHP_PKG_CONFIG_SEED= PKG_CONFIG_FOR_BUILD= /bin/sh \
+            "${BUILD_SEEDS_DIR:-$SOURCE_DIR/seeds}/pkg-config.sh" --print-seed) ||
+            return 1
+    fi
+    "${PYTHON:-python3}" "$SOURCE_DIR/scripts/ensure-glib.py" --dependency-inputs "$pc"
+}
+
 # Cache stamps and pkg-config files can outlive the installed artifacts.
 # This is a cheap presence check; configure owns the full GLib validation
 # and repair under the normal bootstrap lock.
@@ -610,7 +623,7 @@ local stale_ppc_config=""
 local stale_i386_config=""
 local host_tag=""
 local meson_gitlink=""
-local glib_source glib_zlib_identity
+local glib_source glib_zlib_identity glib_dependency_identity
 
 # BUILD_DIR is persistent state, not scratch space.  Establish ownership before
 # configuration so a source checkout or host ABI can never silently take over
@@ -859,6 +872,8 @@ print(p, s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
         fi
         glib_gettext_identity="$("${PYTHON:-python3}" "$SOURCE_DIR/scripts/ensure-glib.py" --gettext-identity)" || return 1
         printf 'WHP_GLIB_GETTEXT_IDENTITY=%s\n' "$glib_gettext_identity"
+        glib_dependency_identity="$(whp_configure_glib_dependency_identity)" || return 1
+        printf 'WHP_GLIB_DEPENDENCY_INPUTS=%s\n' "$glib_dependency_identity"
         # Include actual source state as well as the recorded parent gitlink.
         "${GIT:-git}" -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/glib || return 1
         for glib_source in toolchains/glib toolchains/glib/subprojects/gvdb; do
