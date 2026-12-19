@@ -106,6 +106,50 @@ def emit_darwin_arch(cc, initial_target, selected_arch, source, output):
     return parse_object(output, 0x80000002 if selected_arch == "arm64e" else 0)
 
 
+def verify_apple_assembler(cc, root, cpu="apple-a18-pro"):
+    """Check instruction words and ISA gates, not just the Mach-O subtype."""
+    target = "arm64e-apple-macosx15.2"
+    baseline = "add v0.4s, v1.4s, v2.4s\nretaa\n"
+    baseline_words = (0x4EA28420, 0xD65F0BFF)
+    sme2 = "add {z0.s-z1.s}, {z0.s-z1.s}, z0.s\n"
+    sme2_word = 0xC1A0A300
+    sve = "rdffr p0.b\n"  # Requires non-streaming SVE, not merely SME.
+    sve_word = 0x2519F000
+    cpu_flag = f"-mcpu={cpu}"
+    tune_flag = f"-mtune={cpu}"
+
+    def check(name, language, source, words, *flags):
+        asm = root / (name + ".s")
+        asm.write_text(".text\n" + source, encoding="utf-8")
+        data, sections = emit(cc, target, asm, root / (name + ".o"),
+                              "-x", language, *flags)
+        offset, relocs = sections[(b"__TEXT", b"__text")]
+        actual = struct.unpack_from(f"<{len(words)}I", data, offset)
+        assert not relocs and actual == words, (
+            f"{name}: expected {[hex(i) for i in words]}, got {[hex(i) for i in actual]}")
+
+    def reject(name, source, feature, *flags):
+        result = subprocess.run(
+            [cc, "-target", target, *flags, "-x", "assembler", "-c", "-",
+             "-o", str(root / (name + ".o"))],
+            input=".text\n" + source, text=True, capture_output=True, check=False)
+        diagnostic = rf"instruction requires: {re.escape(feature)}\b"
+        assert result.returncode and re.search(diagnostic, result.stderr), (
+            f"{name}: expected a {feature} diagnostic, got: {result.stderr}")
+
+    # Use both Clang assembly paths; the encodings must not depend on CPP.
+    for language in ("assembler", "assembler-with-cpp"):
+        check(language, language, baseline + sme2, (*baseline_words, sme2_word),
+              cpu_flag)
+    check("tune-only", "assembler", baseline, baseline_words, "-march=armv8.3-a",
+          tune_flag)
+    reject("tune-only-sme2", sme2, "sme2", "-march=armv8.3-a", tune_flag)
+    reject("apple-profile-sve", sve, "sve", cpu_flag)
+    # Prove that the rejected instruction is valid under an ISA with SVE.
+    check("generic-sve", "assembler", sve, (sve_word,), "-march=armv9.2-a",
+          tune_flag)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clang", required=True)
@@ -114,6 +158,7 @@ def main():
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="whp-arm64e-objects-") as tmp:
         root = Path(tmp)
+        verify_apple_assembler(args.clang, root)
         for name, source in (("auth.s", ASM), ("callback.c", C),
                              ("virtual.cc", CPP)):
             (root / name).write_text(source, encoding="utf-8")
@@ -214,7 +259,8 @@ def main():
             assert re.search(r"\b(?:blr|br)\s+x[0-9]+\b", unsafe_dis), (
                 f"{opt}: expected an unsigned branch from PAC opt-out"
             )
-    print("ARM64e object emission: -target/-arch subtype, PAC, signed/unsigned C++ virtual calls, C callbacks, ARM64 control passed")
+    print("ARM64e object emission: A18 Pro opcodes and ISA gates, -target/-arch "
+          "subtype, PAC, signed/unsigned C++ virtual calls, C callbacks, ARM64 control passed")
 
 
 if __name__ == "__main__":
