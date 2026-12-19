@@ -64,12 +64,15 @@ def compiler_accepts(command: str, language: str, flags: Sequence[str],
         output = pathlib.Path(td) / 'probe.o'
         source.write_text('int main(void) { return 0; }\n', encoding='utf-8')
         result = subprocess.run(
-            [*cmd, *target_flags, *flags, '-x', language, '-c', str(source), '-o', str(output)],
+            [*cmd, *target_flags, *flags, '-Werror', '-x', language,
+             '-c', str(source), '-o', str(output)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
         )
-        return result.returncode == 0
+        # Informational options such as Clang's -mtune=help exit successfully
+        # without compiling. Require an object, not just a zero exit status.
+        return result.returncode == 0 and output.is_file() and output.stat().st_size > 0
 
 
 def compilers_accept(

@@ -24,7 +24,13 @@ done
 if [ "$probe" = 1 ] && [ "$native" = 1 ]; then
     printf '"-cc1" "-target-cpu" "apple-m4"\n' >&2
 fi
-exit 0
+while [ "$#" -gt 1 ]; do
+    if [ "$1" = -o ] && [ "$2" != /dev/null ]; then
+        printf object > "$2" || exit 1
+        break
+    fi
+    shift
+done
 COMPILER
 chmod +x "$fake"
 CC="$fake"

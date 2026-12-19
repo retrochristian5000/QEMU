@@ -737,20 +737,25 @@ def test_darwin_compiler_target_contract() -> None:
 
 def test_private_libisofs_cpu_tuning() -> None:
     helper = load_helper_module()
+    def compile_probe(command, **_kwargs):
+        Path(command[-1]).write_bytes(b"object")
+
     for arch in ("arm64", "arm64e"):
         flags = f"-O3 -arch {arch} -isysroot /SDK -mmacosx-version-min=27.2"
         env = {"CFLAGS": flags, "CPPFLAGS": "-D_DARWIN_C_SOURCE=1"}
-        with mock.patch.object(helper, "run_text") as probe:
+        with mock.patch.object(helper, "run_text", side_effect=compile_probe) as probe:
             helper.apply_libisofs_cpu_tuning("/clang", arch, env)
             probe.assert_not_called()
             assert env["CFLAGS"] == flags
             env["WHP_LIBISOFS_MTUNE"] = "apple-a18-pro"
             helper.apply_libisofs_cpu_tuning("/clang", arch, env)
-            assert probe.call_args.args[0] == [
+            command = probe.call_args.args[0]
+            assert command[:-1] == [
                 "/clang", *flags.split(), "-D_DARWIN_C_SOURCE=1",
                 "-mtune=apple-a18-pro", "-Werror", "-x", "c", "-c",
-                os.devnull, "-o", os.devnull,
+                os.devnull, "-o",
             ]
+            assert Path(command[-1]).name == "probe.o"
             assert env["CFLAGS"] == flags + " -mtune=apple-a18-pro"
             assert "WHP_LIBISOFS_MTUNE" not in env
 
@@ -763,6 +768,16 @@ def test_private_libisofs_cpu_tuning() -> None:
                 assert env["CFLAGS"] == flags
             else:
                 raise AssertionError("unsupported CPU tuning was admitted")
+
+    env = {"CFLAGS": "-O3", "CPPFLAGS": "", "WHP_LIBISOFS_MTUNE": "help"}
+    with mock.patch.object(helper, "run_text", return_value="Available CPUs"):
+        try:
+            helper.apply_libisofs_cpu_tuning("/clang", "arm64", env)
+        except RuntimeError as exc:
+            assert "produced no object file" in str(exc)
+            assert env["CFLAGS"] == "-O3"
+        else:
+            raise AssertionError("CPU listing was accepted as a successful compile")
 
     for cpu, arch in (("native", "arm64"), ("apple-a18-pro+sme2", "arm64"),
                       ("apple-a18-pro -mcpu=native", "arm64"),

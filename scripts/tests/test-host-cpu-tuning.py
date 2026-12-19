@@ -26,6 +26,16 @@ def load_module(path, name):
     return module
 
 
+# Stand-in for the object a real compile must produce, but not for -###.
+WRITE_OBJECT = ('while [ "$#" -gt 1 ]; do\n'
+                '  if [ "$1" = -o ] && [ "$2" != /dev/null ]; then\n'
+                '    printf object > "$2" || exit 1\n'
+                '    break\n'
+                '  fi\n'
+                '  shift\n'
+                'done\n')
+
+
 class HostCpuTuningTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -45,7 +55,7 @@ class HostCpuTuningTests(unittest.TestCase):
             'if [ "$probe" = 1 ] && [ "$native" = 1 ]; then\n'
             '  printf \'"-cc1" "-target-cpu" "apple-m4"\\n\' >&2\n'
             'fi\n'
-            'exit 0\n',
+            + WRITE_OBJECT,
             encoding='utf-8',
         )
         self.compiler.chmod(0o755)
@@ -74,7 +84,7 @@ class HostCpuTuningTests(unittest.TestCase):
 
     def test_arm64_native_falls_back_to_mtune_native_when_cpu_name_is_hidden(self):
         hidden = pathlib.Path(self.tmp.name) / 'hidden-native-cc'
-        hidden.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        hidden.write_text('#!/bin/sh\n' + WRITE_OBJECT, encoding='utf-8')
         hidden.chmod(0o755)
         compiler = str(hidden)
         for arch in ('arm64', 'arm64e', 'aarch64'):
@@ -101,7 +111,7 @@ class HostCpuTuningTests(unittest.TestCase):
             '  *" -### "*) printf \'"-cc1" "-target-cpu" '
             '"apple-a18-pro"\\n\' >&2 ;;\n'
             'esac\n'
-            'exit 0\n',
+            + WRITE_OBJECT,
             encoding='utf-8',
         )
         guarded.chmod(0o755)
@@ -156,6 +166,24 @@ class HostCpuTuningTests(unittest.TestCase):
             self.resolve('-mcpu=apple-m2 -mtune=apple-m2', 'arm64'),
             ['-mcpu=apple-m2', '-mtune=apple-m2'],
         )
+
+    def test_explicit_march_and_tune_both_reach_compiler(self):
+        flags = '-march=armv8.3-a -mtune=apple-a18-pro'
+        self.assertEqual(self.resolve(flags, 'arm64e'), flags.split())
+
+    def test_success_without_object_does_not_validate_march_and_tune(self):
+        self.compiler.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'reject CPU tuning'):
+            self.resolve('-march=armv8.3-a -mtune=help', 'arm64e')
+        self.assertEqual(self.resolve('native', 'arm64e'), [])
+
+    def test_warning_only_ignored_option_does_not_validate(self):
+        self.compiler.write_text(
+            '#!/bin/sh\n'
+            'case " $* " in *" -Werror "*) exit 1 ;; esac\n'
+            + WRITE_OBJECT, encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'reject CPU tuning'):
+            self.resolve('-march=armv8.3-a -mtune=apple-a18-pro', 'arm64e')
 
     def test_rejects_non_cpu_codegen_flags(self):
         with self.assertRaisesRegex(ValueError, 'only -march='):

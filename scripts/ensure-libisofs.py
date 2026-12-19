@@ -473,11 +473,15 @@ def apply_libisofs_cpu_tuning(cc: str, arch: str, env: dict[str, str]) -> None:
         raise RuntimeError("WHP_LIBISOFS_MTUNE must name one concrete CPU, e.g. apple-a18-pro")
     tune_flag = f"-mtune={cpu}"
     flags = shlex.split(env["CFLAGS"]) + shlex.split(env["CPPFLAGS"])
-    run_text(
-        [cc, *flags, tune_flag, "-Werror", "-x", "c", "-c", os.devnull,
-         "-o", os.devnull],
-        stage=f"verify libisofs CPU tuning ({tune_flag})", env=env,
-    )
+    with tempfile.TemporaryDirectory(prefix="whp-libisofs-tune-") as tmp:
+        output = pathlib.Path(tmp) / "probe.o"
+        run_text(
+            [cc, *flags, tune_flag, "-Werror", "-x", "c", "-c", os.devnull,
+             "-o", str(output)],
+            stage=f"verify libisofs CPU tuning ({tune_flag})", env=env,
+        )
+        if not output.is_file() or output.stat().st_size == 0:
+            raise RuntimeError(f"libisofs CPU tuning {tune_flag} produced no object file")
     # CFLAGS is part of the workspace and installed-library cache identities.
     env["CFLAGS"] += f" {tune_flag}"
 
