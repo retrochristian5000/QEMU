@@ -252,6 +252,7 @@ write_toolchain_cache_identity()
     write_cached_value VERIFIER_SIGNATURE "$verifier_signature"
     write_cached_value HOST_ARCH "$host_arch"
     write_cached_value LINK_ARCH "$link_arch"
+    write_cached_value DEVELOPER_DIR "${DEVELOPER_DIR:-}"
     write_cached_value SDKROOT "$SDKROOT"
     write_cached_value SDKROOT_STAT "$(file_metadata_signature "$SDKROOT")"
     write_cached_value SDK_VERSION "$sdk_version"
@@ -285,7 +286,7 @@ write_toolchain_cache_identity()
 
 write_toolchain_cache_identity
 if [[ -f "$MACOS_COMPILER_MANIFEST" ]] &&
-   grep -Fqx 'WHP_MACOS_TOOLCHAIN_SCHEMA=2' "$MACOS_COMPILER_MANIFEST" &&
+   grep -Fqx 'WHP_MACOS_TOOLCHAIN_SCHEMA=3' "$MACOS_COMPILER_MANIFEST" &&
    [[ -f "$MACOS_COMPILER_INPUTS" ]] &&
    cmp -s "$inputs_candidate" "$MACOS_COMPILER_INPUTS"; then
     rm -f "$inputs_candidate"
@@ -423,6 +424,48 @@ require_output_arch()
             ;;
     esac
     printf '%s_OUTPUT_ARCHES=%s\n' "$role" "$arches" >> "$manifest_candidate"
+    # Build-machine helpers have their own deployment policy. For QEMU's
+    # output, check the linked Mach-O, not the driver's reported host triple.
+    if [[ "$role" != CC_FOR_BUILD && -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
+        require_output_deployment "$role" "$file" "$expected"
+    fi
+}
+
+require_output_deployment()
+{
+    local role="$1" file="$2" arch="$3"
+    local load_commands minimum minimum_key requested_key
+
+    requested_key="$(macos_target_abi_key "$arch-apple-macosx$MACOSX_DEPLOYMENT_TARGET")" || {
+        printf 'error: invalid macOS deployment target: %s\n' "$MACOSX_DEPLOYMENT_TARGET" >&2
+        exit 1
+    }
+    load_commands="$(LC_ALL=C xcrun --sdk "$SDKROOT" otool -arch "$arch" -l "$file")" || {
+        printf 'error: cannot read Mach-O deployment metadata for %s\n' "$role" >&2
+        exit 1
+    }
+    minimum="$(printf '%s\n' "$load_commands" | awk '
+        $1 == "cmd" { command = $2; platform = "" }
+        command == "LC_BUILD_VERSION" && $1 == "platform" {
+            platform = tolower($2)
+        }
+        command == "LC_BUILD_VERSION" && $1 == "minos" &&
+            (platform == "macos" || platform == "macosx" || platform == "1") {
+            print $2
+        }
+        command == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2 }
+    ')"
+    if [[ -z "$minimum" ]] ||
+       ! minimum_key="$(macos_target_abi_key "$arch-apple-macosx$minimum")"; then
+        printf 'error: %s produced no usable macOS deployment load command\n' "$role" >&2
+        exit 1
+    fi
+    if [[ "$minimum_key" != "$requested_key" ]]; then
+        printf 'error: %s produced Mach-O minimum macOS %s, expected %s\n' \
+            "$role" "$minimum" "$MACOSX_DEPLOYMENT_TARGET" >&2
+        exit 1
+    fi
+    printf '%s_OUTPUT_MIN_MACOS=%s\n' "$role" "$minimum" >> "$manifest_candidate"
 }
 
 compile_c_probe()
@@ -552,7 +595,7 @@ SOURCE
 }
 
 {
-    printf 'WHP_MACOS_TOOLCHAIN_SCHEMA=2\n'
+    printf 'WHP_MACOS_TOOLCHAIN_SCHEMA=3\n'
     printf 'HOST_ARCH=%s\n' "$host_arch"
     printf 'LINK_ARCH=%s\n' "$link_arch"
     printf 'SDKROOT=%s\n' "$SDKROOT"

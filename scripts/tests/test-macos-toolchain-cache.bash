@@ -40,9 +40,29 @@ case "${1:-}" in
     --show-sdk-version)
         printf '15.0\n'
         ;;
+    otool)
+        if [[ "$2" != -arch || "$3" != "${TEST_OUTPUT_ARCH:-arm64}" || "$4" != -l ]]; then
+            exit 1
+        fi
+        minos="${TEST_LINKED_MINOS:-15.0}"
+        if [[ "${5##*/}" == "${TEST_WRONG_ROLE:-}" ]]; then
+            minos="$TEST_WRONG_MINOS"
+        fi
+        if [[ "${TEST_LEGACY_VERSION_COMMAND:-0}" == 1 ]]; then
+            printf '      cmd LC_VERSION_MIN_MACOSX\n  cmdsize 16\n  version %s\n' \
+                "$minos"
+        elif [[ "${TEST_MISSING_VERSION_COMMAND:-0}" != 1 ]]; then
+            printf '      cmd LC_BUILD_VERSION\n  cmdsize 32\n platform %s\n    minos %s\n      sdk 27.3\n' \
+                "${TEST_LINKED_PLATFORM:-macos}" "$minos"
+        fi
+        ;;
     lipo)
         if [[ "${2:-}" == "-archs" ]]; then
-            printf 'arm64\n'
+            if [[ "${3##*/}" == CC_FOR_BUILD ]]; then
+                printf 'arm64\n'
+            else
+                printf '%s\n' "${TEST_OUTPUT_ARCH:-arm64}"
+            fi
             exit 0
         fi
         exit 1
@@ -255,5 +275,42 @@ if run_verifier "$output" \
     exit 1
 fi
 grep -Fq 'invalid macOS target triple' "$output"
+
+# Native Apple driver tests keep raw Darwin/product equivalence, but a
+# matching raw identity cannot excuse a different actual deployment floor.
+for triple in arm64e-apple-darwin27.2 arm64e-apple-macosx27.2; do
+    rm -f "$MANIFEST.inputs"
+    output="$TEST_DIR/arm64e-matching-minos.out"
+    run_verifier "$output" WHP_MACOS_ARCH=arm64e TEST_OUTPUT_ARCH=arm64e \
+        MACOSX_DEPLOYMENT_TARGET=27.2 TEST_LINKED_MINOS=27.2.0 \
+        "TEST_CONFIG_TARGET=$triple" "TEST_NO_CONFIG_TARGET=$triple"
+    grep -Fqx 'CC_OUTPUT_MIN_MACOS=27.2.0' "$MANIFEST"
+done
+
+for role in CC CXX OBJC; do
+    rm -f "$MANIFEST.inputs"
+    output="$TEST_DIR/$role-wrong-minos.out"
+    if run_verifier "$output" WHP_MACOS_ARCH=arm64e TEST_OUTPUT_ARCH=arm64e \
+        MACOSX_DEPLOYMENT_TARGET=27.2 "TEST_WRONG_ROLE=$role" \
+        TEST_LINKED_MINOS=27.2 TEST_WRONG_MINOS=27.3; then
+        printf 'error: %s produced macOS 27.3 for a macOS 27.2 build\n' "$role" >&2
+        exit 1
+    fi
+    grep -Fq "$role produced Mach-O minimum macOS 27.3, expected 27.2" "$output"
+done
+
+for setting in TEST_LINKED_PLATFORM=ios TEST_MISSING_VERSION_COMMAND=1; do
+    rm -f "$MANIFEST.inputs"
+    output="$TEST_DIR/invalid-macho-version.out"
+    if run_verifier "$output" "$setting"; then
+        printf 'error: invalid Mach-O deployment was accepted: %s\n' "$setting" >&2
+        exit 1
+    fi
+    grep -Fq 'no usable macOS deployment load command' "$output"
+done
+
+rm -f "$MANIFEST.inputs"
+run_verifier "$TEST_DIR/legacy-minos.out" TEST_LEGACY_VERSION_COMMAND=1
+grep -Fqx 'CC_OUTPUT_MIN_MACOS=15.0' "$MANIFEST"
 
 printf 'macOS toolchain cache tests: passed\n'
