@@ -108,9 +108,17 @@ if not (refresh_index < python_index < config_index < host_index <
 if 'scripts/ensure-dtc-subproject.py' in update:
     errors.append("early source updater must not reconcile DTC before host tools")
 
-# Parent refresh and post-host-tool submodule alignment are separate phases.
+# The launcher defines the callback before sourcing host tools. Host tools
+# invoke it once after binding the final Git, before returning to DTC.
+host_tools = (ROOT / "scripts/whp-build/host-tools.sh").read_text(encoding="utf-8")
+callback = build.find("\nwhp_prepare_git_dependent_cache()")
+callback_end = build.find("\n}\n", callback)
 submodule_index = build.find('scripts/whp-build/update-submodules.py')
-if not (host_index < submodule_index < dtc_index):
+git_bound = host_tools.find('GIT="$WHP_GIT_SEED"')
+invoked = host_tools.find("\n    whp_prepare_git_dependent_cache || exit 1")
+ninja_phase = host_tools.find("# Ninja is a small, independent C++ host tool")
+if not (0 <= callback < submodule_index < callback_end < host_index < dtc_index
+        and 0 <= git_bound < invoked < ninja_phase):
     errors.append("initialized submodules must refresh after Git promotion and before DTC")
 if not (ROOT / "scripts/whp-build/update-submodules.py").is_file():
     errors.append("missing initialized-submodule reconciliation helper")
@@ -260,7 +268,9 @@ def test_dtc_reconciles_after_host_tools():
         # Git represented by a tracing wrapper. No source download is needed
         # because the fixture already has the pinned commit in its object store.
         start_tag = "# WHP DTC post-host bootstrap reconciliation"
-        block = build.split(start_tag, 1)[1].split("# Parse the LLVM switch", 1)[0]
+        block, _ = build.split(start_tag, 1)[1].split(
+            "# QEMU-linked host libraries", 1
+        )
         selected = root / "selected-git"
         trace = root / "git-commands.log"
         selected.write_text(

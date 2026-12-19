@@ -68,7 +68,11 @@ class ManagedSccacheTests(unittest.TestCase):
         seed = ROOT / 'seeds' / 'rustc.sh'
         with tempfile.TemporaryDirectory() as directory:
             base = pathlib.Path(directory)
-            rustc = base / 'rustc'
+            physical = base / 'physical-rust'
+            physical.mkdir()
+            alias = base / 'rust-alias'
+            alias.symlink_to(physical, target_is_directory=True)
+            rustc = alias / 'rustc'
             rustc.write_text(
                 '#!/bin/sh\n'
                 'case "$1" in\n'
@@ -81,7 +85,8 @@ class ManagedSccacheTests(unittest.TestCase):
             chosen = subprocess.run(
                 ['/bin/sh', str(seed), '--print-seed'],
                 env=env, capture_output=True, text=True, check=True)
-            self.assertEqual(chosen.stdout.strip(), str(rustc.resolve()))
+            # An absolute explicit rustc override retains its spelling.
+            self.assertEqual(chosen.stdout.strip(), str(rustc))
             forwarded = subprocess.run(
                 ['/bin/sh', str(seed), '--version'],
                 env=env, capture_output=True, text=True, check=True)
@@ -122,7 +127,9 @@ class ManagedSccacheTests(unittest.TestCase):
             cargo.chmod(0o755)
             rustc.chmod(0o755)
 
-            env = {**os.environ, 'WHP_CARGO_SEED': str(cargo)}
+            native_alias = base / 'rust-suite'
+            native_alias.symlink_to(native, target_is_directory=True)
+            env = {**os.environ, 'WHP_CARGO_SEED': str(native_alias / 'cargo')}
             env.pop('WHP_RUSTC_SEED', None)
             # The adapter file is intentionally nonexecutable in Git.
             # Invoke it through sh while preserving the symlink path in $0.
@@ -130,7 +137,9 @@ class ManagedSccacheTests(unittest.TestCase):
                 ['/bin/sh', str(alias), '--print-seed'], env=env,
                 capture_output=True, text=True, timeout=10)
             self.assertEqual(chosen.returncode, 0, chosen.stderr)
-            self.assertEqual(chosen.stdout.strip(), str(rustc))
+            # Cargo discovery returns a physical directory; the rustc
+            # selected beside it must come from that same installation.
+            self.assertEqual(chosen.stdout.strip(), str(rustc.resolve()))
             forwarded = subprocess.run(
                 ['/bin/sh', str(alias), '--version'], env=env,
                 capture_output=True, text=True, timeout=10)

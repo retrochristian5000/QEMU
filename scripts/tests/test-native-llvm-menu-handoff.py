@@ -197,12 +197,14 @@ for key in ("NATIVE_LLVM_COMPILE_JOBS", "NATIVE_LLVM_TABLEGEN_JOBS"):
 platform_guard = BOOTSTRAP.split(
     "# WHP_NATIVE_LLVM_PLATFORM_MENU_GUARD_BEGIN\n", 1
 )[1].split("# WHP_NATIVE_LLVM_PLATFORM_MENU_GUARD_END", 1)[0]
-def run_platform_guard(host, arch="auto", asan="auto"):
+def run_platform_guard(host, arch="auto", asan="auto", tsan=None):
     return subprocess.run(
         ["bash", "-c", "set -euo pipefail\n" +
          f"host_os={host}\n" +
          f"NATIVE_LLVM_MACOS_ARCH={arch}\n" +
          f"native_llvm_asan_setting={asan}\n" +
+         "".join(f"llvm_tsan_{name}={'ON' if tsan == name else 'OFF'}\n"
+                 for name in ("objc", "objcxx", "libffi")) +
          platform_guard], capture_output=True, text=True,
     )
 assert run_platform_guard("linux").returncode == 0
@@ -214,6 +216,10 @@ for arch, asan, expected in (
 ):
     result = run_platform_guard("linux", arch, asan)
     assert result.returncode != 0 and expected in result.stderr, result.stderr
+
+for name in ("objc", "objcxx", "libffi"):
+    result = run_platform_guard("linux", tsan=name)
+    assert result.returncode != 0 and f"NATIVE_LLVM_TSAN_{name.upper()}" in result.stderr, result.stderr
 
 # Native LLVM and QEMU host executable ABI settings are independent.
 assert 'NATIVE_LLVM_DIR=$("$WHP_BUILD_BASH" --noprofile --norc' in BUILD

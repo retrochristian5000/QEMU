@@ -267,7 +267,9 @@ jobs:
 
       - name: Audit pinned sccacher bootstrap
         shell: bash
-        run: python3 scripts/tests/test-sccache-bootstrap.py
+        run: |
+          set -o pipefail
+          python3 scripts/tests/test-sccache-bootstrap.py -v 2>&1 | tee native-sccacher-audit.log
 
       - name: Audit TCG memory budget and Darwin JIT allocations
         shell: bash
@@ -1147,6 +1149,7 @@ jobs:
         with:
           name: native-llvm-macos-failure
           path: |
+            native-sccacher-audit.log
             native-llvm.log
             native-llvm.out
             native-llvm-incremental.log

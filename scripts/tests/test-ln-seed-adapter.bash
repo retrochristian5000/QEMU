@@ -90,7 +90,11 @@ for runner in "$seed" "$bridge"; do
         printf 'error: locked ln silently fell back to host ln\n' >&2
         exit 1
     fi
-    grep -Fq 'locked ln has no usable seed' "$tmp/error"
+    if [[ "$runner" == "$bridge" ]]; then
+        grep -Fq 'locked ln has no independent seed' "$tmp/error"
+    else
+        grep -Fq 'locked ln has no usable seed' "$tmp/error"
+    fi
 done
 
 # Verify first-stage wiring without changing Autoconf/Libtool's LN_S policy.
