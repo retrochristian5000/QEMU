@@ -14,6 +14,8 @@ fi
 # The pinned SDL3 fallback is a shared library. A QEMU binary launched from
 # BUILD_DIR (including after moving the build tree) must find it without
 # a global install. QEMU modules can be one directory below the executable.
+# Meson drops its own build rpath on install, so add the private prefix too:
+# like the managed GLib, an installed QEMU then works while BUILD_DIR exists.
 # Keep these paths QEMU-only; firmware/toolchain links must not inherit them.
 if [[ "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}" == 1 && -n "${WHP_SDL_PREFIX:-}" &&
       "$WHP_SDL_PREFIX" == "${PREFIX:-}" ]]; then
@@ -24,12 +26,14 @@ elif [[ -n "${WHP_SDL_PREFIX:-}" ]]; then
             configure_args+=(
                 '--extra-ldflags=-Wl,-rpath,@loader_path/deps/sdl3/lib'
                 '--extra-ldflags=-Wl,-rpath,@loader_path/../deps/sdl3/lib'
+                "--extra-ldflags=-Wl,-rpath,$WHP_SDL_PREFIX/lib"
             )
             ;;
         Linux|FreeBSD|NetBSD|OpenBSD|DragonFly|SunOS)
             configure_args+=(
                 '--extra-ldflags=-Wl,-rpath,$ORIGIN/deps/sdl3/lib'
                 '--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib'
+                "--extra-ldflags=-Wl,-rpath,$WHP_SDL_PREFIX/lib"
             )
             ;;
     esac

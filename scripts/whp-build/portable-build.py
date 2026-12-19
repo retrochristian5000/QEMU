@@ -787,6 +787,9 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
         configure_args.append(f"-Dfdt={values['QEMU_FDT_MODE']}")
     # build.sh stages private SDL3 under BUILD_DIR/deps/sdl3, where QEMU and
     # its one-level-deep modules must locate the shared library at runtime.
+    # Meson drops its own build rpath on install, so add the private prefix
+    # too: like the managed GLib, an installed QEMU then works while
+    # BUILD_DIR exists.
     # Keep firmware/toolchain builds unaffected by these QEMU-only link args.
     if os.environ.get('WHP_SDL_PREFIX'):
         if (values['WHP_BOOTSTRAP_RUNTIME_PREFIX'] == 'y' and
@@ -796,6 +799,7 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
             configure_args.extend((
                 '--extra-ldflags=-Wl,-rpath,@loader_path/deps/sdl3/lib',
                 '--extra-ldflags=-Wl,-rpath,@loader_path/../deps/sdl3/lib',
+                f"--extra-ldflags=-Wl,-rpath,{os.environ['WHP_SDL_PREFIX']}/lib",
             ))
         elif canonical_host_os() in (
             'linux', 'freebsd', 'netbsd', 'openbsd', 'dragonfly', 'sunos'
@@ -803,6 +807,7 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
             configure_args.extend((
                 '--extra-ldflags=-Wl,-rpath,$ORIGIN/deps/sdl3/lib',
                 '--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib',
+                f"--extra-ldflags=-Wl,-rpath,{os.environ['WHP_SDL_PREFIX']}/lib",
             ))
     lto = values['QEMU_HOST_LTO']
     lto_mode = values['QEMU_HOST_LTO_MODE']

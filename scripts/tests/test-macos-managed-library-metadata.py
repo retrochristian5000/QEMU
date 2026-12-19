@@ -257,9 +257,12 @@ print("\\n".join(plan(["qemu-system-ppc"])[2]))
                     if policy == "1":
                         self.assertEqual(paths, [f"--extra-ldflags=-Wl,-rpath,{shared}/lib"])
                     else:
+                        # The absolute fallback keeps an installed QEMU
+                        # working while BUILD_DIR exists, as for GLib.
                         self.assertEqual(paths, [
                             "--extra-ldflags=-Wl,-rpath,$ORIGIN/deps/sdl3/lib",
                             "--extra-ldflags=-Wl,-rpath,$ORIGIN/../deps/sdl3/lib",
+                            f"--extra-ldflags=-Wl,-rpath,{private}/lib",
                         ])
 
     def test_disabled_bootstraps_drop_inherited_managed_prefixes(self):

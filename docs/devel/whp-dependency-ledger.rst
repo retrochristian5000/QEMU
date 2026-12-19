@@ -304,7 +304,10 @@ Optional managed runtime dependencies in the QEMU prefix
 By default managed GLib, GTK and PulseAudio are installed into hashed
 private prefixes under ``BUILD_DIR/deps``. Their build directories remain
 under ``BUILD_DIR/bootstrap``. QEMU links against the selected providers;
-deleting the build directory can therefore break an installed QEMU.
+deleting the build directory can therefore break an installed QEMU. The
+private SDL3 under ``BUILD_DIR/deps/sdl3`` follows the same rule: QEMU
+finds it relative to the binary inside the build tree, and through its
+absolute path once installed.
 
 For a native Linux or macOS build with a writable QEMU install prefix, set
 ``WHP_BOOTSTRAP_RUNTIME_PREFIX=1`` (Build behavior in menuconfig), or in
