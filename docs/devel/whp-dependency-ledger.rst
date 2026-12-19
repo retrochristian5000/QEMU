@@ -1645,10 +1645,12 @@ from the QEMU source root (pass platform-specific CMake settings as needed):
 
    git submodule update --init --checkout -- toolchains/pcre2
    pcre2_prefix="$PWD/build/pcre2-private"
+   pcre2_visibility='-DPCRE2_EXP_DECL=extern -DPCRE2_EXP_DEFN=extern'
    cmake -S toolchains/pcre2 -B build/pcre2-private-build \
        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$pcre2_prefix" \
        -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF \
-       -DPCRE2_STATIC_PIC=ON -DPCRE2_SUPPORT_JIT=OFF
+       -DPCRE2_STATIC_PIC=ON -DPCRE2_SUPPORT_JIT=OFF \
+       -DCMAKE_C_FLAGS="${CFLAGS:+$CFLAGS }$pcre2_visibility"
    cmake --build build/pcre2-private-build
    ctest --test-dir build/pcre2-private-build --output-on-failure
    cmake --install build/pcre2-private-build
@@ -1659,10 +1661,13 @@ from the QEMU source root (pass platform-specific CMake settings as needed):
 Check that ``pcfiledir`` reports the private directory above and GLib's
 Meson configuration finds ``libpcre2-8`` via pkg-config. This example
 uses PCRE2's interpreter, not optional SLJIT, and links the position-independent
-archive into GLib; it does not install a PCRE2 shared library into QEMU's
-runtime prefix. On Apple hosts, a custom arm64e GLib build must also use
-arm64e objects here (``CMAKE_OSX_ARCHITECTURES=arm64e`` with the matching
-SDK and minimum macOS version).
+archive into GLib. The two export definitions retain the compiler's
+hidden visibility for the archive's PCRE2 symbols, so the shared GLib
+library does not expose a second PCRE2 ABI. The example does not install
+a PCRE2 shared library into QEMU's runtime prefix. On Apple hosts, a custom
+arm64e GLib build must also use arm64e objects here
+(``CMAKE_OSX_ARCHITECTURES=arm64e`` with the matching SDK and minimum macOS
+version).
 
 Pinned GLib bootstrap prerequisites and early consumers
 ------------------------------------------------------
