@@ -113,8 +113,71 @@ whp_macos_audit_arm64e_codegen_flags()
                         "$variable" "$token" >&2
                     return 1
                     ;;
+                -fno-ptrauth-intrinsics)
+                    # <ptrauth.h> then signs nothing; TCG's signed JIT entry
+                    # would reach an authenticated call unsigned.
+                    printf 'error: %s disables ARM64e pointer-authentication intrinsics: %s\n' \
+                        "$variable" "$token" >&2
+                    return 1
+                    ;;
+                -fno-ptrauth-objc-isa|\
+                -fno-ptrauth-objc-class-ro|\
+                -fno-ptrauth-objc-interface-sel)
+                    # The arm64e Objective-C runtime authenticates these.
+                    printf 'error: %s weakens ARM64e Objective-C pointer authentication: %s\n' \
+                        "$variable" "$token" >&2
+                    return 1
+                    ;;
             esac
         done
+    done
+}
+
+# Token checks miss response files, -Xclang spellings and later overrides.
+# Once QEMU's arch flags are in place, ask each compiler which cross-file
+# ARM64e ABI features its effective flags select. Hardening that stays
+# within a function (returns, traps, indirect gotos) is left to the user.
+whp_macos_verify_arm64e_language_abi()
+{
+    [[ "${WHP_MACOS_ARCH:-auto}" == arm64e ]] || return 0
+    local driver_var flag_var language features feature output
+    local -a driver_command=() compile_flags=() cpp_flags=() probe=()
+    read -r -a cpp_flags <<< "${CPPFLAGS:-}"
+    for driver_var in CC CXX OBJC; do
+        features="ptrauth_calls ptrauth_intrinsics"
+        case "$driver_var" in
+            CC) language=c; flag_var=CFLAGS ;;
+            CXX) language=c++; flag_var=CXXFLAGS
+                 features+=" ptrauth_vtable_pointer_address_discrimination"
+                 features+=" ptrauth_vtable_pointer_type_discrimination" ;;
+            OBJC) language=objective-c; flag_var=OBJCFLAGS
+                  features+=" ptrauth_objc_isa ptrauth_objc_interface_sel" ;;
+        esac
+        driver_command=()
+        compile_flags=()
+        read -r -a driver_command <<< "${!driver_var:-}"
+        read -r -a compile_flags <<< "${!flag_var:-}"
+        [[ -n "${driver_command[0]:-}" ]] || continue
+        probe=('#ifndef __arm64e__'
+               "#error \"$driver_var does not target arm64e\""
+               '#endif'
+               '#if __has_feature(ptrauth_function_pointer_type_discrimination)'
+               '#error "nonstandard ARM64e function-pointer discrimination"'
+               '#endif')
+        for feature in $features; do
+            probe+=("#if !__has_feature($feature)"
+                    "#error \"$feature is disabled\""
+                    '#endif')
+        done
+        if ! output="$(printf '%s\n' "${probe[@]}" |
+                "${driver_command[@]}" -E -x "$language" \
+                ${cpp_flags[@]+"${cpp_flags[@]}"} \
+                ${compile_flags[@]+"${compile_flags[@]}"} \
+                - -o /dev/null 2>&1)"; then
+            printf 'error: %s with %s does not keep the ARM64e ABI:\n%s\n' \
+                "$driver_var" "$flag_var" "$output" >&2
+            return 1
+        fi
     done
 }
 

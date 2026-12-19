@@ -523,6 +523,10 @@ normalize_macho_thread_flags
 validate_macho_thread_flags
 
 if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
+    whp_macos_verify_arm64e_language_abi || exit 1
+fi
+
+if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
     whp_macos_verify_managed_lld_handoff || exit 1
 fi
 

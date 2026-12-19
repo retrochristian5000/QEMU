@@ -48,6 +48,10 @@ dangerous_flags = (
     "-fno-ptrauth-vtable-pointer-type-discrimination",
     "-fno-ptrauth-type-info-vtable-pointer-discrimination",
     "-fptrauth-function-pointer-type-discrimination",
+    "-fno-ptrauth-intrinsics",
+    "-fno-ptrauth-objc-isa",
+    "-fno-ptrauth-objc-class-ro",
+    "-fno-ptrauth-objc-interface-sel",
 )
 
 
@@ -91,7 +95,67 @@ for variable in variables:
 
 # No global ban on return-address policy: there are distinct PAC operations.
 # We specifically reject the option that defeats arm64e indirect call ABI.
-assert run_case("arm64e", {"CXXFLAGS": "-O2 -fno-ptrauth-returns"}).returncode == 0
+for local_flag in ("-fno-ptrauth-returns", "-fno-ptrauth-auth-traps",
+                   "-fno-ptrauth-indirect-gotos"):
+    assert run_case("arm64e", {"CXXFLAGS": "-O2 " + local_flag}).returncode == 0
+
+# TCG signs its JIT entry through <ptrauth.h>, which is a no-op without the
+# intrinsics; the source must refuse that combination itself.
+tcg = (ROOT / "tcg/tcg.c").read_text(encoding="utf-8")
+assert ("#if __has_feature(ptrauth_calls) != __has_feature(ptrauth_intrinsics)"
+        in tcg)
+
+# The effective-flag check asks each compiler, so it must run after QEMU's
+# arch flags are appended and cover every language with its own flags.
+start = policy.index("\nwhp_macos_verify_arm64e_language_abi()\n{") + 1
+end = policy.index("\n}\n", start) + 2
+abi_source = policy[start:end]
+assert builder.index("whp_macos_verify_arm64e_language_abi || exit 1") > (
+    builder.index('whp_append_flag "$variable" "-arch $WHP_MACOS_ARCH"'))
+
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    fake = Path(tmp, "fake-clang")
+    fake.write_text(
+        "#!/bin/sh\n"
+        "lang=; prev=\n"
+        "for arg; do [ \"$prev\" = -x ] && lang=$arg; prev=$arg; done\n"
+        'cat > "$PROBE_DIR/$lang"\n'
+        'case " $* " in *" $FAIL_ON "*) echo "#error from $lang" >&2; exit 1;; esac\n'
+        "exit 0\n")
+    fake.chmod(0o755)
+
+    def run_abi(arch, fail_on="", **flags):
+        env = {"PATH": os.environ["PATH"], "WHP_MACOS_ARCH": arch,
+               "PROBE_DIR": tmp, "FAIL_ON": fail_on or "never-matches",
+               "CC": str(fake), "CXX": str(fake), "OBJC": str(fake)}
+        env.update(flags)
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c",
+             abi_source + "\nwhp_macos_verify_arm64e_language_abi"],
+            env=env, capture_output=True, text=True, check=False)
+
+    result = run_abi("arm64e")
+    assert result.returncode == 0, result.stderr
+    probes = {lang: Path(tmp, lang).read_text() for lang in
+              ("c", "c++", "objective-c")}
+    for lang, text in probes.items():
+        for feature in ("ptrauth_calls", "ptrauth_intrinsics"):
+            assert f"!__has_feature({feature})" in text, (lang, feature)
+        assert "__has_feature(ptrauth_function_pointer_type_discrimination)" in text
+    assert "ptrauth_vtable_pointer_type_discrimination" in probes["c++"]
+    assert "ptrauth_vtable_pointer_type_discrimination" not in probes["c"]
+    assert "ptrauth_objc_isa" in probes["objective-c"]
+
+    # Each language is checked with its own flag variable.
+    result = run_abi("arm64e", fail_on="-ptrauth-test", CXXFLAGS="-ptrauth-test")
+    assert result.returncode != 0
+    assert "CXX with CXXFLAGS" in result.stderr, result.stderr
+    result = run_abi("arm64e", fail_on="-ptrauth-test", OBJCFLAGS="-ptrauth-test")
+    assert "OBJC with OBJCFLAGS" in result.stderr, result.stderr
+    # Ordinary arm64 builds are not probed.
+    assert run_abi("arm64", fail_on="-ptrauth-test",
+                   CFLAGS="-ptrauth-test").returncode == 0
 
 # Exercise the real symbol filtering helper with a minimal llvm-objdump
 # rendering. This catches invalid regex escapes without needing a Mac SDK.

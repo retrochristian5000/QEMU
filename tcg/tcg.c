@@ -27,6 +27,14 @@
 #if defined(__arm64e__)
 /* The arm64e ABI, not generic ARMv8 PAUTH instruction support. */
 #include <ptrauth.h>
+/*
+ * <ptrauth.h> turns signing and stripping into no-ops without the
+ * intrinsics, so the JIT entry would reach an authenticated call unsigned
+ * (or signed for an unauthenticated one). The two must agree.
+ */
+#if __has_feature(ptrauth_calls) != __has_feature(ptrauth_intrinsics)
+#error "arm64e TCG needs ptrauth calls and intrinsics both enabled"
+#endif
 #endif
 
 /* Define to jump the ELF file used to communicate with GDB.  */
