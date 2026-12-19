@@ -1096,6 +1096,24 @@ The native macOS workflow validates the pinned libisofs dylib with
 The separate archive tests still exercise indexed symbol resolution and
 must not be interpreted as permission to mix ARM64 and ARM64e.
 
+Private libisofs CPU tuning
+---------------------------
+
+A managed GLib source build already receives QEMU's selected host C flags.
+The earlier libisofs bootstrap deliberately uses its own compiler flags. To
+tune a private libisofs build for an A18 Pro with a compiler that supports
+the CPU name, use::
+
+  BOOTSTRAP_LIBISOFS=1 WHP_BOOTSTRAP_RUNTIME_PREFIX=0 \
+    WHP_LIBISOFS_MTUNE=apple-a18-pro ./build.sh
+
+This setting passes only ``-mtune=<CPU>`` to libisofs. The selected compiler
+must accept it with the actual arm64 or arm64e SDK and deployment flags;
+an unsupported CPU is an error, not permission to change the ISA or ABI.
+Changing or removing the flag invalidates libisofs reuse, not the firmware
+or toolchain caches. Default and shared-prefix libisofs builds keep their
+existing baseline.
+
 Compiler-rt static archive ABI isolation
 ----------------------------------------
 

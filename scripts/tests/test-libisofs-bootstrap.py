@@ -735,6 +735,61 @@ def test_darwin_compiler_target_contract() -> None:
                 raise SystemExit("error: wrong compiler ABI/deployment admitted")
 
 
+def test_private_libisofs_cpu_tuning() -> None:
+    helper = load_helper_module()
+    for arch in ("arm64", "arm64e"):
+        flags = f"-O3 -arch {arch} -isysroot /SDK -mmacosx-version-min=27.2"
+        env = {"CFLAGS": flags, "CPPFLAGS": "-D_DARWIN_C_SOURCE=1"}
+        with mock.patch.object(helper, "run_text") as probe:
+            helper.apply_libisofs_cpu_tuning("/clang", arch, env)
+            probe.assert_not_called()
+            assert env["CFLAGS"] == flags
+            env["WHP_LIBISOFS_MTUNE"] = "apple-a18-pro"
+            helper.apply_libisofs_cpu_tuning("/clang", arch, env)
+            assert probe.call_args.args[0] == [
+                "/clang", *flags.split(), "-D_DARWIN_C_SOURCE=1",
+                "-mtune=apple-a18-pro", "-Werror", "-x", "c", "-c",
+                os.devnull, "-o", os.devnull,
+            ]
+            assert env["CFLAGS"] == flags + " -mtune=apple-a18-pro"
+            assert "WHP_LIBISOFS_MTUNE" not in env
+
+        env = {"CFLAGS": flags, "CPPFLAGS": "", "WHP_LIBISOFS_MTUNE": "apple-a18-pro"}
+        with mock.patch.object(helper, "run_text", side_effect=RuntimeError("unsupported")):
+            try:
+                helper.apply_libisofs_cpu_tuning("/old-clang", arch, env)
+            except RuntimeError as exc:
+                assert str(exc) == "unsupported"
+                assert env["CFLAGS"] == flags
+            else:
+                raise AssertionError("unsupported CPU tuning was admitted")
+
+    for cpu, arch in (("native", "arm64"), ("apple-a18-pro+sme2", "arm64"),
+                      ("apple-a18-pro -mcpu=native", "arm64"),
+                      ("apple-a18-pro", "x86_64")):
+        with mock.patch.object(helper, "run_text") as probe:
+            try:
+                helper.apply_libisofs_cpu_tuning("/clang", arch, {"WHP_LIBISOFS_MTUNE": cpu})
+            except RuntimeError as exc:
+                assert "WHP_LIBISOFS_MTUNE" in str(exc)
+                probe.assert_not_called()
+            else:
+                raise AssertionError(f"unexpected libisofs tuning accepted: {cpu} / {arch}")
+
+    with mock.patch.dict(os.environ, {"WHP_LIBISOFS_MTUNE": "apple-a18-pro"}), \
+         mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+         mock.patch.object(helper, "select_c_compiler") as compiler, \
+         mock.patch.object(helper, "bootstrap") as bootstrap, \
+         contextlib.redirect_stderr(io.StringIO()) as errors:
+        assert helper.main(["--build-dir", "/build"]) == 1
+        assert helper.main(["--build-dir", "/build", "--mode", "force",
+                            "--install-prefix", "/shared"]) == 1
+        assert "requires BOOTSTRAP_LIBISOFS=1" in errors.getvalue()
+        assert "private build" in errors.getvalue()
+        compiler.assert_not_called()
+        bootstrap.assert_not_called()
+
+
 def test_zlib_handoff_rejects_wrong_arch() -> None:
     helper = load_helper_module()
     with mock.patch.object(helper.platform, "system", return_value="Darwin"), \
@@ -2088,6 +2143,7 @@ def main() -> int:
     test_dependency_flag_isolation()
     test_libisofs_triple_cache_boundary()
     test_darwin_compiler_target_contract()
+    test_private_libisofs_cpu_tuning()
     test_zlib_handoff_rejects_wrong_arch()
     test_libtoolize_data_handoff()
     test_c_standard_policy()

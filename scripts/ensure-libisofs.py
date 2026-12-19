@@ -8,6 +8,7 @@ import hashlib
 import os
 import pathlib
 import platform
+import re
 import shlex
 import shutil
 import stat
@@ -458,6 +459,27 @@ def libtoolize_data_marker(libtoolize: str) -> str:
         digest.update(b"\x00")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return f"LIBTOOLIZE_DATA_SHA256={digest.hexdigest()}\n"
+
+
+def apply_libisofs_cpu_tuning(cc: str, arch: str, env: dict[str, str]) -> None:
+    cpu = env.pop("WHP_LIBISOFS_MTUNE", "")
+    if not cpu:
+        return
+    if arch not in ("arm64", "arm64e"):
+        raise RuntimeError("WHP_LIBISOFS_MTUNE requires a macOS arm64 or arm64e target")
+    # Only accept a concrete CPU name. Neither native detection, ISA modifiers
+    # nor other compiler options belong in this per-library setting.
+    if cpu.lower() == "native" or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", cpu):
+        raise RuntimeError("WHP_LIBISOFS_MTUNE must name one concrete CPU, e.g. apple-a18-pro")
+    tune_flag = f"-mtune={cpu}"
+    flags = shlex.split(env["CFLAGS"]) + shlex.split(env["CPPFLAGS"])
+    run_text(
+        [cc, *flags, tune_flag, "-Werror", "-x", "c", "-c", os.devnull,
+         "-o", os.devnull],
+        stage=f"verify libisofs CPU tuning ({tune_flag})", env=env,
+    )
+    # CFLAGS is part of the workspace and installed-library cache identities.
+    env["CFLAGS"] += f" {tune_flag}"
 
 
 def verify_darwin_compiler_target(cc: str, arch: str, deployment: str,
@@ -1555,6 +1577,7 @@ def build_libisofs(build_root: pathlib.Path, cc: str, prefix: pathlib.Path,
     env["LDFLAGS"] = " ".join(dependency_link_flags)
     env["CONFIG_SITE"] = os.devnull
 
+    apply_libisofs_cpu_tuning(cc, arch, env)
     verify_darwin_compiler_target(cc, arch, deployment, env)
     zlib_identity = ""
     if zlib_prefix_value:
@@ -1718,6 +1741,15 @@ def main(argv: List[str]) -> int:
             file=sys.stderr,
         )
         return 0
+
+    if os.environ.get("WHP_LIBISOFS_MTUNE") and (
+            args.mode != "force" or args.install_prefix):
+        print(
+            "error: WHP_LIBISOFS_MTUNE requires BOOTSTRAP_LIBISOFS=1 "
+            "and a private build (WHP_BOOTSTRAP_RUNTIME_PREFIX=0)",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         cc = select_c_compiler()
