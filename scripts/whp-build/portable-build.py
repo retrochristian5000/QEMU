@@ -710,6 +710,11 @@ def write_portable_config(
 
 
 def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], List[str], List[str]]:
+    if host_is_macos() and os.environ.get('WHP_MACOS_ARCH') == 'arm64e':
+        raise RuntimeError(
+            'arm64e requires the macOS Bash build runner; the portable '
+            'runner does not select or verify that ABI'
+        )
     values = resolved_values()
     argv = argv or (os.environ.get('BUILD_TARGETS') or 'all').split()
     build_dir = resolve_build_dir()

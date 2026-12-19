@@ -91,6 +91,7 @@ on:
       - 'scripts/tests/test-macos-homebrew-prefix-policy.bash'
       - 'scripts/whp-build/build-targets.bash'
       - 'scripts/whp-build/post-build.bash'
+      - 'scripts/whp-build/verify-arm64e-artifacts.py'
       - 'scripts/tests/test-post-build-artifacts.py'
       - 'scripts/whp-build/host-cpu-tuning.py'
       - 'scripts/whp-build/host-cpu-tuning.bash'

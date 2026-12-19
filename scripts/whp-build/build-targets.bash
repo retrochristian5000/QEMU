@@ -5,6 +5,8 @@ whp_build_targets()
 {
 local build_target_list=()
 local build_runner=()
+local verify_arm64e=0
+local install_requested="${INSTALL_AFTER_BUILD:-0}"
 # Scope routine progress throttling to this build stage; explicit 0 restores every edge.
 local -x NINJA_STATUS_INTERVAL_MS="${NINJA_STATUS_INTERVAL_MS:-500}"
 local target
@@ -22,6 +24,24 @@ if (( $# > 0 )); then
     build_target_list=("$@")
 else
     read -r -a build_target_list <<< "$BUILD_TARGETS"
+fi
+
+# Keep installation out of the initial Ninja invocation. An arm64e install
+# builds all candidates first so the ABI check sees what will be copied.
+if [[ "${HOST_OS:-}:${WHP_MACOS_ARCH:-}" == Darwin:arm64e ]]; then
+    verify_arm64e=1
+    local compile_targets=()
+    for target in "${build_target_list[@]}"; do
+        if [[ "$target" == install ]]; then
+            install_requested=1
+        else
+            compile_targets+=("$target")
+        fi
+    done
+    if [[ "$install_requested" == 1 && " ${compile_targets[*]-} " != *" all "* ]]; then
+        compile_targets+=(all)
+    fi
+    build_target_list=("${compile_targets[@]}")
 fi
 
 # Only the x86_64 emulator is linked in shared-family mode. A requested
@@ -98,6 +118,10 @@ if (( ${#build_target_list[@]} == 1 )) &&
 fi
 
 "${build_runner[@]}" "${build_target_list[@]}" || return 1
+if [[ "$verify_arm64e" == 1 ]]; then
+    "${PYTHON:-python3}" "$test_source_dir/scripts/whp-build/verify-arm64e-artifacts.py" \
+        --build-dir "$BUILD_DIR" -- "${build_target_list[@]}" || return 1
+fi
 # A subsequent install may traverse the whole graph.
 WHP_OPENBIOS_EDGE_JOBS=1
 
@@ -193,7 +217,7 @@ fi
 
 # Installation is deliberately separate from compilation and is opt-in. This
 # avoids making an otherwise successful unprivileged build fail on a prefix.
-if [[ "$INSTALL_AFTER_BUILD" == "1" ]]; then
+if [[ "$install_requested" == 1 ]]; then
     if [[ "${INSTALL_RUNTIME_BASH:-0}" == 1 ]]; then
         "${PYTHON:-python3}" "$test_source_dir/scripts/whp-build/install-runtime-bash.py" \
             --build-dir "$BUILD_DIR" --prefix "$PREFIX" --check || return 1
