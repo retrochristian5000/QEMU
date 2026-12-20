@@ -600,7 +600,8 @@ class BootstrapTest(unittest.TestCase):
             return {"--exists": "", "--modversion": "1.2.3",
                     "--cflags": "-I/host/include -lprovider",
                     "--variable=pcfiledir": "/host/lib/pkgconfig",
-                    "--variable=libdir": "/host/lib"}[argv[1]]
+                    "--variable=libdir": "/host/lib",
+                    "--variable=includedir": "/host/include"}[argv[1]]
 
         with mock.patch.object(glib, "run", side_effect=pkg_config):
             inputs = glib.dependency_inputs(["pkg-config"])
@@ -621,7 +622,9 @@ class BootstrapTest(unittest.TestCase):
             root = Path(directory).resolve()
             library = root / "lib/libpcre2-8.a"
             metadata = root / "lib/pkgconfig/libpcre2-8.pc"
+            header = root / "pcre2/include/pcre2.h"
             metadata.parent.mkdir(parents=True)
+            header.parent.mkdir(parents=True)
 
             def read_identity():
                 env = {**glib.os.environ, "SOURCE_DIR": str(ROOT), "PYTHON": sys.executable,
@@ -638,8 +641,10 @@ class BootstrapTest(unittest.TestCase):
             metadata.write_text(
                 f"prefix={root}\nlibdir=${{prefix}}/lib\n"
                 "Name: PCRE2 fixture\nDescription: GLib dependency test\n"
-                "Version: 10.49\nLibs: -L${libdir} -lpcre2-8\n",
+                "Version: 10.49\nLibs: -L${libdir} -lpcre2-8\n"
+                "Cflags: -I${prefix}/pcre2/include\n",
                 encoding="utf-8")
+            header.write_text("#define PCRE2_HEADER_FIXTURE 1\n", encoding="utf-8")
             library.write_bytes(b"original fixture")
             before = read_identity()
             self.assertEqual(before[1]["version"], "10.49")
@@ -652,7 +657,22 @@ class BootstrapTest(unittest.TestCase):
             glib.os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
             replacement.replace(library)
             self.assertEqual(library.stat().st_size, previous.st_size)
-            self.assertNotEqual(before, read_identity())
+            after_archive = read_identity()
+            self.assertNotEqual(before, after_archive)
+
+            # A header-only upgrade is also a new build input, even when
+            # its size and mtime are preserved by the package manager.
+            previous = header.stat()
+            replacement = header.with_suffix(".new")
+            replacement.write_text("#define PCRE2_HEADER_FIXTURE 2\n", encoding="utf-8")
+            glib.os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+            replacement.replace(header)
+            self.assertEqual(header.stat().st_size, previous.st_size)
+            self.assertEqual(header.stat().st_mtime_ns, previous.st_mtime_ns)
+            changed = read_identity()
+            self.assertNotEqual(after_archive, changed)
+            self.assertEqual(changed, read_identity())
+            self.assertIn(str(header), changed[1]["files"])
             metadata.unlink()
             self.assertEqual(missing, read_identity())
 

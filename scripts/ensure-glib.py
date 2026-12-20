@@ -29,6 +29,11 @@ from bootstrap_env import (RUNTIME_OWNER_MARKER, compiler_target_identity,
 MODULES = ("glib-2.0", "gobject-2.0", "gio-2.0", "gio-unix-2.0",
            "gmodule-2.0", "gmodule-export-2.0", "gmodule-no-export-2.0")
 INPUTS = ("libffi >= 3.4.8", "libpcre2-8 >= 10.42", "zlib")
+INPUT_HEADERS = {
+    "libffi": ("ffi.h", "ffitarget.h"),
+    "libpcre2-8": ("pcre2.h",),
+    "zlib": ("zlib.h", "zconf.h"),
+}
 SEARCH_ENV = (
     "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH",
     "LIBRARY_PATH", "LD_LIBRARY_PATH", "LD_PRELOAD", "DYLD_LIBRARY_PATH",
@@ -296,8 +301,17 @@ def machine_array(values):
                           for item in values) + "]"
 
 
-def dependency_files(pc, package, pcfiledir):
-    """Identify in-place provider updates without reading entire archives."""
+def dependency_include_dirs(flags):
+    tokens = iter(shlex.split(flags))
+    for token in tokens:
+        for option in ("-I", "-isystem", "-idirafter"):
+            if token.startswith(option):
+                yield token[len(option):] or next(tokens, "")
+                break
+
+
+def dependency_files(pc, package, pcfiledir, flags):
+    """Identify in-place provider updates without scanning install trees."""
     module = package.split()[0]
     libdir = run([*pc, "--variable=libdir", package])
     paths = []
@@ -307,8 +321,14 @@ def dependency_files(pc, package, pcfiledir):
         library = "libz" if module == "zlib" else module
         paths.extend(Path(libdir) / (library + suffix)
                      for suffix in (".a", ".so", ".dylib"))
+    # Some providers install headers outside includedir, while pkg-config
+    # can omit system include directories from its emitted flags.
+    includedir = run([*pc, "--variable=includedir", package])
+    for directory in (includedir, *dependency_include_dirs(flags)):
+        if Path(directory).is_absolute():
+            paths.extend(Path(directory) / header for header in INPUT_HEADERS[module])
     files = {}
-    for path in paths:
+    for path in dict.fromkeys(paths):
         try:
             metadata = path.stat()
         except FileNotFoundError:
@@ -338,13 +358,14 @@ def dependency_inputs(pc, *, report_missing=True):
                       "deferring dependency resolution to Meson", file=sys.stderr)
             continue
         pcfiledir = run([*pc, "--variable=pcfiledir", package])
+        flags = run([*pc, "--cflags", "--libs", package])
         inputs.append({
             "requirement": package,
             "pkg_config": "available",
             "version": run([*pc, "--modversion", package]),
-            "flags": run([*pc, "--cflags", "--libs", package]),
+            "flags": flags,
             "pcfiledir": pcfiledir,
-            "files": dependency_files(pc, package, pcfiledir),
+            "files": dependency_files(pc, package, pcfiledir, flags),
         })
     return inputs
 
