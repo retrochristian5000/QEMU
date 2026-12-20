@@ -61,17 +61,20 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-python-') as tmp:
         assert (outcome.returncode == 0) == (selected != '/foreign/python3'), (
             selected, outcome.stderr)
 
-# Crash backtraces are opt-in and must never reuse the ordinary lean install.
+# The native macOS default must not reuse an install without backtraces.
 crash_policy = bootstrap.split(
     '# WHP_NATIVE_LLVM_CRASH_BACKTRACES_BEGIN\n', 1
 )[1].split('# WHP_NATIVE_LLVM_CRASH_BACKTRACES_END', 1)[0]
-for setting, expected in (('', 'OFF'), ('0', 'OFF'), ('1', 'ON'),
-                          ('bogus', None)):
+for host, setting, expected in (
+    ('macos', '', 'ON'), ('macos', '0', 'OFF'), ('macos', '1', 'ON'),
+    ('linux', '', 'OFF'), ('linux', '0', 'OFF'), ('linux', '1', 'ON'),
+    ('freebsd', '', 'OFF'), ('macos', 'bogus', None),
+):
     result = subprocess.run(
         ['bash', '-eu', '-c', 'llvm_distribution_components=clang\n' +
          crash_policy + '\nprintf "%s|%s|%s" "$llvm_crash_backtraces" '
          '"$llvm_distribution_components" "$llvm_crash_marker"'],
-        env={**os.environ, 'NATIVE_LLVM_CRASH_BACKTRACES': setting},
+        env={**os.environ, 'host_os': host, 'NATIVE_LLVM_CRASH_BACKTRACES': setting},
         capture_output=True, text=True,
     )
     if expected is None:

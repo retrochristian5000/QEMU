@@ -1499,7 +1499,11 @@ llvm_distribution_components='clang;clang-resource-headers;lld;llvm-ar;llvm-ranl
 # WHP_NATIVE_LLVM_CRASH_BACKTRACES_BEGIN
 llvm_crash_backtraces=OFF
 llvm_crash_marker=
-case "${NATIVE_LLVM_CRASH_BACKTRACES:-0}" in
+llvm_crash_default=0
+if [[ "$host_os" == macos ]]; then
+    llvm_crash_default=1
+fi
+case "${NATIVE_LLVM_CRASH_BACKTRACES:-$llvm_crash_default}" in
     0) ;;
     1)
         llvm_crash_backtraces=ON
