@@ -11,6 +11,11 @@ MACOS_POWER_PROFILES = ("auto", "eco", "balanced", "performance")
 GIB = 1024 ** 3
 # Scheduling estimate, not a hard limit on a compiler's resident memory.
 MACOS_JOB_MEMORY = 3 * GIB // 2
+# LLVM's heaviest translation units need about twice the general estimate.
+LLVM_COMPILE_JOB_MEMORY = 3 * GIB
+# The native LLVM compile pool was a fixed 2 on macOS; never go below it
+# unless the CPU profile itself allows fewer jobs.
+LLVM_COMPILE_POOL_FLOOR = 2
 
 
 def macos_usable_memory() -> int:
@@ -29,11 +34,12 @@ def macos_usable_memory() -> int:
     return 0
 
 
-def macos_memory_job_limit(memory_bytes: int) -> int:
+def macos_memory_job_limit(memory_bytes: int,
+                           job_memory: int = MACOS_JOB_MEMORY) -> int:
     """Budget at most half the usable RAM for concurrent build jobs."""
     if memory_bytes <= 0:
         return 2
-    return max(1, (memory_bytes // 2) // MACOS_JOB_MEMORY)
+    return max(1, (memory_bytes // 2) // job_memory)
 
 
 def _positive_int(name: str, value: str) -> int:
@@ -82,12 +88,33 @@ def resolve_jobs(
     memory = macos_usable_memory() if memory_bytes is None else memory_bytes
     return min(cpu_jobs, macos_memory_job_limit(memory))
 
+def llvm_compile_pool(
+    environ: Mapping[str, str] | None = None,
+    *,
+    cpu_count: int | None = None,
+    memory_bytes: int | None = None,
+) -> int:
+    """Default macOS native LLVM compile pool.
+
+    Follows the power profile and RAM like resolve_jobs, at the larger LLVM
+    per-job estimate. Explicit JOBS sets the overall -j, not this pool.
+    """
+    env = os.environ if environ is None else environ
+    total = max(1, cpu_count if cpu_count is not None else (os.cpu_count() or 1))
+    profile = env.get("MACOS_BUILD_POWER", "balanced")
+    cpu_jobs = recommended_macos_jobs(profile, total)
+    memory = macos_usable_memory() if memory_bytes is None else memory_bytes
+    scaled = min(cpu_jobs, macos_memory_job_limit(memory, LLVM_COMPILE_JOB_MEMORY))
+    return max(min(LLVM_COMPILE_POOL_FLOOR, cpu_jobs), scaled)
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--print-jobs", action="store_true")
-    parser.parse_args()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--print-jobs", action="store_true")
+    mode.add_argument("--llvm-compile-pool", action="store_true")
+    args = parser.parse_args()
     try:
-        jobs = resolve_jobs()
+        jobs = llvm_compile_pool() if args.llvm_compile_pool else resolve_jobs()
     except ValueError as exc:
         parser.error(str(exc))
     print(jobs)

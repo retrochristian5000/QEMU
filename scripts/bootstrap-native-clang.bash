@@ -384,7 +384,7 @@ fi
 # Cap expensive LLVM compile and TableGen work independently of -j and links.
 # Scheduling controls do not affect the installed compiler ABI or cache key.
 if [[ "$host_os" == macos ]]; then
-    [[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=2
+    [[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=auto
     [[ -n "${NATIVE_LLVM_TABLEGEN_JOBS:-}" ]] || LLVM_TABLEGEN_JOBS=1
 fi
 for pool_name in COMPILE TABLEGEN; do
@@ -393,7 +393,11 @@ for pool_name in COMPILE TABLEGEN; do
     if [[ "$pool_jobs" == auto ]]; then
         # Explicit auto overrides must match omitted menu values on each OS.
         case "$host_os:$pool_name" in
-            macos:COMPILE) pool_jobs=2 ;;
+            # Scale with the power profile and RAM, never below the former
+            # fixed 2, at the larger per-job estimate for LLVM sources.
+            macos:COMPILE)
+                pool_jobs=$("${PYTHON:-python3}" "$SCRIPT_DIR/job-budget.py" \
+                    --llvm-compile-pool) || exit 1 ;;
             macos:TABLEGEN) pool_jobs=1 ;;
             *) pool_jobs="" ;;
         esac

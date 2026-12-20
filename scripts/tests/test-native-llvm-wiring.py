@@ -686,7 +686,8 @@ done
 # Native LLVM pool overrides must stay independent of the ABI cache marker.
 assert 'LLVM_COMPILE_JOBS="${NATIVE_LLVM_COMPILE_JOBS-}"' in bootstrap
 assert 'LLVM_TABLEGEN_JOBS="${NATIVE_LLVM_TABLEGEN_JOBS-}"' in bootstrap
-assert '[[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=2' in bootstrap
+assert '[[ -n "${NATIVE_LLVM_COMPILE_JOBS:-}" ]] || LLVM_COMPILE_JOBS=auto' in bootstrap
+assert '"$SCRIPT_DIR/job-budget.py" \\\n                    --llvm-compile-pool' in bootstrap
 assert '[[ -n "${NATIVE_LLVM_TABLEGEN_JOBS:-}" ]] || LLVM_TABLEGEN_JOBS=1' in bootstrap
 assert '"-DLLVM_PARALLEL_COMPILE_JOBS=$LLVM_COMPILE_JOBS"' in bootstrap
 assert '"-DLLVM_PARALLEL_TABLEGEN_JOBS=$LLVM_TABLEGEN_JOBS"' in bootstrap
@@ -707,11 +708,22 @@ pool_probe = (
     + 'printf "%s|%s\\n" "${LLVM_COMPILE_JOBS:-unlimited}" '
       '"${LLVM_TABLEGEN_JOBS:-unlimited}"\n'
 )
+# The macOS compile default comes from job-budget.py --llvm-compile-pool;
+# a stub stands in for it so the result does not depend on this machine.
+pool_stub_dir = tempfile.mkdtemp()
+pool_stub = os.path.join(pool_stub_dir, 'python')
+with open(pool_stub, 'w', encoding='utf-8') as stub:
+    stub.write('#!/bin/sh\n[ "$2" = --llvm-compile-pool ] || exit 9\n'
+               'printf "%s\\n" "$WHP_TEST_LLVM_POOL"\n')
+os.chmod(pool_stub, 0o755)
+
 def check_native_pool(host, overrides, expected_output=None):
     env = os.environ.copy()
     for name in ('NATIVE_LLVM_COMPILE_JOBS', 'NATIVE_LLVM_TABLEGEN_JOBS'):
         env.pop(name, None)
     env['WHP_HOST_OS'] = host
+    env.update({'PYTHON': pool_stub, 'SCRIPT_DIR': pool_stub_dir,
+                'WHP_TEST_LLVM_POOL': '5'})
     env.update(overrides)
     outcome = subprocess.run(
         ['bash', '-c', pool_probe], env=env, capture_output=True, text=True
@@ -722,9 +734,10 @@ def check_native_pool(host, overrides, expected_output=None):
         assert outcome.returncode == 0, outcome.stderr
         assert outcome.stdout.strip() == expected_output
 
-check_native_pool('macos', {}, '2|1')
-check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '', 'NATIVE_LLVM_TABLEGEN_JOBS': ''}, '2|1')
-check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': 'auto', 'NATIVE_LLVM_TABLEGEN_JOBS': 'auto'}, '2|1')
+check_native_pool('macos', {}, '5|1')
+check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '', 'NATIVE_LLVM_TABLEGEN_JOBS': ''}, '5|1')
+check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': 'auto', 'NATIVE_LLVM_TABLEGEN_JOBS': 'auto'}, '5|1')
+check_native_pool('macos', {'WHP_TEST_LLVM_POOL': 'many'})
 check_native_pool('linux', {}, 'unlimited|unlimited')
 check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '0', 'NATIVE_LLVM_TABLEGEN_JOBS': '0'}, 'unlimited|unlimited')
 check_native_pool('macos', {'NATIVE_LLVM_COMPILE_JOBS': '4', 'NATIVE_LLVM_TABLEGEN_JOBS': '2'}, '4|2')

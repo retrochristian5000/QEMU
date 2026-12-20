@@ -138,12 +138,20 @@ pool_policy = BOOTSTRAP.split(
     "# Cap expensive LLVM compile and TableGen work independently of -j and links.\n", 1
 )[1].split('host_id="$host_tag-$host_platform"', 1)[0]
 
+POOL_STUB = os.path.join(tempfile.mkdtemp(), "python")
+with open(POOL_STUB, "w", encoding="utf-8") as stub:
+    stub.write('#!/bin/sh\n[ "$2" = --llvm-compile-pool ] || exit 9\necho 5\n')
+os.chmod(POOL_STUB, 0o755)
+
 def run_jobs(host, overrides):
     env = os.environ.copy()
     for key in MENU_KEYS:
         env.pop(key, None)
     env.update(overrides)
     env["WHP_HOST_OS"] = host
+    # Stand-in for job-budget.py --llvm-compile-pool on macOS.
+    env["PYTHON"] = POOL_STUB
+    env["SCRIPT_DIR"] = os.path.dirname(POOL_STUB)
     script = (
         "set -euo pipefail\n"
         'host_os="$WHP_HOST_OS"\n'
@@ -160,12 +168,12 @@ def run_jobs(host, overrides):
     )
 
 for host, overrides, expected in (
-    ("macos", {}, "2|2|1"),
+    ("macos", {}, "2|5|1"),
     ("macos", {
         "NATIVE_LLVM_LINK_JOBS": "auto",
         "NATIVE_LLVM_COMPILE_JOBS": "auto",
         "NATIVE_LLVM_TABLEGEN_JOBS": "auto",
-    }, "2|2|1"),
+    }, "2|5|1"),
     ("linux", {
         "NATIVE_LLVM_LINK_JOBS": "auto",
         "NATIVE_LLVM_COMPILE_JOBS": "auto",

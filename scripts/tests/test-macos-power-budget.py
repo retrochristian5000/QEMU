@@ -73,6 +73,30 @@ class MacOSPowerBudgetTests(unittest.TestCase):
         self.assertEqual(mod.resolve_jobs({}, system="Linux", cpu_count=6,
                                           memory_bytes=4 * mod.GIB), 6)
 
+    def test_llvm_compile_pool_scales_from_former_fixed_two(self):
+        mod = load_module()
+        def pool(cpus, gib, profile="balanced", jobs=None):
+            env = {"MACOS_BUILD_POWER": profile}
+            if jobs:
+                env["JOBS"] = jobs
+            return mod.llvm_compile_pool(env, cpu_count=cpus,
+                                         memory_bytes=gib * mod.GIB)
+        # 3 GiB per LLVM compile within half the RAM; small Macs keep 2.
+        self.assertEqual(pool(8, 8), 2)
+        self.assertEqual(pool(10, 16), 2)
+        self.assertEqual(pool(10, 32), 5)
+        self.assertEqual(pool(16, 64), 6)
+        self.assertEqual(pool(16, 64, "performance"), 10)
+        self.assertEqual(pool(16, 128, "performance"), 16)
+        # The CPU profile can still ask for fewer than the old fixed 2.
+        self.assertEqual(pool(1, 64, "eco"), 1)
+        self.assertEqual(pool(16, 64, "eco"), 2)
+        # Unknown memory stays at the former default; JOBS is the outer -j.
+        self.assertEqual(mod.llvm_compile_pool({}, cpu_count=16, memory_bytes=0), 2)
+        self.assertEqual(pool(16, 64, jobs="3"), 6)
+        with self.assertRaises(ValueError):
+            pool(8, 64, "turbo")
+
     def test_unknown_memory_is_conservative(self):
         mod = load_module()
         self.assertEqual(mod.resolve_jobs({}, system="Darwin", cpu_count=8,
