@@ -19,6 +19,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
+from bootstrap_env import probe_timeout
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 
 SUBMODULE = Path("toolchains/cmake")
@@ -152,7 +153,7 @@ def verify_native_compiler_pair(
         try:
             result = subprocess.run(
                 [driver, "-dumpmachine"], env=environment,
-                capture_output=True, text=True, check=False, timeout=10,
+                capture_output=True, text=True, check=False, timeout=probe_timeout(),
             )
         except (OSError, subprocess.TimeoutExpired):
             return "unavailable"
@@ -192,7 +193,7 @@ def verify_native_compiler_pair(
             try:
                 result = subprocess.run(
                     command, env=environment, cwd=directory,
-                    capture_output=True, text=True, check=False, timeout=30,
+                    capture_output=True, text=True, check=False, timeout=probe_timeout(),
                 )
             except (OSError, subprocess.TimeoutExpired) as exc:
                 detail = str(exc)

@@ -20,6 +20,7 @@ import tarfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
+from bootstrap_env import probe_timeout
 from bootstrap_env import (clean_host_environment, reconcile_submodule,
                            select_native_cc, select_native_sdk,
                            select_bootstrap_cflags, select_bootstrap_ldflags)
@@ -81,7 +82,7 @@ def validate_awk(path: pathlib.Path) -> bool:
             result = subprocess.run(
                 [str(path), *args], input=source, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                check=False, timeout=10,
+                check=False, timeout=probe_timeout(),
             )
         except (OSError, subprocess.TimeoutExpired):
             return False
@@ -99,7 +100,7 @@ def validate_managed_gawk(path: pathlib.Path) -> bool:
         banner = subprocess.run(
             [str(path), "--version"], text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            check=False, timeout=10,
+            check=False, timeout=probe_timeout(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return False

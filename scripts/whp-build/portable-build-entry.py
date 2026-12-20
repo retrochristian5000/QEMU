@@ -12,6 +12,9 @@ import sys
 import tempfile
 from typing import List
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from bootstrap_env import probe_timeout  # noqa: E402
+
 CORE_PATH = pathlib.Path(__file__).with_name('portable-build.py')
 I386_AUDIO_KEYS = (
     'I386_AUDIO_GAMEBLASTER',
@@ -123,7 +126,7 @@ def add_portable_host_linker(values, configure_args: List[str]) -> None:
                     f'{variable} cannot link with {selected}: {result.stderr.strip()}'
                 )
             try:
-                subprocess.run([str(output)], check=True, timeout=10,
+                subprocess.run([str(output)], check=True, timeout=probe_timeout(),
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                 raise RuntimeError(

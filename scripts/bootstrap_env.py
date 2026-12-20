@@ -275,6 +275,23 @@ def darwin_target_flags(sdkroot: str, arch: str, deployment: str) -> list[str]:
     return [argument.format_map(values) for argument in profile["arguments"]]
 
 
+# Probe timeouts only catch hangs. macOS checks a new or rebuilt executable
+# before its first run, which can take several seconds, longer when many
+# start at once; a probe of a freshly built tool must not fail on that.
+PROBE_TIMEOUT_DEFAULT = 120
+
+
+def probe_timeout():
+    """Seconds allowed for a quick tool probe; WHP_PROBE_TIMEOUT overrides."""
+    value = os.environ.get("WHP_PROBE_TIMEOUT", "")
+    if not value:
+        return PROBE_TIMEOUT_DEFAULT
+    if not value.isdigit() or int(value) == 0:
+        raise RuntimeError(
+            f"WHP_PROBE_TIMEOUT must be a positive number of seconds: {value!r}")
+    return int(value)
+
+
 # Named rather than numbered: SIGBUS and SIGSYS differ between Linux and
 # macOS, and on arm64 a trap instruction (__builtin_trap, a failed pointer
 # authentication check) arrives as SIGTRAP rather than SIGILL.
@@ -311,7 +328,7 @@ def compiler_target_identity(argv, flags=(), *, env=None):
             command = [*argv, *extra, option]
             try:
                 result = subprocess.run(command, env=env, text=True,
-                                        capture_output=True, timeout=10, check=False)
+                                        capture_output=True, timeout=probe_timeout(), check=False)
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"compiler target query timed out: {argv[0]}") from exc
             if (result.returncode < 0
@@ -526,7 +543,7 @@ def select_bootstrap_ldflags(
             try:
                 run = subprocess.run(
                     [str(output)], cwd=directory, env=env, check=False,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=probe_timeout(),
                 )
                 usable = run.returncode == 0
             except (OSError, subprocess.TimeoutExpired):

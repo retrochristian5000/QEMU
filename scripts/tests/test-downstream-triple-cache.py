@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (compiler_target_identity, compiler_target_marker,
                            darwin_target_flags, native_cmake_environment,
-                           wrapped_crash_signal)
+                           probe_timeout, wrapped_crash_signal)
 
 
 class TripleCacheTests(unittest.TestCase):
@@ -87,6 +87,25 @@ class TripleCacheTests(unittest.TestCase):
         self.assertIsNone(wrapped_crash_signal(1))
         if sys.platform == "darwin":
             self.assertEqual(wrapped_crash_signal(138), signal.SIGBUS)
+
+    def test_probe_timeout_allows_first_run_checks(self):
+        # macOS scans a new executable before its first run; probes only
+        # need a limit that catches hangs.
+        self.default_arch, self.os_version = "arm64e", "macosx27.2"
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("WHP_PROBE_TIMEOUT", None)
+            self.assertEqual(probe_timeout(), 120)
+            with mock.patch("bootstrap_env.subprocess.run", side_effect=self.query) as run:
+                compiler_target_identity([str(self.cc)], env=self.env)
+            self.assertTrue(all(call.kwargs["timeout"] == 120
+                                for call in run.call_args_list))
+        with mock.patch.dict(os.environ, {"WHP_PROBE_TIMEOUT": "300"}):
+            self.assertEqual(probe_timeout(), 300)
+        for bad in ("0", "-5", "ten", "1.5"):
+            with self.subTest(value=bad), \
+                 mock.patch.dict(os.environ, {"WHP_PROBE_TIMEOUT": bad}), \
+                 self.assertRaisesRegex(RuntimeError, "WHP_PROBE_TIMEOUT"):
+                probe_timeout()
 
     def test_cmake_environment_boundary(self):
         original = {

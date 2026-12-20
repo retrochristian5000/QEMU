@@ -16,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from bootstrap_env import probe_timeout  # noqa: E402
+
 BACKEND = "qemu-system-x86_64"
 ALIAS = "qemu-system-i386"
 
@@ -26,7 +29,7 @@ def verify_backend(path: Path) -> None:
     try:
         result = subprocess.run(
             [str(path.resolve()), "-cpu", "help"],
-            capture_output=True, text=True, check=False, timeout=20,
+            capture_output=True, text=True, check=False, timeout=probe_timeout(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(f"cannot probe {BACKEND}: {exc}") from exc

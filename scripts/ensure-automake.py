@@ -28,6 +28,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
+from bootstrap_env import probe_timeout
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
                            select_native_sdk, select_bootstrap_cflags,
@@ -140,7 +141,7 @@ for my $key (qw(version archname osname osvers useithreads
 """
     try:
         identity = run_text([perl, "-e", program],
-                            env=clean_host_environment(os.environ), timeout=30)
+                            env=clean_host_environment(os.environ), timeout=probe_timeout())
     except (RuntimeError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"Automake Perl native runtime probe failed: {exc}") from exc
     if not identity or "archname=" not in identity:

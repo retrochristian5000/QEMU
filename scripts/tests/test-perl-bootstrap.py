@@ -169,7 +169,7 @@ def check():
                                    [str(bad)], 15)):
             reasons = []
             assert not perl.valid_perl(bad, reasons)
-            assert "timed out after 15 seconds" in reasons[0]
+            assert f"timed out after {perl.probe_timeout()} seconds" in reasons[0]
 
     original = shutil.which("perl")
     if original:

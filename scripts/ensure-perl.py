@@ -29,6 +29,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
+from bootstrap_env import probe_timeout
 from bootstrap_env import (
     clean_host_environment, reconcile_submodule, select_native_cc,
     select_native_sdk, select_bootstrap_cflags, select_bootstrap_ldflags,
@@ -170,10 +171,10 @@ def valid_perl(path: pathlib.Path, failures: list[str] | None = None) -> bool:
             [str(path), "-e", program], text=True, errors="replace",
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=clean_host_environment(os.environ),
-            check=False, timeout=15,
+            check=False, timeout=probe_timeout(),
         )
     except subprocess.TimeoutExpired:
-        return reject(f"Perl interpreter timed out after 15 seconds: {path}")
+        return reject(f"Perl interpreter timed out after {probe_timeout()} seconds: {path}")
     except OSError as exc:
         return reject(f"Perl interpreter could not start: {path}: {exc}")
 
@@ -527,7 +528,7 @@ def select_seed_make() -> str:
     try:
         result = subprocess.run(
             [candidate, "--version"], capture_output=True, text=True,
-            check=False, timeout=15,
+            check=False, timeout=probe_timeout(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(
