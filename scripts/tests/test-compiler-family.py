@@ -13,6 +13,11 @@ import subprocess
 import tempfile
 import unittest
 
+# macOS reaches the temporary directory through a symlink (/var/folders is
+# /private/var/folders) and reports working directories physically. Create
+# temporary roots in their physical spelling so expected paths match.
+tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
+
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "scripts/macos-compiler-policy.bash"
 SOURCE = POLICY.read_text(encoding="utf-8")

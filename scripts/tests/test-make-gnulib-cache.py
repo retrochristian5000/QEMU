@@ -11,6 +11,11 @@ import shutil
 import subprocess
 import tempfile
 
+# macOS reaches the temporary directory through a symlink (/var/folders is
+# /private/var/folders) and reports working directories physically. Create
+# temporary roots in their physical spelling so expected paths match.
+tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "ensure-make.py"
 

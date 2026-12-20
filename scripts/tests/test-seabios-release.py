@@ -2,10 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
 from pathlib import Path
+import os
 import tempfile
 import unittest
 from unittest import mock
 import zipfile
+
+# macOS reaches the temporary directory through a symlink (/var/folders is
+# /private/var/folders) and reports working directories physically. Create
+# temporary roots in their physical spelling so expected paths match.
+tempfile.tempdir = os.path.realpath(tempfile.gettempdir())
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(

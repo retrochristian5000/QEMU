@@ -488,7 +488,10 @@ class NinjaHostArchiverPathTests(unittest.TestCase):
     def test_relative_build_ar_is_frozen_before_ninja_changes_directory(self):
         mod = load_bootstrap_module()
         with tempfile.TemporaryDirectory(prefix="whp-ninja-ar-path-") as temp:
-            root = pathlib.Path(temp)
+            # macOS reports the working directory physically: /var/folders is
+            # /private/var/folders. Spell the expectation the same way, so it
+            # checks the frozen absolute path, not the symlinked spelling.
+            root = pathlib.Path(os.path.realpath(temp))
             bin_dir = root / "tools with spaces"
             bin_dir.mkdir()
             actual = bin_dir / "real-ar"
