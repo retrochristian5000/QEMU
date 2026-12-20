@@ -794,16 +794,37 @@ whp_ninja_command_usable()
     NINJA_CMD=$whp_ninja_candidate
 }
 
+# Ninja before 1.13.0 ends a GCC-style depfile path at &, ', " or ?
+# (ninja-build/ninja 81841b3), so objects from such paths rebuild on every
+# run. Reads the version recorded by the last whp_ninja_command_usable call.
+whp_ninja_version_current()
+{
+    whp_ninja_version_digits=${whp_ninja_version%%[!0-9.]*}
+    whp_ninja_major=${whp_ninja_version_digits%%.*}
+    whp_ninja_minor=${whp_ninja_version_digits#*.}
+    whp_ninja_minor=${whp_ninja_minor%%.*}
+    case "$whp_ninja_major:$whp_ninja_minor" in
+        *[!0-9:]*|:*|*:) return 1 ;;
+    esac
+    [ "$whp_ninja_major" -gt 1 ] ||
+        { [ "$whp_ninja_major" -eq 1 ] && [ "$whp_ninja_minor" -ge 13 ]; }
+}
+
 # QEMU's normal Meson path needs Ninja before configuration, not only when the
 # final build command is launched. An explicit NINJA_CMD is authoritative.
 # On macOS, auto prefers the pinned WHP Ninja so the process-launch fast path
 # is used even when Homebrew Ninja is installed; it falls back to a host Ninja
 # if the optional bundled bootstrap is unavailable. Other hosts keep the
-# host-first auto policy. 1 forces the pinned fork, and 0 requires a host Ninja.
+# host-first auto policy, but auto skips a prefix or host Ninja older than
+# 1.13.0 in favour of the pinned fork (older Ninja misreads depfile paths
+# containing & or quotes). 1 forces the pinned fork, and 0 requires a host
+# Ninja (an old one is then used with a warning).
 # Export NINJA as well as NINJA_CMD so QEMU/Meson and WHP helpers consume one
 # exact executable.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
+    WHP_NINJA_EXPLICIT=0
     if [ -n "${NINJA_CMD:-}" ]; then
+        WHP_NINJA_EXPLICIT=1
         if [ "$BOOTSTRAP_NINJA" = 1 ]; then
             printf '%s\n' 'error: BOOTSTRAP_NINJA=1 conflicts with explicit NINJA_CMD.' >&2
             exit 1
@@ -811,6 +832,10 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
         if ! whp_ninja_command_usable "$NINJA_CMD"; then
             printf 'error: NINJA_CMD is not a runnable Ninja command: %s\n' "$NINJA_CMD" >&2
             exit 1
+        fi
+        if ! whp_ninja_version_current; then
+            printf 'warning: NINJA_CMD is Ninja %s; before 1.13.0 it misreads depfile paths containing & or quotes\n' \
+                "$whp_ninja_version" >&2
         fi
     fi
     WHP_PREFER_BUNDLED_NINJA=0
@@ -830,7 +855,13 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
         WHP_PREFIX_NINJA=$(whp_native_tool_prefix_find ninja 2>/dev/null || true)
         if [ -n "$WHP_PREFIX_NINJA" ] &&
            whp_ninja_command_usable "$WHP_PREFIX_NINJA"; then
-            printf 'WHP native prefix Ninja: %s\n' "$NINJA_CMD" >&2
+            if whp_ninja_version_current || [ "$BOOTSTRAP_NINJA" = 0 ]; then
+                printf 'WHP native prefix Ninja: %s\n' "$NINJA_CMD" >&2
+            else
+                printf 'WHP native prefix Ninja %s is older than 1.13.0; skipping it\n' \
+                    "$whp_ninja_version" >&2
+                NINJA_CMD=
+            fi
         fi
         unset WHP_PREFIX_NINJA
     fi
@@ -840,6 +871,20 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
     if [ -n "${NINJA_CMD:-}" ] &&
        ! whp_ninja_command_usable "$NINJA_CMD"; then
         NINJA_CMD=
+    fi
+    # An auto-selected Ninja older than 1.13.0 rebuilds objects whose depfile
+    # paths contain & or quotes on every run. Prefer the pinned WHP Ninja
+    # while it is still available; otherwise keep the host Ninja and say so.
+    if [ "$WHP_NINJA_EXPLICIT" = 0 ] &&
+       [ -n "${NINJA_CMD:-}" ] && ! whp_ninja_version_current; then
+        if [ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_BUNDLED_NINJA_TRIED" != 1 ]; then
+            printf 'Host Ninja %s (%s) is older than 1.13.0; using the pinned WHP Ninja\n' \
+                "$whp_ninja_version" "$NINJA_CMD" >&2
+            NINJA_CMD=
+        else
+            printf 'warning: using Ninja %s (%s); before 1.13.0 it misreads depfile paths containing & or quotes\n' \
+                "$whp_ninja_version" "$NINJA_CMD" >&2
+        fi
     fi
     if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" != 0 ] && \
        [ "$WHP_BUNDLED_NINJA_TRIED" != 1 ]; then
@@ -862,7 +907,7 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
         fi
         exit 1
     fi
-    unset WHP_PREFER_BUNDLED_NINJA WHP_BUNDLED_NINJA_TRIED
+    unset WHP_PREFER_BUNDLED_NINJA WHP_BUNDLED_NINJA_TRIED WHP_NINJA_EXPLICIT
     # Do not expose unrelated executables in an explicitly selected native
     # prefix by adding its entire bin directory to PATH. Meson receives the
     # absolute, verified NINJA_CMD instead.
