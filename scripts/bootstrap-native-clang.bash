@@ -2134,6 +2134,21 @@ if [[ "$host_os" == macos && -z "$JOBS" ]]; then
 fi
 # WHP_NATIVE_LLVM_STANDALONE_JOB_BUDGET_END
 
+# WHP_NATIVE_LLVM_BUILD_PYTHON_BEGIN
+# Use QEMU's selected interpreter for host-side LLVM generators. CMake
+# otherwise searches independently and may reuse a different cached Python.
+llvm_python=$(command -v "${PYTHON:-python3}" 2>/dev/null || true)
+if [[ ! -f "$llvm_python" || ! -x "$llvm_python" ]]; then
+    printf 'error: native LLVM build Python is not executable: %s\n' "${PYTHON:-python3}" >&2
+    exit 1
+fi
+# Keep the invocation name, including virtualenv symlinks, intact.
+if [[ "$llvm_python" != /* ]]; then
+    llvm_python="$PWD/$llvm_python"
+fi
+llvm_python_cmake_arg="-DPython3_EXECUTABLE:FILEPATH=$llvm_python"
+# WHP_NATIVE_LLVM_BUILD_PYTHON_END
+
 # Obtain one validated independent CMake executable after the installed-toolchain cache miss.
 cmake_cmd=$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
@@ -2209,6 +2224,7 @@ cmake_args=(
     -B "$LLVM_BUILD_DIR"
     -G Ninja
     "-DCMAKE_MAKE_PROGRAM=$ninja_cmd"
+    "$llvm_python_cmake_arg"
     # Do not allow PATH or stale CMake cache entries to switch between
     # host GNU, Apple, LLVM and target-specific archive implementations.
     "-DCMAKE_AR=$bootstrap_native_ar"
@@ -2424,7 +2440,7 @@ native_llvm_cmake_cache_clean()
         BEGIN {
             n = split("CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER " \
                 "CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER " \
-                "CMAKE_AR CMAKE_RANLIB CMAKE_MAKE_PROGRAM " \
+                "CMAKE_AR CMAKE_RANLIB CMAKE_MAKE_PROGRAM Python3_EXECUTABLE " \
                 "CMAKE_OSX_SYSROOT CMAKE_OSX_ARCHITECTURES " \
                 "LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256 " \
                 "CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_INSTALL_PREFIX " \

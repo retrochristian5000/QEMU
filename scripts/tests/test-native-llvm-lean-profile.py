@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import itertools
 import os
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_PATH = ROOT / 'scripts' / 'bootstrap-native-clang.bash'
@@ -14,6 +16,50 @@ bootstrap = BOOTSTRAP_PATH.read_text(encoding='utf-8')
 # strings below.  This test intentionally stays structural so it runs on Linux
 # CI even though the lean runtime profile is consumed only by Darwin builds.
 subprocess.run(['bash', '-n', str(BOOTSTRAP_PATH)], check=True)
+
+# CMake must use the host Python already selected by QEMU, and replacing
+# that interpreter in CMakeCache.txt must invalidate the saved Ninja graph.
+python_handoff = bootstrap.split(
+    '# WHP_NATIVE_LLVM_BUILD_PYTHON_BEGIN\n', 1
+)[1].split('# WHP_NATIVE_LLVM_BUILD_PYTHON_END', 1)[0]
+assert bootstrap.index('exit 0\nfi\n\n# Rebuild-only tools') < bootstrap.index(
+    '# WHP_NATIVE_LLVM_BUILD_PYTHON_BEGIN')
+cmake_args = bootstrap.split('\ncmake_args=(\n', 1)[1].split('\n)\n', 1)[0]
+assert '"$llvm_python_cmake_arg"' in cmake_args
+cache_guard = bootstrap.split(
+    '# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_BEGIN\n', 1
+)[1].split('# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_END', 1)[0]
+with tempfile.TemporaryDirectory(prefix='whp-llvm-python-') as tmp:
+    root = Path(tmp)
+    interpreter = root / 'host tools' / 'python3'
+    interpreter.parent.mkdir()
+    interpreter.symlink_to(sys.executable)
+    script = ('set -euo pipefail\n' + python_handoff +
+              '\nprintf "%s\\n" "$llvm_python_cmake_arg"')
+    env = {**os.environ, 'PYTHON': './host tools/python3'}
+    result = subprocess.run(['bash', '-c', script], cwd=root, env=env,
+                            capture_output=True, text=True, check=True)
+    expected = f'-DPython3_EXECUTABLE:FILEPATH={root}/./host tools/python3'
+    assert result.stdout.strip() == expected, result.stdout
+    missing = subprocess.run(
+        ['bash', '-c', script], cwd=root,
+        env={**env, 'PYTHON': './missing-python'}, capture_output=True, text=True,
+    )
+    assert missing.returncode != 0 and 'missing-python' in missing.stderr
+
+    for selected in (expected.split('=', 1)[1], '/foreign/python3'):
+        (root / 'CMakeCache.txt').write_text(
+            'CMAKE_GENERATOR:INTERNAL=Ninja\n'
+            f'Python3_EXECUTABLE:FILEPATH={selected}\n', encoding='utf-8',
+        )
+        outcome = subprocess.run(
+            ['bash', '-c', 'set -euo pipefail\nLLVM_BUILD_DIR=$1\n'
+             'cmake_args=("$2")\n' + cache_guard +
+             '\nnative_llvm_cmake_cache_clean', 'python-cache', str(root), expected],
+            capture_output=True, text=True,
+        )
+        assert (outcome.returncode == 0) == (selected != '/foreign/python3'), (
+            selected, outcome.stderr)
 
 # Release must retain NDEBUG while avoiding the extra optimizer work of -O3.
 # Keep native LLVM C/C++ compilation independent from QEMU host CPU tuning.
