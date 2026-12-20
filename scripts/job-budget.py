@@ -16,6 +16,10 @@ LLVM_COMPILE_JOB_MEMORY = 3 * GIB
 # The native LLVM compile pool was a fixed 2 on macOS; never go below it
 # unless the CPU profile itself allows fewer jobs.
 LLVM_COMPILE_POOL_FLOOR = 2
+# Without LTO a release LLVM link stays well below this; links share the
+# half of RAM that the compile pool leaves, and never drop below the former 2.
+LLVM_LINK_JOB_MEMORY = 4 * GIB
+LLVM_LINK_POOL_FLOOR = 2
 
 
 def macos_usable_memory() -> int:
@@ -107,14 +111,49 @@ def llvm_compile_pool(
     scaled = min(cpu_jobs, macos_memory_job_limit(memory, LLVM_COMPILE_JOB_MEMORY))
     return max(min(LLVM_COMPILE_POOL_FLOOR, cpu_jobs), scaled)
 
+def llvm_link_pool(
+    environ: Mapping[str, str] | None = None,
+    *,
+    compile_jobs: int | None = None,
+    cpu_count: int | None = None,
+    memory_bytes: int | None = None,
+) -> int:
+    """Default macOS native LLVM link pool, alongside a given compile pool.
+
+    compile_jobs of 0 means an unlimited compile pool, bounded by the CPU
+    budget; None means the default compile pool.
+    """
+    env = os.environ if environ is None else environ
+    total = max(1, cpu_count if cpu_count is not None else (os.cpu_count() or 1))
+    cpu_jobs = recommended_macos_jobs(env.get("MACOS_BUILD_POWER", "balanced"), total)
+    memory = macos_usable_memory() if memory_bytes is None else memory_bytes
+    if compile_jobs is None:
+        compile_jobs = llvm_compile_pool(env, cpu_count=total, memory_bytes=memory)
+    elif compile_jobs == 0:
+        compile_jobs = cpu_jobs
+    spare = max(0, memory // 2 - compile_jobs * LLVM_COMPILE_JOB_MEMORY)
+    return max(LLVM_LINK_POOL_FLOOR, min(cpu_jobs, spare // LLVM_LINK_JOB_MEMORY))
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print-jobs", action="store_true")
     mode.add_argument("--llvm-compile-pool", action="store_true")
+    mode.add_argument("--llvm-link-pool", action="store_true")
+    parser.add_argument("--compile-pool", type=int, metavar="JOBS",
+                        help="compile pool in use; 0 means unlimited")
     args = parser.parse_args()
+    if args.compile_pool is not None and not args.llvm_link_pool:
+        parser.error("--compile-pool only applies to --llvm-link-pool")
+    if args.compile_pool is not None and args.compile_pool < 0:
+        parser.error("--compile-pool must not be negative")
     try:
-        jobs = llvm_compile_pool() if args.llvm_compile_pool else resolve_jobs()
+        if args.llvm_link_pool:
+            jobs = llvm_link_pool(compile_jobs=args.compile_pool)
+        elif args.llvm_compile_pool:
+            jobs = llvm_compile_pool()
+        else:
+            jobs = resolve_jobs()
     except ValueError as exc:
         parser.error(str(exc))
     print(jobs)

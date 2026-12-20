@@ -97,6 +97,25 @@ class MacOSPowerBudgetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pool(8, 64, "turbo")
 
+    def test_llvm_link_pool_uses_ram_left_by_compiles(self):
+        mod = load_module()
+        def pool(cpus, gib, profile="balanced", compile_jobs=None):
+            return mod.llvm_link_pool({"MACOS_BUILD_POWER": profile},
+                                      compile_jobs=compile_jobs, cpu_count=cpus,
+                                      memory_bytes=gib * mod.GIB)
+        # Compiles take 3 GiB each from half the RAM; links get 4 GiB each
+        # from the rest, never fewer than the former fixed 2.
+        self.assertEqual(pool(10, 16), 2)
+        self.assertEqual(pool(10, 32), 2)
+        self.assertEqual(pool(16, 64), 3)
+        self.assertEqual(pool(16, 64, "performance"), 2)
+        self.assertEqual(pool(16, 128, "performance"), 4)
+        self.assertEqual(pool(16, 64, "eco"), 2)
+        # An explicit compile pool, or an unlimited one bounded by the CPU budget.
+        self.assertEqual(pool(16, 64, compile_jobs=2), 6)
+        self.assertEqual(pool(16, 64, compile_jobs=0), 3)
+        self.assertEqual(mod.llvm_link_pool({}, cpu_count=16, memory_bytes=0), 2)
+
     def test_unknown_memory_is_conservative(self):
         mod = load_module()
         self.assertEqual(mod.resolve_jobs({}, system="Darwin", cpu_count=8,

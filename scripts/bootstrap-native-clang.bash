@@ -204,6 +204,7 @@ esac
 # WHP_NATIVE_LLVM_MENU_LINK_JOBS_BEGIN
 # Menu "auto" and a per-invocation environment override of "auto" must
 # resolve to the same bootstrap default, not fail with a numeric parse error.
+# On macOS the default is resolved against RAM once the host is known.
 if [[ "$LLVM_LINK_JOBS" == auto ]]; then
     LLVM_LINK_JOBS=2
 fi
@@ -413,6 +414,18 @@ for pool_name in COMPILE TABLEGEN; do
     fi
 done
 unset pool_name pool_var pool_jobs
+# Links share the RAM the compile pool leaves; explicit link counts win.
+if [[ "$host_os" == macos && ( -z "${NATIVE_LLVM_LINK_JOBS:-}" ||
+      "${NATIVE_LLVM_LINK_JOBS:-}" == auto ) ]]; then
+    LLVM_LINK_JOBS=$("${PYTHON:-python3}" "$SCRIPT_DIR/job-budget.py" \
+        --llvm-link-pool --compile-pool "${LLVM_COMPILE_JOBS:-0}") || exit 1
+    if [[ ! "$LLVM_LINK_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+        printf 'error: LLVM link pool budget is not a positive integer: %s\n' \
+            "$LLVM_LINK_JOBS" >&2
+        exit 1
+    fi
+fi
+
 printf 'WHP native LLVM pools: compile=%s, link=%s, tablegen=%s\n' \
     "${LLVM_COMPILE_JOBS:-unlimited}" "$LLVM_LINK_JOBS" \
     "${LLVM_TABLEGEN_JOBS:-unlimited}" >&2

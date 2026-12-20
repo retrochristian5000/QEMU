@@ -140,7 +140,10 @@ pool_policy = BOOTSTRAP.split(
 
 POOL_STUB = os.path.join(tempfile.mkdtemp(), "python")
 with open(POOL_STUB, "w", encoding="utf-8") as stub:
-    stub.write('#!/bin/sh\n[ "$2" = --llvm-compile-pool ] || exit 9\necho 5\n')
+    stub.write('#!/bin/sh\ncase "$2:$4" in\n'
+               '--llvm-compile-pool:) echo 5 ;;\n'
+               '--llvm-link-pool:5) echo 3 ;;\n'
+               '*) exit 9 ;;\nesac\n')
 os.chmod(POOL_STUB, 0o755)
 
 def run_jobs(host, overrides):
@@ -149,7 +152,8 @@ def run_jobs(host, overrides):
         env.pop(key, None)
     env.update(overrides)
     env["WHP_HOST_OS"] = host
-    # Stand-in for job-budget.py --llvm-compile-pool on macOS.
+    # Stand-in for job-budget.py: compile pool 5, then a link pool of 3
+    # only when told the compile pool in use is 5.
     env["PYTHON"] = POOL_STUB
     env["SCRIPT_DIR"] = os.path.dirname(POOL_STUB)
     script = (
@@ -168,12 +172,12 @@ def run_jobs(host, overrides):
     )
 
 for host, overrides, expected in (
-    ("macos", {}, "2|5|1"),
+    ("macos", {}, "3|5|1"),
     ("macos", {
         "NATIVE_LLVM_LINK_JOBS": "auto",
         "NATIVE_LLVM_COMPILE_JOBS": "auto",
         "NATIVE_LLVM_TABLEGEN_JOBS": "auto",
-    }, "2|5|1"),
+    }, "3|5|1"),
     ("linux", {
         "NATIVE_LLVM_LINK_JOBS": "auto",
         "NATIVE_LLVM_COMPILE_JOBS": "auto",

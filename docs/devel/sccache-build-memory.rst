@@ -309,7 +309,10 @@ Compiler and linker memory
 
 Parallel processes typically dominate peak memory during LLVM builds, not
 the on-disk cache. The QEMU build accepts ``JOBS``; native LLVM additionally
-limits simultaneous links with ``NATIVE_LLVM_LINK_JOBS`` (default 2).
+limits simultaneous links with ``NATIVE_LLVM_LINK_JOBS`` (default 2). On macOS
+the default instead uses the RAM the compile pool leaves within half the
+usable RAM, at 4 GiB per link, capped by the ``MACOS_BUILD_POWER`` CPU budget
+and never below 2.
 On macOS the native LLVM bootstrap also caps concurrent compile jobs
 (``NATIVE_LLVM_COMPILE_JOBS``) and TableGen jobs at 1
 (``NATIVE_LLVM_TABLEGEN_JOBS``), using separate Ninja pools. The compile cap

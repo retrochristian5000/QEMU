@@ -713,8 +713,10 @@ pool_probe = (
 pool_stub_dir = tempfile.mkdtemp()
 pool_stub = os.path.join(pool_stub_dir, 'python')
 with open(pool_stub, 'w', encoding='utf-8') as stub:
-    stub.write('#!/bin/sh\n[ "$2" = --llvm-compile-pool ] || exit 9\n'
-               'printf "%s\\n" "$WHP_TEST_LLVM_POOL"\n')
+    stub.write('#!/bin/sh\ncase "$2" in\n'
+               '--llvm-compile-pool) printf "%s\\n" "$WHP_TEST_LLVM_POOL" ;;\n'
+               '--llvm-link-pool) echo 2 ;;\n'
+               '*) exit 9 ;;\nesac\n')
 os.chmod(pool_stub, 0o755)
 
 def check_native_pool(host, overrides, expected_output=None):
