@@ -23,16 +23,29 @@ while [ -L "$seed_entry" ]; do
 done
 seed_root=$(CDPATH= cd -P -- "${seed_entry%/*}/.." && pwd -P) || exit 1
 . "$seed_root/scripts/whp-build/compiler-seed-common.sh"
+# Drivers may carry a target prefix and a version suffix, as in
+# x86_64-linux-gnu-gcc-13 or aarch64-apple-darwin23-gcc-14; keep both.
 derived_cxx_candidates()
 {
     cc=$1
     dir=${cc%/*}
     base=${cc##*/}
+    for driver in clang gcc; do
+        case "$base" in
+            *"$driver"|*"$driver"-*) ;;
+            *) continue ;;
+        esac
+        prefix=${base%"$driver"*}
+        suffix=${base##*"$driver"}
+        case "$prefix" in ''|*-) ;; *) continue ;; esac
+        case "$suffix" in ''|-*) ;; *) continue ;; esac
+        case "$driver" in
+            clang) printf '%s\n' "$dir/${prefix}clang++$suffix" ;;
+            gcc) printf '%s\n' "$dir/${prefix}g++$suffix" ;;
+        esac
+        return 0
+    done
     case "$base" in
-        clang) printf '%s\n' "$dir/clang++" ;;
-        clang-*) suffix=${base#clang-}; printf '%s\n' "$dir/clang++-$suffix" ;;
-        gcc) printf '%s\n' "$dir/g++" ;;
-        gcc-*) suffix=${base#gcc-}; printf '%s\n' "$dir/g++-$suffix" ;;
         cc) printf '%s\n' "$dir/c++" ;;
     esac
 }

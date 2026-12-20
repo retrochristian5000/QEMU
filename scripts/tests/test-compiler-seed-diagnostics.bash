@@ -190,4 +190,20 @@ CCC_OVERRIDE_OPTIONS='^--target=powerpc-unknown-linux-gnu' \
         printf '%s\n' 'error: native CXX adapter propagated target override' >&2
         exit 1
     }
+
+# A target-prefixed, versioned C driver pairs with its own C++ sibling
+# rather than failing or falling back to an unrelated PATH compiler.
+mkdir "$tmp/prefixed"
+prefixed="$(cd -P -- "$tmp/prefixed" && pwd -P)"
+for pair in gcc:g++ clang:clang++; do
+    c_name="x86_64-whp-test-${pair%%:*}-99"
+    cxx_name="x86_64-whp-test-${pair#*:}-99"
+    ln -s "$(command -v cc)" "$prefixed/$c_name"
+    ln -s "$(command -v c++)" "$prefixed/$cxx_name"
+    selected="$(WHP_CC_SEED="$prefixed/$c_name" "$ROOT/seeds/cxx.sh" --print-cxx)"
+    [[ "$selected" == "$prefixed/$cxx_name" ]] || {
+        printf 'error: %s paired with %s\n' "$c_name" "$selected" >&2
+        exit 1
+    }
+done
 printf '%s\n' 'WHP compiler seed failure diagnostics: verified'
