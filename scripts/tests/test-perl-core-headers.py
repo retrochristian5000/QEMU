@@ -9,6 +9,7 @@ import shlex
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
@@ -101,6 +102,75 @@ class ManagedPerlCoreHeadersTests(unittest.TestCase):
         self.set_config(ccflags='-I"unterminated')
         with self.assertRaisesRegex(RuntimeError, "Config C flags are malformed"):
             self.verify()
+
+    def test_stamped_install_with_missing_header_is_rebuilt(self):
+        build = self.root / "build"
+        self.prefix = build / "deps" / "perl"
+        self.archlib = self.prefix / "lib" / "perl5" / "arch"
+        headers = {p.name: p.read_bytes() for p in self.core.iterdir()}
+        self.core = self.archlib / "CORE"
+        self.set_config()
+        executable = self.prefix / "bin" / "perl"
+        real_run = perl.run
+
+        def stage(_revision, destination, **_kwargs):
+            destination.mkdir(parents=True)
+            for name in ("Configure", "Makefile.SH", "perl.c", "miniperlmain.c"):
+                (destination / name).touch()
+
+        def run(*args, phase="command", **kwargs):
+            if phase == "Configure":
+                return
+            if phase == "compile":
+                built = kwargs["cwd"] / "perl"
+                built.touch(mode=0o755)
+                return
+            if phase == "install":
+                executable.parent.mkdir(parents=True)
+                shutil.copy2(self.fake_perl, executable)
+                self.core.mkdir(parents=True)
+                for name, contents in headers.items():
+                    (self.core / name).write_bytes(contents)
+                return
+            return real_run(*args, phase=phase, **kwargs)
+
+        with mock.patch.multiple(
+            perl,
+            root_perl=lambda: "/seed/perl",
+            select_native_cc=lambda _: self.compiler,
+            select_native_sdk=lambda _: "",
+            select_seed_make=lambda: "make",
+            select_native_archive_pair=lambda: ("ar", "ranlib"),
+            reconcile_submodule=lambda *_, **__: "revision",
+            select_bootstrap_cflags=lambda *_: "",
+            select_bootstrap_ldflags=lambda *_, **__: "",
+            configure_arguments=lambda *_: [],
+            require_configured_toolchain=lambda *_: None,
+            require_configured_ar=lambda *_: None,
+            valid_perl=lambda path, *_: path.is_file(),
+            run=run,
+        ), mock.patch.object(perl, "stage_source", side_effect=stage) as staged, \
+             mock.patch.dict(os.environ, {"WHP_GIT_SEED": "git"}):
+            self.assertEqual(perl.bootstrap(build), executable)
+            (self.core / "XSUB.h").unlink()
+            self.assertEqual(perl.bootstrap(build), executable)
+            self.assertTrue((self.core / "XSUB.h").is_file())
+            self.assertEqual(perl.bootstrap(build), executable)
+            self.assertEqual(staged.call_count, 2)
+
+            backup = build / "bootstrap" / "perl-previous-install"
+            shutil.copytree(self.prefix, backup)
+            (self.core / "XSUB.h").unlink()
+            self.assertEqual(perl.bootstrap(build), executable)
+            self.assertTrue((self.core / "XSUB.h").is_file())
+            self.assertFalse(backup.exists())
+            self.assertEqual(staged.call_count, 2)
+
+            # A compiler failure is not proof the installation is incomplete.
+            (self.core / "embed.h").write_text('#error "test compile failure"\n')
+            with self.assertRaisesRegex(RuntimeError, "CORE header compile failed"):
+                perl.bootstrap(build)
+            self.assertEqual(staged.call_count, 2)
 
     def test_symlinked_header_outside_prefix_is_rejected(self):
         (self.core / "embed.h").unlink()

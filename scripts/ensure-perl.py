@@ -228,6 +228,10 @@ def valid_perl(path: pathlib.Path, failures: list[str] | None = None) -> bool:
     return True
 
 
+class InvalidCoreHeaders(RuntimeError):
+    """The installed CORE header metadata or files are incomplete."""
+
+
 def validate_installed_core_headers(executable: pathlib.Path,
                                     prefix: pathlib.Path, compiler: str,
                                     sdk: str, work: pathlib.Path) -> None:
@@ -250,27 +254,27 @@ def validate_installed_core_headers(executable: pathlib.Path,
     )
     fields = config.split("\0")
     if len(fields) != 3 or not fields[0]:
-        raise RuntimeError("installed Perl Config lacks archlibexp/ccflags/cppflags")
+        raise InvalidCoreHeaders("installed Perl Config lacks archlibexp/ccflags/cppflags")
     archlib, ccflags, cppflags = fields
     core = (pathlib.Path(archlib) / "CORE").resolve()
     # Resolve symlinks, but reject a Config pointing at the seed or a stale
     # Homebrew/system Perl development package outside this managed prefix.
     if not core.is_relative_to(prefix.resolve()):
-        raise RuntimeError(
+        raise InvalidCoreHeaders(
             f"installed Perl CORE headers are outside managed prefix: {core}"
         )
     for header in ("EXTERN.h", "perl.h", "XSUB.h", "config.h", "embed.h"):
         entry = core / header
         if not entry.is_file():
-            raise RuntimeError(f"installed Perl CORE header missing: {entry}")
+            raise InvalidCoreHeaders(f"installed Perl CORE header missing: {entry}")
         if not entry.resolve().is_relative_to(prefix.resolve()):
-            raise RuntimeError(
+            raise InvalidCoreHeaders(
                 f"installed Perl CORE header escapes managed prefix: {entry}"
             )
     try:
         flags = shlex.split(ccflags) + shlex.split(cppflags)
     except ValueError as exc:
-        raise RuntimeError(f"installed Perl Config C flags are malformed: {exc}") from exc
+        raise InvalidCoreHeaders(f"installed Perl Config C flags are malformed: {exc}") from exc
 
     work.mkdir(parents=True, exist_ok=True)
     # Install only an object: -Uuseshrplib is deliberate and the embed/link
@@ -604,25 +608,34 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
     work = build_dir / "bootstrap" / "perl"
     backup = build_dir / "bootstrap" / "perl-previous-install"
 
+    def can_reuse_install() -> bool:
+        if not marker_path.is_file() or marker_path.read_text() != marker:
+            return False
+        if not valid_perl(executable):
+            return False
+        try:
+            validate_installed_core_headers(executable, prefix, cc, sdk, work)
+        except InvalidCoreHeaders as exc:
+            print(f"WHP Perl: cached installation incomplete; rebuilding if "
+                  f"no valid backup is available: {exc}", file=sys.stderr)
+            return False
+        return True
+
     # A terminated process may have left the old installation parked here.
-    # Restore it before examining the fingerprint or clearing the work tree.
+    # Only discard it after the replacement passes all reuse checks.
     if backup.exists():
-        if marker_path.is_file() and marker_path.read_text() == marker:
-            if valid_perl(executable):
-                try:
-                    validate_installed_core_headers(executable, prefix, cc,
-                                                    sdk, work)
-                except RuntimeError:
-                    restore_previous_install(prefix, backup)
-                    raise
-                shutil.rmtree(backup)
-                return executable
+        try:
+            reuse = can_reuse_install()
+        except RuntimeError:
+            restore_previous_install(prefix, backup)
+            raise
+        if reuse:
+            shutil.rmtree(backup)
+            return executable
         restore_previous_install(prefix, backup)
 
-    if marker_path.is_file() and marker_path.read_text() == marker:
-        if valid_perl(executable):
-            validate_installed_core_headers(executable, prefix, cc, sdk, work)
-            return executable
+    if can_reuse_install():
+        return executable
 
     source = work / "source"
     shutil.rmtree(work, ignore_errors=True)
