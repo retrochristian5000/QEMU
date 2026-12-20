@@ -56,10 +56,10 @@ def check():
 
     assert "reconcile_submodule(ROOT, REL, git=git)" in source
     # Missing native archive dependencies must fail before source checkout.
-    assert source.index('str(ROOT / "seeds" / "ar.sh")') < source.index(
+    assert source.index('str(seed_directory(ROOT) / "ar.sh")') < source.index(
         "reconcile_submodule(ROOT, REL, git=git)"
     )
-    assert source.index('str(ROOT / "seeds" / "ranlib.sh")') < source.index(
+    assert source.index('str(seed_directory(ROOT) / "ranlib.sh")') < source.index(
         "reconcile_submodule(ROOT, REL, git=git)"
     )
     assert source.index("select_native_sdk(ROOT)") < source.index(

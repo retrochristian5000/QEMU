@@ -90,6 +90,7 @@ perl_check_autotools()
 
 perl_select()
 {
+    consumer=${1:-root}
     # An explicit choice is authoritative. Do not fall back to PATH when it
     # is absent, malformed, too old, or is this adapter.
     for variable in WHP_PERL_SEED PERL; do
@@ -99,6 +100,9 @@ perl_select()
         esac
         [ -n "$requested" ] || continue
         if selected=$(perl_resolve "$requested"); then
+            if [ "$consumer" = autotools ]; then
+                perl_check_autotools "$selected" || return 1
+            fi
             printf '%s\n' "$selected"
             return 0
         fi
@@ -106,22 +110,32 @@ perl_select()
         return 1
     done
 
+    previous=
+    diagnostics=
     for candidate in perl /usr/bin/perl; do
-        if selected=$(perl_resolve "$candidate"); then
-            printf '%s\n' "$selected"
-            return 0
+        selected=$(perl_resolve "$candidate") || continue
+        [ "$selected" != "$previous" ] || continue
+        previous=$selected
+        if [ "$consumer" = autotools ] &&
+           ! failure=$(perl_check_autotools "$selected" 2>&1); then
+            diagnostics="${diagnostics}${diagnostics:+
+}$failure"
+            continue
         fi
+        printf '%s\n' "$selected"
+        return 0
     done
+    if [ -n "$diagnostics" ]; then
+        printf '%s\n' "$diagnostics" >&2
+        return 1
+    fi
     printf '%s\n' 'error: no usable native Perl >= 5.6 for Autotools bootstrap' >&2
     return 1
 }
 
 case "${1:-}" in
     --print-seed|--print-perl) perl_select ;;
-    --print-autotools-seed)
-        selected=$(perl_select) || exit 1
-        perl_check_autotools "$selected" || exit 1
-        printf '%s\n' "$selected" ;;
+    --print-autotools-seed) perl_select autotools ;;
     --check)
         selected=$(perl_select) || exit 1
         printf 'WHP Perl seed: %s\n' "$selected" ;;

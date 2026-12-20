@@ -70,6 +70,20 @@ def check():
         assert "Errno" in rejected.stderr
         fake(bad, output="wrong")
 
+        # On hosts with a complete system Perl, a partial PATH interpreter
+        # may seed Perl itself but must not block Autotools.
+        system = "/usr/bin/perl"
+        if os.access(system, os.X_OK):
+            system_probe = run(dict(env, PERL=system), "--print-autotools-seed")
+            if system_probe.returncode == 0:
+                fake(good, autotools_rc=42,
+                     autotools_output="WHP Autotools Perl module Errno: missing")
+                assert run(env, "--print-seed").stdout.strip() == str(good)
+                fallback = run(env, "--print-autotools-seed")
+                assert fallback.returncode == 0, fallback.stderr
+                assert fallback.stdout.strip() == system
+                assert not fallback.stderr, fallback.stderr
+
         # The adapter must honor an explicit executable rather than silently
         # falling through to the otherwise usable Perl on PATH.
         invalid = dict(env, WHP_PERL_SEED=str(bad))
