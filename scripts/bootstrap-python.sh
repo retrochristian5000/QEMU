@@ -423,15 +423,9 @@ if [ "$python_darwin_arch" != native ]; then
     abi_macros=$("$bootstrap_cc" -arch "$python_darwin_arch" \
         -isysroot "$SDKROOT" -dM -E -x c - </dev/null) ||
         fail "host compiler cannot target $python_darwin_arch"
-    case "$abi_macros" in
-        *'#define __arm64e__ 1'*)
-            [ "$python_darwin_arch" = arm64e ] ||
-                fail 'compiler selected arm64e instead of arm64' ;;
-        *'#define __aarch64__ 1'*)
-            [ "$python_darwin_arch" = arm64 ] ||
-                fail 'compiler did not select arm64e' ;;
-        *) fail "compiler did not select $python_darwin_arch" ;;
-    esac
+    . "$SOURCE_DIR/scripts/whp-build/python-darwin-abi.sh"
+    abi_problem=$(whp_python_check_darwin_abi "$python_darwin_arch" "$abi_macros") ||
+        fail "$abi_problem"
 fi
 
 # Keep allocator selection local to the bundled interpreter.

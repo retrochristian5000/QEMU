@@ -87,6 +87,20 @@ def verify(prefix, cc, flags, arch, env, lipo):
         run([binary], env=env)
 
 
+def check_target_macros(arch, macros):
+    expected = {"arm64": "__aarch64__", "arm64e": "__arm64e__",
+                "x86_64": "__x86_64__"}[arch]
+    if (f"#define {expected} " not in macros or
+            (arch == "arm64" and "#define __arm64e__ " in macros) or
+            "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ " not in macros):
+        raise RuntimeError(f"gettext compiler does not target macOS {arch}")
+    # __arm64e__ alone is not the pointer-authentication ABI: Clang 18
+    # defines it for an arm64e target without signing any pointer.
+    if arch == "arm64e" and "#define __PTRAUTH__ " not in macros:
+        raise RuntimeError(
+            "gettext compiler targets arm64e without pointer authentication")
+
+
 def build(build_dir):
     if platform.system() != "Darwin":
         raise RuntimeError("managed gettext libintl currently supports native macOS only")
@@ -149,12 +163,7 @@ def build(build_dir):
                 "SHELL": config_shell, "INTLBISON": tools["bison"]})
     macros = run([*cc, *flags, "-dM", "-E", "-x", "c", os.devnull],
                  env=env, capture=True)
-    expected = {"arm64": "__aarch64__", "arm64e": "__arm64e__",
-                "x86_64": "__x86_64__"}[arch]
-    if (f"#define {expected} " not in macros or
-            (arch == "arm64" and "#define __arm64e__ " in macros) or
-            "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ " not in macros):
-        raise RuntimeError(f"gettext compiler does not target macOS {arch}")
+    check_target_macros(arch, macros)
 
     identity = {
         "schema": 2, "revision": revision, "gnulib": gnulib,

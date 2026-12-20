@@ -18,6 +18,8 @@ on:
       - 'scripts/tests/test-python-optional.sh'
       - 'scripts/tests/test-python-homebrew.sh'
       - 'scripts/whp-build/python-incremental.sh'
+      - 'scripts/whp-build/python-darwin-abi.sh'
+      - 'scripts/tests/test-python-darwin-abi.sh'
       - 'scripts/tests/test-python-incremental.sh'
       - 'scripts/tests/test-python-handoff.sh'
       - 'scripts/tests/test-python-bootstrap-fallback.bash'
@@ -50,6 +52,9 @@ jobs:
 
       - name: Verify early Homebrew dependency discovery
         run: sh scripts/tests/test-python-homebrew.sh
+
+      - name: Verify Darwin ABI admission
+        run: sh scripts/tests/test-python-darwin-abi.sh
 
       - name: Verify incremental configuration policy
         shell: bash
