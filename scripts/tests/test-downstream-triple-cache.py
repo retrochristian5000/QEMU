@@ -4,6 +4,7 @@
 
 import importlib.util
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +15,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (compiler_target_identity, compiler_target_marker,
-                           darwin_target_flags, native_cmake_environment)
+                           darwin_target_flags, native_cmake_environment,
+                           wrapped_crash_signal)
 
 
 class TripleCacheTests(unittest.TestCase):
@@ -69,6 +71,22 @@ class TripleCacheTests(unittest.TestCase):
                         subprocess.CompletedProcess([], -11, "", "")):
             with self.assertRaises(subprocess.CalledProcessError):
                 compiler_target_identity([str(self.cc)], env=self.env)
+
+    def test_wrapped_crash_not_treated_as_unsupported(self):
+        # A launcher such as sccache reports a crashed compiler as 128 + N.
+        for signum in (signal.SIGSEGV, signal.SIGBUS, signal.SIGTRAP):
+            with self.subTest(signal=signum.name), \
+                 mock.patch("bootstrap_env.subprocess.run", return_value=
+                            subprocess.CompletedProcess([], 128 + signum, "", "")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    compiler_target_identity([str(self.cc)], env=self.env)
+
+    def test_crash_signals_use_host_numbers(self):
+        self.assertEqual(wrapped_crash_signal(128 + signal.SIGBUS), signal.SIGBUS)
+        self.assertIsNone(wrapped_crash_signal(128 + signal.SIGKILL))
+        self.assertIsNone(wrapped_crash_signal(1))
+        if sys.platform == "darwin":
+            self.assertEqual(wrapped_crash_signal(138), signal.SIGBUS)
 
     def test_cmake_environment_boundary(self):
         original = {

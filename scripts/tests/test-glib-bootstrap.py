@@ -281,12 +281,24 @@ class BootstrapTest(unittest.TestCase):
         ordinary = subprocess.CalledProcessError(1, ["cc"])
         self.assertFalse(glib.is_signal_failure(ordinary))
         self.assertIn("status 1", glib.describe_failure(ordinary))
+        # Apple silicon crashes arrive as SIGBUS (10 on macOS, 7 on Linux),
+        # SIGTRAP or SIGABRT as often as SIGSEGV.
+        for signum in (signal.SIGBUS, signal.SIGTRAP, signal.SIGABRT):
+            with self.subTest(signal=signum.name):
+                wrapped = subprocess.CalledProcessError(128 + signum,
+                                                        ["sccache", "clang"])
+                self.assertTrue(glib.is_signal_failure(wrapped))
+                self.assertIn(f"possible wrapped {signum.name}",
+                              glib.describe_failure(wrapped))
+        killed = subprocess.CalledProcessError(128 + signal.SIGKILL, ["cc"])
+        self.assertFalse(glib.is_signal_failure(killed))
 
     def test_auto_probe_signal_does_not_fall_back(self):
         args = argparse.Namespace(mode="auto", cc="cc", ar="ar",
                                   pkg_config="pkg-config", cflags="", ldflags="",
                                   consumer_cflags="", consumer_ldflags="")
-        for code in (-signal.SIGSEGV, 128 + signal.SIGSEGV):
+        for code in (-signal.SIGSEGV, 128 + signal.SIGSEGV,
+                     128 + signal.SIGBUS, 128 + signal.SIGTRAP):
             with self.subTest(code=code), \
                  mock.patch.dict(glib.os.environ, {"WHP_GLIB_TESTS": "0"}), \
                  mock.patch.object(glib.platform, "system", return_value="Darwin"), \

@@ -12,6 +12,7 @@ import subprocess
 import re
 import shlex
 import shutil
+import signal
 import sys
 import tempfile
 from collections.abc import Mapping
@@ -274,6 +275,21 @@ def darwin_target_flags(sdkroot: str, arch: str, deployment: str) -> list[str]:
     return [argument.format_map(values) for argument in profile["arguments"]]
 
 
+# Named rather than numbered: SIGBUS and SIGSYS differ between Linux and
+# macOS, and on arm64 a trap instruction (__builtin_trap, a failed pointer
+# authentication check) arrives as SIGTRAP rather than SIGILL.
+CRASH_SIGNALS = frozenset(
+    getattr(signal, name) for name in (
+        "SIGSEGV", "SIGBUS", "SIGILL", "SIGTRAP", "SIGABRT", "SIGFPE", "SIGSYS")
+    if hasattr(signal, name))
+
+
+def wrapped_crash_signal(returncode):
+    """Return the crash signal behind a shell or launcher status of 128 + N."""
+    number = returncode - 128
+    return signal.Signals(number) if number in CRASH_SIGNALS else None
+
+
 def compiler_target_identity(argv, flags=(), *, env=None):
     """Cache provenance, not an ABI admission test.
 
@@ -298,7 +314,8 @@ def compiler_target_identity(argv, flags=(), *, env=None):
                                         capture_output=True, timeout=10, check=False)
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"compiler target query timed out: {argv[0]}") from exc
-            if result.returncode < 0 or result.returncode == 139:
+            if (result.returncode < 0
+                    or wrapped_crash_signal(result.returncode) is not None):
                 result.check_returncode()
             target = result.stdout.strip()
             if result.returncode == 0 and re.fullmatch(
