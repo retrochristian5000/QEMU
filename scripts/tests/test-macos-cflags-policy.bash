@@ -38,7 +38,7 @@ export CC CXX OBJC SDKROOT MACOSX_DEPLOYMENT_TARGET WHP_MACOS_ARCH \
 CFLAGS='-march=native -O3 -fsanitize=address -DKEEP_C=1'
 CXXFLAGS='-mcpu apple-m4 -Og -DKEEP_CXX=1'
 OBJCFLAGS='-mtune=native -O0 -DKEEP_OBJC=1'
-CPPFLAGS='-DKEEP_COMMON=1'
+CPPFLAGS='-DKEEP_COMMON=1 -mtune=native -O2 -fprofile-use=/missing.profdata'
 whp_macos_preflight_cflags
 [[ $(wc -l < "$WHP_FLAGS_PROBE_LOG") -eq 3 ]]
 grep -Fq -- '-DKEEP_COMMON=1 -DKEEP_C=1 -x c -c -o /dev/null -' "$WHP_FLAGS_PROBE_LOG"
@@ -49,6 +49,7 @@ if grep -Eq -- '-march=|-mcpu[= ]|-mtune=|-O3|-Og|-fsanitize' "$WHP_FLAGS_PROBE_
     exit 1
 fi
 [[ "$CFLAGS" == '-march=native -O3 -fsanitize=address -DKEEP_C=1' ]]
+[[ "$CPPFLAGS" == '-DKEEP_COMMON=1 -mtune=native -O2 -fprofile-use=/missing.profdata' ]]
 
 # A mismatched compiler flag must fail in its owning language, rather than
 # waiting for Meson or silently falling back to another compiler.

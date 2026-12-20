@@ -1,6 +1,18 @@
 # QEMU host CPU code-generation tuning adapter.
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+# Keep separate operands together when removing unrelated driver options.
+whp_host_flag_has_operand()
+{
+    case "$1" in
+        -D|-U|-I|-F|-B|-L|-l|-include|-imacros|-isystem|-iquote|-idirafter|\
+        -iframework|-iprefix|-iwithprefix|-iwithprefixbefore|-isysroot|--sysroot|\
+        -arch|-target|--target|-mllvm|-Xclang|-Xpreprocessor|-Xassembler|\
+        -Xlinker|-Xarch_*) return 0 ;;
+    esac
+    return 1
+}
+
 whp_strip_host_cpu_tuning_from()
 {
     local variable="$1"
@@ -9,11 +21,17 @@ whp_strip_host_cpu_tuning_from()
     local skip_value=0
     local tokens=()
     local kept=()
+    local keep_value=0
 
     [[ -n "$value" ]] || return 0
 
-    read -r -a tokens <<< "$value"
+    read -r -a tokens <<< "${value//$'\n'/ }"
     for token in "${tokens[@]}"; do
+        if (( keep_value )); then
+            kept+=("$token")
+            keep_value=0
+            continue
+        fi
         if (( skip_value )); then
             skip_value=0
             continue
@@ -26,6 +44,9 @@ whp_strip_host_cpu_tuning_from()
                 ;;
             *)
                 kept+=("$token")
+                if whp_host_flag_has_operand "$token"; then
+                    keep_value=1
+                fi
                 ;;
         esac
     done
@@ -38,7 +59,7 @@ whp_strip_inherited_host_cpu_tuning()
 {
     local variable
 
-    for variable in CFLAGS CXXFLAGS OBJCFLAGS; do
+    for variable in CFLAGS CXXFLAGS OBJCFLAGS CPPFLAGS; do
         whp_strip_host_cpu_tuning_from "$variable"
     done
 }
@@ -50,11 +71,17 @@ whp_strip_host_performance_overrides_from()
     local token
     local tokens=()
     local kept=()
+    local keep_value=0
 
     [[ -n "$value" ]] || return 0
 
-    read -r -a tokens <<< "$value"
+    read -r -a tokens <<< "${value//$'\n'/ }"
     for token in "${tokens[@]}"; do
+        if (( keep_value )); then
+            kept+=("$token")
+            keep_value=0
+            continue
+        fi
         case "$token" in
             -O|-O0|-O1|-O2|-O3|-Og|-Os|-Oz|-Ofast|\
             -fno-inline|-fno-inline-functions|-fno-inline-small-functions|\
@@ -69,10 +96,16 @@ whp_strip_host_performance_overrides_from()
             -fsanitize-address-use-after-scope|-fno-sanitize-address-use-after-scope|\
             -fprofile-generate|\
             -fprofile-generate=*|-fprofile-instr-generate|\
-            -fprofile-instr-generate=*)
+            -fprofile-instr-generate=*|\
+            -fprofile-use|-fprofile-use=*|-fprofile-instr-use|-fprofile-instr-use=*|\
+            -fno-profile-generate|-fno-profile-use|\
+            -fno-profile-instr-generate|-fno-profile-instr-use)
                 ;;
             *)
                 kept+=("$token")
+                if whp_host_flag_has_operand "$token"; then
+                    keep_value=1
+                fi
                 ;;
         esac
     done
@@ -85,7 +118,7 @@ whp_strip_inherited_host_performance_overrides()
 {
     local variable
 
-    for variable in CFLAGS CXXFLAGS OBJCFLAGS; do
+    for variable in CFLAGS CXXFLAGS OBJCFLAGS CPPFLAGS; do
         whp_strip_host_performance_overrides_from "$variable"
     done
 }

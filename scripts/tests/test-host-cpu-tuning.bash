@@ -46,19 +46,25 @@ export PYTHON CC CXX OBJC HOST_ARCH QEMU_HOST_CPU_TUNING
 CFLAGS='-O0 -march=old -g -DKEEP=1 -fsanitize=address -fno-sanitize=address -fomit-frame-pointer'
 CXXFLAGS='-mcpu old -Og -Wall -fno-inline -fno-sanitize=address,undefined -foptimize-sibling-calls'
 OBJCFLAGS='-Oz -mtune=old -Wextra --coverage -fno-sanitize=address -fomit-frame-pointer'
+CPPFLAGS=$'-DKEEP_COMMON=1 -mcpu old -O3 -fprofile-instr-use=/missing.profdata\n-Iinclude -Xarch_arm64 -O1 -Xclang -mtune=forwarded'
 whp_strip_inherited_host_cpu_tuning
 [[ "$CFLAGS" == '-O0 -g -DKEEP=1 -fsanitize=address -fno-sanitize=address -fomit-frame-pointer' ]]
 [[ "$CXXFLAGS" == '-Og -Wall -fno-inline -fno-sanitize=address,undefined -foptimize-sibling-calls' ]]
 [[ "$OBJCFLAGS" == '-Oz -Wextra --coverage -fno-sanitize=address -fomit-frame-pointer' ]]
+[[ "$CPPFLAGS" == '-DKEEP_COMMON=1 -O3 -fprofile-instr-use=/missing.profdata -Iinclude -Xarch_arm64 -O1 -Xclang -mtune=forwarded' ]]
 
 whp_strip_inherited_host_performance_overrides
 [[ "$CFLAGS" == '-g -DKEEP=1' ]]
 [[ "$CXXFLAGS" == '-Wall' ]]
 [[ "$OBJCFLAGS" == '-Wextra' ]]
+[[ "$CPPFLAGS" == '-DKEEP_COMMON=1 -Iinclude -Xarch_arm64 -O1 -Xclang -mtune=forwarded' ]]
 
 whp_prepare_host_cpu_tuning >/dev/null
 [[ "$QEMU_HOST_CPU_FLAGS_RESOLVED" == '-mtune=apple-m4' ]]
 [[ "$QEMU_HOST_NATIVE_CPU" == 'apple-m4' ]]
+CFLAGS+=' -fprofile-use=/missing.gcda -fno-profile-instr-generate -fno-profile-use'
+whp_strip_inherited_host_performance_overrides
+[[ "$CFLAGS" == '-g -DKEEP=1' ]]
 LDFLAGS='-Wl,test'
 whp_apply_host_cpu_tuning
 [[ "$CFLAGS" == '-g -DKEEP=1 -mtune=apple-m4' ]]
