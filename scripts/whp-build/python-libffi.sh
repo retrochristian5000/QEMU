@@ -31,6 +31,13 @@ whp_python_libffi_probe()
     cat > "$probe/probe.c" <<'EOF'
 #include <ffi.h>
 static int answer(void) { return 42; }
+
+static void add(ffi_cif *cif, void *result, void **args, void *data)
+{
+    (void)cif;
+    *(ffi_arg *)result = *(int *)args[0] + *(int *)data;
+}
+
 int main(void)
 {
     ffi_cif cif;
@@ -41,11 +48,23 @@ int main(void)
     ffi_call(&cif, FFI_FN(answer), &result, 0);
     if ((int)result != 42)
         return 2;
-    ffi_closure *closure = ffi_closure_alloc(sizeof(*closure), &code);
-    if (!closure || !code)
+    ffi_cif callback_cif;
+    ffi_type *callback_args[] = { &ffi_type_sint };
+    if (ffi_prep_cif(&callback_cif, FFI_DEFAULT_ABI, 1,
+                     &ffi_type_sint, callback_args) != FFI_OK)
         return 3;
+
+    ffi_closure *closure = ffi_closure_alloc(sizeof(*closure), &code);
+    if (!closure)
+        return 4;
+
+    int offset = 1;
+    int status = 5;
+    if (code && ffi_prep_closure_loc(closure, &callback_cif, add,
+                                     &offset, code) == FFI_OK)
+        status = ((int (*)(int))code)(41) == 42 ? 0 : 6;
     ffi_closure_free(closure);
-    return 0;
+    return status;
 }
 EOF
     set --
