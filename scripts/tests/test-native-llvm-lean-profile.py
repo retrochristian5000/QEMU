@@ -30,7 +30,7 @@ cache_guard = bootstrap.split(
     '# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_BEGIN\n', 1
 )[1].split('# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_END', 1)[0]
 with tempfile.TemporaryDirectory(prefix='whp-llvm-python-') as tmp:
-    root = Path(tmp)
+    root = Path(tmp).resolve()
     interpreter = root / 'host tools' / 'python3'
     interpreter.parent.mkdir()
     interpreter.symlink_to(sys.executable)
@@ -60,6 +60,50 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-python-') as tmp:
         )
         assert (outcome.returncode == 0) == (selected != '/foreign/python3'), (
             selected, outcome.stderr)
+
+# Crash backtraces are opt-in and must never reuse the ordinary lean install.
+crash_policy = bootstrap.split(
+    '# WHP_NATIVE_LLVM_CRASH_BACKTRACES_BEGIN\n', 1
+)[1].split('# WHP_NATIVE_LLVM_CRASH_BACKTRACES_END', 1)[0]
+for setting, expected in (('', 'OFF'), ('0', 'OFF'), ('1', 'ON'),
+                          ('bogus', None)):
+    result = subprocess.run(
+        ['bash', '-eu', '-c', 'llvm_distribution_components=clang\n' +
+         crash_policy + '\nprintf "%s|%s|%s" "$llvm_crash_backtraces" '
+         '"$llvm_distribution_components" "$llvm_crash_marker"'],
+        env={**os.environ, 'NATIVE_LLVM_CRASH_BACKTRACES': setting},
+        capture_output=True, text=True,
+    )
+    if expected is None:
+        assert result.returncode != 0
+        assert 'NATIVE_LLVM_CRASH_BACKTRACES must be 0 or 1' in result.stderr
+    elif expected == 'OFF':
+        assert result.returncode == 0 and result.stdout == 'OFF|clang|', result
+    else:
+        assert result.returncode == 0 and result.stdout == (
+            'ON|clang;llvm-symbolizer|\nNATIVE_LLVM_CRASH_BACKTRACES=1'), result
+for option in ('LLVM_ENABLE_BACKTRACES', 'LLVM_ENABLE_UNWIND_TABLES'):
+    assert f'"-D{option}=$llvm_crash_backtraces"' in cmake_args
+    assert option in cache_guard
+with tempfile.TemporaryDirectory(prefix='whp-llvm-crash-cache-') as tmp:
+    cache = Path(tmp) / 'CMakeCache.txt'
+    for backtraces, unwind in (('ON', 'ON'), ('ON', 'OFF'), ('OFF', 'ON')):
+        cache.write_text(
+            'CMAKE_GENERATOR:INTERNAL=Ninja\n'
+            f'LLVM_ENABLE_BACKTRACES:BOOL={backtraces}\n'
+            f'LLVM_ENABLE_UNWIND_TABLES:BOOL={unwind}\n',
+            encoding='utf-8',
+        )
+        outcome = subprocess.run(
+            ['bash', '-eu', '-c', 'LLVM_BUILD_DIR=$1\n'
+             'cmake_args=(-DLLVM_ENABLE_BACKTRACES=ON -DLLVM_ENABLE_UNWIND_TABLES=ON)\n'
+             + cache_guard + '\nnative_llvm_cmake_cache_clean',
+             'crash-cache', tmp],
+            capture_output=True, text=True,
+        )
+        assert (outcome.returncode == 0) == (backtraces == unwind == 'ON'), outcome
+assert 'expected_marker+="$llvm_crash_marker"' in bootstrap
+assert '"$prefix/bin/llvm-symbolizer" --version' in bootstrap
 
 # Release must retain NDEBUG while avoiding the extra optimizer work of -O3.
 # Keep native LLVM C/C++ compilation independent from QEMU host CPU tuning.

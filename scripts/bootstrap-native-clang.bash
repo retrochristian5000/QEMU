@@ -1496,6 +1496,22 @@ printf 'WHP native LLVM precompiled headers: %s\n' "$llvm_pch_state" >&2
 
 llvm_enable_projects='clang;lld'
 llvm_distribution_components='clang;clang-resource-headers;lld;llvm-ar;llvm-ranlib;llvm-lib;llvm-dlltool;llvm-rc;llvm-windres;llvm-nm;llvm-objcopy;llvm-objdump;llvm-strip;llvm-readobj;llvm-readelf;llvm-config;llvm-tblgen;llvm-headers;llvm-libraries;cmake-exports'
+# WHP_NATIVE_LLVM_CRASH_BACKTRACES_BEGIN
+llvm_crash_backtraces=OFF
+llvm_crash_marker=
+case "${NATIVE_LLVM_CRASH_BACKTRACES:-0}" in
+    0) ;;
+    1)
+        llvm_crash_backtraces=ON
+        llvm_distribution_components="${llvm_distribution_components};llvm-symbolizer"
+        llvm_crash_marker=$'\nNATIVE_LLVM_CRASH_BACKTRACES=1'
+        ;;
+    *)
+        printf 'error: NATIVE_LLVM_CRASH_BACKTRACES must be 0 or 1\n' >&2
+        exit 1
+        ;;
+esac
+# WHP_NATIVE_LLVM_CRASH_BACKTRACES_END
 llvm_enable_libxml2=OFF
 if [[ "$NATIVE_LLVM_ENABLE_LLDB" == 1 ]]; then
     if [[ "$host_os" != macos ]]; then
@@ -1614,6 +1630,7 @@ SDK_TARGETCONDITIONALS_SHA256=$sdk_header_sha256
 MACOSX_DEPLOYMENT_TARGET=$deployment_target
 EOF
 )"
+expected_marker+="$llvm_crash_marker"
 if [[ "$NATIVE_LLVM_ENABLE_LLDB" == 1 ]]; then
     expected_marker="$expected_marker"$'\nNATIVE_LLVM_ENABLE_LLDB=1\nLLDB_ENABLE_PYTHON=OFF\nLLDB_USE_SYSTEM_DEBUGSERVER=ON'
 fi
@@ -1873,6 +1890,11 @@ usable()
             native_llvm_validation_error tool 'lldb --version failed'
             return 1
         }
+    fi
+    if [[ "$llvm_crash_backtraces" == ON ]] &&
+       ! "$prefix/bin/llvm-symbolizer" --version >/dev/null 2>&1; then
+        native_llvm_validation_error tool 'llvm-symbolizer missing or failed validation'
+        return 1
     fi
     shared_host_libraries_usable "$prefix" || {
         native_llvm_validation_error runtime 'shared host library validation failed'
@@ -2330,9 +2352,9 @@ cmake_args=(
     -DLLVM_ENABLE_ASSERTIONS=OFF
     -DLLVM_ENABLE_MODULES=OFF
     -DLLVM_ENABLE_PLUGINS=OFF
-    -DLLVM_ENABLE_BACKTRACES=OFF
+    "-DLLVM_ENABLE_BACKTRACES=$llvm_crash_backtraces"
     -DLLVM_ENABLE_CRASH_OVERRIDES=OFF
-    -DLLVM_ENABLE_UNWIND_TABLES=OFF
+    "-DLLVM_ENABLE_UNWIND_TABLES=$llvm_crash_backtraces"
     -DLLVM_ENABLE_LIBEDIT=OFF
     -DLLVM_ENABLE_LIBPFM=OFF
     -DLLVM_ENABLE_Z3_SOLVER=OFF
@@ -2480,6 +2502,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
                 "LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
+                "LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \
                 "CLANG_LINK_CLANG_DYLIB RUNTIMES_CMAKE_ARGS " \
                 "BUILTINS_CMAKE_ARGS", keys, " ")

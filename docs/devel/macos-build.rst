@@ -206,6 +206,18 @@ The GCC path is experimental; artifact GCC selection disables the Clang LTO
 default. The managed LLVM bootstrap is an explicit artifact-toolchain choice
 and must be disabled when selecting a different artifact compiler.
 
+For a native Clang crash investigation, opt into compiler backtraces with::
+
+  NATIVE_LLVM_CRASH_BACKTRACES=1 BOOTSTRAP_NATIVE_LLVM=1 \
+    ./build.sh qemu-system-ppc
+
+This rebuilds the managed host toolchain with backtraces and unwind tables
+enabled, and installs the matching llvm-symbolizer. It does not enable
+debug information or change QEMU's host or guest architecture. Leave the
+option unset for the lean default. If macOS already recorded the crash,
+inspect the crashed thread in the system crash report first to avoid a
+toolchain rebuild.
+
 Do not reuse native CC/CXX for embedded firmware. The independent CT1741
 MCS-51 build uses SDCC; retain it as an independent toolchain even if LLVM
 adds MCS-51 support. BCC, PCC and Open Watcom are candidate toolchains only
