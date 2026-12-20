@@ -132,7 +132,7 @@ OPTIONS = (
     Option('NATIVE_LLVM_ENABLE_LLDB', 'Host features', 'Build LLVM LLDB debugger',
            'choice', 'auto', ('auto', 'y', 'n'), 'Native LLVM bootstrap'),
     Option('NATIVE_LLVM_BUILD_SANITIZERS', 'Host features',
-           'Build optional LLVM sanitizer runtimes (macOS)', 'choice', 'auto',
+           'LLVM sanitizer runtimes (macOS; auto when needed)', 'choice', 'auto',
            ('auto', 'y', 'n'), 'Native LLVM bootstrap'),
     Option('NATIVE_LLVM_VALIDATE_ASAN', 'Host features',
            'Validate native LLVM ASan (macOS)', 'choice', 'auto',

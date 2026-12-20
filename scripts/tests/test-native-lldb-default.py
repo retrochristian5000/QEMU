@@ -26,11 +26,14 @@ class LldbDefaultTests(unittest.TestCase):
         # bash -c has no BASH_SOURCE[0]. The isolated policy must resolve
         # the same real scripts directory without pretending that this
         # synthetic snippet was executed from bootstrap-native-clang.bash.
-        entry = 'SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"'
-        if cls.prebuild.count(entry) != 1:
+        assignments = [
+            line for line in cls.prebuild.splitlines()
+            if line.startswith("SCRIPT_DIR=")
+        ]
+        if len(assignments) != 1:
             raise RuntimeError("cannot identify the native LLVM script path")
         cls.prebuild = cls.prebuild.replace(
-            entry, 'SCRIPT_DIR="${WHP_TEST_NATIVE_LLVM_SCRIPT_DIR:?}"', 1
+            assignments[0], 'SCRIPT_DIR="${WHP_TEST_NATIVE_LLVM_SCRIPT_DIR:?}"', 1
         )
         # Host admission has its own tests. This fixture injects the
         # already-validated host identity at the explicit policy boundary
@@ -85,6 +88,19 @@ class LldbDefaultTests(unittest.TestCase):
         result = self.check_policy("macos", auto_debug="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("WHP_LLDB_RESULT=1:1", result.stderr)
+
+    def test_explicit_replay_requires_asan_validation(self):
+        automatic = self.check_policy("macos", auto_debug="1", validate="auto")
+        self.assertEqual(automatic.returncode, 0, automatic.stderr)
+        self.assertIn("WHP_ASAN_RESULT=1", automatic.stderr)
+        for asan in ("0", "1"):
+            with self.subTest(qemu_asan=asan):
+                disabled = self.check_policy("macos", auto_debug="1",
+                                             validate="0", qemu_asan=asan)
+                self.assertNotEqual(disabled.returncode, 0, disabled.stderr)
+                self.assertIn("NATIVE_LLVM_VALIDATE_ASAN=0",
+                              disabled.stderr)
+                self.assertNotIn("WHP_ASAN_RESULT=", disabled.stderr)
 
     def test_explicit_opt_out_conflicts_with_auto_debug(self):
         result = self.check_policy("macos", "0", "1")

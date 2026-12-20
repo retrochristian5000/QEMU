@@ -132,6 +132,12 @@ case "$NATIVE_LLVM_VALIDATE_ASAN" in
         ;;
 esac
 if [[ "$NATIVE_LLVM_ASAN_AUTO_DEBUG" == 1 ]]; then
+    if [[ "$native_llvm_asan_setting" == 0 ]]; then
+        printf '%s\n' \
+            'error: NATIVE_LLVM_ASAN_AUTO_DEBUG=1 conflicts with NATIVE_LLVM_VALIDATE_ASAN=0.' \
+            'Use ASan validation=auto or 1, or disable replay.' >&2
+        exit 1
+    fi
     # An explicit debugging request must not silently skip the ASan validation
     # just because QEMU_ASAN was unset.
     NATIVE_LLVM_VALIDATE_ASAN=1
