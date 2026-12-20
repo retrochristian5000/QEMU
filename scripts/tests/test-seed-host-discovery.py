@@ -4,6 +4,7 @@
 
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -111,10 +112,13 @@ class HostSeedDiscovery(unittest.TestCase):
     def test_arm64e_early_gnu_make_discovery(self):
         make = shutil.which("gmake") or shutil.which("make")
         self.assertIsNotNone(make)
-        (self.arm / "gmake").symlink_to(make)
-        (self.intel / "gmake").symlink_to(make)
-        self.assert_selection("make", "Darwin", "arm64e", self.arm / "gmake")
-        self.assert_selection("make", "Darwin", "x86_64", self.intel / "gmake")
+        # Keep the original invocation name: Apple's developer-tool shim can
+        # look up a different tool when called via a symlink named gmake.
+        for arch, prefix in (("arm64e", self.arm), ("x86_64", self.intel)):
+            with self.subTest(arch=arch, make=make):
+                candidate = prefix / "gmake"
+                self.script(candidate, f'exec {shlex.quote(make)} "$@"\n')
+                self.assert_selection("make", "Darwin", arch, candidate)
 
     def test_non_darwin_ignores_homebrew_and_explicit_rust_choice_wins(self):
         for seed, name in (("python", "python3"), ("cargo", "cargo"), ("rustc", "rustc")):
