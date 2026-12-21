@@ -1265,6 +1265,18 @@ The ordinary ``arm64`` lane is unaffected. Return-address signing
 policy is separate from this C++ authenticated-indirect-call requirement;
 do not infer that ``-fno-ptrauth-returns`` has the same effects.
 
+Token checks and the ``__has_feature`` probe cannot see every override.
+``-Xarch_arm64e -mcpu=generic`` survives the CPU-tuning strip (the
+``-Xarch_`` operand is kept) and ``-Xclang -target-feature -Xclang -pauth``
+names no ``ptrauth`` option; both leave the feature macros on, yet Clang
+fails with "Cannot select AUTH_CALL" at the first indirect call. QEMU's
+configure passes ``CPPFLAGS`` to the C, C++ and Objective-C arguments
+alike, so ``whp_macos_verify_arm64e_language_abi`` also compiles an
+indirect-call probe for each language with ``CPPFLAGS`` plus its own flags
+and requires the signed pointers and authenticated calls that the plain
+arm64e target emits. Return signing is not compared. Errors name
+``CPPFLAGS`` whenever it is set.
+
 The pre-build policy regression exercises the **production** guard,
 including all eight input sources and both CPU families::
 

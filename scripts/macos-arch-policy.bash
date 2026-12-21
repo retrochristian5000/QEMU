@@ -141,7 +141,9 @@ whp_macos_verify_arm64e_language_abi()
 {
     [[ "${WHP_MACOS_ARCH:-auto}" == arm64e ]] || return 0
     local driver_var flag_var language features feature output
+    local codegen_dir codegen_kind codegen_seen codegen_expected flag_origin
     local -a driver_command=() compile_flags=() cpp_flags=() probe=()
+    local -a codegen_flags=()
     read -r -a cpp_flags <<< "${CPPFLAGS:-}"
     for driver_var in CC CXX OBJC; do
         features="ptrauth_calls ptrauth_intrinsics"
@@ -158,6 +160,9 @@ whp_macos_verify_arm64e_language_abi()
         read -r -a driver_command <<< "${!driver_var:-}"
         read -r -a compile_flags <<< "${!flag_var:-}"
         [[ -n "${driver_command[0]:-}" ]] || continue
+        # CPPFLAGS reach every language; name it when it is in play.
+        flag_origin="$flag_var"
+        [[ -z "${CPPFLAGS:-}" ]] || flag_origin="CPPFLAGS and $flag_var"
         probe=('#ifndef __arm64e__'
                "#error \"$driver_var does not target arm64e\""
                '#endif'
@@ -175,9 +180,70 @@ whp_macos_verify_arm64e_language_abi()
                 ${compile_flags[@]+"${compile_flags[@]}"} \
                 - -o /dev/null 2>&1)"; then
             printf 'error: %s with %s does not keep the ARM64e ABI:\n%s\n' \
-                "$driver_var" "$flag_var" "$output" >&2
+                "$driver_var" "$flag_origin" "$output" >&2
             return 1
         fi
+        # The macros above survive a CPU or feature override that the CPU
+        # tuning strip cannot see, such as "-Xarch_arm64e -mcpu=generic" or
+        # "-Xclang -target-feature -Xclang -pauth" in CPPFLAGS. Those stop
+        # signing returns and crash Clang at an authenticated indirect call.
+        # Compile real code and keep the signed pointers and authenticated
+        # calls that the plain arm64e target emits. Return signing stays
+        # local to a function and is the user's choice, as above.
+        codegen_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-arm64e-codegen.XXXXXX")" ||
+            return 1
+        printf '%s\n' \
+            'int whp_codegen_callee(int);' \
+            'int (*volatile whp_codegen_pointer)(int);' \
+            'int whp_codegen_probe(int value)' \
+            '{' \
+            '    whp_codegen_pointer = whp_codegen_callee;' \
+            '    return whp_codegen_pointer(value) + whp_codegen_callee(value);' \
+            '}' > "$codegen_dir/probe.c"
+        for codegen_kind in baseline effective; do
+            if [[ "$codegen_kind" == baseline ]]; then
+                codegen_flags=(-arch arm64e -isysroot "${SDKROOT:-}"
+                               "-mmacosx-version-min=${MACOSX_DEPLOYMENT_TARGET:-}")
+            else
+                codegen_flags=(${cpp_flags[@]+"${cpp_flags[@]}"}
+                               ${compile_flags[@]+"${compile_flags[@]}"})
+            fi
+            if ! output="$("${driver_command[@]}" -O2 \
+                    ${codegen_flags[@]+"${codegen_flags[@]}"} -x "$language" \
+                    -S "$codegen_dir/probe.c" \
+                    -o "$codegen_dir/$codegen_kind.s" 2>&1)"; then
+                rm -rf "${codegen_dir:?}"
+                if [[ "$codegen_kind" == baseline ]]; then
+                    printf 'error: %s cannot compile authenticated ARM64e code:\n%s\n' \
+                        "$driver_var" "$output" >&2
+                else
+                    printf 'error: %s with %s cannot compile authenticated ARM64e code:\n%s\n' \
+                        "$driver_var" "$flag_origin" "$output" >&2
+                fi
+                return 1
+            fi
+            codegen_seen="$(awk '
+                # Pointer signing, not the return-address forms (pacibsp).
+                $1 ~ /^pac(i[ab]|d[ab]|iz[ab]|dz[ab]|ga)$/ { signed = 1 }
+                $1 ~ /^bl?ra[ab]z?$/ { calls = 1 }
+                END {
+                    if (signed) print "signed-pointers"
+                    if (calls) print "authenticated-calls"
+                }' "$codegen_dir/$codegen_kind.s")"
+            if [[ "$codegen_kind" == baseline ]]; then
+                codegen_expected="$codegen_seen"
+            fi
+        done
+        rm -rf "${codegen_dir:?}"
+        for codegen_kind in $codegen_expected; do
+            case $'\n'"$codegen_seen"$'\n' in
+                *$'\n'"$codegen_kind"$'\n'*) ;;
+                *)
+                    printf 'error: %s with %s drops ARM64e %s\n' \
+                        "$driver_var" "$flag_origin" "$codegen_kind" >&2
+                    return 1 ;;
+            esac
+        done
     done
 }
 

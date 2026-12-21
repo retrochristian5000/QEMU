@@ -118,8 +118,23 @@ with tempfile.TemporaryDirectory() as tmp:
     fake = Path(tmp, "fake-clang")
     fake.write_text(
         "#!/bin/sh\n"
-        "lang=; prev=\n"
-        "for arg; do [ \"$prev\" = -x ] && lang=$arg; prev=$arg; done\n"
+        "lang=; prev=; out=; asm=0\n"
+        "for arg; do\n"
+        "  [ \"$prev\" = -x ] && lang=$arg\n"
+        "  [ \"$prev\" = -o ] && out=$arg\n"
+        "  [ \"$arg\" = -S ] && asm=1\n"
+        "  prev=$arg\n"
+        "done\n"
+        # Code generation probe: emit what the flags would leave behind.
+        'if [ "$asm" = 1 ]; then\n'
+        '  case " $* " in\n'
+        '    *" -nopauth-test "*) body="\\tadrp x8, _p@PAGE\\n\\tblr x8\\n\\tret" ;;\n'
+        '    *" -noreturns-test "*) body="\\tpaciza x16\\n\\tblraaz x8\\n\\tret" ;;\n'
+        '    *) body="\\tpacibsp\\n\\tpaciza x16\\n\\tblraaz x8\\n\\tretab" ;;\n'
+        '  esac\n'
+        '  printf "_f:\\n$body\\n" > "$out"\n'
+        '  exit 0\n'
+        'fi\n'
         'cat > "$PROBE_DIR/$lang"\n'
         'case " $* " in *" $FAIL_ON "*) echo "#error from $lang" >&2; exit 1;; esac\n'
         "exit 0\n")
@@ -153,6 +168,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "CXX with CXXFLAGS" in result.stderr, result.stderr
     result = run_abi("arm64e", fail_on="-ptrauth-test", OBJCFLAGS="-ptrauth-test")
     assert "OBJC with OBJCFLAGS" in result.stderr, result.stderr
+    # Feature macros survive a CPU override such as -Xarch_arm64e
+    # -mcpu=generic in CPPFLAGS; the generated code does not.
+    result = run_abi("arm64e", CPPFLAGS="-nopauth-test")
+    assert result.returncode != 0
+    assert "CC with CPPFLAGS and CFLAGS drops ARM64e" in result.stderr, result.stderr
+    result = run_abi("arm64e", OBJCFLAGS="-nopauth-test")
+    assert "OBJC with OBJCFLAGS drops ARM64e signed-pointers" in result.stderr, result.stderr
+    # Return signing stays a local, user-owned choice.
+    result = run_abi("arm64e", CPPFLAGS="-noreturns-test")
+    assert result.returncode == 0, result.stderr
     # Ordinary arm64 builds are not probed.
     assert run_abi("arm64", fail_on="-ptrauth-test",
                    CFLAGS="-ptrauth-test").returncode == 0
