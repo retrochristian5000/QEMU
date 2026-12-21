@@ -669,6 +669,12 @@ matching ``libclang_rt.asan_osx_dynamic.dylib`` is selected. Defining
 a dummy ``__asan_globals_required`` or allowing unresolved symbols
 would conceal a broken compiler/runtime/linker pairing rather than repair it.
 
+The WHP build runners pass ``QEMU_HOST_OPTIMIZATION`` as Meson's optimization
+level for QEMU host C, C++, and Objective-C. The default and ``auto`` select
+QEMU's ``-O2`` baseline, including when reusing a build directory previously
+configured for ``-O3``. This setting does not retune firmware, the compiler
+bootstrap, or Apple ld's separate linker options.
+
 QEMU's host build strips inherited optimization and sanitizer overrides from
 ``CFLAGS``, ``CXXFLAGS``, and ``OBJCFLAGS`` after firmware preparation,
 including negative ``-fno-sanitize=...`` settings and frame-pointer overrides.

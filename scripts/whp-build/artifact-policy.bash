@@ -5,12 +5,14 @@
 # optimization, sanitizer, coverage, and anti-optimization flags here, after
 # firmware/tool bootstraps, so they cannot silently slow the QEMU host binary.
 whp_strip_inherited_host_performance_overrides
-# Override Meson's upstream -O2 baseline through QEMU's supported host-only
-# EXTRA_CFLAGS path. This is intentionally applied after firmware/tool setup so
-# an explicit optimization level cannot alter OpenBIOS, SeaBIOS, LLVM, or mold.
-if [[ "$QEMU_HOST_OPTIMIZATION" != auto ]]; then
-    configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")
+# Give Meson one optimization level for QEMU host sources. Spell out the
+# project default for auto so a reused Meson tree does not retain a prior -O3.
+qemu_meson_optimization="$QEMU_HOST_OPTIMIZATION"
+if [[ "$qemu_meson_optimization" == auto ]]; then
+    qemu_meson_optimization=2
 fi
+configure_args+=("-Doptimization=$qemu_meson_optimization")
+unset qemu_meson_optimization
 # The pinned SDL3 fallback is a shared library. A QEMU binary launched from
 # BUILD_DIR (including after moving the build tree) must find it without
 # a global install. QEMU modules can be one directory below the executable.

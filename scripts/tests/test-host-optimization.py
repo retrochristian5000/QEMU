@@ -76,10 +76,10 @@ class HostOptimizationTests(unittest.TestCase):
     def test_portable_core_defaults_to_o2(self):
         result = portable_probe()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('CONFIGURE_ARG=--extra-cflags=-O2', result.stdout)
-        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O3', result.stdout)
+        self.assertIn('CONFIGURE_ARG=-Doptimization=2', result.stdout)
+        self.assertNotIn('CONFIGURE_ARG=-Doptimization=3', result.stdout)
 
-    def test_auto_defers_optimization_to_meson(self):
+    def test_auto_resets_to_qemu_meson_baseline(self):
         mod = load_config_module()
         values = mod.default_values()
         values['QEMU_HOST_OPTIMIZATION'] = 'auto'
@@ -87,19 +87,45 @@ class HostOptimizationTests(unittest.TestCase):
         self.assertIn("QEMU_HOST_OPTIMIZATION='auto'", assignments)
         result = portable_probe('auto')
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('CONFIGURE_ARG=-Doptimization=2', result.stdout)
         self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O', result.stdout)
 
     def test_portable_core_preserves_explicit_higher_level(self):
         result = portable_probe('3')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('CONFIGURE_ARG=--extra-cflags=-O3', result.stdout)
-        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O2', result.stdout)
+        self.assertIn('CONFIGURE_ARG=-Doptimization=3', result.stdout)
+        self.assertNotIn('CONFIGURE_ARG=-Doptimization=2', result.stdout)
+        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O', result.stdout)
 
     def test_portable_core_preserves_explicit_lower_level(self):
         result = portable_probe('1')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('CONFIGURE_ARG=--extra-cflags=-O1', result.stdout)
-        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O2', result.stdout)
+        self.assertIn('CONFIGURE_ARG=-Doptimization=1', result.stdout)
+        self.assertNotIn('CONFIGURE_ARG=-Doptimization=2', result.stdout)
+        self.assertNotIn('CONFIGURE_ARG=--extra-cflags=-O', result.stdout)
+
+    def test_portable_configure_drops_inherited_optimization_only(self):
+        mod = load_portable_module()
+        original = {
+            'CFLAGS': '-O3 -DKEEP=1 -I -O2',
+            'CXXFLAGS': '-O2 -Wextra',
+            'OBJCFLAGS': '-Oz -Xclang -O1',
+            'CPPFLAGS': '-I include\n-O3 -DNAME=-O2',
+            'LDFLAGS': '-Wl,-O2',
+        }
+        with mock.patch.dict(os.environ, original, clear=True), \
+                mock.patch.object(mod.subprocess, 'run') as run:
+            mod.run_qemu_configure(ROOT, ['-Doptimization=3'])
+            args, kwargs = run.call_args
+            self.assertEqual(args[0], [str(ROOT / 'configure'), '-Doptimization=3'])
+            self.assertEqual(kwargs['env'], {
+                'CFLAGS': '-DKEEP=1 -I -O2',
+                'CXXFLAGS': '-Wextra',
+                'OBJCFLAGS': '-Xclang -O1',
+                'CPPFLAGS': '-I include -DNAME=-O2',
+                'LDFLAGS': '-Wl,-O2',
+            })
+            self.assertEqual(dict(os.environ), original)
 
     def test_portable_core_rejects_ofast(self):
         result = portable_probe('fast')
@@ -187,7 +213,7 @@ class HostOptimizationTests(unittest.TestCase):
         artifact_index = builder.index('source "$BUILD_SYSTEM_DIR/artifact-policy.bash"')
         strip_index = artifact.index('whp_strip_inherited_host_performance_overrides')
         optimization_index = artifact.index(
-            'configure_args+=(--extra-cflags="-O$QEMU_HOST_OPTIMIZATION")'
+            'configure_args+=("-Doptimization=$qemu_meson_optimization")'
         )
         configure_index = builder.index('whp_configure_build')
 

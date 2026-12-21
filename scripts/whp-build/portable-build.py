@@ -784,12 +784,9 @@ def build_plan(argv: List[str]) -> Tuple[pathlib.Path, pathlib.Path, List[str], 
 
     tools_enabled = values['BUILD_QEMU_IMG'] == 'y' or 'qemu-img' in argv
     configure_args.append('--enable-tools' if tools_enabled else '--disable-tools')
-    # Keep optimization inside QEMU host compilation and in the configure
-    # identity; firmware and cross-toolchain policy never sees this flag.
-    if values['QEMU_HOST_OPTIMIZATION'] != 'auto':
-        configure_args.append(
-            f"--extra-cflags=-O{values['QEMU_HOST_OPTIMIZATION']}"
-        )
+    # Reset reused Meson trees to the project baseline when switching to auto.
+    optimization = values['QEMU_HOST_OPTIMIZATION']
+    configure_args.append(f"-Doptimization={'2' if optimization == 'auto' else optimization}")
     configure_args.append(f"-Db_pgo={values['QEMU_HOST_PGO']}")
     if values['QEMU_FDT_MODE'] != 'auto':
         configure_args.append(f"-Dfdt={values['QEMU_FDT_MODE']}")
@@ -960,6 +957,47 @@ def openbios_edge_environment(targets: List[str], jobs: str) -> Dict[str, str]:
     return env
 
 
+# Match the Bash host policy for optimization without changing the process
+# environment used for dependency bootstraps, PGO training and firmware.
+_HOST_OPTIMIZATION_FLAGS = frozenset(
+    ('-O', '-O0', '-O1', '-O2', '-O3', '-Og', '-Os', '-Oz', '-Ofast')
+)
+_HOST_FLAG_OPERANDS = frozenset((
+    '-D', '-U', '-I', '-F', '-B', '-L', '-l', '-include', '-imacros',
+    '-isystem', '-iquote', '-idirafter', '-iframework', '-iprefix',
+    '-iwithprefix', '-iwithprefixbefore', '-isysroot', '--sysroot',
+    '-arch', '-target', '--target', '-mllvm', '-Xclang', '-Xpreprocessor',
+    '-Xassembler', '-Xlinker',
+))
+
+
+def qemu_configure_environment() -> Dict[str, str]:
+    env = os.environ.copy()
+    for name in ('CFLAGS', 'CXXFLAGS', 'OBJCFLAGS', 'CPPFLAGS'):
+        if name not in env:
+            continue
+        # configure splits these variables on shell whitespace.
+        tokens = env[name].split()
+        kept = []
+        it = iter(tokens)
+        for token in it:
+            if token in _HOST_OPTIMIZATION_FLAGS:
+                continue
+            kept.append(token)
+            if token in _HOST_FLAG_OPERANDS or token.startswith('-Xarch_'):
+                operand = next(it, None)
+                if operand is not None:
+                    kept.append(operand)
+        if kept != tokens:
+            env[name] = ' '.join(kept)
+    return env
+
+
+def run_qemu_configure(build_dir: pathlib.Path, args: List[str]) -> None:
+    subprocess.run([str(ROOT / 'configure'), *args], cwd=build_dir, check=True,
+                   env=qemu_configure_environment())
+
+
 def portable_pgo_generate(
     build_dir: pathlib.Path, prefix: pathlib.Path, configure_args: List[str],
     requested_targets: List[str], runner: List[str], jobs: str,
@@ -985,8 +1023,7 @@ def portable_pgo_generate(
             )
     print('QEMU PGO: no saved training profiles; building generate stage first.',
           flush=True)
-    subprocess.run([str(ROOT / 'configure'), *generate_args],
-                   cwd=build_dir, check=True)
+    run_qemu_configure(build_dir, generate_args)
     write_portable_config(build_dir, prefix, generate_args)
     append_module_build_target(build_dir, requested_targets, values)
     runner_name = pathlib.Path(runner[0]).name
@@ -1121,7 +1158,7 @@ def main(argv: List[str]) -> int:
                 '--build-dir', str(build_dir),
                 '--compiler', os.environ.get('CC', 'clang'),
             ], check=True)
-        subprocess.run([str(ROOT / 'configure'), *configure_args], cwd=build_dir, check=True)
+        run_qemu_configure(build_dir, configure_args)
         write_portable_config(build_dir, prefix, configure_args)
         build_targets = [
             'qemu-system-x86_64' if values['QEMU_X86_FAMILY_LINK'] == 'y'
