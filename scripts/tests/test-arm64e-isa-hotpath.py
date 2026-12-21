@@ -2,13 +2,13 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-piix = (ROOT / "hw/isa/piix.c").read_text(encoding="utf-8")
+piix = (ROOT / "hw/isa/piix-irq.c").read_text(encoding="utf-8")
 ich9 = (ROOT / "hw/isa/lpc_ich9.c").read_text(encoding="utf-8")
 
 for token in (
-    "static bool piix_get_irq_pic_level(PIIXState *s, int pic_irq)",
-    "old_level = piix_get_irq_pic_level(s, pic_irq);",
-    "new_level = piix_get_irq_pic_level(s, pic_irq);",
+    "static bool piix_get_irq_pic_level(uint64_t levels, int pic_irq)",
+    "old_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);",
+    "new_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);",
     "if (old_level != new_level)",
 ):
     assert token in piix, f"missing PIIX ISA hot-path contract: {token}"

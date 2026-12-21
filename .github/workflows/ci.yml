@@ -204,6 +204,7 @@ jobs:
             libfdt-dev \
             libglib2.0-dev \
             libpixman-1-dev \
+            librsvg2-bin \
             python3-venv \
             zlib1g-dev
           # Compile the GTK drive-activity indicator on one CI target.

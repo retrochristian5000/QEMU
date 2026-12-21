@@ -105,6 +105,7 @@ on:
       - 'scripts/tests/arm64e-display-abi-probe.m'
       - 'scripts/tests/arm64e-metal-shared-surface-probe.m'
       - 'ui/cocoa.m'
+      - 'ui/icons/**'
       - 'ui/cocoa-metal.m'
       - 'ui/cocoa-metal.h'
       - 'include/ui/surface.h'
@@ -122,6 +123,8 @@ on:
       - 'meson.build'
       - 'meson_options.txt'
       - 'audio/meson.build'
+      - 'meson/audio-config/meson.build'
+      - 'meson/audio-deps/meson.build'
       - 'audio/coreaudio.m'
       - 'ui/meson.build'
       - 'block/meson.build'
@@ -139,6 +142,7 @@ on:
       - 'scripts/tests/test-arm64e-iso-hotpath.py'
       - 'scripts/tests/test-arm64e-block-write-hotpath.py'
       - 'scripts/tests/test-darwin-block-nocache.py'
+      - 'block/file-posix.c'
       - 'scripts/tests/test-darwin-libisofs-metadata.py'
       - 'scripts/tests/test-zlib-bootstrap.py'
       - 'scripts/tests/test-libisofs-bootstrap.py'
@@ -154,6 +158,7 @@ on:
       - 'block/raw-format.c'
       - 'include/block/block_int-io.h'
       - 'hw/isa/piix.c'
+      - 'hw/isa/piix-irq.c'
       - 'hw/isa/lpc_ich9.c'
       - 'hw/pci/pci_host.c'
       - 'hw/pci/pci_bridge.c'
@@ -420,7 +425,7 @@ jobs:
       - name: Install native LLVM and QEMU build dependencies
         run: |
           brew install \
-            autoconf automake cmake glib help2man libslirp libtool m4 make \
+            autoconf automake cmake glib help2man librsvg libslirp libtool m4 make \
             ninja pixman pkgconf texinfo xz
 
       - name: Record dependency versions after Homebrew installation

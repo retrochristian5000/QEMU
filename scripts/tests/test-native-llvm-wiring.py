@@ -362,6 +362,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-host-identity-') as scratch:
             env.pop(key, None)
         env['PATH'] = scratch + os.pathsep + env.get('PATH', '')
         env['SOURCE_DIR'] = str(ROOT)
+        env['SEEDS_DIR'] = str(ROOT / 'seeds')
         env.update(snapshot)
         outcome = subprocess.run(
             ['bash', '-c', 'set -euo pipefail\n' + identity_block +
@@ -553,7 +554,7 @@ assert '# Reuse the generated Ninja graph when the invocation is unchanged.' in 
 configure_guard = bootstrap.split(
     '# Reuse the generated Ninja graph when the invocation is unchanged.\n', 1
 )[1].split('\nif [[ "$TOOLCHAIN_FORCE_REBUILD" == 1 ]]; then', 1)[0]
-assert 'WHP_CMAKE_CONFIG_SCHEMA=2' in configure_guard
+assert 'WHP_CMAKE_CONFIG_SCHEMA=3' in configure_guard
 assert 'for env_name in PATH AR RANLIB PKG_CONFIG' in configure_guard
 assert 'CMAKE_FIND_ROOT_PATH' in configure_guard
 assert 'CMakeCache.txt' in configure_guard and 'build.ninja' in configure_guard
@@ -817,7 +818,7 @@ print('native LLVM wiring tests: passed')
 
 # A native LLVM graph must not silently reuse CMake/Ninja state after an LLVM
 # source change, even if timestamps do not trigger the RERUN_CMAKE rule.
-assert 'WHP_CMAKE_CONFIG_SCHEMA=2' in bootstrap
+assert 'WHP_CMAKE_CONFIG_SCHEMA=3' in bootstrap
 assert 'LLVM_GIT_COMMIT=%q' in bootstrap
 assert 'LLVM_SOURCE_DIR=%q' in bootstrap
 assert 'unset CMAKE_TOOLCHAIN_FILE CMAKE_GENERATOR CMAKE_GENERATOR_PLATFORM' in bootstrap
@@ -1115,6 +1116,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-seed-choice-') as td:
     def selected(cc='', cxx='', override_cc='', override_cxx=''):
         log.unlink(missing_ok=True)
         env = dict(os.environ, SOURCE_DIR=str(root),
+                   SEEDS_DIR=str(root / 'seeds'),
                    WHP_LLVM_TEST_SEED_CALLS=str(log),
                    CC_FOR_BUILD=cc, CXX_FOR_BUILD=cxx,
                    NATIVE_LLVM_BOOTSTRAP_CC=override_cc,

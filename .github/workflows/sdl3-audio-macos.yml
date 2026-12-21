@@ -35,13 +35,13 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Verify Apple Silicon host
         run: test "$(uname -m)" = arm64
 
       - name: Install build dependencies
-        run: brew install glib ninja pixman pkgconf sdl3
+        run: brew install glib librsvg ninja pixman pkgconf sdl3
 
       - name: Verify independent dependency contract
         run: python3 scripts/tests/test-sdl3-audio-split.py

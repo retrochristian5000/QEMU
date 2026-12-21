@@ -1040,7 +1040,20 @@ def main() -> int:
     early_shell = build.find('CONFIG_SHELL="$WHP_BUILD_BASH"')
     native_llvm_hook = build.find("scripts/bootstrap-native-clang.sh")
     libtool_hook = build.find("scripts/ensure-libtool.py")
-    libisofs_hook = build.find("scripts/ensure-libisofs.py")
+    # The shell frontend exports the tools before handing off to the
+    # builder, which now owns the libisofs bootstrap call.
+    builder = (ROOT / "builder.bash").read_text(encoding="utf-8")
+    prepare = (ROOT / "scripts/whp-build/prepare-build.bash").read_text(
+        encoding="utf-8"
+    )
+    builder_handoff = build.find('whp_exec_bash "$SOURCE_DIR/builder.sh"')
+    libisofs_body = prepare.split("whp_prepare_libisofs()\n", 1)[1].split(
+        "\n}\n", 1
+    )[0]
+    assert "scripts/ensure-libisofs.py" in libisofs_body
+    assert 'source "$BUILD_SYSTEM_DIR/prepare-build.bash"' in builder
+    assert 'whp_prepare_build "$@"' in builder
+    assert "whp_prepare_libisofs || return 1" in prepare
     llvm_tool_handoff = build.find("AR=$(whp_libtool_marker_tool AR)")
     if early_shell < 0 or libtool_hook < 0 or early_shell > libtool_hook:
         raise SystemExit(
@@ -1050,11 +1063,9 @@ def main() -> int:
         raise SystemExit(
             "error: Libtool is bootstrapped before the native LLVM toolchain"
         )
-    if (
-        llvm_tool_handoff < 0
-        or libisofs_hook < 0
-        or llvm_tool_handoff > libisofs_hook
-    ):
+    tool_export = build.find("export AR RANLIB NM OBJDUMP STRIP LD",
+                             llvm_tool_handoff)
+    if not 0 <= llvm_tool_handoff < tool_export < builder_handoff:
         raise SystemExit(
             "error: Libtool LLVM host tools are not exported before libisofs"
         )

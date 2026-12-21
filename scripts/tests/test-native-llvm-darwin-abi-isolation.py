@@ -8,7 +8,12 @@ assert "LLVM_TARGETS_TO_BUILD='AArch64;X86;PowerPC'" in script
 assert "darwin_runtime_native_arch_only=OFF" in script
 assert "darwin_runtime_native_arch_only=ON" in script
 assert "-DCOMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=ON" in script
-assert 'darwin_runtimes_cmake_args="$darwin_external_cmake_args"' in script
+runtime_args = next(line.strip() for line in script.splitlines()
+                    if line.strip().startswith("darwin_runtimes_cmake_args="))
+runtime_prefix = 'darwin_runtimes_cmake_args="$darwin_external_cmake_args'
+assert runtime_args.startswith((runtime_prefix + '"', runtime_prefix + ';')), (
+    "runtime CMake options must inherit the native Darwin toolchain arguments"
+)
 assert '"-DBUILTINS_CMAKE_ARGS=$darwin_external_cmake_args;-DCOMPILER_RT_DARWIN_ARM64E_COMPAT_BUILTINS=$darwin_arm64e_compat_builtins"' in script
 assert '"-DRUNTIMES_CMAKE_ARGS=$darwin_runtimes_cmake_args"' in script
 assert "COMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=$darwin_runtime_native_arch_only" in script

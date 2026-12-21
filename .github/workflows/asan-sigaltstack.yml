@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Check out QEMU
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check test syntax
         run: bash -n scripts/tests/test-asan-sigaltstack-fiber-wiring.bash
       - name: Check ASan fiber wiring
@@ -51,9 +51,9 @@ jobs:
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - name: Check out QEMU
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install build dependencies
-        run: brew install glib libslirp ninja pixman pkgconf
+        run: brew install glib librsvg libslirp ninja pixman pkgconf
       - name: Configure ASan PowerPC build
         shell: bash
         run: ./build.sh qemu-system-ppc

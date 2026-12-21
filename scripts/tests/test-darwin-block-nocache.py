@@ -13,11 +13,11 @@ for token in (
     "*open_flags |= O_DIRECT;",
     "static int raw_apply_nocache(",
     "fcntl(fd, F_NOCACHE, nocache)",
-    "S_ISREG(st.st_mode)",
+    "S_ISREG(st->st_mode)",
 ):
     assert token in cache_logic, f"missing Darwin cache-direct contract: {token}"
 
-assert "raw_apply_nocache(s->fd, bdrv_flags, errp)" in src
+assert "raw_apply_nocache(s->fd, bdrv_flags, &st, errp)" in src
 
 reconfig_start = src.index("static int raw_reconfigure_getfd(")
 reconfig_end = src.index("static int raw_reopen_prepare(", reconfig_start)
@@ -29,7 +29,7 @@ for token in (
     "!!(bs->open_flags & BDRV_O_NOCACHE)",
     "&& !nocache_changed",
     "if (!nocache_changed &&",
-    "raw_apply_nocache(fd, flags, errp)",
+    "raw_apply_nocache(fd, flags, NULL, errp)",
 ):
     assert token in reconfig, f"missing Darwin reopen cache contract: {token}"
 

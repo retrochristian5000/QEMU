@@ -548,13 +548,15 @@ int main(void)
 
         # Hardware-key shortcut must never reach the guest and cannot
         # repeatedly cycle while the key is held.
-        down = cocoa.index("case NSEventTypeKeyDown:")
+        handler = cocoa.index("- (bool) handleEventLocked:(NSEvent *)event\n{")
+        down = cocoa.index("case NSEventTypeKeyDown:", handler)
         up = cocoa.index("case NSEventTypeKeyUp:", down)
+        scroll = cocoa.index("case NSEventTypeScrollWheel:", up)
         self.assertIn("kVK_ANSI_B", cocoa[down:up])
         self.assertIn("[event isARepeat]", cocoa[down:up])
         self.assertIn("NSEventModifierFlagControl", cocoa[down:up])
         self.assertIn("NSEventModifierFlagOption", cocoa[down:up])
-        self.assertIn("kVK_ANSI_B", cocoa[up:up + 700])
+        self.assertIn("kVK_ANSI_B", cocoa[up:scroll])
         self.assertIn('@"Toggle Display Brightness"', cocoa)
         self.assertIn('[[self activeView] toggleDisplayBrightness];', cocoa)
         self.assertIn("extra->view = [[QemuCocoaView alloc]", cocoa)
