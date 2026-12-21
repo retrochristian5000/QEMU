@@ -1802,7 +1802,13 @@ configured with ``CMAKE_CXX_STANDARD=26`` and
 QEMU's ``QEMU_HOST_CPU_TUNING=native`` mode deliberately uses
 ``-mtune=<detected CPU>`` on AArch64 rather than ``-mcpu=native``.
 Its C, C++, and Objective-C probes now consume the managed Mach-O target
-arguments, rejecting malformed architecture/SDK tuples. Optional Mach-O
+arguments, rejecting malformed architecture/SDK tuples. For arm64e, a
+custom ``-mcpu=`` replaces the CPU that ``-arch arm64e`` implies; a CPU
+without pointer authentication still compiles an empty program, then stops
+signing returns and crashes Clang at the first authenticated indirect call.
+The tuning is therefore also compiled into a probe with an indirect call
+and must keep every kind of signing, authenticated call and authenticated
+return that the untuned arm64e compile emits. Optional Mach-O
 LLD input-prefetch workers are deliberately omitted from global configure
 linker flags; the normal Ninja/LLVM job budgets remain in effect. These
 are build-policy checks, not instructions to add ARMv9.2-A or

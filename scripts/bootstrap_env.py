@@ -376,6 +376,11 @@ _FORBIDDEN_CFLAG = (
     "-fexperimental-", "-fno-experimental-",
     "-fglobal-isel", "-fno-global-isel",
     "-fmodules-reduced-bmi", "-fno-modules-reduced-bmi",
+    # Pointer authentication is part of the target ABI that -arch selects.
+    # The fragment probe builds for the default arch, where these are
+    # accepted, but in an arm64e tool -fno-ptrauth-calls hands libSystem
+    # unsigned callbacks (atexit, qsort) that fail authentication.
+    "-fptrauth-", "-fno-ptrauth-",
 )
 
 

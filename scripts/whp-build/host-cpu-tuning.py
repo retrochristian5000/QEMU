@@ -75,6 +75,75 @@ def compiler_accepts(command: str, language: str, flags: Sequence[str],
         return result.returncode == 0 and output.is_file() and output.stat().st_size > 0
 
 
+# -mcpu replaces the CPU that -arch arm64e implies. A CPU without PAuth
+# keeps __arm64e__ and the ptrauth feature macros, accepts an empty main(),
+# then stops signing returns and crashes the backend at the first
+# authenticated indirect call. Compare real code against the untuned ABI.
+_ARM64E_TUNING_PROBE = (
+    'int whp_tuning_callee(int);\n'
+    'int (*volatile whp_tuning_pointer)(int) = whp_tuning_callee;\n'
+    'int whp_tuning_probe(int value)\n'
+    '{\n'
+    '    return whp_tuning_pointer(value) + whp_tuning_callee(value);\n'
+    '}\n'
+)
+_MNEMONIC_RE = re.compile(r'^\s+([a-z][a-z0-9]*)\b', re.MULTILINE)
+_PAUTH_CATEGORIES = (
+    ('signed pointers', re.compile(r'pac[a-z0-9]+')),
+    ('authenticated calls', re.compile(r'b(?:l)?ra[ab]z?')),
+    ('authenticated returns',
+     re.compile(r'reta[ab][a-z0-9]*|auti[ab](?:sp|z|1716)')),
+)
+
+
+def _targets_arm64e(target_flags: Sequence[str]) -> bool:
+    return any(flag == '-arch' and value == 'arm64e'
+               for flag, value in zip(target_flags, target_flags[1:]))
+
+
+def pointer_auth_categories(command: str, language: str,
+                            flags: Sequence[str],
+                            target_flags: Sequence[str]) -> Optional[frozenset]:
+    """Return the pointer-authentication code kinds a compile emits."""
+    cmd = _command(command)
+    with tempfile.TemporaryDirectory(prefix='whp-host-cpu-pauth-') as td:
+        source = pathlib.Path(td) / 'probe.c'
+        output = pathlib.Path(td) / 'probe.s'
+        source.write_text(_ARM64E_TUNING_PROBE, encoding='utf-8')
+        result = subprocess.run(
+            [*cmd, *target_flags, *flags, '-O2', '-x', language,
+             '-S', str(source), '-o', str(output)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if result.returncode != 0 or not output.is_file():
+            return None
+        mnemonics = set(_MNEMONIC_RE.findall(
+            output.read_text(encoding='utf-8', errors='replace')))
+    return frozenset(name for name, pattern in _PAUTH_CATEGORIES
+                     if any(pattern.fullmatch(m) for m in mnemonics))
+
+
+def keeps_arm64e_pointer_auth(command: str, language: str,
+                              flags: Sequence[str],
+                              target_flags: Sequence[str]) -> bool:
+    if not _targets_arm64e(target_flags):
+        return True
+    baseline = pointer_auth_categories(command, language, (), target_flags)
+    tuned = pointer_auth_categories(command, language, flags, target_flags)
+    if baseline is None or tuned is None:
+        print(f'error: {language} compiler cannot build authenticated arm64e '
+              f'code with CPU tuning: {" ".join(flags)}', file=sys.stderr)
+        return False
+    missing = sorted(baseline - tuned)
+    if missing:
+        print(f'error: CPU tuning {" ".join(flags)} drops arm64e '
+              f'{", ".join(missing)} in {language}', file=sys.stderr)
+        return False
+    return True
+
+
 def compilers_accept(
     flags: Sequence[str],
     cc: str,
@@ -82,12 +151,14 @@ def compilers_accept(
     objc: Optional[str] = None,
     target_flags: Sequence[str] = (),
 ) -> bool:
-    if not compiler_accepts(cc, 'c', flags, target_flags):
-        return False
-    if not compiler_accepts(cxx, 'c++', flags, target_flags):
-        return False
-    if objc and not compiler_accepts(objc, 'objective-c', flags, target_flags):
-        return False
+    for command, language in ((cc, 'c'), (cxx, 'c++'), (objc, 'objective-c')):
+        if not command:
+            continue
+        if not compiler_accepts(command, language, flags, target_flags):
+            return False
+        if not keeps_arm64e_pointer_auth(command, language, flags,
+                                         target_flags):
+            return False
     return True
 
 

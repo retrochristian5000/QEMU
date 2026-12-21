@@ -139,6 +139,54 @@ class HostCpuTuningTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in accepts.call_args_list],
                          [('-mtune=apple-a18-pro',), ('-mtune=native',)])
 
+    def test_arm64e_tuning_must_keep_pointer_authentication(self):
+        # A PAuth-less -mcpu replaces arm64e's CPU: an empty main() still
+        # compiles, but returns lose signing and authenticated indirect
+        # calls crash the backend. The untuned arm64e build is the reference.
+        pauth = pathlib.Path(self.tmp.name) / 'pauth-cc'
+        pauth.write_text(
+            '#!/bin/sh\n'
+            'asm=0; cpu=\n'
+            'for arg in "$@"; do\n'
+            '  case "$arg" in\n'
+            '    -S) asm=1 ;;\n'
+            '    -mcpu=*) cpu=${arg#-mcpu=} ;;\n'
+            '  esac\n'
+            'done\n'
+            'if [ "$asm" = 1 ]; then\n'
+            '  case "$cpu" in\n'
+            '    no-auth-calls) echo "fatal error: Cannot select AUTH_CALL" >&2\n'
+            '                   exit 70 ;;\n'
+            '    no-auth-returns) body="\\tadrp x8, _p@PAGE\\n\\tblraaz x8\\n\\tret" ;;\n'
+            '    *) body="\\tpacibsp\\n\\tblraaz x8\\n\\tretab" ;;\n'
+            '  esac\n'
+            '  while [ "$#" -gt 1 ]; do\n'
+            '    if [ "$1" = -o ]; then printf "_f:\\n$body\\n" > "$2"; exit 0; fi\n'
+            '    shift\n'
+            '  done\n'
+            '  exit 1\n'
+            'fi\n'
+            + WRITE_OBJECT,
+            encoding='utf-8',
+        )
+        pauth.chmod(0o755)
+        cc = str(pauth)
+
+        def resolve(value, arch):
+            target = ('-arch', arch, '-isysroot', '/fake/MacOSX.sdk',
+                      '-mmacosx-version-min=15.0')
+            return mod.resolve_cpu_tuning(value, arch, cc, cc, cc, target)
+
+        self.assertEqual(resolve('-mcpu=apple-m1', 'arm64e'),
+                         ['-mcpu=apple-m1'])
+        for cpu in ('no-auth-calls', 'no-auth-returns'):
+            with self.subTest(cpu=cpu):
+                with self.assertRaisesRegex(ValueError, 'reject CPU tuning'):
+                    resolve(f'-mcpu={cpu}', 'arm64e')
+                # Plain arm64 has no pointer-authentication ABI to keep.
+                self.assertEqual(resolve(f'-mcpu={cpu}', 'arm64'),
+                                 [f'-mcpu={cpu}'])
+
     def test_rejects_malformed_managed_darwin_flags(self):
         import subprocess
         result = subprocess.run(

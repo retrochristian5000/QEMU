@@ -341,7 +341,9 @@ with tempfile.TemporaryDirectory(prefix="whp-bootstrap-flags-") as td:
                 "-fexperimental-isel", "-fno-experimental-isel",
                 "-fglobal-isel", "-fno-global-isel",
                 "-fexperimental-modules-reduced-bmi",
-                "-fmodules-reduced-bmi", "-fno-modules-reduced-bmi"):
+                "-fmodules-reduced-bmi", "-fno-modules-reduced-bmi",
+                "-fno-ptrauth-calls", "-fptrauth-calls",
+                "-fno-ptrauth-intrinsics", "-fno-ptrauth-returns"):
         assert module.select_bootstrap_cflags("git", str(cc), {
             "WHP_BOOTSTRAP_GIT_CFLAGS": bad,
         }) == "", bad
