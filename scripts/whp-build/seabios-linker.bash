@@ -29,8 +29,10 @@ for candidate in "${candidates[@]}"; do
     # Make and SeaBIOS's shell probes invoke LD as a simple command.
     [[ "$selected" != *[[:space:]]* ]] || continue
     version="$("$selected" --version 2>/dev/null)" || continue
+    # Distribution builds prefix their vendor ("Ubuntu LLD 18.1.3",
+    # "Homebrew LLD ..."); the link probe below decides ELF support.
     case "$provider:$version" in
-        lld:LLD\ *) ;;
+        lld:LLD\ *|lld:*\ LLD\ *) ;;
         gnu:GNU\ ld*) ;;
         *) continue ;;
     esac
