@@ -25,8 +25,11 @@ for name, qom in (
 ):
     assert f'#define {name} "{qom}"' in header, name
 
-assert "#define PCI_DEVICE_ID_ATI_RAGE128_PF 0x5046" in header
-assert "#define PCI_DEVICE_ID_ATI_RADEON_QY 0x5159" in header
+pci_ids = (root / "include/hw/pci/pci_ids.h").read_text(encoding="utf-8")
+for name, value in (("PCI_DEVICE_ID_ATI_RAGE128_PF", "0x5046"),
+                    ("PCI_DEVICE_ID_ATI_RADEON_QY", "0x5159")):
+    assert any(line.split()[:3] == ["#define", name, value]
+               for line in pci_ids.splitlines()), name
 assert "char *model;" not in header
 assert "ati_model_aliases" not in ati
 assert 'DEFINE_PROP_STRING("model",' not in ati

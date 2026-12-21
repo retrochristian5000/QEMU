@@ -80,9 +80,14 @@ class MacOSApiPolicyTests(unittest.TestCase):
 
     def test_input_focus_and_cleanup_are_per_window(self):
         text = COCOA.read_text(encoding='utf-8')
-        self.assertIn('NSWindow *window = [event window] ?: [NSApp keyWindow]',
-                      text)
-        self.assertIn('[controller viewForWindow:window]', text)
+        dispatch = text.split('- (void)sendEvent:(NSEvent *)event\n{', 1)[1]
+        dispatch = dispatch.split('\n}\n', 1)[0]
+        self.assertIn('NSWindow *window = [event window];', dispatch)
+        self.assertNotIn('[NSApp keyWindow]', dispatch)
+        self.assertIn('controller && window ?', dispatch)
+        self.assertIn('[controller viewForWindow:window] : nil', dispatch)
+        self.assertIn('if (!view || ![view handleEvent:event])', dispatch)
+        self.assertIn('[super sendEvent: event]', dispatch)
         self.assertIn('[[self viewForWindow:[notification object]] updateUIInfo]',
                       text)
         self.assertIn('[[self viewForWindow:[notification object]] grabMouse]',
@@ -91,9 +96,12 @@ class MacOSApiPolicyTests(unittest.TestCase):
         self.assertIn('qemu_console_unregister_listener(&extra->dcl)', text)
         self.assertIn('g_clear_pointer(&extra->kbd, qkbd_state_free)', text)
         self.assertIn('&extra->mouse_mode_change_notifier', text)
-        self.assertIn('if (cocoa->is_primary &&', text)
-        self.assertIn('if (!allow_events || !console->dcl.con || !console->con)',
-                      text)
+        self.assertIn('if (cocoa->is_primary) {', text)
+        handler = text.split('- (bool) handleEvent:(NSEvent *)event\n{', 1)[1]
+        handler = handler.split('\n}\n', 1)[0]
+        self.assertIn('if (!allow_events || !event || [NSApp modalWindow]', handler)
+        self.assertIn('if (!console->con || !console->kbd)', handler)
+        self.assertIn('[self handleEventLocked:event]', handler)
 
 
     def test_cocoa_menu_selectors_and_retains_are_stable(self):

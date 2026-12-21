@@ -12,6 +12,7 @@ on:
       - 'scripts/tests/test-macos-api-policy.py'
       - 'ui/cocoa-metal.m'
       - 'ui/cocoa.m'
+      - 'ui/icons/**'
       - 'util/oslib-posix.c'
       - 'tests/qtest/boot-serial-test.c'
       - 'hw/ppc/prep.c'
@@ -102,7 +103,7 @@ jobs:
         run: python3 scripts/tests/test-macos-api-policy.py
 
       - name: Install build dependencies
-        run: brew install glib libslirp make ninja pixman pkgconf
+        run: brew install glib librsvg libslirp make ninja pixman pkgconf
 
       - name: Build PowerPC system emulator through macOS wrapper
         shell: bash

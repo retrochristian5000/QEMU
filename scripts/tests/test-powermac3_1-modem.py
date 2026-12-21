@@ -43,7 +43,9 @@ assert "void qemu_modem_hardware_reset(Chardev *chr)" in modem
 assert "void qemu_modem_hardware_reset(Chardev *chr);" in modem_h
 assert "fifo8_reset(&modem->outbuf);" in modem
 assert "fifo8_reset(&modem->net_txbuf);" in modem
-assert "modem_reset(modem);" in modem
+reset = modem.split("void qemu_modem_hardware_reset(Chardev *chr)", 1)[1]
+reset = reset.split("\n}\n", 1)[0]
+assert "modem_reset(modem, modem->powerup_profile);" in reset
 assert 'g_test_add_func("/modem/hardware-reset", test_hardware_reset)' in unit
 
 print("Sawtooth modem slot, optional presence, and reset path: wired")
