@@ -22,6 +22,12 @@ end = bootstrap.index("\n}\n\nverify_asan_when_requested()", start) + 3
 usable = bootstrap[start:end]
 
 
+# Use the production policy so the fixture follows the managed macOS default.
+policy_start = bootstrap.index("# WHP_NATIVE_LLVM_CRASH_BACKTRACES_BEGIN\n")
+policy_end = bootstrap.index("# WHP_NATIVE_LLVM_CRASH_BACKTRACES_END", policy_start)
+crash_policy = bootstrap[policy_start:policy_end]
+
+
 def bootstrap_function(name):
     start = bootstrap.index(f"\n{name}()\n{{") + 1
     end = bootstrap.index("\n}\n", start) + 3
@@ -92,8 +98,10 @@ probe = (
     "NATIVE_LLVM_ENABLE_LLDB=0\n"
     "NATIVE_LLVM_SHARED_TOOLCHAIN=0\n"
     'SOURCE_DIR="$WHP_TEST_SOURCE_DIR"\n'
+    "llvm_distribution_components=\n"
     "shared_host_libraries_usable() { return 0; }\n"
     "windows_cross_target_usable() { return 0; }\n"
+    + crash_policy
     + target_helpers + '\n'
     'query_target_triple() { case "$1" in */clang++) printf "%s\\n" '
         '"$WHP_TEST_CXX_TARGET" ;; *) printf "%s\\n" '
@@ -106,7 +114,7 @@ required = (
     "llvm-dlltool", "llvm-rc", "llvm-windres", "llvm-nm", "llvm-objcopy",
     "llvm-objdump", "llvm-strip", "llvm-readobj", "llvm-readelf",
     "llvm-config", "llvm-tblgen", "llvm-otool", "llvm-lipo",
-    "llvm-libtool-darwin", "ld64.lld",
+    "llvm-libtool-darwin", "ld64.lld", "llvm-symbolizer",
 )
 
 # The distribution target must install every Darwin archive tool consumed
@@ -193,12 +201,16 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
 
     def run_probe(arch, fail_ubsan=False, missing_backend=False,
                   target=None, cxx_target=None,
-                  deployment="15.0", runtime_archs="arm64 arm64e"):
+                  deployment="15.0", runtime_archs="arm64 arm64e",
+                  crash_backtraces=None):
         if target is None:
             target_arch = 'arm64e' if arch == 'arm64e' else 'aarch64'
             target = f'{target_arch}-apple-macosx{deployment}'
         trace.write_text("", encoding="utf-8")
         env = os.environ.copy()
+        env.pop("NATIVE_LLVM_CRASH_BACKTRACES", None)
+        if crash_backtraces is not None:
+            env["NATIVE_LLVM_CRASH_BACKTRACES"] = crash_backtraces
         env.update({
             "WHP_PROBE_LOG": str(trace),
             "WHP_TEST_SOURCE_DIR": str(ROOT),
@@ -225,6 +237,18 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
         assert "-print-resource-dir" in calls, (arch, calls)
         assert "-framework Cocoa" in calls, (arch, calls)
         assert f"-arch {arch}" in calls, (arch, calls)
+
+    # The managed macOS default requires a usable symbolizer. Explicitly
+    # disabling crash backtraces still permits the lean installation.
+    symbolizer = bin_dir / "llvm-symbolizer"
+    symbolizer.unlink()
+    for arch in ("arm64", "arm64e"):
+        result, _ = run_probe(arch)
+        assert result.returncode != 0, (arch, result.stderr)
+        assert "[tool]" in result.stderr and "llvm-symbolizer" in result.stderr
+        result, _ = run_probe(arch, crash_backtraces="0")
+        assert result.returncode == 0, (arch, result.stderr)
+    symbolizer.symlink_to("whp-fixture-tool")
 
     # Do not stub out the archive auditor. Missing builtins and a FAT
     # descriptor lying about an ARM64e slice must both fail the real check.
