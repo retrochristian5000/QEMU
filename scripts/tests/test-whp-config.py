@@ -734,6 +734,29 @@ class WhpConfigTests(unittest.TestCase):
         self.assertIn("INSTALL_AFTER_BUILD='0'", assignments)
 
 
+    def test_saved_qemu_abi_is_independent_of_llvm_and_reaches_launcher(self):
+        mod = load_module()
+        with tempfile.TemporaryDirectory() as td:
+            path = pathlib.Path(td) / '.whpconfig'
+            path.write_text('WHP_CONFIG_VERSION=3\nWHP_MACOS_ARCH=arm64e\nNATIVE_LLVM_MACOS_ARCH=arm64\n')
+            state = mod.load_config(path)
+            self.assertEqual(state.values.get('WHP_MACOS_ARCH'), 'arm64e')
+            self.assertIn('WHP_MACOS_ARCH', {o.key for o in mod.visible_options(state.values)})
+            assignments = mod.shell_assignments(state, {})
+            self.assertIn("WHP_MACOS_ARCH='arm64e'", assignments)
+            self.assertIn("NATIVE_LLVM_MACOS_ARCH='arm64'", assignments)
+            override = mod.shell_assignments(state, {'WHP_MACOS_ARCH': 'arm64'})
+            self.assertNotIn('WHP_MACOS_ARCH=', override)
+
+    def test_portable_runner_rejects_saved_qemu_abi(self):
+        portable = load_portable_build_module()
+        with tempfile.TemporaryDirectory() as td:
+            portable.USER_CONFIG = pathlib.Path(td) / '.whpconfig'
+            portable.USER_CONFIG.write_text('WHP_CONFIG_VERSION=3\nWHP_MACOS_ARCH=arm64e\n')
+            with mock.patch.dict(os.environ, {'WHP_HOST_KERNEL': 'Darwin'}, clear=True):
+                with self.assertRaisesRegex(RuntimeError, 'arm64e requires the macOS Bash'):
+                    portable.build_plan(['qemu-img'])
+
     def test_native_llvm_preferences_are_scoped_and_preserved(self):
         mod = load_module()
         values = mod.default_values()

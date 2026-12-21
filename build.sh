@@ -639,6 +639,17 @@ WHP_CONFIG_ENV=$("$PYTHON" "$WHP_CONFIG_TOOL" --shell "$WHP_USER_CONFIG") || exi
 eval "$WHP_CONFIG_ENV"
 unset WHP_CONFIG_ENV
 
+case "${WHP_MACOS_ARCH:-auto}:$WHP_HOST_OS" in
+    auto:*|arm64:macos|arm64e:macos|x86_64:macos) ;;
+    arm64:*|arm64e:*|x86_64:*)
+        printf 'error: WHP_MACOS_ARCH=%s requires a macOS host\n' "$WHP_MACOS_ARCH" >&2
+        exit 1 ;;
+    *)
+        printf 'error: WHP_MACOS_ARCH must be auto, arm64, arm64e, or x86_64: %s\n' \
+            "$WHP_MACOS_ARCH" >&2
+        exit 1 ;;
+esac
+
 WHP_BOOTSTRAP_RUNTIME_PREFIX=$(whp_require_binary_switch WHP_BOOTSTRAP_RUNTIME_PREFIX "${WHP_BOOTSTRAP_RUNTIME_PREFIX:-0}") || exit 1
 export WHP_BOOTSTRAP_RUNTIME_PREFIX
 # All runners share the same installation root, independently of source and build paths.

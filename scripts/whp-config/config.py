@@ -116,6 +116,8 @@ OPTIONS = (
            'PGO training script (manual or executable path)', 'string', 'manual'),
     Option('QEMU_HOST_MODULES', 'Host features', 'Dynamic QEMU modules', 'choice', 'auto', ('auto', 'y', 'n')),
     Option('QEMU_HOST_OPTIMIZATION', 'Host features', 'QEMU host optimization level', 'choice', '2', ('auto', '0', '1', '2', '3', 'g', 's')),
+    Option('WHP_MACOS_ARCH', 'Host features', 'QEMU executable ABI (macOS)',
+           'choice', 'auto', ('auto', 'arm64', 'arm64e', 'x86_64')),
     Option('QEMU_HOST_CPU_TUNING', 'Host features', 'QEMU host CPU tuning flags', 'string', 'native'),
     Option('QEMU_C_STANDARD', 'Host features', 'QEMU C language standard', 'choice', 'gnu11', ('gnu11', 'gnu17', 'gnu23')),
     Option('QEMU_CXX_STANDARD', 'Host features', 'QEMU C++ language standard', 'choice', 'gnu++23', ('gnu++17', 'gnu++20', 'gnu++23', 'c++26')),

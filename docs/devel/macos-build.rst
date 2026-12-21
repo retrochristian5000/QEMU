@@ -150,9 +150,11 @@ Apple macOS targets.
 
 The menuconfig ``NATIVE_LLVM_MACOS_ARCH`` choice changes the **LLVM
 compiler/debugger executable ABI**, not the QEMU host executable ABI.
-The latter is selected independently by ``WHP_MACOS_ARCH`` and defaults
-to the ordinary process architecture; changing LLVM to ``arm64e``
-does not implicitly change QEMU to ``arm64e``. When the requests differ,
+Select the latter with **QEMU executable ABI (macOS)** under **Host
+features** or override it for one run with ``WHP_MACOS_ARCH=arm64e``.
+It defaults to the ordinary process architecture; changing LLVM to
+``arm64e`` does not implicitly change QEMU to ``arm64e``. Non-auto QEMU
+ABI selections require the macOS Bash runner. When the requests differ,
 the build reports both before LLVM bootstrap. On non-macOS hosts, an
 explicit macOS-only LLVM ABI or ASan validation request now fails rather
 than being silently ignored; ``auto`` remains host-sensitive.
