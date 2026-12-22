@@ -3754,13 +3754,14 @@ static void test_gd5446b_crtc_split_repeat(void)
 }
 
 /* Exercise 16-color planar intensity selection without repainting VRAM. */
-static void test_gd5446b_planar_intensity(void)
+static void test_cirrus_planar_intensity(gconstpointer opaque)
 {
     static const uint8_t dark[] = { 0, 0, 168 };
     static const uint8_t bright[] = { 87, 87, 255 };
-    QTestState *qts = qtest_init("-M pc -nodefaults -vga none "
-                                "-device gd5446b-pci,addr=4,romfile=,"
-                                "pci-legacy-decode=on");
+    const char *model = opaque;
+    QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
 
     cirrus_pci_command(qts, 0x80002000, 3);
     vga_prepare_memory_access(qts, false);
@@ -5318,6 +5319,8 @@ int main(int argc, char **argv)
                                 test_cirrus_named_pci_profile);
         }
         if (qtest_has_device("gd5446a-pci")) {
+            qtest_add_data_func("/display/pci/gd5446a-planar-intensity",
+                                "gd5446a-pci", test_cirrus_planar_intensity);
             qtest_add_data_func("/display/pci/gd5446a-fifo",
                                 "gd5446a-pci", test_gd5446_fifo);
             qtest_add_data_func("/display/pci/gd5446a-buffered-blt",
@@ -5382,8 +5385,8 @@ int main(int argc, char **argv)
                                 GUINT_TO_POINTER(5), test_gd5446b_source_padding);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-alternate-dword-swap",
                                 GUINT_TO_POINTER(6), test_gd5446b_source_padding);
-            qtest_add_func("/display/pci/gd5446b-planar-intensity",
-                           test_gd5446b_planar_intensity);
+            qtest_add_data_func("/display/pci/gd5446b-planar-intensity",
+                                "gd5446b-pci", test_cirrus_planar_intensity);
             qtest_add_func("/display/pci/gd5446b-boot-scan-repeat",
                            test_gd5446b_boot_scan_repeat);
             qtest_add_func("/display/pci/gd5446b-crtc-split-repeat",

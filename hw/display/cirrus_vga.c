@@ -3586,10 +3586,9 @@ static void cirrus_vga_ioport_write(void *opaque, hwaddr addr, uint64_t val,
                 s->ar[index] = val;
                 break;
             case 0x12:
-                /* Plane enable changes palette selection, not VRAM.
-                 * Redraw already rendered planar pixels on revision B. */
-                if (c->gd5446_revision == CIRRUS_GD5446_REV_B &&
-                    ((s->ar[index] ^ val) & 0x0f)) {
+                /* VGA AR12 changes palette selection, not VRAM.
+                 * Every Cirrus model must redraw existing planar pixels. */
+                if ((s->ar[index] ^ val) & 0x0f) {
                     s->graphic_mode = -1;
                 }
                 s->ar[index] = val & ~0xc0;

@@ -27,6 +27,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify Cirrus legacy VGA plane-enable invalidation
+        run: python3 scripts/tests/test-cirrus-plane-enable.py
+
       - name: Verify POSTcard saved-state display synchronization
         run: python3 scripts/tests/test-postcard-snapshot.py
 
@@ -383,6 +386,15 @@ jobs:
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/selected-speed
 
+      - name: Test Cirrus DOS planar intensity on both GD5446 revisions
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/display-vga-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446a-planar-intensity
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-planar-intensity
+
       - name: Test ISA POSTcard latch and reset
         if: matrix.target == 'i386'
         run: |
@@ -505,8 +517,6 @@ jobs:
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-default-timing
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-fifo
-          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
-            build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-planar-intensity
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/cirrus-gd5446b-overlay-registers
           ninja -C build-ci tests/unit/test-cirrus-overlay
