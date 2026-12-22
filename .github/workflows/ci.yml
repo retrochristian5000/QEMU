@@ -27,6 +27,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify Gravis UltraSound ISA connector and DMA ownership
+        run: python3 scripts/tests/test-gus-isa-resources.py
+
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
@@ -309,6 +312,26 @@ jobs:
           data=build-ci/qemu-bundle/usr/local/share/qemu
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
+
+      - name: Exercise Gravis UltraSound ISA wiring in i386 QEMU
+        if: matrix.target == 'i386'
+        run: |
+          set -eu
+          binary=build-ci/qemu-system-i386
+          for config in 'irq=31,dma=3' 'irq=7,dma=5,isa-slot-width=8' 'irq=10,dma=3,isa-slot-width=8'; do
+            if timeout 10 "$binary" -M pc -nodefaults -display none -monitor none \
+              -audiodev none,id=a0 -device "gus,audiodev=a0,$config" -S \
+              >/tmp/gus-wiring.log 2>&1; then
+              echo "Unexpectedly accepted $config" >&2
+              exit 1
+            fi
+            grep -E 'gus: (invalid ISA DMA|ISA IRQ)' /tmp/gus-wiring.log
+          done
+          printf '%s\n' '{"execute":"qmp_capabilities"}' '{"execute":"quit"}' | \
+            timeout 10 "$binary" -M pc -nodefaults -display none -monitor none \
+              -audiodev none,id=a0 -device gus,audiodev=a0,irq=7,dma=3,isa-slot-width=8 \
+              -S -qmp stdio >/tmp/gus-wiring-valid.log
+          grep '"return"' /tmp/gus-wiring-valid.log
 
       - name: Test legacy PIC cascade polling and interrupt rearm
         if: matrix.target == 'i386'

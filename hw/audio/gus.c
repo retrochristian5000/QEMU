@@ -29,6 +29,7 @@
 #include "qemu/audio.h"
 #include "hw/core/irq.h"
 #include "hw/isa/isa.h"
+#include "hw/isa/isa-slot.h"
 #include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "gusemu.h"
@@ -210,6 +211,52 @@ static const MemoryRegionPortio gus_portio_list2[] = {
     PORTIO_END_OF_LIST (),
 };
 
+/* Check connector and motherboard routes before claiming any DMA channel. */
+static bool gus_validate_isa_resources(GUSState *s, ISADevice *d,
+                                       ISABus *bus, Error **errp)
+{
+    unsigned width = d->slot_width;
+    unsigned dma = s->emu.gusdma;
+    unsigned irq = s->emu.gusirq;
+
+    if (width && !isa_slot_supports_width(width, ISA_SLOT_WIDTH_8)) {
+        error_setg(errp, "gus: ISA slot width must be 8 or 16");
+        return false;
+    }
+    if (dma > 7 || dma == 4 ||
+        (width && !isa_at_slot_has_dma(width, dma))) {
+        error_setg(errp, "gus: invalid ISA DMA channel %u for this slot", dma);
+        return false;
+    }
+
+    s->isa_dma = isa_bus_get_dma(bus, dma);
+    if (!s->isa_dma) {
+        error_setg(errp, "gus: ISA controller does not supply DMA channel %u",
+                   dma);
+        return false;
+    }
+    IsaDmaClass *k = ISADMA_GET_CLASS(s->isa_dma);
+    if (k->channel_available && !k->channel_available(s->isa_dma, dma)) {
+        error_setg(errp, "gus: ISA DMA channel %u is already assigned or "
+                   "unavailable", dma);
+        return false;
+    }
+
+    /* Only the AT connector routes its original IRQ2 pin to IRQ9.
+     * The XT board's actual eight IRQ inputs are checked independently. */
+    if (width && bus->num_irqs > ISA_XT_NUM_IRQS &&
+        !isa_at_slot_has_irq(width, irq)) {
+        error_setg(errp, "gus: ISA IRQ %u is not available on this slot", irq);
+        return false;
+    }
+    s->pic = isa_bus_get_irq(bus, irq);
+    if (!s->pic) {
+        error_setg(errp, "gus: ISA IRQ %u is not connected on this bus", irq);
+        return false;
+    }
+    return true;
+}
+
 static void gus_realizefn (DeviceState *dev, Error **errp)
 {
     ISADevice *d = ISA_DEVICE(dev);
@@ -218,19 +265,8 @@ static void gus_realizefn (DeviceState *dev, Error **errp)
     IsaDmaClass *k;
     struct audsettings as;
 
-    if (!audio_be_check(&s->audio_be, errp)) {
-        return;
-    }
-
-    if ((unsigned int)s->emu.gusdma > 7 || s->emu.gusdma == 4) {
-        error_setg(errp, "gus: invalid ISA DMA channel %u",
-                   (unsigned int)s->emu.gusdma);
-        return;
-    }
-
-    s->isa_dma = isa_bus_get_dma(bus, s->emu.gusdma);
-    if (!s->isa_dma) {
-        error_setg(errp, "ISA controller does not support DMA");
+    if (!gus_validate_isa_resources(s, d, bus, errp) ||
+        !audio_be_check(&s->audio_be, errp)) {
         return;
     }
 
@@ -267,7 +303,6 @@ static void gus_realizefn (DeviceState *dev, Error **errp)
     s->emu.himemaddr = s->himem;
     s->emu.gusdatapos = s->emu.himemaddr + 1024 * 1024 + 32;
     s->emu.opaque = s;
-    s->pic = isa_bus_get_irq(bus, s->emu.gusirq);
 
     audio_be_set_active_out(s->audio_be, s->voice, 1);
 }
@@ -278,6 +313,8 @@ static const Property gus_properties[] = {
     DEFINE_PROP_UINT32 ("iobase",  GUSState, port,        0x240),
     DEFINE_PROP_UINT32 ("irq",     GUSState, emu.gusirq,  7),
     DEFINE_PROP_UINT32 ("dma",     GUSState, emu.gusdma,  3),
+    /* Zero keeps the legacy profile and validates actual bus routes. */
+    DEFINE_PROP_UINT8("isa-slot-width", GUSState, dev.slot_width, 0),
 };
 
 static void gus_class_initfn(ObjectClass *klass, const void *data)
