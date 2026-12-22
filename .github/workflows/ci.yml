@@ -311,6 +311,10 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Verify aligned and cross-page x86 instruction fetch
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-translator-fetch-alignment.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
       - name: Test x86 bit-scan opcode prefix and independent CPU features
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-x86-bit-scan-decode.py --qemu build-ci/qemu-system-${{ matrix.target }}

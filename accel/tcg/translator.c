@@ -335,27 +335,29 @@ static bool translator_ld(CPUArchState *env, DisasContextBase *db,
 
  do_read:
     /*
-     * Assume aligned reads should be atomic, if possible.
-     * We're not in a position to jump out with EXCP_ATOMIC.
+     * Use atomic loads only if both the guest address and the actual
+     * host pointer are aligned. Preallocated RAM/ROM can have a different
+     * alignment; an unaligned atomic host load is undefined in C and may
+     * fault on AArch64. We cannot jump out with EXCP_ATOMIC here.
      */
     host += pc - base;
     switch (len) {
     case 2:
-        if (QEMU_IS_ALIGNED(pc, 2)) {
+        if (QEMU_IS_ALIGNED(pc | (uintptr_t)host, 2)) {
             uint16_t t = qatomic_read((uint16_t *)host);
             stw_he_p(dest, t);
             return true;
         }
         break;
     case 4:
-        if (QEMU_IS_ALIGNED(pc, 4)) {
+        if (QEMU_IS_ALIGNED(pc | (uintptr_t)host, 4)) {
             uint32_t t = qatomic_read((uint32_t *)host);
             stl_he_p(dest, t);
             return true;
         }
         break;
     case 8:
-        if (QEMU_IS_ALIGNED(pc, 8)) {
+        if (QEMU_IS_ALIGNED(pc | (uintptr_t)host, 8)) {
             uint64_t t = qatomic_read((uint64_t *)host);
             stq_he_p(dest, t);
             return true;

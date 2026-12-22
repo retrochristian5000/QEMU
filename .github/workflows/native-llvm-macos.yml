@@ -17,6 +17,8 @@ on:
       - 'target/i386/cpu.h'
       - 'tests/qtest/x86-16bit-test.c'
       - 'accel/tcg/tcg-all.c'
+      - 'accel/tcg/translator.c'
+      - 'scripts/tests/test-translator-fetch-alignment.py'
       - 'scripts/bootstrap-native-clang.sh'
       - 'scripts/bootstrap-native-clang.bash'
       - 'scripts/whp-build/macos-target-abi.bash'
@@ -1063,6 +1065,13 @@ jobs:
               "$BUILD_DIR/qemu-system-i386" -audiodev help 2>&1 | grep -Fxq "$backend"
             fi
           done
+
+          # Verify the guest instruction byte stream across guest 4 KiB and
+          # Darwin host 16 KiB page boundaries on the actual arm64e emulator.
+          python3 scripts/tests/test-translator-fetch-alignment.py \
+            --qemu "$BUILD_DIR/qemu-system-i386" \
+            --clang "$NATIVE_LLVM_DIR/bin/clang" \
+            --objcopy "$NATIVE_LLVM_DIR/bin/llvm-objcopy"
 
           # Exercise real ATA string I/O across native helper and JIT boundaries.
           python3 scripts/tests/test-arm64e-ata-runtime.py \
