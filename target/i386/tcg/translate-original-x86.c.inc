@@ -2052,70 +2052,7 @@ gen_eob(DisasContext *s, int mode)
     s->base.is_jmp = DISAS_NORETURN;
 }
 
-/* Jump to eip+diff, truncating the result to OT. */
-static void gen_jmp_rel(DisasContext *s, MemOp ot, int diff, int tb_num)
-{
-    bool use_goto_tb = s->jmp_opt;
-    target_ulong mask = -1;
-    target_ulong new_pc = s->pc + diff;
-    target_ulong new_eip = new_pc - s->cs_base;
-
-    assert(!s->cc_op_dirty);
-
-    /* In 64-bit mode, operand size is fixed at 64 bits. */
-    if (!CODE64(s)) {
-        if (ot == MO_16) {
-            mask = 0xffff;
-            if (tb_cflags(s->base.tb) & CF_PCREL && CODE32(s)) {
-                use_goto_tb = false;
-            }
-        } else {
-            mask = 0xffffffff;
-        }
-    }
-    new_eip &= mask;
-
-    if (tb_cflags(s->base.tb) & CF_PCREL) {
-        tcg_gen_addi_tl(cpu_eip, cpu_eip, new_pc - s->pc_save);
-        /*
-         * If we can prove the branch does not leave the page and we have
-         * no extra masking to apply (data16 branch in code32, see above),
-         * then we have also proven that the addition does not wrap.
-         */
-        if (!use_goto_tb || !translator_is_same_page(&s->base, new_pc)) {
-            tcg_gen_andi_tl(cpu_eip, cpu_eip, mask);
-            use_goto_tb = false;
-        }
-    } else if (!CODE64(s)) {
-        new_pc = (uint32_t)(new_eip + s->cs_base);
-    }
-
-    if (use_goto_tb && translator_use_goto_tb(&s->base, new_pc)) {
-        /* jump to same page: we can use a direct jump */
-        tcg_gen_goto_tb(tb_num);
-        if (!(tb_cflags(s->base.tb) & CF_PCREL)) {
-            tcg_gen_movi_tl(cpu_eip, new_eip);
-        }
-        tcg_gen_exit_tb(s->base.tb, tb_num);
-        s->base.is_jmp = DISAS_NORETURN;
-    } else {
-        if (!(tb_cflags(s->base.tb) & CF_PCREL)) {
-            tcg_gen_movi_tl(cpu_eip, new_eip);
-        }
-        if (s->jmp_opt) {
-            gen_eob(s, DISAS_JUMP);   /* jump to another page */
-        } else {
-            gen_eob(s, DISAS_EOB_ONLY);  /* exit to main loop */
-        }
-    }
-}
-
-/* Jump to eip+diff, truncating to the current code size. */
-static void gen_jmp_rel_csize(DisasContext *s, int diff, int tb_num)
-{
-    /* CODE64 ignores the OT argument, so we need not consider it. */
-    gen_jmp_rel(s, CODE32(s) ? MO_32 : MO_16, diff, tb_num);
-}
+#include "translate-control-flow.c.inc"
 
 static inline void gen_ldq_env_A0(DisasContext *s, int offset)
 {

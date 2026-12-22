@@ -1628,17 +1628,6 @@ static void gen_CBW(DisasContext *s, X86DecodedInsn *decode)
     tcg_gen_ext_tl(s->T0, s->T0, src_ot | MO_SIGN);
 }
 
-static void gen_CLC(DisasContext *s, X86DecodedInsn *decode)
-{
-    gen_compute_eflags(s);
-    tcg_gen_andi_tl(cpu_cc_src, cpu_cc_src, ~CC_C);
-}
-
-static void gen_CLD(DisasContext *s, X86DecodedInsn *decode)
-{
-    tcg_gen_st_i32(tcg_constant_i32(1), tcg_env, offsetof(CPUX86State, df));
-}
-
 /*
  * VME/PVI flag virtualization is a restricted CPL 3 operation.
  * Consult CR4 at execution time rather than caching it in a TB.
@@ -1671,12 +1660,6 @@ static void gen_CLTS(DisasContext *s, X86DecodedInsn *decode)
     gen_helper_clts(tcg_env);
     /* abort block because static cpu state changed */
     s->base.is_jmp = DISAS_EOB_NEXT;
-}
-
-static void gen_CMC(DisasContext *s, X86DecodedInsn *decode)
-{
-    gen_compute_eflags(s);
-    tcg_gen_xori_tl(cpu_cc_src, cpu_cc_src, CC_C);
 }
 
 static void gen_CMOVcc(DisasContext *s, X86DecodedInsn *decode)
@@ -2377,17 +2360,6 @@ static void gen_JMPF_m(DisasContext *s, X86DecodedInsn *decode)
     gen_add_A0_im(s, 1 << ot);
     gen_op_ld_v(s, MO_16, s->T1, s->A0);
     gen_far_jmp(s);
-}
-
-static void gen_LAHF(DisasContext *s, X86DecodedInsn *decode)
-{
-    if (CODE64(s) && !(s->cpuid_ext3_features & CPUID_EXT3_LAHF_LM)) {
-        return gen_illegal_opcode(s);
-    }
-    gen_compute_eflags(s);
-    /* Note: gen_compute_eflags() only gives the condition codes */
-    tcg_gen_ori_tl(s->T0, cpu_cc_src, 0x02);
-    tcg_gen_deposit_tl(cpu_regs[R_EAX], cpu_regs[R_EAX], s->T0, 8, 8);
 }
 
 static void gen_LAR(DisasContext *s, X86DecodedInsn *decode)
@@ -3862,18 +3834,6 @@ static void gen_RSM(DisasContext *s, X86DecodedInsn *decode)
 #define gen_RSM gen_UD
 #endif
 
-static void gen_SAHF(DisasContext *s, X86DecodedInsn *decode)
-{
-    if (CODE64(s) && !(s->cpuid_ext3_features & CPUID_EXT3_LAHF_LM)) {
-        return gen_illegal_opcode(s);
-    }
-    tcg_gen_shri_tl(s->T0, cpu_regs[R_EAX], 8);
-    gen_neg_setcc(s, JCC_O << 1, cpu_cc_src);
-    tcg_gen_andi_tl(cpu_cc_src, cpu_cc_src, CC_O);
-    tcg_gen_andi_tl(s->T0, s->T0, CC_S | CC_Z | CC_A | CC_P | CC_C);
-    tcg_gen_or_tl(cpu_cc_src, cpu_cc_src, s->T0);
-}
-
 static void gen_SALC(DisasContext *s, X86DecodedInsn *decode)
 {
     gen_compute_eflags_c(s, s->T0);
@@ -4157,17 +4117,6 @@ static void gen_SHRX(DisasContext *s, X86DecodedInsn *decode)
     mask = ot == MO_64 ? 63 : 31;
     tcg_gen_andi_tl(s->T1, s->T1, mask);
     tcg_gen_shr_tl(s->T0, s->T0, s->T1);
-}
-
-static void gen_STC(DisasContext *s, X86DecodedInsn *decode)
-{
-    gen_compute_eflags(s);
-    tcg_gen_ori_tl(cpu_cc_src, cpu_cc_src, CC_C);
-}
-
-static void gen_STD(DisasContext *s, X86DecodedInsn *decode)
-{
-    tcg_gen_st_i32(tcg_constant_i32(-1), tcg_env, offsetof(CPUX86State, df));
 }
 
 static void gen_STI(DisasContext *s, X86DecodedInsn *decode)

@@ -317,6 +317,10 @@ jobs:
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
+      - name: Test shared x86 flags and IP wrap on original 16-bit CPUs
+        if: matrix.target == 'x86'
+        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-x86 --original
+
       - name: Build and stage pinned i386 firmware
         if: matrix.target == 'i386'
         run: |
