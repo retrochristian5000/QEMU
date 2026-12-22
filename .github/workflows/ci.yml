@@ -314,6 +314,17 @@ jobs:
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-monorail-pc133-machine.py --qemu build-ci/qemu-system-i386
 
+      - name: Test PC PCI configuration byte lanes
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/i440fx-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i440fx-test -p /i386/i440fx/pc-confadd
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i440fx-test -p /i386/i440fx/libqos-config-lanes/strict
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i440fx-test -p /i386/i440fx/libqos-config-lanes/generic
+
       - name: Test ATAPI optical identification, standby, medium status and selected read speed
         if: matrix.target == 'i386'
         run: |

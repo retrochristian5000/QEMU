@@ -1654,6 +1654,41 @@ static void test_pc_confadd(void)
     qtest_quit(qts);
 }
 
+static void test_pc_libqos_config_lanes(gconstpointer opaque)
+{
+    const char *machine = opaque;
+    QTestState *qts = qtest_initf("-M %s -nodefaults -vga none", machine);
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *host = qpci_device_find(bus, QPCI_DEVFN(0, 0));
+    QPCIDevice *ide = qpci_device_find(bus, QPCI_DEVFN(1, 1));
+    const uint8_t id[] = { 0x86, 0x80, 0x10, 0x70 };
+
+    g_assert_nonnull(host);
+    g_assert_nonnull(ide);
+    g_assert_cmphex(qpci_config_readl(ide, PCI_VENDOR_ID), ==, 0x70108086);
+    g_assert_cmphex(qpci_config_readw(ide, PCI_VENDOR_ID), ==, 0x8086);
+    g_assert_cmphex(qpci_config_readw(ide, PCI_DEVICE_ID), ==, 0x7010);
+    for (unsigned i = 0; i < ARRAY_SIZE(id); i++) {
+        g_assert_cmphex(qpci_config_readb(ide, PCI_VENDOR_ID + i), ==, id[i]);
+    }
+
+    /* Independently inspect the dword via raw CAM after subword writes. */
+    qtest_outl(qts, 0xcf8, 0x80000058);
+    uint32_t old = qtest_inl(qts, 0xcfc);
+    qpci_config_writeb(host, 0x59, 0x30);
+    qpci_config_writew(host, 0x5a, 0x3130);
+    qtest_outl(qts, 0xcf8, 0x80000058);
+    g_assert_cmphex(qtest_inl(qts, 0xcfc), ==,
+                    (old & 0xff) | 0x31303000);
+    g_assert_cmphex(qpci_config_readb(host, 0x59), ==, 0x30);
+    g_assert_cmphex(qpci_config_readw(host, 0x5a), ==, 0x3130);
+
+    g_free(ide);
+    g_free(host);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
 static void test_pc_pam_write_only(void)
 {
     QTestState *qts = qtest_init("-M pc -m 64M -nodefaults -vga none");
@@ -3392,6 +3427,10 @@ int main(int argc, char **argv)
     qtest_add_func("i440fx/pc-shadow-reset", test_pc_shadow_reset);
     qtest_add_func("i440fx/pc-smram-control", test_pc_smram_control);
     qtest_add_func("i440fx/pc-confadd", test_pc_confadd);
+    qtest_add_data_func("i440fx/libqos-config-lanes/strict", "pc",
+                        test_pc_libqos_config_lanes);
+    qtest_add_data_func("i440fx/libqos-config-lanes/generic", "pc-generic",
+                        test_pc_libqos_config_lanes);
     qtest_add_func("i440fx/pc-pmc-header", test_pc_pmc_header);
     qtest_add_func("i440fx/pc-pam-write-only", test_pc_pam_write_only);
     qtest_add_func("i440fx/pc-pam-endian", test_pc_pam_endian);

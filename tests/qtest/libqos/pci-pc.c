@@ -74,39 +74,47 @@ static void qpci_pc_memwrite(QPCIBus *bus, uint32_t addr,
     qtest_memwrite(bus->qts, addr, buf, len);
 }
 
+/*
+ * PCI configuration mechanism 1: CONFADD bits 1:0 are reserved.
+ * The byte lane belongs to the CONFDATA I/O port (CFCh-CFFh).
+ */
 static uint8_t qpci_pc_config_readb(QPCIBus *bus, int devfn, uint8_t offset)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
-    return qtest_inb(bus->qts, 0xcfc);
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
+    return qtest_inb(bus->qts, 0xcfc + (offset & 3));
 }
 
 static uint16_t qpci_pc_config_readw(QPCIBus *bus, int devfn, uint8_t offset)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
-    return qtest_inw(bus->qts, 0xcfc);
+    g_assert(!(offset & 1));
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
+    return qtest_inw(bus->qts, 0xcfc + (offset & 3));
 }
 
 static uint32_t qpci_pc_config_readl(QPCIBus *bus, int devfn, uint8_t offset)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
+    g_assert(!(offset & 3));
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
     return qtest_inl(bus->qts, 0xcfc);
 }
 
 static void qpci_pc_config_writeb(QPCIBus *bus, int devfn, uint8_t offset, uint8_t value)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
-    qtest_outb(bus->qts, 0xcfc, value);
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
+    qtest_outb(bus->qts, 0xcfc + (offset & 3), value);
 }
 
 static void qpci_pc_config_writew(QPCIBus *bus, int devfn, uint8_t offset, uint16_t value)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
-    qtest_outw(bus->qts, 0xcfc, value);
+    g_assert(!(offset & 1));
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
+    qtest_outw(bus->qts, 0xcfc + (offset & 3), value);
 }
 
 static void qpci_pc_config_writel(QPCIBus *bus, int devfn, uint8_t offset, uint32_t value)
 {
-    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | offset);
+    g_assert(!(offset & 3));
+    qtest_outl(bus->qts, 0xcf8, (1U << 31) | (devfn << 8) | (offset & ~3));
     qtest_outl(bus->qts, 0xcfc, value);
 }
 
