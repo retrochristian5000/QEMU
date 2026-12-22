@@ -77,6 +77,17 @@ def make_boot_sector(root, floppy):
         dap = ""
     else:
         read = """
+    /* A BIOS write to an optical image must fail without transferring data.
+       The immediately following read must still retrieve the original bytes. */
+    movw $packet, %si
+    movw $0x4300, %ax
+    int $0x13
+    jnc fail
+    cmpb $3, %ah
+    jne fail
+    cmpw $0, packet + 2
+    jne fail
+    movw $1, packet + 2
     movw $packet, %si
     movb $0x42, %ah
     int $0x13
@@ -215,11 +226,14 @@ def main():
     qemu = args.qemu.resolve()
     with tempfile.TemporaryDirectory(prefix="eltorito-drive-") as work:
         root = Path(work)
-        for mode in ("no-emulation", "floppy-emulation", "second-stage-selection"):
+        for mode in ("no-emulation", "floppy-emulation", "second-stage-selection",
+                     "ahci-no-emulation"):
             path = (make_selection_disc(root) if mode == "second-stage-selection"
                     else make_disc(root, mode == "floppy-emulation"))
-            for profile in ("ide-cd", "toshiba-xm-6202b"):
-                command = [str(qemu), "-M", "pc", "-cpu", "486",
+            ahci = mode == "ahci-no-emulation"
+            for profile in (("ide-cd",) if ahci else ("ide-cd", "toshiba-xm-6202b")):
+                command = [str(qemu), "-M", "q35" if ahci else "pc",
+                           "-cpu", "pentium3" if ahci else "486",
                            "-display", "none", "-nodefaults",
                            "-serial", "none", "-monitor", "none",
                            "-device", "VGA", "-device", "isa-debug-exit,iobase=0xf4,iosize=4",
@@ -233,6 +247,9 @@ def main():
                                        f"{result.stdout.decode(errors='replace')}")
                 print(f"{profile}: {mode} boot and subsequent INT 13h read passed",
                       flush=True)
+                if mode in ("no-emulation", "ahci-no-emulation"):
+                    print(f"{profile}: {mode} rejected optical write; data preserved",
+                          flush=True)
 
 
 if __name__ == "__main__":
