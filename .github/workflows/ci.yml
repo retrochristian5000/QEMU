@@ -310,6 +310,15 @@ jobs:
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
 
+      - name: Test legacy PIC cascade polling and interrupt rearm
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/i8259-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i8259-test -p /i386/i8259/cascade-poll/strict
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i8259-test -p /i386/i8259/cascade-poll/compat
+
       - name: Smoke-test Monorail PC 133 machine registration
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-monorail-pc133-machine.py --qemu build-ci/qemu-system-i386

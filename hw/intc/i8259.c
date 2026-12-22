@@ -193,6 +193,19 @@ static void pic_intack(PICCommonState *s, int irq)
     pic_update_irq(s);
 }
 
+/*
+ * A cascade request is edge-triggered at the master. If the slave still
+ * has an eligible interrupt after acknowledgment, INT must transition low
+ * and high again so the master can latch the next request.
+ */
+static void pic_rearm_cascade(PICCommonState *s)
+{
+    if (pic_get_irq(s) >= 0) {
+        qemu_irq_lower(s->int_out[0]);
+        pic_update_irq(s);
+    }
+}
+
 int pic_read_irq(PICCommonState *s)
 {
     int irq, intno;
@@ -211,17 +224,8 @@ int pic_read_irq(PICCommonState *s)
             }
             intno = slave_pic->irq_base + irq2;
             pic_intack(s, irq);
-            /*
-             * The master's acknowledgement clears its edge-latched IR2.
-             * If the slave still has an eligible request (e.g. auto-EOI
-             * with another pending IRQ), its INT may have stayed high.
-             * Reassert the cascade only after acknowledging the master
-             * so the next request has a fresh rising edge.
-             */
-            if (pic_get_irq(slave_pic) >= 0) {
-                qemu_irq_lower(slave_pic->int_out[0]);
-                pic_update_irq(slave_pic);
-            }
+            /* Rearm only after clearing the master's edge latch. */
+            pic_rearm_cascade(slave_pic);
             irq = irq2 + 8;
         } else {
             intno = s->irq_base + irq;
@@ -386,6 +390,10 @@ static uint64_t pic_ioport_read(void *opaque, hwaddr addr,
         ret = pic_get_irq(s);
         if (ret >= 0) {
             pic_intack(s, ret);
+            if (!s->master) {
+                /* Polling the slave is also an interrupt acknowledgment. */
+                pic_rearm_cascade(s);
+            }
             ret |= 0x80;
         } else {
             ret = 0;

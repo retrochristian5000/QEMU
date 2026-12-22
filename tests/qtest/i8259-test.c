@@ -90,6 +90,58 @@ static unsigned pic_irr(QTestState *s, unsigned base)
     return qtest_inb(s, base);
 }
 
+static void init_pic_poll_mode(QTestState *s, unsigned base, bool master,
+                               bool auto_eoi)
+{
+    qtest_outb(s, base, 0x11);
+    qtest_outb(s, base + 1, master ? 0x08 : 0x70);
+    qtest_outb(s, base + 1, master ? 4 : 2);
+    qtest_outb(s, base + 1, auto_eoi ? 3 : 1);
+    qtest_outb(s, base + 1, 0);
+}
+
+static void test_cascade_poll(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc,hpet=off,pit=off,"
+                               "chipset-controllers=%s -nodefaults",
+                               strict ? "on" : "off");
+    g_autofree char *slave = find_pic(s, false, strict);
+
+    for (unsigned mode = 0; mode < 4; mode++) {
+        bool master_aeoi = mode & 1;
+        bool slave_aeoi = mode & 2;
+
+        init_pic_poll_mode(s, 0x20, true, master_aeoi);
+        init_pic_poll_mode(s, 0xa0, false, slave_aeoi);
+        /* IRQ11 and IRQ14 (the primary ATA IRQ) are pending together. */
+        pulse_irq(s, slave, 3);
+        pulse_irq(s, slave, 6);
+        g_assert_cmphex(pic_poll(s, 0x20), ==, 0x82);
+        g_assert_cmphex(pic_poll(s, 0xa0), ==, 0x83);
+        if (!slave_aeoi) {
+            qtest_outb(s, 0xa0, 0x20);
+        }
+        if (!master_aeoi) {
+            qtest_outb(s, 0x20, 0x20);
+        }
+
+        g_assert_cmphex(pic_poll(s, 0x20), ==, 0x82);
+        g_assert_cmphex(pic_poll(s, 0xa0), ==, 0x86);
+        if (!slave_aeoi) {
+            qtest_outb(s, 0xa0, 0x20);
+        }
+        if (!master_aeoi) {
+            qtest_outb(s, 0x20, 0x20);
+        }
+        g_assert_cmphex(pic_poll(s, 0x20), ==, 0);
+        g_assert_cmphex(pic_poll(s, 0xa0), ==, 0);
+        g_assert_cmphex(pic_isr(s, 0x20), ==, 0);
+        g_assert_cmphex(pic_isr(s, 0xa0), ==, 0);
+    }
+    qtest_quit(s);
+}
+
 static void test_elcr(gconstpointer opaque)
 {
     bool master = GPOINTER_TO_INT(opaque);
@@ -371,5 +423,9 @@ int main(int argc, char **argv)
                         test_piix3_aliases);
     qtest_add_data_func("/i8259/compat/no-aliases", GINT_TO_POINTER(0),
                         test_piix3_aliases);
+    qtest_add_data_func("/i8259/cascade-poll/strict", GINT_TO_POINTER(1),
+                        test_cascade_poll);
+    qtest_add_data_func("/i8259/cascade-poll/compat", GINT_TO_POINTER(0),
+                        test_cascade_poll);
     return g_test_run();
 }
