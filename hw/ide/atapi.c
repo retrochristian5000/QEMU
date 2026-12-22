@@ -70,10 +70,18 @@ void ide_atapi_reset_state(IDEState *s, bool hard_reset)
 
 bool ide_atapi_cmd_device_reset(IDEState *s, uint8_t cmd)
 {
+    uint8_t device = s->select & ATA_DEV_SELECT;
+
     ide_reset_transfers(s);
 
-    /* RESET: ATA8-ACS3 7.10.4 "Normal Outputs";
-     * ATA8-ACS3 Table 184 "Device Signatures for Normal Output" */
+    /*
+     * SFF-8020i rev 2.6 sections 6.1.1 and 6.2, and ATA/ATAPI-4
+     * section 8.7.5: DEVICE RESET keeps DEV and returns the successful
+     * diagnostic result along with the packet signature.  Unlike SRST,
+     * it does not select device 0 or reset the other device.
+     */
+    s->select = ATA_DEV_ALWAYS_ON | device;
+    s->error = 0x01;
     s->status = 0x00;
 
     /* Do not overwrite status register */

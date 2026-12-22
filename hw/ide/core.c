@@ -1853,6 +1853,8 @@ static void ide_bus_perform_srst(void *opaque)
     }
     ide_bus_clear_irq(bus);
 
+    /* SFF-8020i section 6.3: SRST selects device 0 after diagnostics. */
+    bus->unit = 0;
     bus->srst_pending = false;
 }
 

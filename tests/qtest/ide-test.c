@@ -1515,8 +1515,9 @@ static void test_pc_legacy_ssd(gconstpointer opaque)
     qtest_quit(qts);
 }
 
-static void test_ata_atapi_command_boundary(void)
+static void test_ata_atapi_command_boundary(gconstpointer opaque)
 {
+    const char *profile = opaque;
     QTestState *qts;
     QPCIDevice *dev;
     QPCIBar bmdma_bar, ide_bar;
@@ -1525,7 +1526,7 @@ static void test_ata_atapi_command_boundary(void)
     qts = ide_test_start(
         "-blockdev driver=file,node-name=hda,filename=%s "
         "-device ide-hd,drive=hda,bus=ide.0,unit=0 "
-        "-device ide-cd,bus=ide.0,unit=1", tmp_path[0]);
+        "-device %s,bus=ide.0,unit=1", tmp_path[0], profile);
     dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
 
     /* ATA disks reject packet-only opcodes. */
@@ -1562,6 +1563,17 @@ static void test_ata_atapi_command_boundary(void)
     g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_low), ==, 1);
     g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_middle), ==, 0x14);
     g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_high), ==, 0xeb);
+    g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_error), ==, 1);
+    g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_device) & (DEV | LBA | 15),
+                    ==, DEV);
+
+    /* Without reselecting, the next packet IDENTIFY still addresses the CD. */
+    qpci_io_writeb(dev, ide_bar, reg_command, CMD_PACKET_IDENTIFY);
+    assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), DRQ);
+    for (int i = 0; i < 256; i++) {
+        qpci_io_readw(dev, ide_bar, reg_data);
+    }
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), BSY | DRQ | ERR);
 
     /* The ATA disk on the same channel remains usable. */
     qpci_io_writeb(dev, ide_bar, reg_device, 0);
@@ -1569,6 +1581,25 @@ static void test_ata_atapi_command_boundary(void)
     status = qpci_io_readb(dev, ide_bar, reg_status);
     assert_bit_set(status, DRQ);
     assert_bit_clear(status, BSY | ERR);
+    for (int i = 0; i < 256; i++) {
+        qpci_io_readw(dev, ide_bar, reg_data);
+    }
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), BSY | DRQ | ERR);
+
+    qpci_io_writeb(dev, ide_bar, reg_device, DEV);
+
+    /* Channel SRST, in contrast, selects device 0. */
+    qtest_outb(qts, 0x3f6, IDE_CTRL_RESET);
+    qtest_clock_step(qts, 5000);
+    qtest_outb(qts, 0x3f6, 0);
+    qtest_clock_step(qts, 2000000);
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status), BSY | DRQ | ERR);
+    assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_device), DEV);
+    g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_middle), ==, 0);
+    g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_high), ==, 0);
+    /* ATA IDENTIFY must now succeed without an explicit drive select. */
+    qpci_io_writeb(dev, ide_bar, reg_command, CMD_IDENTIFY);
+    assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), DRQ);
     for (int i = 0; i < 256; i++) {
         qpci_io_readw(dev, ide_bar, reg_data);
     }
@@ -2792,6 +2823,8 @@ static void test_oak_reset_ua(gconstpointer opaque)
         /* DEVICE RESET does not discard pending reset Unit Attention. */
         qtest_outb(qts, 0x177, CMD_DEVICE_RESET);
         g_assert_cmphex(qtest_inb(qts, 0x177), ==, 0);
+        g_assert_cmphex(qtest_inb(qts, 0x171), ==, 1);
+        g_assert_cmphex(qtest_inb(qts, 0x176) & (DEV | LBA | 15), ==, 0);
         xm6202b_secondary_packet(qts, inquiry, 2048, reply, 36, false);
         xm6202b_secondary_packet(qts, tur, 0, NULL, 0, strict);
         if (strict) {
@@ -4167,8 +4200,14 @@ int main(int argc, char **argv)
     }
     qtest_add_func("/ide/pic/model-names", test_pic_model_names);
     qtest_add_func("/ide/pic/special-mask", test_pic_ide_special_mask);
-    qtest_add_func("/ide/ata-atapi-command-boundary",
-                   test_ata_atapi_command_boundary);
+    qtest_add_data_func("/ide/ata-atapi-command-boundary", "ide-cd",
+                        test_ata_atapi_command_boundary);
+    qtest_add_data_func("/ide/atapi-reset/oti-910", "oti-910",
+                        test_ata_atapi_command_boundary);
+    qtest_add_data_func("/ide/atapi-reset/oti-011", "oti-011",
+                        test_ata_atapi_command_boundary);
+    qtest_add_data_func("/ide/atapi-reset/toshiba-xm-6202b", "toshiba-xm-6202b",
+                        test_ata_atapi_command_boundary);
 
     qtest_add_func("/ide/diagnostic", test_diagnostic);
 
