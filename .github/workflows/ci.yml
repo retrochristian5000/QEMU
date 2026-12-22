@@ -316,6 +316,7 @@ jobs:
           test "$(git rev-parse HEAD:roms/seabios)" = "$(git -C roms/seabios rev-parse HEAD)"
           python3 roms/seabios/scripts/test-rtc-alarm-race.py
           python3 roms/seabios/scripts/test-int13-packet.py
+          python3 roms/seabios/scripts/test-int13-chs-read.py
           python3 roms/seabios/scripts/test-cdrom-media-change.py
           root="$RUNNER_TEMP/whp-pci-firmware"
           make -C roms -j2 build-seabios-config-seabios-256k vgabios ide-option-rom \
