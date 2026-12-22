@@ -91,6 +91,9 @@ static void pmac_ide_atapi_transfer_cb(void *opaque, int ret)
     s->bus->dma->aiocb = NULL;
     if (ret >= 0) {
         pmac_ide_dma_account(s, io, s->sg.size);
+        if (s->io_buffer_index > 0) {
+            s->atapi_subq_lba = s->lba + (s->io_buffer_index - 1) / 2048;
+        }
     }
     qemu_sglist_destroy(&s->sg);
     pmac_ide_atapi_finish(io, s, ret);

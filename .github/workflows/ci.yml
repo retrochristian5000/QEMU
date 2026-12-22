@@ -51,6 +51,9 @@ jobs:
       - name: Verify ATAPI reset signature and channel device selection
         run: python3 scripts/tests/test-atapi-reset-signature.py
 
+      - name: Verify cooked CD subchannel and READ CD transfer fields
+        run: python3 scripts/tests/test-atapi-subchannel.py
+
       - name: Verify cancelled and stale ATAPI PIO completions
         run: python3 scripts/tests/test-atapi-pio-reset.py
 
@@ -420,6 +423,7 @@ jobs:
       - name: Test ATAPI optical identification, standby, medium status and selected read speed
         if: matrix.target == 'i386'
         run: |
+          python3 scripts/tests/test-atapi-subchannel.py
           ninja -C build-ci tests/qtest/ide-test
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/cdrom/inquiry-vpd
@@ -439,7 +443,9 @@ jobs:
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/atapi-reset/$profile"
           done
-          for test in legacy-boot-reads boot-read-error pio-device-reset pio-srst pio-hard-reset; do
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/cdrom/subchannel-header
+          for test in legacy-boot-reads boot-read-error pio-device-reset pio-srst pio-hard-reset subchannel; do
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/toshiba-xm-6202b/$test"
           done

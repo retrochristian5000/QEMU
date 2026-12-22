@@ -34,6 +34,7 @@ stub = r"""
 typedef struct {
     int elementary_transfer_size, io_buffer_index, cd_sector_size;
     int lba, nsector, lcyl, hcyl, packet_transfer_size, status;
+    uint32_t atapi_subq_lba;
     int io_buffer_total_len, qiov, acct;
     bool atapi_pio_resetting;
     void *blk, *pio_aiocb;
@@ -98,6 +99,7 @@ int main(void)
                 } else {
                     assert(done == 1 && published == 1 && !failed && !errors);
                     assert(s.lba == 18 && s.packet_transfer_size == 0);
+                    assert(s.atapi_subq_lba == 17);
                     assert(expanded == raw);
                 }
             }

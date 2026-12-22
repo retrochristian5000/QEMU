@@ -57,6 +57,7 @@ void ide_atapi_reset_state(IDEState *s, bool hard_reset)
     }
     if (hard_reset) {
         s->atapi_selected_speed = 0;
+        s->atapi_subq_lba = 0;
     }
     s->cdrom_changed = 0;
     s->packet_transfer_size = 0;
@@ -216,6 +217,7 @@ static void ide_cd_change_cb(void *opaque, bool load, Error **errp)
     uint64_t nb_sectors;
 
     s->tray_open = !load;
+    s->atapi_subq_lba = 0;
     blk_get_geometry(s->blk, &nb_sectors);
     s->nb_sectors = nb_sectors;
 
@@ -349,6 +351,7 @@ static void cd_read_sector_cb(void *opaque, int ret)
         return;
     }
     nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
+    s->atapi_subq_lba = s->lba + nsec - 1;
     block_acct_done(blk_get_stats(s->blk), &s->acct);
 
     if (s->cd_sector_size == 2352) {
@@ -619,6 +622,9 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
             n = s->io_buffer_size / s->cd_sector_size;
             if (s->cd_sector_size == 2352) {
                 cd_expand_raw_sectors(s, n);
+            }
+            if (n) {
+                s->atapi_subq_lba = s->lba + n - 1;
             }
             s->lba += n;
         }
@@ -1117,10 +1123,12 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
                       (s->atapi_read_recordable ? 0x03 : 0x00) : 0x3b;
             buf[11] = 0x00; /* No recording capabilities */
 
-            /* Claim PLAY_AUDIO capability (0x01) since some Linux
-               code checks for this to automount media. */
-            buf[12] = 0x71;
-            buf[13] = 3 << 5;
+            /* Generic legacy compatibility: some Linux versions check
+             * PLAY_AUDIO to automount. Named CD profiles must not advertise
+             * audio playback or raw XA/subchannel data the backend lacks.
+             */
+            buf[12] = s->atapi_cd_only ? 0 : 0x71;
+            buf[13] = s->atapi_cd_only ? 0 : 3 << 5;
             buf[14] = (1 << 0) | (1 << 3) | (1 << 5);
             if (s->tray_locked) {
                 buf[14] |= 1 << 1;
@@ -1219,6 +1227,14 @@ static void cmd_read_cd(IDEState *s, uint8_t* buf)
         return;
     }
 
+    /* The cooked backend cannot supply C2 error data or raw subchannels.
+     * Never silently shorten a requested sector, including subchannel-only
+     * transfers (MMC READ CD byte 9 bits 2:0 and byte 10).
+     */
+    if ((buf[9] & 7) || buf[10]) {
+        ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
+        return;
+    }
     transfer_request = buf[9] & 0xf8;
     if (transfer_request == 0x00) {
         /* nothing */
@@ -1276,6 +1292,7 @@ static void cmd_seek(IDEState *s, uint8_t* buf)
     if (s->atapi_power_modes) {
         s->standby = false;
     }
+    s->atapi_subq_lba = lba;
     ide_atapi_cmd_ok(s);
 }
 
@@ -1303,6 +1320,7 @@ static void cmd_start_stop_unit(IDEState *s, uint8_t* buf)
         if (s->tray_open != !start) {
             blk_eject(s->blk, !start);
             s->tray_open = !start;
+            s->atapi_subq_lba = 0;
         }
     }
 
@@ -1323,15 +1341,27 @@ static void cmd_mechanism_status(IDEState *s, uint8_t* buf)
     ide_atapi_cmd_reply(s, 8, max_len);
 }
 
-/* READ SUB-CHANNEL audio status header (SFF-8020, SUBQ clear). */
+/* READ SUB-CHANNEL: synthesize only the known metadata of a cooked CD. */
 static void cmd_read_subchannel(IDEState *s, uint8_t *buf)
 {
     int max_len = lduw_be_p(buf + 7);
+    bool subq = buf[2] & 0x40;
+    bool msf = buf[1] & 2;
+    uint8_t format = buf[3], track = buf[6];
+    uint64_t total = s->nb_sectors >> 2;
+    int len;
 
-    /* The raw image backend has no current sub-Q position or audio state. */
-    if (buf[2] & 0x40) {
-        ide_atapi_cmd_error(s, ILLEGAL_REQUEST,
-                            ASC_INV_FIELD_IN_CMD_PACKET);
+    if (subq && (!media_is_cd(s) || !total)) {
+        ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_INCOMPATIBLE_FORMAT);
+        return;
+    }
+    /* Position is the last processed data sector, bounded after media
+     * replacement or migration. No actual audio playback is implemented.
+     */
+    uint32_t lba = total ? MIN(s->atapi_subq_lba, total - 1) : 0;
+    len = mmc_rom_subchannel(buf, subq, format, track, msf, lba);
+    if (len < 0) {
+        ide_atapi_cmd_error(s, ILLEGAL_REQUEST, ASC_INV_FIELD_IN_CMD_PACKET);
         return;
     }
     if (!max_len) {
@@ -1341,9 +1371,7 @@ static void cmd_read_subchannel(IDEState *s, uint8_t *buf)
     if (!validate_bcl(s)) {
         return;
     }
-    memset(buf, 0, 4);
-    buf[1] = 0x00; /* Audio status not supported. */
-    ide_atapi_cmd_reply(s, 4, max_len);
+    ide_atapi_cmd_reply(s, len, max_len);
 }
 
 static void cmd_read_toc_pma_atip(IDEState *s, uint8_t* buf)

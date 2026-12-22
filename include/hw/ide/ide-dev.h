@@ -124,6 +124,7 @@ struct IDEState {
     int32_t io_buffer_index;
     int lba;
     int cd_sector_size;
+    uint32_t atapi_subq_lba; /* Last processed data sector or seek position. */
     int atapi_dma; /* true if dma is requested for the packet cmd */
     BlockAcctCookie acct;
     BlockAIOCB *pio_aiocb;

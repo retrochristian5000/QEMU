@@ -2323,6 +2323,7 @@ static int ide_drive_pre_load(void *opaque)
     /* Streams from older versions have no standby subsection. */
     s->standby = false;
     s->atapi_selected_speed = 0;
+    s->atapi_subq_lba = 0;
     return 0;
 }
 
@@ -2375,6 +2376,24 @@ static const VMStateDescription vmstate_ide_drive_speed = {
     }
 };
 
+static bool ide_drive_subq_needed(void *opaque)
+{
+    IDEState *s = opaque;
+
+    return s->drive_kind == IDE_CD && s->atapi_subq_lba != 0;
+}
+
+static const VMStateDescription vmstate_ide_drive_subq = {
+    .name = "ide_drive/subq",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = ide_drive_subq_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT32(atapi_subq_lba, IDEState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 const VMStateDescription vmstate_ide_drive = {
     .name = "ide_drive",
     .version_id = 3,
@@ -2410,6 +2429,7 @@ const VMStateDescription vmstate_ide_drive = {
         &vmstate_ide_drive_speed,
         &vmstate_ide_tray_state,
         &vmstate_ide_atapi_gesn_state,
+        &vmstate_ide_drive_subq,
         NULL
     }
 };

@@ -71,4 +71,57 @@ static inline void mmc_rom_session_information(uint8_t *buf, bool msf)
     }
 }
 
+/* SFF-8020i 10.8.18: binary MSF and single data track, no audio/IDs. */
+static inline void mmc_rom_subq_address(uint8_t *buf, bool msf, uint32_t lba,
+                                       bool absolute)
+{
+    if (msf) {
+        uint64_t frames = (uint64_t)lba + (absolute ? 150 : 0);
+        buf[0] = 0;
+        buf[1] = frames / (75 * 60);
+        buf[2] = (frames / 75) % 60;
+        buf[3] = frames % 75;
+    } else {
+        buf[0] = lba >> 24;
+        buf[1] = lba >> 16;
+        buf[2] = lba >> 8;
+        buf[3] = lba;
+    }
+}
+
+static inline int mmc_rom_subchannel(uint8_t *buf, bool subq, uint8_t format,
+                                     uint8_t track, bool msf, uint32_t lba)
+{
+    int len = 4;
+
+    if (subq) {
+        if (format == 1 && !track) {
+            len = 16;
+        } else if ((format == 2 && !track) || (format == 3 && track == 1)) {
+            len = 24;
+        } else {
+            return -1;
+        }
+    }
+    memset(buf, 0, len);
+    buf[1] = 0; /* Audio status not supported; never claim playback. */
+    buf[3] = len - 4;
+    if (subq) {
+        buf[4] = format;
+        if (format == 1) {
+            buf[5] = 0x14; /* ADR 1, data track. */
+            buf[6] = buf[7] = 1;
+            mmc_rom_subq_address(buf + 8, msf, lba, true);
+            mmc_rom_subq_address(buf + 12, msf, lba, false);
+        } else if (format == 2) {
+            /* MCVal remains clear; all ASCII zeros means no catalogue. */
+            memset(buf + 9, '0', 13);
+        } else {
+            /* TCVal remains clear: the data image does not contain ISRC. */
+            buf[5] = 0x34;
+        }
+    }
+    return len;
+}
+
 #endif

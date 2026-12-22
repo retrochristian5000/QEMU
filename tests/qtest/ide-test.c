@@ -2368,6 +2368,7 @@ static void test_xm6202b_capabilities(void)
     xm6202b_read_packet(qts, packet, reply, sizeof(reply));
     g_assert_cmphex(reply[10], ==, 0x03); /* CD-R/RW read; no DVD. */
     g_assert_cmphex(reply[11], ==, 0);    /* No writing. */
+    g_assert_cmphex(reply[12] & 1, ==, 0); /* No synthetic CD-DA playback. */
     g_assert_cmpuint((reply[16] << 8) | reply[17], ==, 4800);
     g_assert_cmpuint((reply[20] << 8) | reply[21], ==, 256);
     qtest_quit(qts);
@@ -3117,59 +3118,101 @@ static void test_oti910_profile(void)
     ide_test_quit(qts);
 }
 
-static void test_cdrom_subchannel_header(void)
+/* CD-DA probes on a cooked data-only track must never return fake audio. */
+static void test_cdrom_subchannel(gconstpointer opaque)
 {
+    const char *profile = opaque;
+    uint8_t image[16 * ATAPI_BLOCK_SIZE] = { 0 };
+    uint8_t data[2 * ATAPI_BLOCK_SIZE];
+    uint8_t reply[24], sense[18];
+    uint8_t subq[12] = { 0x42, 0, 0, 1, 0, 0, 0, 0, 4 };
+    const uint8_t read[12] = { 0x28, 0, 0, 0, 0, 5, 0, 0, 2 };
+    const uint8_t seek[12] = { 0x2b, 0, 0, 0, 0, 9 };
+    const uint8_t request_sense[12] = { 0x03, 0, 0, 0, 18 };
+    uint8_t raw[12] = { 0xbe, 8, 0, 0, 0, 0, 0, 0, 1, 0x10 };
+    FILE *fh = fopen(tmp_path[0], "wb");
     QTestState *qts;
     QPCIDevice *dev;
     QPCIBar bmdma_bar, ide_bar;
-    uint8_t packet[12] = { 0x42, 0, 0, 1, 0, 0, 0, 0, 4 };
-    uint8_t status;
-    FILE *fh = fopen(tmp_path[0], "wb");
 
+    memset(image + 5 * ATAPI_BLOCK_SIZE, 0x5a, 2 * ATAPI_BLOCK_SIZE);
     g_assert_nonnull(fh);
-    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
-    fclose(fh);
-    qts = ide_test_start(
-        "-drive if=none,file=%s,media=cdrom,format=raw,id=sr0,index=0 "
-        "-device ide-cd,drive=sr0,bus=ide.0", tmp_path[0]);
+    g_assert_cmpuint(fwrite(image, 1, sizeof(image), fh), ==, sizeof(image));
+    g_assert_cmpint(fclose(fh), ==, 0);
+    qts = ide_test_start("-nodefaults -drive if=none,file=%s,media=cdrom,"
+                         "format=raw,id=sr0 -device %s,drive=sr0,bus=ide.1,unit=0",
+                         tmp_path[0], profile);
     dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
     qtest_irq_intercept_in(qts, "ioapic");
 
-    for (int i = 0; i < 3; i++) {
-        packet[2] = i == 2 ? 0x40 : 0;
-        packet[8] = i == 1 ? 0 : 4;
-        qpci_io_writeb(dev, ide_bar, reg_device, 0);
-        qpci_io_writeb(dev, ide_bar, reg_feature, 0);
-        qpci_io_writeb(dev, ide_bar, reg_lba_middle, 4);
-        qpci_io_writeb(dev, ide_bar, reg_lba_high, 0);
-        qpci_io_writeb(dev, ide_bar, reg_command, CMD_PACKET);
-        status = ide_wait_clear(qts, BSY);
-        assert_bit_set(status, DRQ);
-        for (int j = 0; j < sizeof(packet); j += 2) {
-            qpci_io_writew(dev, ide_bar, reg_data,
-                           packet[j] | ((uint16_t)packet[j + 1] << 8));
-        }
-        ide_wait_intr(qts, IDE_PRIMARY_IRQ);
-        status = ide_wait_clear(qts, BSY);
-        if (i == 0) {
-            assert_bit_set(status, DRQ);
-            assert_bit_clear(status, ERR);
-            g_assert_cmphex(qpci_io_readw(dev, ide_bar, reg_data), ==, 0);
-            g_assert_cmphex(qpci_io_readw(dev, ide_bar, reg_data), ==, 0);
-            ide_wait_intr(qts, IDE_PRIMARY_IRQ);
-            status = ide_wait_clear(qts, BSY);
-        }
-        assert_bit_clear(status, DRQ | BSY);
-        if (i == 2) {
-            assert_bit_set(status, ERR);
-            g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_error) >> 4,
-                            ==, 5);
-        } else {
-            assert_bit_clear(status, ERR);
-        }
+    xm6202b_secondary_packet(qts, subq, 4, reply, 4, false);
+    g_assert_cmphex(ldl_be_p(reply), ==, 0);
+    subq[8] = 0;
+    xm6202b_secondary_packet(qts, subq, 0, NULL, 0, false);
+
+    xm6202b_secondary_packet(qts, read, ATAPI_BLOCK_SIZE,
+                             data, sizeof(data), false);
+    g_assert_cmpmem(data, sizeof(data),
+                    image + 5 * ATAPI_BLOCK_SIZE, sizeof(data));
+
+    subq[2] = 0x40;
+    subq[8] = 4;
+    xm6202b_secondary_packet(qts, subq, 4, reply, 4, false);
+    g_assert_cmphex(ldl_be_p(reply), ==, 12);
+    subq[8] = 16;
+    xm6202b_secondary_packet(qts, subq, 16, reply, 16, false);
+    g_assert_cmphex(reply[4], ==, 1);
+    g_assert_cmphex(reply[5], ==, 0x14);
+    g_assert_cmphex(reply[6], ==, 1);
+    g_assert_cmphex(reply[7], ==, 1);
+    g_assert_cmpuint(ldl_be_p(reply + 8), ==, 6);
+    g_assert_cmpuint(ldl_be_p(reply + 12), ==, 6);
+
+    xm6202b_secondary_packet(qts, seek, 0, NULL, 0, false);
+    subq[1] = 2; /* Binary MSF, with lead-in offset only on absolute address. */
+    xm6202b_secondary_packet(qts, subq, 16, reply, 16, false);
+    g_assert_cmphex(ldl_be_p(reply + 8), ==, 0x00000209);
+    g_assert_cmphex(ldl_be_p(reply + 12), ==, 9);
+
+    subq[3] = 2;
+    subq[8] = 24;
+    xm6202b_secondary_packet(qts, subq, 24, reply, 24, false);
+    g_assert_cmpuint(reply[3], ==, 20);
+    g_assert_cmphex(reply[4], ==, 2);
+    g_assert_cmphex(reply[8], ==, 0);
+    g_assert_cmpmem(reply + 9, 13, "0000000000000", 13);
+    subq[3] = 3;
+    subq[6] = 1;
+    xm6202b_secondary_packet(qts, subq, 24, reply, 24, false);
+    g_assert_cmphex(reply[4], ==, 3);
+    g_assert_cmphex(reply[8], ==, 0); /* No real ISRC. */
+    subq[6] = 2;
+    xm6202b_secondary_packet(qts, subq, 24, NULL, 0, true);
+    xm6202b_secondary_packet(qts, request_sense, 18, sense, 18, false);
+    g_assert_cmphex(sense[12], ==, 0x24);
+
+    /* C2 and Q/P-W requests must fail, including subchannel-only reads. */
+    for (unsigned i = 0; i < 4; i++) {
+        raw[9] = i < 2 ? 0x10 | (2 << i) : i == 2 ? 0x10 : 0;
+        raw[10] = i >= 2 ? 2 : 0;
+        xm6202b_secondary_packet(qts, raw, ATAPI_BLOCK_SIZE, NULL, 0, true);
+        xm6202b_secondary_packet(qts, request_sense, 18, sense, 18, false);
+        g_assert_cmphex(sense[2], ==, 5);
+        g_assert_cmphex(sense[12], ==, 0x24);
     }
-    test_bmdma_teardown(qts);
+    raw[1] = 4; /* CD-DA on a data track. */
+    raw[9] = 0x10;
+    raw[10] = 0;
+    xm6202b_secondary_packet(qts, raw, ATAPI_BLOCK_SIZE, NULL, 0, true);
+    xm6202b_secondary_packet(qts, request_sense, 18, sense, 18, false);
+    g_assert_cmphex(sense[12], ==, 0x64);
+    raw[1] = 8; /* Mode 1 remains readable. */
+    xm6202b_secondary_packet(qts, raw, ATAPI_BLOCK_SIZE, data,
+                             ATAPI_BLOCK_SIZE, false);
+    g_assert_cmpmem(data, ATAPI_BLOCK_SIZE, image, ATAPI_BLOCK_SIZE);
+
     free_pci_device(dev);
+    ide_test_quit(qts);
 }
 
 /* An odd final ATAPI data-in phase still consumes a complete port word. */
@@ -4510,7 +4553,10 @@ int main(int argc, char **argv)
                         test_oak_identify_model);
     qtest_add_data_func("/ide/cdrom/identify-model", "ide-cd",
                         test_oak_identify_model);
-    qtest_add_func("/ide/cdrom/subchannel-header", test_cdrom_subchannel_header);
+    qtest_add_data_func("/ide/cdrom/subchannel-header", "ide-cd",
+                        test_cdrom_subchannel);
+    qtest_add_data_func("/ide/toshiba-xm-6202b/subchannel", "toshiba-xm-6202b",
+                        test_cdrom_subchannel);
     qtest_add_func("/ide/cdrom/invalid-bcl", test_cdrom_invalid_bcl);
     qtest_add_func("/ide/cdrom/odd-drq", test_cdrom_odd_drq);
     qtest_add_func("/ide/cdrom/pio", test_cdrom_pio);
