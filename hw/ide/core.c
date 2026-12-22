@@ -688,7 +688,8 @@ static void ide_dma_cb(void *opaque, int ret)
 
     /*
      * Now prep_size stores the number of bytes in the sglist, and
-     * s->io_buffer_size stores the number of bytes described by the PRDs.
+     * s->io_buffer_size stores the number of bytes described by the PRDs
+     * (or a lower bound exceeding the request if PIIX stops before EOT).
      */
 
     if (prep_size < n * 512) {

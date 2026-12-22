@@ -237,7 +237,8 @@ static uint32_t bmdma_prdt_limit(const BMDMAState *bm)
  *
  * Returns the number of bytes prepared, -1 on error.
  * IDEState.io_buffer_size will contain the number of bytes described
- * by the PRDs, whether or not we added them to the sglist.
+ * by the PRDs, or a lower bound greater than @limit when PIIX has
+ * not reached EOT.
  */
 static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
 {
@@ -250,6 +251,8 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
     } prd;
     int l, len;
     uint32_t table_limit = bmdma_prdt_limit(bm);
+    bool piix = object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX3_IDE) ||
+                object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX4_IDE);
 
     pci_dma_sglist_init(&s->sg, pci_dev,
                         s->nsector / (BMDMA_PAGE_SIZE / BDRV_SECTOR_SIZE) + 1);
@@ -283,8 +286,7 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
         if (l > 0) {
             uint64_t sg_len;
 
-            /* Don't add extra bytes to the SGList; consume any remaining
-             * PRDs from the guest, but ignore them. */
+            /* Do not add extra bytes to the SGList. */
             sg_len = MIN(limit - s->sg.size, bm->cur_prd_len);
             if (sg_len) {
                 qemu_sglist_add(&s->sg, bm->cur_prd_addr, sg_len);
@@ -293,6 +295,20 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
             bm->cur_prd_addr += l;
             bm->cur_prd_len -= l;
             s->io_buffer_size += l;
+            /*
+             * PIIX completes the device request before EOT if the PRDs
+             * describe more memory than needed (Intel 82371SB, Table 8).
+             * Do not fetch more descriptors once the SGList covers
+             * the entire device request. If the current descriptor ends exactly
+             * at the requested size but EOT is clear, its successor is
+             * unnecessary; report its minimum size so Active stays set.
+             */
+            if (piix && s->sg.size == (uint64_t)limit) {
+                if (!bm->cur_prd_last && s->io_buffer_size == limit) {
+                    s->io_buffer_size += 2;
+                }
+                break;
+            }
         }
     }
     return s->sg.size;

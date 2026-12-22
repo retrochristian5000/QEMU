@@ -36,6 +36,9 @@ jobs:
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
+      - name: Verify PIIX DMA descriptor consumption and completion
+        run: python3 scripts/tests/test-piix-dma-descriptors.py
+
       - name: Verify ATA legacy taskfile address and geometry validation
         run: python3 scripts/tests/test-ide-taskfile.py
 
@@ -376,6 +379,14 @@ jobs:
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/medium-status
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/selected-speed
+
+      - name: Test PIIX3 and PIIX4 IDE DMA boundaries
+        if: matrix.target == 'i386'
+        run: |
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/piix3/prdt-boundary
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/piix4/long-prdt
 
       - name: Test floppy read/write accounting for activity indicators
         if: matrix.target == 'i386'
