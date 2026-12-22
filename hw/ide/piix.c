@@ -249,8 +249,9 @@ static void piix3_ide_reset(DeviceState *dev)
 
     piix_ide_reset(dev);
     if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
+        /* Intel 290550-001, Table 3: 45h-FFh are reserved. */
         memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
-               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
+               PCI_CONFIG_SPACE_SIZE - PIIX_IDETIM_PRIMARY);
     }
     piix_ide_update_decode(d);
 }
@@ -261,8 +262,9 @@ static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
     Error *local_err = NULL;
 
     if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
+        /* Only IDETIM and SIDETIM are implemented above offset 3Fh. */
         memset(dev->wmask + PIIX_IDETIM_PRIMARY, 0,
-               PIIX4_UDMATIM + 2 - PIIX_IDETIM_PRIMARY);
+               PCI_CONFIG_SPACE_SIZE - PIIX_IDETIM_PRIMARY);
         pci_set_word(dev->wmask + PIIX_IDETIM_PRIMARY, 0xf3ff);
         pci_set_word(dev->wmask + PIIX_IDETIM_SECONDARY, 0xf3ff);
         dev->wmask[PIIX_SIDETIM] = 0xff;

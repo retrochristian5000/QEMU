@@ -615,6 +615,15 @@ static int ide_pci_post_load(void *opaque, int version_id)
         ide_bmdma_post_load(&d->bmdma[i], -1);
     }
 
+    /*
+     * Older strict PIIX3 streams could retain guest writes in reserved
+     * configuration bytes.  Clear those bytes without changing timings
+     * or the migration format (Intel 290550-001, Table 3).
+     */
+    if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
+        memset(PCI_DEVICE(d)->config + 0x45, 0,
+               PCI_CONFIG_SPACE_SIZE - 0x45);
+    }
     piix_ide_update_decode(d);
     return 0;
 }

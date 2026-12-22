@@ -3392,14 +3392,16 @@ static void test_piix3_timing_registers(void)
     g_assert_cmphex(qpci_config_readw(dev, PCI_DEVICE_ID), ==,
                     PCI_DEVICE_ID_INTEL_82371SB_1);
 
-    for (unsigned reg = 0x40; reg < 0x4c; reg += 4) {
+    for (unsigned reg = 0x40; reg < PCI_CFG_SPACE_SIZE; reg += 4) {
         g_assert_cmphex(qpci_config_readl(dev, reg), ==, 0);
         qpci_config_writel(dev, reg, UINT32_MAX);
     }
 
     g_assert_cmphex(qpci_config_readl(dev, 0x40), ==, 0xf3fff3ff);
     g_assert_cmphex(qpci_config_readl(dev, 0x44), ==, 0x000000ff);
-    g_assert_cmphex(qpci_config_readl(dev, 0x48), ==, 0);
+    for (unsigned reg = 0x48; reg < PCI_CFG_SPACE_SIZE; reg += 4) {
+        g_assert_cmphex(qpci_config_readl(dev, reg), ==, 0);
+    }
 
     /* Program different master timings and separate slave banks. */
     qpci_config_writew(dev, 0x40, 0xc000);
@@ -3414,9 +3416,30 @@ static void test_piix3_timing_registers(void)
     g_assert_cmphex(qpci_config_readl(dev, 0x40), ==, 0xe303c000);
 
     qtest_system_reset(qts);
-    for (unsigned reg = 0x40; reg < 0x4c; reg += 4) {
+    for (unsigned reg = 0x40; reg < PCI_CFG_SPACE_SIZE; reg += 4) {
         g_assert_cmphex(qpci_config_readl(dev, reg), ==, 0);
     }
+
+    free_pci_device(dev);
+    qpci_free_pc(bus);
+    qtest_quit(qts);
+}
+
+static void test_piix3_reserved_compat(void)
+{
+    QTestState *qts = qtest_init("-M pc -nodefaults "
+                                "-global piix3-ide.strict-timing-regs=off "
+                                "-global piix3-ide.strict-decode=off");
+    QPCIBus *bus = qpci_new_pc(qts, NULL);
+    QPCIDevice *dev = qpci_device_find(bus, QPCI_DEVFN(IDE_PCI_DEV,
+                                                     IDE_PCI_FUNC));
+
+    g_assert_nonnull(dev);
+    /* Keep the legacy generic configuration storage policy when requested. */
+    qpci_config_writel(dev, 0x4c, 0x12345678);
+    g_assert_cmphex(qpci_config_readl(dev, 0x4c), ==, 0x12345678);
+    qpci_config_writel(dev, 0xfc, 0x87654321);
+    g_assert_cmphex(qpci_config_readl(dev, 0xfc), ==, 0x87654321);
 
     free_pci_device(dev);
     qpci_free_pc(bus);
@@ -3854,6 +3877,8 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
+        qtest_add_func("/ide/piix3/reserved-compat",
+                       test_piix3_reserved_compat);
         qtest_add_data_func("/ide/piix3/mixed-pio", GINT_TO_POINTER(0),
                             test_piix_mixed_pio);
         qtest_add_data_func("/ide/piix3/channel-decode", GINT_TO_POINTER(0),
