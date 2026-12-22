@@ -2607,6 +2607,85 @@ static void test_atapi_selected_speed(void)
     ide_test_quit(qts);
 }
 
+/*
+ * A legacy driver can reset an optical drive after timing out a PIO read.
+ * Interrupt the first read while it is still in the block backend, then
+ * verify that only the retry's data/interrupt survives each reset type.
+ */
+static void test_xm6202b_pio_reset(gconstpointer opaque)
+{
+    unsigned kind = GPOINTER_TO_UINT(opaque);
+    const size_t image_size = 32 * ATAPI_BLOCK_SIZE;
+    g_autofree uint8_t *image = g_malloc(image_size);
+    uint8_t reply[ATAPI_BLOCK_SIZE];
+    const uint8_t read[12] = { 0x28, 0, 0, 0, 0, 17, 0, 0, 1 };
+    const uint8_t retry[12] = { 0x28, 0, 0, 0, 0, 20, 0, 0, 1 };
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    generate_pattern((char *)image, image_size, ATAPI_BLOCK_SIZE);
+    memset(image + 17 * ATAPI_BLOCK_SIZE, 0x17, ATAPI_BLOCK_SIZE);
+    memset(image + 20 * ATAPI_BLOCK_SIZE, 0x20, ATAPI_BLOCK_SIZE);
+    g_assert_nonnull(fh);
+    g_assert_cmpuint(fwrite(image, 1, image_size, fh), ==, image_size);
+    g_assert_cmpint(fclose(fh), ==, 0);
+
+    qts = ide_test_start("-nodefaults "
+                         "-blockdev file,filename=%s,node-name=img "
+                         "-blockdev blkdebug,image=img,node-name=dbg,"
+                         "inject-error.0.event=none,inject-error.0.iotype=read,"
+                         "inject-error.0.errno=0,inject-error.0.delay-ns=250000000 "
+                         "-device toshiba-xm-6202b,drive=dbg,bus=ide.1,unit=0",
+                         tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+    qtest_outb(qts, 0x176, 0xa0);
+    qtest_outb(qts, 0x171, 0);
+    qtest_outb(qts, 0x174, 0);
+    qtest_outb(qts, 0x175, 8);
+    qtest_outb(qts, 0x177, CMD_PACKET);
+    assert_bit_set(qtest_inb(qts, 0x177), DRQ);
+    for (unsigned i = 0; i < sizeof(read); i += 2) {
+        qtest_outw(qts, 0x170, lduw_le_p(read + i));
+    }
+
+    /* The delayed backend guarantees we are between PACKET and data DRQ. */
+    assert_bit_set(qtest_inb(qts, 0x376), BSY);
+    g_assert_false(qtest_get_irq(qts, 15));
+    if (kind == 0) {
+        qtest_outb(qts, 0x177, CMD_DEVICE_RESET);
+    } else if (kind == 1) {
+        qtest_outb(qts, 0x376, IDE_CTRL_RESET);
+        qtest_clock_step(qts, 5000);
+        qtest_outb(qts, 0x376, 0);
+        qtest_clock_step(qts, 2000000);
+    } else {
+        qtest_system_reset(qts);
+        qpci_device_enable(dev);
+    }
+    /* RESET must not publish an abandoned command's completion IRQ. */
+    g_assert_false(qtest_get_irq(qts, 15));
+    assert_bit_clear(qtest_inb(qts, 0x376), BSY | DRQ | ERR);
+
+    /* Let the orphaned request complete; it must not corrupt reset state. */
+    qtest_clock_step(qts, 300000000);
+    g_usleep(300000);
+    g_assert_false(qtest_get_irq(qts, 15));
+    assert_bit_clear(qtest_inb(qts, 0x376), BSY | DRQ | ERR);
+    g_assert_cmphex(qtest_inb(qts, 0x174), ==, 0x14);
+    g_assert_cmphex(qtest_inb(qts, 0x175), ==, 0xeb);
+
+    xm6202b_secondary_packet(qts, retry, ATAPI_BLOCK_SIZE,
+                             reply, sizeof(reply), false);
+    g_assert_cmpmem(reply, sizeof(reply),
+                    image + 20 * ATAPI_BLOCK_SIZE, ATAPI_BLOCK_SIZE);
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_xm6202b_legacy_boot_reads(void)
 {
     const size_t image_size = 64 * ATAPI_BLOCK_SIZE;
@@ -4245,6 +4324,12 @@ int main(int argc, char **argv)
                        test_xm6202b_capabilities);
         qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",
                        test_xm6202b_legacy_boot_reads);
+        qtest_add_data_func("/ide/toshiba-xm-6202b/pio-device-reset",
+                            GUINT_TO_POINTER(0), test_xm6202b_pio_reset);
+        qtest_add_data_func("/ide/toshiba-xm-6202b/pio-srst",
+                            GUINT_TO_POINTER(1), test_xm6202b_pio_reset);
+        qtest_add_data_func("/ide/toshiba-xm-6202b/pio-hard-reset",
+                            GUINT_TO_POINTER(2), test_xm6202b_pio_reset);
         qtest_add_func("/ide/toshiba-xm-6202b/sense-lifecycle",
                        test_xm6202b_sense_lifecycle);
         qtest_add_data_func("/ide/legacy-model/ide-cd", "ide-cd",

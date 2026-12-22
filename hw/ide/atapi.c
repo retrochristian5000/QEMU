@@ -326,17 +326,29 @@ static void cd_read_sector_cb(void *opaque, int ret)
     IDEState *s = opaque;
     int et = s->elementary_transfer_size;
     int skip = s->io_buffer_index;
-    int nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
+    int nsec;
     uint8_t *buf;
 
+    s->pio_aiocb = NULL;
     trace_cd_read_sector_cb(s->lba, ret);
 
+    /* RESET abandons the packet, not just its backend I/O.  Never
+     * publish a late DRQ or CHECK CONDITION/IRQ for the old command. */
+    if (s->atapi_pio_resetting) {
+        block_acct_failed(blk_get_stats(s->blk), &s->acct);
+        return;
+    }
     if (ret < 0) {
         block_acct_failed(blk_get_stats(s->blk), &s->acct);
         ide_atapi_io_error(s, ret);
         return;
     }
-
+    if (s->cd_sector_size != 2048 && s->cd_sector_size != 2352) {
+        block_acct_failed(blk_get_stats(s->blk), &s->acct);
+        ide_atapi_io_error(s, -EINVAL);
+        return;
+    }
+    nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
     block_acct_done(blk_get_stats(s->blk), &s->acct);
 
     if (s->cd_sector_size == 2352) {
@@ -370,12 +382,13 @@ static int cd_read_sector(IDEState *s)
 {
     int et = s->elementary_transfer_size;
     int skip = s->io_buffer_index;
-    int nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
+    int nsec;
 
     if (s->cd_sector_size != 2048 && s->cd_sector_size != 2352) {
         block_acct_invalid(blk_get_stats(s->blk), BLOCK_ACCT_READ);
         return -EINVAL;
     }
+    nsec = DIV_ROUND_UP(skip + et, s->cd_sector_size);
 
     /* a burst is bounded by the byte count limit, so it fits io_buffer */
     assert(nsec * s->cd_sector_size <= s->io_buffer_total_len);
@@ -392,8 +405,9 @@ static int cd_read_sector(IDEState *s)
                      nsec * ATAPI_SECTOR_SIZE, BLOCK_ACCT_READ);
 
     s->status |= BUSY_STAT;
-    ide_buffered_readv(s, (int64_t)s->lba << 2, &s->qiov, nsec * 4,
-                       cd_read_sector_cb, s);
+    s->pio_aiocb = ide_buffered_readv(s, (int64_t)s->lba << 2,
+                                      &s->qiov, nsec * 4,
+                                      cd_read_sector_cb, s);
     return 0;
 }
 

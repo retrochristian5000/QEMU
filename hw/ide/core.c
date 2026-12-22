@@ -972,6 +972,14 @@ static void ide_reset(IDEState *s, bool hard_reset)
 {
     trace_ide_reset(s);
 
+    /* Hardware reset must also orphan outstanding ATAPI PIO reads.
+     * Their completion uses the same buffer and packet state as the
+     * next command.  Buffered cancellation avoids waiting on the CD. */
+    if (hard_reset && s->drive_kind == IDE_CD && s->pio_aiocb) {
+        s->atapi_pio_resetting = true;
+        ide_transfer_halt(s);
+        ide_cancel_dma_sync(s);
+    }
     if (s->pio_aiocb) {
         blk_aio_cancel(s->pio_aiocb);
         s->pio_aiocb = NULL;
@@ -1018,6 +1026,7 @@ static void ide_reset(IDEState *s, bool hard_reset)
     s->end_transfer_func = ide_dummy_transfer_stop;
     ide_dummy_transfer_stop(s);
     s->media_changed = 0;
+    s->atapi_pio_resetting = false;
 }
 
 static bool cmd_nop(IDEState *s, uint8_t cmd)
@@ -1815,7 +1824,9 @@ void ide_reset_transfers(IDEState *s)
     /* Halt PIO (Via register state); PIO BH remains scheduled. */
     ide_transfer_halt(s);
 
-    /* Cancel DMA -- may drain block device and invoke callbacks */
+    /* Suppress an abandoned ATAPI PIO reply during buffered cancellation.
+     * DEVICE RESET and SRST own the final taskfile/IRQ state. */
+    s->atapi_pio_resetting = s->drive_kind == IDE_CD;
     ide_cancel_dma_sync(s);
 
     /* Cancel PIO callback, reset registers/signature, etc */
