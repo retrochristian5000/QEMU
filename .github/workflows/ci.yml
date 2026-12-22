@@ -305,6 +305,10 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Test shared x87 guest extension feature policy
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-x87-feature-policy.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
       - name: Test real-mode TCG optical string I/O boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
