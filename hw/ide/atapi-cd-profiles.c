@@ -20,6 +20,13 @@ static void xm6202b_class_init(ObjectClass *klass, const void *data)
 
     dc->desc = "Toshiba XM-6202B (32x ATAPI CD-ROM compatibility profile)";
     k->atapi_cd_only = true;
+    /*
+     * Toshiba's 1997-11-12 drive announcement and support bulletin
+     * 107963 explicitly identify CD-R and CD-RW read compatibility.
+     * Images expose cooked data, not physical recording metadata.
+     */
+    k->atapi_read_recordable = true;
+    k->atapi_report_media_type = true;
     k->atapi_default_model = "TOSHIBA CD-ROM XM-6202B";
     k->atapi_inquiry_vendor = "TOSHIBA";
     k->atapi_inquiry_product = "CD-ROM XM-6202B";

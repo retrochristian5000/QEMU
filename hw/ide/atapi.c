@@ -991,6 +991,25 @@ static void cmd_get_configuration(IDEState *s, uint8_t *buf)
     }
 }
 
+static uint8_t atapi_mode_medium_type(IDEState *s)
+{
+    /*
+     * Preserve legacy profiles. SFF-8020i table 59 distinguishes
+     * an open tray, an empty closed tray and an inserted medium.
+     * A cooked image cannot identify its original physical medium.
+     */
+    if (!s->atapi_report_media_type) {
+        return 0x70;
+    }
+    if (s->tray_open) {
+        return 0x71;
+    }
+    if (!blk_is_inserted(s->blk)) {
+        return 0x70;
+    }
+    return media_is_dvd(s) ? 0x72 : 0x00;
+}
+
 static void cmd_mode_sense(IDEState *s, uint8_t *buf)
 {
     int action, code;
@@ -1005,7 +1024,7 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
         switch(code) {
         case MODE_PAGE_R_W_ERROR: /* error recovery */
             stw_be_p(&buf[0], 16 - 2);
-            buf[2] = 0x70;
+            buf[2] = atapi_mode_medium_type(s);
             buf[3] = 0;
             buf[4] = 0;
             buf[5] = 0;
@@ -1026,7 +1045,7 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
             /* Do not return stale command bytes or previous reply data. */
             memset(buf, 0, 24);
             stw_be_p(&buf[0], 24 - 2);
-            buf[2] = 0x70;
+            buf[2] = atapi_mode_medium_type(s);
             buf[3] = 0;
             buf[4] = 0;
             buf[5] = 0;
@@ -1045,7 +1064,7 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
             break;
         case MODE_PAGE_CAPABILITIES:
             stw_be_p(&buf[0], 30 - 2);
-            buf[2] = 0x70;
+            buf[2] = atapi_mode_medium_type(s);
             buf[3] = 0;
             buf[4] = 0;
             buf[5] = 0;
@@ -1055,7 +1074,8 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
             buf[8] = MODE_PAGE_CAPABILITIES;
             buf[9] = 30 - 10;
             /* Do not claim DVD or unverified recordable-media support. */
-            buf[10] = s->atapi_cd_only ? 0 : 0x3b;
+            buf[10] = s->atapi_cd_only ?
+                      (s->atapi_read_recordable ? 0x03 : 0x00) : 0x3b;
             buf[11] = 0x00; /* No recording capabilities */
 
             /* Claim PLAY_AUDIO capability (0x01) since some Linux

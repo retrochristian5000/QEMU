@@ -102,6 +102,8 @@ struct IDEState {
     char version[9];
     /* ATAPI specific */
     bool atapi_cd_only; /* Immutable device profile, not migrated. */
+    bool atapi_read_recordable; /* CD-R/RW user-data reads. */
+    bool atapi_report_media_type;
     bool atapi_unswapped_model;
     bool atapi_reset_ua; /* SFF-8020i hardware/power-on reset notification. */
     const char *atapi_inquiry_product;
@@ -164,6 +166,8 @@ struct IDEDeviceClass {
     DeviceClass parent_class;
     void (*realize)(IDEDevice *dev, Error **errp);
     bool atapi_cd_only;
+    bool atapi_read_recordable; /* CD-R/RW user-data reads. */
+    bool atapi_report_media_type;
     bool atapi_unswapped_model;
     bool atapi_reset_ua; /* SFF-8020i hardware/power-on reset notification. */
     const char *atapi_default_model;

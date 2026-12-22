@@ -2316,7 +2316,8 @@ static void test_xm6202b_capabilities(void)
     g_assert_cmpmem(ident + 16, 16, "CD-ROM XM-6202B ", 16);
 
     xm6202b_read_packet(qts, packet, reply, sizeof(reply));
-    g_assert_cmphex(reply[10], ==, 0); /* No DVD media support. */
+    g_assert_cmphex(reply[10], ==, 0x03); /* CD-R/RW read; no DVD. */
+    g_assert_cmphex(reply[11], ==, 0);    /* No writing. */
     g_assert_cmpuint((reply[16] << 8) | reply[17], ==, 4800);
     g_assert_cmpuint((reply[20] << 8) | reply[21], ==, 256);
     qtest_quit(qts);
@@ -2384,6 +2385,65 @@ static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
         assert_bit_clear(status, ERR);
     }
     g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 3);
+}
+
+static void test_xm6202b_medium_status(void)
+{
+    const uint8_t eject[12] = { 0x1b, 0, 0, 0, 2 };
+    const uint8_t close[12] = { 0x1b, 0, 0, 0, 3 };
+    const uint8_t pages[] = { 1, 0x0e, 0x2a };
+    const uint8_t lengths[] = { 16, 24, 30 };
+    const uint8_t expected[] = { 0x00, 0x71 };
+    uint8_t packet[12] = { 0x5a };
+    uint8_t reply[30];
+    QPCIBar bmdma_bar, ide_bar;
+    QPCIDevice *dev;
+    QTestState *qts;
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    g_assert_cmpint(fclose(fh), ==, 0);
+    qts = ide_test_start("-nodefaults "
+                         "-drive if=none,media=cdrom,id=sr0,format=raw,file=%s "
+                         "-device toshiba-xm-6202b,drive=sr0,bus=ide.1,unit=0",
+                         tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+    for (unsigned state = 0; state < ARRAY_SIZE(expected); state++) {
+        for (unsigned i = 0; i < ARRAY_SIZE(pages); i++) {
+            packet[2] = pages[i];
+            packet[8] = lengths[i];
+            xm6202b_secondary_packet(qts, packet, lengths[i],
+                                     reply, lengths[i], false);
+            g_assert_cmphex(reply[2], ==, expected[state]);
+            if (pages[i] == 0x2a) {
+                g_assert_cmphex(reply[10], ==, 3);
+                g_assert_cmphex(reply[11], ==, 0);
+            }
+        }
+        if (state == 0) {
+            xm6202b_secondary_packet(qts, eject, 0, NULL, 0, false);
+        }
+    }
+    free_pci_device(dev);
+    ide_test_quit(qts);
+
+    /* An empty device is closed initially, then can open and close. */
+    qts = ide_test_start("-nodefaults -drive if=none,media=cdrom,id=sr0 "
+                         "-device toshiba-xm-6202b,drive=sr0,bus=ide.1,unit=0");
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+    xm6202b_secondary_packet(qts, packet, 30, reply, 30, false);
+    g_assert_cmphex(reply[2], ==, 0x70);
+    xm6202b_secondary_packet(qts, eject, 0, NULL, 0, false);
+    xm6202b_secondary_packet(qts, packet, 30, reply, 30, false);
+    g_assert_cmphex(reply[2], ==, 0x71);
+    xm6202b_secondary_packet(qts, close, 0, NULL, 0, false);
+    xm6202b_secondary_packet(qts, packet, 30, reply, 30, false);
+    g_assert_cmphex(reply[2], ==, 0x70);
+    free_pci_device(dev);
+    ide_test_quit(qts);
 }
 
 static void test_atapi_selected_speed(void)
@@ -4046,6 +4106,8 @@ int main(int argc, char **argv)
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/toshiba-xm-6202b",
                             "toshiba-xm-6202b", test_pc_legacy_cd_model);
+        qtest_add_func("/ide/toshiba-xm-6202b/medium-status",
+                       test_xm6202b_medium_status);
         qtest_add_func("/ide/toshiba-xm-6202b/selected-speed",
                        test_atapi_selected_speed);
         qtest_add_func("/ide/toshiba-xm-6202b/capabilities",

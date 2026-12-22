@@ -1935,6 +1935,8 @@ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp)
     s->drive_kind = kind;
     s->ata_revision = dev->ata_revision;
     s->atapi_cd_only = dc->atapi_cd_only;
+    s->atapi_read_recordable = dc->atapi_read_recordable;
+    s->atapi_report_media_type = dc->atapi_report_media_type;
     s->atapi_unswapped_model = dc->atapi_unswapped_model;
     s->atapi_reset_ua = dc->atapi_reset_ua;
     s->atapi_inquiry_product = dc->atapi_inquiry_product;
