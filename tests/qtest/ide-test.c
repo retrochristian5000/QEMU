@@ -1884,7 +1884,7 @@ static void nsleep(QTestState *qts, int64_t nsecs)
 {
     const struct timespec val = { .tv_nsec = nsecs };
     nanosleep(&val, NULL);
-    qtest_clock_set(qts, nsecs);
+    qtest_clock_step(qts, nsecs);
 }
 
 static uint8_t ide_wait_clear(QTestState *qts, uint8_t flag)
@@ -2765,6 +2765,59 @@ static void test_xm6202b_pio_reset(gconstpointer opaque)
     g_assert_cmpmem(reply, sizeof(reply),
                     image + 20 * ATAPI_BLOCK_SIZE, ATAPI_BLOCK_SIZE);
 
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
+/* A valid optical block that fails once must be retryable, not out of range. */
+static void test_xm6202b_boot_read_error(void)
+{
+    const unsigned base = 0x170;
+    uint8_t image[32 * ATAPI_BLOCK_SIZE] = { 0 };
+    uint8_t reply[ATAPI_BLOCK_SIZE];
+    uint8_t sense[18];
+    const uint8_t read[12] = { 0x28, 0, 0, 0, 0, 17, 0, 0, 1 };
+    const uint8_t invalid[12] = { 0x28, 0, 0, 0, 0, 32, 0, 0, 1 };
+    const uint8_t request_sense[12] = { 0x03, 0, 0, 0, 18 };
+    FILE *fh = fopen(tmp_path[0], "wb");
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+
+    memset(image + 17 * ATAPI_BLOCK_SIZE, 0xa7, ATAPI_BLOCK_SIZE);
+    g_assert_nonnull(fh);
+    g_assert_cmpuint(fwrite(image, 1, sizeof(image), fh), ==, sizeof(image));
+    g_assert_cmpint(fclose(fh), ==, 0);
+
+    qts = ide_test_start("-nodefaults "
+                         "-blockdev file,filename=%s,node-name=img "
+                         "-blockdev blkdebug,image=img,node-name=dbg,"
+                         "inject-error.0.event=none,inject-error.0.iotype=read,"
+                         "inject-error.0.errno=%d,inject-error.0.sector=68,"
+                         "inject-error.0.once=on "
+                         "-device toshiba-xm-6202b,drive=dbg,bus=ide.1,unit=0",
+                         tmp_path[0], EIO);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    xm6202b_secondary_packet(qts, read, ATAPI_BLOCK_SIZE, NULL, 0, true);
+    g_assert_cmphex(qtest_inb(qts, base + reg_error) >> 4, ==, 3);
+    xm6202b_secondary_packet(qts, request_sense, sizeof(sense),
+                             sense, sizeof(sense), false);
+    g_assert_cmphex(sense[2] & 0xf, ==, 3);
+    g_assert_cmphex(sense[12], ==, 0x11);
+    g_assert_cmphex(sense[13], ==, 0);
+
+    xm6202b_secondary_packet(qts, read, ATAPI_BLOCK_SIZE,
+                             reply, sizeof(reply), false);
+    g_assert_cmpmem(reply, sizeof(reply),
+                    image + 17 * ATAPI_BLOCK_SIZE, ATAPI_BLOCK_SIZE);
+
+    xm6202b_secondary_packet(qts, invalid, ATAPI_BLOCK_SIZE, NULL, 0, true);
+    xm6202b_secondary_packet(qts, request_sense, sizeof(sense),
+                             sense, sizeof(sense), false);
+    g_assert_cmphex(sense[2] & 0xf, ==, 5);
+    g_assert_cmphex(sense[12], ==, 0x21);
     free_pci_device(dev);
     ide_test_quit(qts);
 }
@@ -4425,6 +4478,8 @@ int main(int argc, char **argv)
                         test_atapi_zero_alloc);
         qtest_add_func("/ide/toshiba-xm-6202b/capabilities",
                        test_xm6202b_capabilities);
+        qtest_add_func("/ide/toshiba-xm-6202b/boot-read-error",
+                       test_xm6202b_boot_read_error);
         qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",
                        test_xm6202b_legacy_boot_reads);
         qtest_add_data_func("/ide/toshiba-xm-6202b/pio-device-reset",

@@ -9,6 +9,9 @@ root = Path(__file__).resolve().parents[2]
 src = (root / "hw/ide/atapi.c").read_text()
 body = src[src.index("static void cd_read_sector_cb("):
            src.index("void ide_atapi_cmd_ok(")]
+sense_body = src[src.index("void ide_atapi_io_error("):
+                 src.index("static uint16_t atapi_byte_count_limit(")]
+sense_body = sense_body.replace("ide_atapi_io_error(", "test_io_error(")
 stub = r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -19,6 +22,12 @@ stub = r"""
 #define ATAPI_INT_REASON_IO 2
 #define ATAPI_SECTOR_SIZE 2048
 #define BLOCK_ACCT_READ 0
+#define NOT_READY 2
+#define MEDIUM_ERROR 3
+#define ILLEGAL_REQUEST 5
+#define ASC_MEDIUM_NOT_PRESENT 0x3a
+#define ASC_LOGICAL_BLOCK_OOR 0x21
+#define ASC_UNRECOVERED_READ_ERROR 0x11
 #define DIV_ROUND_UP(x, y) (((x) + (y) - 1) / (y))
 #define trace_cd_read_sector_cb(...) ((void)0)
 #define trace_cd_read_sector(...) ((void)0)
@@ -32,6 +41,9 @@ typedef struct {
 } IDEState;
 static unsigned failed, done, invalid, started, reqs, errors, published;
 static int last_error, expanded, acct, request;
+static int sense_key, asc;
+static void ide_atapi_cmd_error(IDEState *s, int key, int code)
+{ (void)s; sense_key=key; asc=code; }
 static void *blk_get_stats(void *b) { return b; }
 static void block_acct_failed(void *b, int *c) { (void)b; (void)c; failed++; }
 static void block_acct_done(void *b, int *c) { (void)b; (void)c; done++; }
@@ -97,15 +109,22 @@ int main(void)
     failed=errors=0;
     cd_read_sector_cb(&bad, 0);
     assert(failed == 1 && errors == 1 && last_error == -EINVAL);
+    test_io_error(&bad, -EIO);
+    assert(sense_key == 3 && asc == 0x11);
+    test_io_error(&bad, -ENOMEDIUM);
+    assert(sense_key == 2 && asc == 0x3a);
+    test_io_error(&bad, -EINVAL);
+    assert(sense_key == 5 && asc == 0x21);
     return 0;
 }
 """
 with tempfile.TemporaryDirectory(prefix="qemu-atapi-pio-reset-") as temp:
     c = Path(temp) / "test.c"
     exe = Path(temp) / "test"
-    c.write_text(stub + body + checks)
+    c.write_text(stub + body + sense_body + checks)
     subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=undefined", "-fno-sanitize-recover=all",
                     str(c), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("ATAPI PIO reset: 12 completion/cancellation and 2 invalid-size checks passed")
+print("ATAPI read error: media failure, absent medium and invalid address distinguished")

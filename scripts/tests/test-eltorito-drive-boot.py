@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Boot a synthetic El Torito disc and read another block through INT 13h.
+
+The fixture contains only the records and data required for BIOS boot, not
+a mountable ISO filesystem or a proprietary DOS image.
+"""
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+BLOCK = 2048
+BOOT_LBA = 24
+DATA_LBA = 30
+MARKER = b"CDOK"
+
+SOURCE = """
+.code16
+.global _start
+_start:
+    ljmp $0, $entry
+entry:
+    cli
+    xorw %ax, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movw $0x7c00, %sp
+    sti
+{read}
+    jc fail
+    cmpw $0x4443, 0x8000
+    jne fail
+    cmpw $0x4b4f, 0x8002
+    jne fail
+    movb $0x10, %al
+    jmp finish
+fail:
+    movb $0x11, %al
+finish:
+    movw $0xf4, %dx
+    outb %al, %dx
+    cli
+1:  hlt
+    jmp 1b
+{dap}
+.org 510
+.word 0xaa55
+"""
+
+def make_boot_sector(root, floppy):
+    if floppy:
+        read = """
+    movw $0x8000, %bx
+    movw $0x0201, %ax
+    movw $2, %cx
+    xorb %dh, %dh
+    int $0x13
+"""
+        dap = ""
+    else:
+        read = """
+    movw $packet, %si
+    movb $0x42, %ah
+    int $0x13
+"""
+        dap = f"""
+.balign 4
+packet:
+    .byte 16, 0
+    .word 1, 0x8000, 0
+    .quad {DATA_LBA}
+"""
+    source = root / "boot.S"
+    obj = root / "boot.o"
+    binary = root / "boot.bin"
+    source.write_text(SOURCE.format(read=read, dap=dap))
+    subprocess.run(["as", "--32", "-o", obj, source], check=True)
+    subprocess.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00",
+                    "--oformat", "binary", "-o", binary, obj], check=True)
+    data = binary.read_bytes()
+    assert len(data) == 512 and data[-2:] == b"\x55\xaa"
+    return data
+
+
+def make_disc(root, floppy):
+    blocks = BOOT_LBA + 720 if floppy else 64
+    image = bytearray(blocks * BLOCK)
+    pvd = memoryview(image)[16 * BLOCK:17 * BLOCK]
+    pvd[:7] = b"\x01CD001\x01"
+    struct.pack_into("<I", pvd, 80, blocks)
+    struct.pack_into(">I", pvd, 84, blocks)
+    struct.pack_into("<H", pvd, 128, BLOCK)
+    struct.pack_into(">H", pvd, 130, BLOCK)
+    record = memoryview(image)[17 * BLOCK:18 * BLOCK]
+    record[:7] = b"\x00CD001\x01"
+    record[7:30] = b"EL TORITO SPECIFICATION"
+    struct.pack_into("<I", record, 71, 20)
+    image[18 * BLOCK:18 * BLOCK + 7] = b"\xffCD001\x01"
+    catalog = memoryview(image)[20 * BLOCK:21 * BLOCK]
+    catalog[0] = 1
+    catalog[30:32] = b"\x55\xaa"
+    struct.pack_into("<H", catalog, 28,
+                     (-sum(struct.unpack("<16H", catalog[:32]))) & 0xffff)
+    assert sum(struct.unpack("<16H", catalog[:32])) & 0xffff == 0
+    catalog[32] = 0x88
+    catalog[33] = 2 if floppy else 0
+    struct.pack_into("<H", catalog, 38, 1 if floppy else 4)
+    struct.pack_into("<I", catalog, 40, BOOT_LBA)
+    start = BOOT_LBA * BLOCK
+    image[start:start + 512] = make_boot_sector(root, floppy)
+    marker = start + 512 if floppy else DATA_LBA * BLOCK
+    image[marker:marker + len(MARKER)] = MARKER
+    path = root / "boot.iso"
+    path.write_bytes(image)
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--qemu", required=True, type=Path)
+    args = parser.parse_args()
+    qemu = args.qemu.resolve()
+    with tempfile.TemporaryDirectory(prefix="eltorito-drive-") as work:
+        root = Path(work)
+        for floppy in (False, True):
+            path = make_disc(root, floppy)
+            mode = "floppy-emulation" if floppy else "no-emulation"
+            for profile in ("ide-cd", "toshiba-xm-6202b"):
+                command = [str(qemu), "-M", "pc", "-cpu", "486",
+                           "-display", "none", "-nodefaults",
+                           "-serial", "none", "-monitor", "none",
+                           "-device", "VGA", "-device", "isa-debug-exit,iobase=0xf4,iosize=4",
+                           "-drive", f"if=none,format=raw,media=cdrom,readonly=on,id=cd,file={path}",
+                           "-device", f"{profile},drive=cd,bus=ide.1,unit=0,bootindex=1",
+                           "-no-reboot"]
+                result = subprocess.run(command, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, timeout=20)
+                if result.returncode != 33:
+                    raise RuntimeError(f"{profile} {mode}: exit {result.returncode}: "
+                                       f"{result.stdout.decode(errors='replace')}")
+                print(f"{profile}: {mode} boot and subsequent INT 13h read passed",
+                      flush=True)
+
+
+if __name__ == "__main__":
+    main()

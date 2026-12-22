@@ -434,10 +434,12 @@ void ide_atapi_cmd_error(IDEState *s, int sense_key, int asc)
 
 void ide_atapi_io_error(IDEState *s, int ret)
 {
-    /* XXX: handle more errors */
     if (ret == -ENOMEDIUM) {
         ide_atapi_cmd_error(s, NOT_READY,
                             ASC_MEDIUM_NOT_PRESENT);
+    } else if (ret == -EIO) {
+        /* SFF-8020i Table 28: a failed media read is not an invalid LBA. */
+        ide_atapi_cmd_error(s, MEDIUM_ERROR, ASC_UNRECOVERED_READ_ERROR);
     } else {
         ide_atapi_cmd_error(s, ILLEGAL_REQUEST,
                             ASC_LOGICAL_BLOCK_OOR);
@@ -628,7 +630,7 @@ static void ide_atapi_cmd_read_dma_cb(void *opaque, int ret)
                 /* The guest DMA memory access failed; do not report the
                  * ATAPI transfer as successfully completed. */
                 ret = -EIO;
-                ide_atapi_io_error(s, ret);
+                ide_atapi_cmd_error(s, ABORTED_COMMAND, ASC_DATA_PHASE_ERROR);
             }
             goto eot;
         }

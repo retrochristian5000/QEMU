@@ -431,10 +431,14 @@ jobs:
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/atapi-reset/$profile"
           done
-          for test in legacy-boot-reads pio-device-reset pio-srst pio-hard-reset; do
+          for test in legacy-boot-reads boot-read-error pio-device-reset pio-srst pio-hard-reset; do
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/toshiba-xm-6202b/$test"
           done
+
+      - name: Boot El Torito CD-ROM profiles and read after BIOS handoff
+        if: matrix.target == 'i386'
+        run: python3 scripts/tests/test-eltorito-drive-boot.py --qemu build-ci/qemu-system-i386
 
       - name: Test Cirrus DOS planar intensity on both GD5446 revisions
         if: matrix.target == 'i386'
