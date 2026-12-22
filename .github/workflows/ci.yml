@@ -314,10 +314,16 @@ jobs:
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-monorail-pc133-machine.py --qemu build-ci/qemu-system-i386
 
-      - name: Test ATAPI optical standby, medium status and selected read speed
+      - name: Test ATAPI optical identification, standby, medium status and selected read speed
         if: matrix.target == 'i386'
         run: |
           ninja -C build-ci tests/qtest/ide-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/cdrom/inquiry-vpd
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/inquiry-vpd
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/capabilities
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/power-mode
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \

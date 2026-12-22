@@ -143,15 +143,19 @@ static void ide_atapi_identify(IDEState *s)
 #endif
 
     if (s->atapi_pio_only) {
-        /* Documented PIO mode 4, no verified DMA capability. */
+        /* Documented PIO mode 4; retain the XM-6202B NODMA quirk. */
         ide_put_le16(p + 48, 0);
         ide_put_le16(p + 49, (1 << 11) | (1 << 9)); /* IORDY, LBA */
-        ide_put_le16(p + 53, 3);
+        /* No disk geometry or Ultra DMA data is valid for this profile. */
+        ide_put_le16(p + 53, 2);
         ide_put_le16(p + 62, 0);
         ide_put_le16(p + 63, 0);
         ide_put_le16(p + 65, 0);
         ide_put_le16(p + 66, 0);
         ide_put_le16(p + 68, 120); /* PIO mode 4 cycle time, ns */
+        /* No overlapped PACKET operations (SFF-8020i 7.1.7.16-17). */
+        ide_put_le16(p + 71, 0);
+        ide_put_le16(p + 72, 0);
         ide_put_le16(p + 88, 0);
     }
 
@@ -876,14 +880,11 @@ static void cmd_inquiry(IDEState *s, uint8_t *buf)
              * included here are modeled after libata's VPD responses.
              * If the response is given, at least one entry must be present. */
 
+            /*
+             * Build the complete VPD page before applying allocation length.
+             * Hosts may first request only its header to learn the full size.
+             */
             /* Entry 1: Serial */
-            if (idx + 24 > max_len) {
-                /* Not enough room for even the first entry: */
-                /* 4 byte header + 20 byte string */
-                ide_atapi_cmd_error(s, ILLEGAL_REQUEST,
-                                    ASC_DATA_PHASE_ERROR);
-                return;
-            }
             buf[idx++] = 0x02; /* Ascii */
             buf[idx++] = 0x00; /* Vendor Specific */
             buf[idx++] = 0x00;
@@ -892,10 +893,6 @@ static void cmd_inquiry(IDEState *s, uint8_t *buf)
             idx += 20;
 
             /* Entry 2: Drive Model and Serial */
-            if (idx + 72 > max_len) {
-                /* 4 (header) + 8 (vendor) + 60 (model & serial) */
-                goto out;
-            }
             buf[idx++] = 0x02; /* Ascii */
             buf[idx++] = 0x01; /* T10 Vendor */
             buf[idx++] = 0x00;
@@ -908,7 +905,7 @@ static void cmd_inquiry(IDEState *s, uint8_t *buf)
             idx += 20;
 
             /* Entry 3: WWN */
-            if (s->wwn && (idx + 12 <= max_len)) {
+            if (s->wwn) {
                 /* 4 byte header + 8 byte wwn */
                 buf[idx++] = 0x01; /* Binary */
                 buf[idx++] = 0x03; /* NAA */
@@ -932,7 +929,7 @@ static void cmd_inquiry(IDEState *s, uint8_t *buf)
         buf[0] = 0x05; /* CD-ROM */
         buf[1] = 0x80; /* removable */
         buf[2] = 0x00; /* ISO */
-        buf[3] = 0x21; /* ATAPI-2 (XXX: put ATAPI-4 ?) */
+        buf[3] = 0x21; /* SFF-8020i: ATAPI 2, response format 1. */
         /* buf[size_idx] set below. */
         buf[5] = 0;    /* reserved */
         buf[6] = 0;    /* reserved */
@@ -944,7 +941,6 @@ static void cmd_inquiry(IDEState *s, uint8_t *buf)
         idx = 36;
     }
 
- out:
     buf[size_idx] = idx - preamble_len;
     ide_atapi_cmd_reply(s, idx, max_len);
 }

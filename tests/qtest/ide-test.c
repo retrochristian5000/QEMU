@@ -2300,6 +2300,8 @@ static void test_xm6202b_capabilities(void)
     g_assert_cmphex(id[62] | id[63] | id[88], ==, 0);
     g_assert_cmphex(id[64], ==, 3);
     g_assert_cmpuint(id[68], ==, 120);
+    g_assert_cmphex(id[53], ==, 2);
+    g_assert_cmphex(id[71] | id[72], ==, 0);
 
     qtest_outb(qts, 0x1f1, 3);
     qtest_outb(qts, 0x1f2, 0x0c); /* PIO mode 4 */
@@ -2322,6 +2324,28 @@ static void test_xm6202b_capabilities(void)
     g_assert_cmphex(reply[11], ==, 0);    /* No writing. */
     g_assert_cmpuint((reply[16] << 8) | reply[17], ==, 4800);
     g_assert_cmpuint((reply[20] << 8) | reply[21], ==, 256);
+    qtest_quit(qts);
+}
+
+static void test_atapi_inquiry_vpd(gconstpointer opaque)
+{
+    const char *profile = opaque;
+    QTestState *qts = qtest_initf(
+        "-machine pc -nodefaults -device %s,bus=ide.0,unit=0", profile);
+    uint8_t packet[12] = { 0x12, 1, 0x83, 0, 100 };
+    uint8_t full[100], reply[100];
+    const unsigned lengths[] = { 4, 6, 26, 28, 30, 98, 100 };
+
+    qtest_outb(qts, 0x1f6, 0xa0);
+    xm6202b_read_packet(qts, packet, full, sizeof(full));
+    g_assert_cmphex(full[0], ==, 5);
+    g_assert_cmphex(full[1], ==, 0x83);
+    g_assert_cmpuint(full[3], ==, 96);
+    for (unsigned i = 0; i < ARRAY_SIZE(lengths); i++) {
+        packet[4] = lengths[i];
+        xm6202b_read_packet(qts, packet, reply, lengths[i]);
+        g_assert_cmpmem(reply, lengths[i], full, lengths[i]);
+    }
     qtest_quit(qts);
 }
 
@@ -4168,6 +4192,10 @@ int main(int argc, char **argv)
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/toshiba-xm-6202b",
                             "toshiba-xm-6202b", test_pc_legacy_cd_model);
+        qtest_add_data_func("/ide/cdrom/inquiry-vpd", "ide-cd",
+                            test_atapi_inquiry_vpd);
+        qtest_add_data_func("/ide/toshiba-xm-6202b/inquiry-vpd",
+                            "toshiba-xm-6202b", test_atapi_inquiry_vpd);
         qtest_add_func("/ide/toshiba-xm-6202b/power-mode",
                        test_xm6202b_power_mode);
         qtest_add_func("/ide/toshiba-xm-6202b/medium-status",
