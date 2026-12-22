@@ -15,6 +15,7 @@ on:
       - 'scripts/tests/test-seabios-config.py'
       - 'roms/ide-optionrom/**'
       - 'scripts/tests/test-ide-optionrom.py'
+      - 'scripts/tests/test-ide-optionrom-parity.py'
       - 'scripts/meson-build-seabios.bash'
       - 'pc-bios/meson.build'
       - 'scripts/whp-build/seabios-clang-gcc.bash'
@@ -393,6 +394,34 @@ jobs:
           python3 scripts/tests/test-seabios-config.py \
             SeaBiosConfigTests.test_external_ide_core_is_explicit_only
 
+      - name: Boot disposable ATA disk with the external IDE core
+        run: |
+          set -eu
+          python3 scripts/tests/test-ide-optionrom.py \
+            --bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
+            --qemu "$(command -v qemu-system-i386)"
+
+      - name: Match the core ATA driver with the external IDE core and IDE ROM
+        run: |
+          set -eu
+          rom="$RUNNER_TEMP/whp-ide-rom"
+          make -C roms ide-option-rom SEABIOS_CROSS_PREFIX= \
+            "SEABIOS_BUILD_ROOT=$rom/build" "SEABIOS_OUTPUT_DIR=$rom/gnu"
+          mkdir -p "$rom/llvm"
+          clang-18 --target=i386-none-elf -m32 -c -x assembler \
+            -o "$rom/llvm/ide.o" roms/ide-optionrom/ide-rom.S
+          ld.lld-18 -m elf_i386 -T roms/ide-optionrom/ide-rom.ld \
+            -o "$rom/llvm/ide.elf" "$rom/llvm/ide.o"
+          objcopy -O binary -j .text "$rom/llvm/ide.elf" "$rom/llvm/ide.raw"
+          python3 roms/ide-optionrom/seal.py "$rom/llvm/ide.raw" "$rom/llvm/ide-isa.rom"
+          for image in "$rom/gnu/ide-isa.rom" "$rom/llvm/ide-isa.rom"; do
+            printf '=== %s ===\n' "$image"
+            python3 scripts/tests/test-ide-optionrom-parity.py \
+              --core-bios "$RUNNER_TEMP/whp-seabios-rom-budget/seabios-128k/bios.bin" \
+              --external-bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
+              --rom "$image" --qemu "$(command -v qemu-system-i386)"
+          done
+
       - name: Measure optional code padding against CompactFlat
         env:
           WHP_ROM_SIZE_REPORT: '1'
@@ -564,10 +593,3 @@ jobs:
             exit 1
           fi
 
-
-      - name: Boot disposable ATA disk with the experimental external IDE core
-        run: |
-          set -eu
-          python3 scripts/tests/test-ide-optionrom.py \
-            --bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
-            --qemu "$(command -v qemu-system-i386)"

@@ -24,7 +24,7 @@ SECTIONS
     /DISCARD/ : { *(.comment .note.GNU-stack) }
 
     ASSERT(_start == 0, "IDE ROM header must start at offset zero")
-    ASSERT(SIZEOF(.text) > 0 && SIZEOF(.text) <= 2048, "IDE ROM exceeds first-stage size limit")
+    ASSERT(SIZEOF(.text) > 0 && SIZEOF(.text) <= 8192, "IDE ROM exceeds its 8 KiB allocation")
     ASSERT((SIZEOF(.text) % 512) == 0, "IDE ROM must be sector aligned")
     ASSERT(SIZEOF(.unexpected) == 0, "IDE ROM contains unexpected allocated sections")
 }

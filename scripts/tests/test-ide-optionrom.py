@@ -21,7 +21,7 @@ def check_image(path):
     data = path.read_bytes()
     assert data[:2] == b'\x55\xaa'
     assert len(data) == data[2] * 512
-    assert 0 < len(data) <= 2048, 'first-stage IDE ROM exceeds allocation'
+    assert 0 < len(data) <= 8192, 'IDE ROM exceeds its 8 KiB allocation'
     assert sum(data) % 256 == 0
     pci, pnp = struct.unpack_from('<HH', data, 0x18)
     assert pci == 0 and 0x1c <= pnp < len(data) - 32
@@ -116,7 +116,7 @@ def build_and_check(work):
     assert all(a == b or i in (2, pnp + 9, len(raw) - 1)
                for i, (a, b) in enumerate(zip(raw, data)))
     for malformed in (b'\x00' + raw[1:], raw[:2] + b'\x03' + raw[3:],
-                      raw[:-1] + b'\x01', raw[:-1], raw.ljust(2560, b'\x00')):
+                      raw[:-1] + b'\x01', raw[:-1], raw.ljust(8704, b'\x00')):
         broken.write_bytes(malformed)
         bad = subprocess.run([sys.executable, SOURCE / 'seal.py', broken, rom],
                              capture_output=True)
@@ -149,15 +149,20 @@ def guest_test(work, qemu, bios, rom):
         '-display', 'none', '-serial', 'none', '-monitor', 'none',
         '-no-reboot', '-boot', 'order=c,menu=off',
         '-bios', str(bios), '-option-rom', str(rom),
-        '-drive', f'file={disk},if=ide,index=0,format=raw,snapshot=on',
+        # Fixed geometry: QEMU would otherwise guess it from boot-sector
+        # bytes that happen to occupy the partition table.
+        '-drive', f'file={disk},if=none,id=disk,format=raw',
+        '-device', 'ide-hd,drive=disk,bus=ide.0,unit=0,cyls=4,heads=16,secs=63',
         '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x04',
     ], timeout=45, capture_output=True, text=True)
     assert result.returncode == 33, (
         f'IDE boot test returned {result.returncode}; '
         f'expected 33 (geometry/read/data/write/invalid/EDD failures: 35/37/39/41/43/45)\n'
         f'{result.stdout}\n{result.stderr}')
-    assert disk.read_bytes() == initial
-    print('IDE ROM guest: CHS and EDD reads, parameters, write rejection and error status verified')
+    # The guest wrote LBA 3 through CHS and LBA 4 through EDD; nothing else.
+    expected = initial[:3 * 512] + b'\x3c' * 512 + b'\xc3' * 512 + initial[5 * 512:]
+    assert disk.read_bytes() == expected, 'guest writes reached the wrong sectors'
+    print('IDE ROM guest: CHS and EDD reads and writes, parameters and error status verified')
 
 
 def main():

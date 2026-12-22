@@ -9,8 +9,8 @@ import tempfile
 
 
 def seal(raw: bytes) -> bytes:
-    if not 512 <= len(raw) <= 2048 or len(raw) % 512:
-        raise ValueError('option ROM must contain 1 to 4 complete 512-byte blocks')
+    if not 512 <= len(raw) <= 8192 or len(raw) % 512:
+        raise ValueError('option ROM must contain 1 to 16 complete 512-byte blocks')
     if raw[:2] != b'\x55\xaa':
         raise ValueError('missing option-ROM signature')
     if raw[2] or raw[-1]:
