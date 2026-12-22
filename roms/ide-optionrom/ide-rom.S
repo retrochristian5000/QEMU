@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * ISA IDE option ROM: ATA disks on the two legacy IDE channels.
+ * ISA IDE option ROM: ATA disks and ATAPI CD-ROM drives on the two legacy
+ * IDE channels.
  *
  * The BCV probes primary/secondary master/slave, numbers the disks from
- * 80h and hooks INT 13h.  Geometry, FDPT, DPTE, EDD tables and status
- * codes follow the SeaBIOS core ATA driver, so the external-IDE core plus
- * this ROM presents the same disks as the full core.  Transfers use PIO
- * polling with drive interrupts masked (nIEN); IRQ 14 is serviced as the
- * core services it.  The ROM image is written only during the BCV, while
- * option-ROM shadow is writable.
+ * 80h and the CD-ROM drives from E0h, and hooks INT 13h.  Geometry, FDPT,
+ * DPTE, EDD tables, El Torito boot and emulation, and status codes follow
+ * the SeaBIOS core ATA/ATAPI drivers, so the external-IDE core plus this
+ * ROM presents the same drives as the full core.  The BEV boots the first
+ * bootable CD.  Transfers use PIO polling with drive interrupts masked
+ * (nIEN); IRQ 14 is serviced as the core services it.  The ROM image is
+ * written only during the BCV, while option-ROM shadow is writable; CD
+ * state that changes at run time lives in PMM memory.
  */
 .code16
 .section .text,"ax",@progbits
@@ -23,17 +26,30 @@ _start:
 pnp_header:
     .ascii "$PnP"
     .byte 1, 2                      /* Revision, length in 16-byte units. */
-    .word 0
+    .word pnp_cd_header - _start    /* Next header: CD boot. */
     .byte 0, 0                      /* Reserved, checksum (build tool). */
     .long 0
     .word manufacturer - _start, product - _start
     .byte 1, 1, 0, 0x14             /* Mass storage, IDE, IPL device. */
     .word connect - _start, 0, 0, 0, 0
+/* The core takes a BCV or a BEV from each header, so CD boot has its own. */
+pnp_cd_header:
+    .ascii "$PnP"
+    .byte 1, 2
+    .word 0
+    .byte 0, 0
+    .long 0
+    .word manufacturer - _start, cd_product - _start
+    .byte 1, 1, 0, 0x14
+    .word 0, 0, bev_entry - _start, 0, 0
 
 .equ IVT_INT13, 0x13 * 4
 .equ IVT_INT41, 0x41 * 4
 .equ IVT_INT46, 0x46 * 4
 .equ IVT_INT76, 0x76 * 4
+.equ BDA_EQUIP, 0x410
+.equ BDA_MEMKB, 0x413
+.equ BDA_FDSTATUS, 0x441
 .equ BDA_STATUS, 0x474
 .equ BDA_DRIVES, 0x475
 .equ BDA_CONTROL, 0x476
@@ -62,11 +78,44 @@ pnp_header:
 
 /* INT 13h status codes, as the core returns them. */
 .equ RET_PARAM, 0x01
+.equ RET_WRPROTECT, 0x03
+.equ RET_CHANGED, 0x06
+.equ RET_BOUNDARY, 0x09
 .equ RET_BADTRACK, 0x0c
 .equ RET_CONTROLLER, 0x20
+.equ RET_NOMEDIA, 0x31
 .equ RET_TIMEOUT, 0x80
+.equ RET_NOTLOCKED, 0xb0
+.equ RET_LOCKED, 0xb1
 .equ RET_NOTREMOVABLE, 0xb2
+.equ RET_INUSE, 0xb3
+.equ RET_TOOMANYLOCKS, 0xb4
+.equ RET_EJECTFAILED, 0xb5
 .equ RET_NOTREADY, 0xaa
+
+/* CD-ROM drives: numbering, packet transfers and run-time state. */
+.equ EXT_CD, 0xe0
+.equ PKT_LIMIT, 0xf800              /* Byte count limit, as the core's. */
+.equ PKT_POLL, 30000000
+.equ R_LOCKS, 0                     /* PMM memory: per-CD lock counts, */
+.equ R_CHANGED, 4                   /* media-change latches (AH=49h), */
+.equ R_EMU, 8                       /* El Torito specification packet, */
+.equ R_EQUIP, 27                    /* floppy bits of 40:10 before emulation, */
+.equ R_EMUCD, 28                    /* CD table entry being emulated. */
+.equ R_PARAS, 2
+.equ E_SIZE, 0                      /* El Torito packet (19 bytes). */
+.equ E_MEDIA, 1
+.equ E_DRIVE, 2
+.equ E_CTRL, 3
+.equ E_ILBA, 4
+.equ E_DEVSPEC, 8
+.equ E_BUFSEG, 10
+.equ E_LOADSEG, 12
+.equ E_COUNT, 14
+.equ E_CYL, 16
+.equ E_SPT, 17
+.equ E_HEADS, 18
+.equ E_LEN, 19
 
 /* Drive table entry, filled by the BCV. */
 .equ D_IO1, 0                       /* Command block base. */
@@ -85,30 +134,48 @@ pnp_header:
 .equ D_IRQ, 28
 .equ D_DPTE, 32                     /* EDD 2.x device parameter table. */
 .equ D_SIZE, 48
+/* CD table entries share D_IO1..D_SLAVE, D_IRQ and D_DPTE. */
+.equ D_PKTW, 5                      /* Command packet length in words. */
+.equ D_CNTL, 6                      /* Controller id: channel * 2 + slave. */
+.equ D_CDIX, 8                      /* Index in the CD table. */
 
-/* INT 13h frame: saved BP at 0(%bp), then PUSHAL, DS, ES, FS, locals. */
+/*
+ * INT 13h frame: saved BP at 0(%bp), the entry FLAGS, PUSHAL, DS, ES, FS,
+ * GS, then locals.  The BEV and AH=4Ch build the same frame for packet
+ * commands.
+ */
 .equ F_FLAGS, 6
-.equ F_AL, -4
-.equ F_AH, -3
-.equ F_CL, -8
-.equ F_CH, -7
-.equ F_CX, -8
-.equ F_DL, -12
-.equ F_DH, -11
-.equ F_DX, -12
-.equ F_BX, -16
-.equ F_SI, -28
-.equ F_DI, -32
-.equ F_DS, -34
-.equ F_ES, -36
-.equ F_SAVED, -38                   /* Lowest saved register. */
-.equ L_DRV, -40                     /* Drive table entry. */
-.equ L_LBA, -44                     /* Start block, bits 0-31. */
-.equ L_LBAH, -46                    /* Start block, bits 32-47. */
-.equ L_CNT, -48                     /* Blocks requested. */
-.equ L_DONE, -50                    /* Blocks completed. */
-.equ L_OP, -52
-.equ LOCALS, 14
+.equ F_EFLAGS, -2
+.equ F_AL, -6
+.equ F_AH, -5
+.equ F_CL, -10
+.equ F_CH, -9
+.equ F_CX, -10
+.equ F_DL, -14
+.equ F_DH, -13
+.equ F_DX, -14
+.equ F_BX, -18
+.equ F_SI, -30
+.equ F_DI, -34
+.equ F_DS, -36
+.equ F_ES, -38
+.equ F_SAVED, -42                   /* Lowest saved register (GS). */
+.equ L_DRV, -44                     /* Drive table entry. */
+.equ L_LBA, -48                     /* Start block, bits 0-31. */
+.equ L_LBAH, -50                    /* Start block, bits 32-47. */
+.equ L_CNT, -52                     /* Blocks requested. */
+.equ L_DONE, -54                    /* Blocks completed. */
+.equ L_OP, -56
+.equ L_EDL, -58                     /* Drive number after El Torito remap. */
+.equ L_XHEAD, -60                   /* Packet data: words to discard, */
+.equ L_XSTORE, -62                  /* then words to store, */
+.equ L_XREQ, -64                    /* the minimum to receive, */
+.equ L_XWORDS, -66                  /* and the words received. */
+.equ L_EMU, -68                     /* CHS access is to the emulated drive. */
+.equ L_CDB, -84                     /* Command packet, 16 bytes. */
+.equ L_BUF, -100                    /* Sense or capacity data, 16 bytes. */
+.equ L_SPEC, -104                   /* El Torito packet (overlaps L_BUF). */
+.equ LOCALS, 62
 
 .equ OP_READ, 0
 .equ OP_WRITE, 1
@@ -116,6 +183,7 @@ pnp_header:
 .equ OP_SEEK, 3
 
 /* IDENTIFY words kept by the BCV, at -2*index-of-list below %bp. */
+.equ W0, -34
 .equ W1, -32
 .equ W3, -30
 .equ W6, -28
@@ -125,12 +193,12 @@ pnp_header:
 .equ W100, -18
 .equ W102, -14
 .equ W106, -10
-.equ ID_COUNT, 12
+.equ ID_COUNT, 13
 
 /*
- * BCV.  Attach only when no other provider has registered a fixed disk:
- * the external-IDE core has no ATA driver, and a core with one already
- * owns these channels.
+ * BCV.  Attach only when no other provider has registered a fixed disk or
+ * a CD-ROM drive: the external-IDE core has no ATA driver, and a core with
+ * one already owns these channels.
  */
 connect:
     pushfw
@@ -140,13 +208,22 @@ connect:
     pushw %es
     pushw %bp
     movw %sp, %bp
-    subw $32, %sp
+    subw $40, %sp                   /* IDENTIFY words, PMM entry at -38. */
     cld
     xorw %ax, %ax
     movw %ax, %ds
     cmpb $0, BDA_DRIVES
     jne connect_done
-    pushw %cs
+    /* A CD drive that already answers belongs to a driver owning these
+     * channels: a core with an ATA driver but no fixed disk. */
+    movw $0x4100, %ax
+    movw $0x55aa, %bx
+    movw $EXT_CD, %dx
+    int $0x13
+    jc 1f
+    cmpw $0xaa55, %bx
+    je connect_done
+1:  pushw %cs
     popw %es
     movb $0x5a, %es:drive_count     /* Requires writable option-ROM shadow. */
     cmpb $0x5a, %cs:drive_count
@@ -183,8 +260,12 @@ next_device:
     movb %al, %es:D_DEV(%bx)
     call probe_drive
     jc 1f
+    testb %al, %al
+    jnz 2f
     addw $D_SIZE, %bx
     incb %es:drive_count
+    jmp 1f
+2:  call add_cd
 1:  incw %si
     cmpw $MAX_DRIVES, %si
     jb next_device
@@ -199,8 +280,14 @@ next_device:
     addw $4, %si
     cmpw $channel_io_end - _start, %si
     jb 2b
+    cmpb $0, %cs:cd_count
+    je 4f
+    call alloc_ram
+4:  movb %cs:drive_count, %al
+    orb %cs:cd_count, %al
+    jz connect_done
     cmpb $0, %cs:drive_count
-    je connect_done
+    je 3f
     movw $drives - _start, %bx
     movw $fdpt0 - _start, %di
     movw $IVT_INT41, %si
@@ -228,7 +315,10 @@ connect_done:
     popfw
     lret
 
-/* BX: entry with ports/device set, SI: controller id.  CF: no ATA disk. */
+/*
+ * BX: entry with ports/device set, SI: controller id.  CF: no drive to
+ * attach; otherwise AL is 0 for an ATA disk, 1 for an ATAPI CD-ROM drive.
+ */
 probe_drive:
     pushw %si
     movw %es:D_CTL(%bx), %dx
@@ -244,11 +334,14 @@ probe_drive:
     inb %dx, %al
     cmpb $0xff, %al                 /* Floating bus. */
     je probe_absent
-    testb %al, %al                  /* No device at this position. */
-    jz probe_absent
     call wait_notbusy
     jc probe_absent
-    testb $ST_DRDY, %al
+    movb %al, %cl
+    call packet_signature           /* ATAPI devices need not set DRDY. */
+    je probe_atapi
+    testb %cl, %cl                  /* No device at this position. */
+    jz probe_absent
+    testb $ST_DRDY, %cl
     jz probe_absent
     movw %es:D_IO1(%bx), %dx
     addw $REG_STATUS, %dx
@@ -256,27 +349,9 @@ probe_drive:
     outb %al, %dx
     call ata_delay
     call wait_drq
+    jc probe_aborted
+    call read_identify
     jc probe_absent
-    movw %es:D_IO1(%bx), %dx
-    xorw %cx, %cx
-1:  inw %dx, %ax
-    movw $id_words - _start, %di
-    xorw %si, %si
-2:  cmpb %cs:(%di), %cl
-    jne 3f
-    movw %ax, W1(%bp, %si)
-3:  incw %di
-    addw $2, %si
-    cmpw $2 * ID_COUNT, %si
-    jb 2b
-    incw %cx
-    cmpw $256, %cx
-    jb 1b
-    call ata_delay
-    call wait_notbusy
-    jc probe_absent
-    testb $(ST_ERR | ST_DF), %al
-    jnz probe_absent
     testw $0x200, W49(%bp)          /* LBA addressing is required. */
     jz probe_absent
     movw W106(%bp), %ax             /* Only 512-byte logical sectors. */
@@ -339,11 +414,158 @@ probe_drive:
     call setup_translation
     call build_dpte
     popw %si
+    xorb %al, %al                   /* ATA disk; clears CF. */
+    ret
+probe_aborted:
+    call packet_signature
+    jne probe_absent
+probe_atapi:
+    movw %es:D_IO1(%bx), %dx
+    addw $REG_STATUS, %dx
+    movb $0xa1, %al                 /* IDENTIFY PACKET DEVICE */
+    outb %al, %dx
+    call ata_delay
+    call wait_drq
+    jc probe_absent
+    call read_identify
+    jc probe_absent
+    /* As the core: CD-ROM command set with 12- or 16-byte packets. */
+    movw W0(%bp), %ax
+    movb %ah, %cl
+    andb $0x1f, %cl
+    cmpb $5, %cl
+    jne probe_absent
+    testb $2, %al
+    jnz probe_absent
+    movb %al, %cl
+    andb $1, %cl
+    shlb $1, %cl
+    addb $6, %cl
+    movb %cl, %es:D_PKTW(%bx)
+    popw %si
+    pushw %si
+    movw %si, %cx
+    movb %cl, %es:D_CNTL(%bx)
+    movw $0x60, %cx                 /* Removable ATAPI device. */
+    andb $0x60, %al
+    cmpb $0x20, %al
+    jne 1f
+    orb $0x01, %ch                  /* Packet readiness signalled by IRQ. */
+1:  movb %es:D_DEV(%bx), %al        /* No LBA bit for packet devices. */
+    call dpte_common
+    popw %si
+    movb $1, %al
     clc
     ret
 probe_absent:
     popw %si
     stc
+    ret
+
+/* ZF: the selected device posted the ATAPI signature (14h/EBh). */
+packet_signature:
+    movw %es:D_IO1(%bx), %dx
+    addw $4, %dx
+    inb %dx, %al
+    cmpb $0x14, %al
+    jne 1f
+    incw %dx
+    inb %dx, %al
+    cmpb $0xeb, %al
+1:  ret
+
+/* Read the IDENTIFY data, keeping id_words.  CF: the command failed. */
+read_identify:
+    movw %es:D_IO1(%bx), %dx
+    xorw %cx, %cx
+1:  inw %dx, %ax
+    movw $id_words - _start, %di
+    xorw %si, %si
+2:  cmpb %cs:(%di), %cl
+    jne 3f
+    movw %ax, W0(%bp, %si)
+3:  incw %di
+    addw $2, %si
+    cmpw $2 * ID_COUNT, %si
+    jb 2b
+    incw %cx
+    cmpw $256, %cx
+    jb 1b
+    call ata_delay
+    call wait_notbusy
+    jc 4f
+    testb $(ST_ERR | ST_DF), %al
+    jz 4f
+    stc
+4:  ret
+
+/* Move the CD drive in entry BX to the CD table. */
+add_cd:
+    pushw %si
+    movzbw %es:cd_count, %ax
+    movb %al, %es:D_CDIX(%bx)
+    movb $D_SIZE, %cl
+    mulb %cl
+    addw $cd_drives - _start, %ax
+    movw %ax, %di
+    movw %bx, %si
+    movw $D_SIZE / 2, %cx
+    pushw %ds
+    pushw %es
+    popw %ds
+    rep movsw
+    popw %ds
+    incb %es:cd_count
+    popw %si
+    ret
+
+/* Permanent conventional memory from PMM; without it no CD is attached. */
+alloc_ram:
+    pushw %ds
+    movw $0xf000, %ax
+    movw %ax, %ds
+    xorw %si, %si
+1:  cmpl $0x4d4d5024, (%si)         /* "$PMM" */
+    jne 3f
+    movzbw 5(%si), %cx
+    jcxz 3f
+    xorb %al, %al
+    movw %si, %di
+2:  addb (%di), %al
+    incw %di
+    loop 2b
+    testb %al, %al
+    jz 4f
+3:  addw $16, %si
+    jnz 1b
+    popw %ds
+    jmp 5f
+4:  movl 7(%si), %eax
+    popw %ds
+    movl %eax, -38(%bp)
+    pushw $9                        /* Conventional memory, permanent. */
+    pushl $0xffffffff               /* Anonymous handle. */
+    pushl $R_PARAS
+    pushw $0                        /* Allocate. */
+    lcallw *-38(%bp)
+    addw $12, %sp
+    movw %ax, %cx
+    orw %dx, %cx
+    jz 5f
+    shrw $4, %ax
+    shlw $12, %dx
+    orw %dx, %ax
+    movw %ax, %es:ram_seg
+    pushw %es
+    movw %ax, %es
+    xorw %di, %di
+    xorw %ax, %ax
+    movw $R_PARAS * 8, %cx
+    rep stosw
+    movb $E_LEN, %es:R_EMU + E_SIZE
+    popw %es
+    ret
+5:  movb $0, %es:cd_count
     ret
 
 /* Logical CHS from physical CHS, capacity and translation, as the core. */
@@ -452,15 +674,30 @@ t_zero:
     xorl %ecx, %ecx
     jmp 5b
 
-/* EDD 2.x device parameter table for the entry in BX. */
+/* EDD 2.x device parameter table for the ATA disk in BX. */
 build_dpte:
+    movw $0x10, %cx                 /* Taskfile LBA addressing. */
+    movb %es:D_TRANS(%bx), %al
+    testb %al, %al
+    jz 1f
+    orb $0x08, %cl                  /* CHS translation. */
+    cmpb $1, %al
+    jne 2f
+    orb $0x02, %ch                  /* LBA-assisted. */
+2:  cmpb $3, %al
+    jne 1f
+    orb $0x06, %ch                  /* R-ECHS. */
+1:  movb %es:D_DEV(%bx), %al
+    orb $DEV_LBA, %al
+/* AL: device/head prefix, CX: options. */
+dpte_common:
     leaw D_DPTE(%bx), %di
+    pushw %ax
     movw %es:D_IO1(%bx), %ax
     stosw
     movw %es:D_CTL(%bx), %ax
     stosw
-    movb %es:D_DEV(%bx), %al
-    orb $DEV_LBA, %al
+    popw %ax
     stosb
     xorb %al, %al                   /* AMIBIOS: byte 5 is reserved zero. */
     stosb
@@ -470,18 +707,8 @@ build_dpte:
     stosb
     xorw %ax, %ax                   /* DMA and PIO type. */
     stosw
-    movw $0x10, %ax                 /* Taskfile LBA addressing. */
-    movb %es:D_TRANS(%bx), %cl
-    testb %cl, %cl
-    jz 1f
-    orb $0x08, %al                  /* CHS translation. */
-    cmpb $1, %cl
-    jne 2f
-    orw $0x200, %ax                 /* LBA-assisted. */
-2:  cmpb $3, %cl
-    jne 1f
-    orw $0x600, %ax                 /* R-ECHS. */
-1:  stosw
+    movw %cx, %ax
+    stosw
     xorw %ax, %ax
     stosw
     movb $0x11, %al                 /* Revision. */
@@ -590,47 +817,145 @@ irq14_handler:
     popw %ax
     iretw
 
-/* Requests for other drives keep the caller's flags and registers. */
+/*
+ * INT 13h.  As the core's handle_13: El Torito services, the emulated
+ * drive, then the remaining drives renumbered around it.  Requests for
+ * drives this ROM does not own reach the previous handler with the caller's
+ * registers and entry flags.
+ */
 int13_handler:
-    pushfw
-    pushw %ax
-    movb %dl, %al
-    subb %cs:first_drive, %al
-    cmpb %cs:drive_count, %al
-    popw %ax
-    jb 1f
-    popfw
-    ljmpw *%cs:previous_int13
-1:  popfw
     pushw %bp
     movw %sp, %bp
+    pushfw
     pushal
     pushw %ds
     pushw %es
     pushw %fs
+    pushw %gs
     subw $LOCALS, %sp
     cld
     xorw %ax, %ax
     movw %ax, %ds
     movw F_DS(%bp), %fs             /* Caller DS: EDD packet segment. */
     movb $0, BDA_IRQFLAG
-    movb F_DL(%bp), %al
+    movb $0, L_EMU(%bp)
+    movb F_DL(%bp), %dl             /* Drive number after any remap. */
+    movw %cs:ram_seg, %cx
+    jcxz route_disk
+    movw %cx, %gs
+    movb F_AH(%bp), %al
+    movw $eltorito_dispatch - _start, %si
+    cmpb $0x4a, %al
+    jb 1f
+    cmpb $0x4d, %al
+    jbe route_table
+1:  cmpb $0, %gs:R_EMU + E_MEDIA
+    je route_cd
+    movb %gs:R_EMU + E_DRIVE, %al
+    cmpb %al, %dl
+    je route_emu
+    testb %al, %al
+    js 2f
+    /* Floppy emulation: A: is the CD, the old A: is B:, B: is hidden. */
+    testb %dl, %dl
+    js route_cd
+    cmpb $1, %dl
+    ja ret_param
+    jmp 3f
+2:  testb %dl, %dl                  /* Disk emulation: disks move up one. */
+    jns route_cd
+    cmpb $EXT_CD, %dl
+    jae route_cd
+3:  decb %dl
+route_cd:
+    movb %dl, %al
+    subb $EXT_CD, %al
+    cmpb %cs:cd_count, %al
+    jae route_disk
+    movw $cd_drives - _start, %bx
+    movw $cd_dispatch - _start, %si
+    jmp route_entry
+route_emu:
+    movw %gs:R_EMUCD, %bx
+    movb $1, L_EMU(%bp)
+    movw $emu_dispatch - _start, %si
+    cmpb $0x16, F_AH(%bp)           /* Only the old-style services. */
+    jbe route_table
+    jmp ret_param
+route_disk:
+    movb %dl, %al
     subb %cs:first_drive, %al
+    cmpb %cs:drive_count, %al
+    jae route_forward
+    movb %dl, L_EDL(%bp)
+    movw $drives - _start, %bx
+    movw $dispatch - _start, %si
+route_entry:
     movb $D_SIZE, %ah
     mulb %ah
-    addw $drives - _start, %ax
-    movw %ax, L_DRV(%bp)
-    movw %ax, %bx
+    addw %ax, %bx
+route_table:
+    movw %bx, L_DRV(%bp)
     movb F_AH(%bp), %al
-    movw $dispatch - _start, %si
-2:  movb %cs:(%si), %ah
+1:  movb %cs:(%si), %ah
     cmpb %al, %ah
-    je 3f
+    je 2f
     addw $3, %si
-    cmpw $dispatch_end - _start, %si
-    jb 2b
+    cmpb $0xff, %ah
+    jne 1b
     jmp ret_param
-3:  jmpw *%cs:1(%si)
+2:  jmpw *%cs:1(%si)
+
+route_forward:
+    cmpb F_DL(%bp), %dl
+    jne forward_remapped
+    leaw F_SAVED(%bp), %sp
+    popw %gs
+    popw %fs
+    popw %es
+    popw %ds
+    popal
+    popfw
+    popw %bp
+    ljmpw *%cs:previous_int13
+
+/*
+ * A drive renumbered around the emulated one (always one lower).  Call the
+ * previous handler with the remapped DL, then return its results with the
+ * caller's DL, or for AH=08h on a floppy its count plus the emulated drive.
+ */
+forward_remapped:
+    leaw F_SAVED(%bp), %sp
+    popw %gs
+    popw %fs
+    popw %es
+    popw %ds
+    popal                           /* BP is the frame pointer again. */
+    pushw %dx                       /* -4(%bp): caller DX. */
+    pushw %ax                       /* -6(%bp): caller AX. */
+    decb %dl
+    pushw F_EFLAGS(%bp)
+    lcallw *%cs:previous_int13
+    pushfw                          /* -8(%bp): result FLAGS. */
+    cmpb $0x08, -5(%bp)
+    jne 1f
+    testb $1, -8(%bp)
+    jnz 1f
+    testb $0x80, -4(%bp)
+    jnz 2f                          /* 40:75 already counts the drive. */
+    incb %dl
+    cmpb $2, %dl                    /* At most two floppy drives. */
+    jbe 2f
+    movb $2, %dl
+    jmp 2f
+1:  movb -4(%bp), %dl
+2:  andw $0xfffe, F_FLAGS(%bp)
+    testb $1, -8(%bp)
+    jz 3f
+    orw $1, F_FLAGS(%bp)
+3:  movw %bp, %sp
+    popw %bp
+    iretw
 
 ret_param:
     movb $RET_PARAM, %ah
@@ -638,7 +963,7 @@ ret_param:
 ret_ok:
     xorb %ah, %ah
 finish:
-    movb %ah, BDA_STATUS
+    call set_status
 finish_nobda:
     movb %ah, F_AH(%bp)
     andw $0xfffe, F_FLAGS(%bp)      /* Carry in interrupted FLAGS. */
@@ -647,21 +972,37 @@ finish_nobda:
     orw $1, F_FLAGS(%bp)
 leave:
     leaw F_SAVED(%bp), %sp
+    popw %gs
     popw %fs
     popw %es
     popw %ds
     popal
+    popfw
     popw %bp
     iretw
 /* Success with a function-specific AH (AH=15h, AH=41h). */
 finish_special:
-    movb $0, BDA_STATUS
+    pushw %ax
+    xorb %ah, %ah
+    call set_status
+    popw %ax
     movb %ah, F_AH(%bp)
     andw $0xfffe, F_FLAGS(%bp)
     jmp leave
+/* As the core: floppy numbers report in 40:41, the others in 40:74. */
+set_status:
+    testb $0x80, F_DL(%bp)
+    jz 1f
+    movb %ah, BDA_STATUS
+    ret
+1:  movb %ah, BDA_FDSTATUS
+    ret
 
 h_status:
+    testb $0x80, F_DL(%bp)
     movb BDA_STATUS, %ah
+    jnz finish_nobda
+    movb BDA_FDSTATUS, %ah
     jmp finish_nobda
 
 h_reset:
@@ -703,11 +1044,16 @@ h_ready:
 1:  movb $RET_NOTREADY, %ah
     jmp finish
 
+/* The geometry of the disk, or of the emulated drive. */
+chs_geometry:
+    cmpb $0, L_EMU(%bp)
+    jne emu_chs
 /* ESI/EDI/EDX: logical cylinders/heads/sectors.  CF: not INT 13h CHS. */
 legacy_chs:
     movzwl %cs:D_LCYL(%bx), %esi
     movzwl %cs:D_LHEAD(%bx), %edi
     movzwl %cs:D_LSPT(%bx), %edx
+legacy_chs_check:
     testl %esi, %esi
     jz 1f
     cmpl $1024, %esi
@@ -729,7 +1075,7 @@ legacy_chs:
 h_geometry:
     call legacy_chs
     jc ret_param
-    movb F_DL(%bp), %al
+    movb L_EDL(%bp), %al
     cmpb $0x80, %al
     jne 1f
     movl IVT_INT41, %ecx
@@ -753,10 +1099,14 @@ h_geometry:
     movw %di, %ax
     decw %ax
     movb %al, F_DH(%bp)
-    movb BDA_DRIVES, %al
-    movb %al, F_DL(%bp)
     movb $0, F_AL(%bp)
-    jmp ret_ok
+    movb BDA_DRIVES, %al
+/* AL: the drive count for DL, set after the status as the core sets it. */
+geometry_done:
+    xorb %ah, %ah
+    call set_status
+    movb %al, F_DL(%bp)
+    jmp finish_nobda
 
 /* AH=15h: fixed disk, with the capacity AH=08h advertises. */
 h_size:
@@ -805,7 +1155,7 @@ chs_access:
     cmpw $128, %ax
     ja chs_invalid
     movw %ax, L_CNT(%bp)
-    call legacy_chs
+    call chs_geometry
     jc chs_invalid
     movzbl F_CL(%bp), %eax          /* Cylinder. */
     shll $2, %eax
@@ -828,6 +1178,8 @@ chs_access:
     /* The whole request must lie within the CHS geometry and the disk. */
     imull %edi, %esi
     imull %edx, %esi
+    cmpb $0, L_EMU(%bp)             /* A CD's size is not known. */
+    jne 1f
     cmpw $0, %cs:D_SECT+4(%bx)
     jne 1f
     cmpl %cs:D_SECT(%bx), %esi
@@ -843,8 +1195,12 @@ chs_access:
     movw $0, L_LBAH(%bp)
     movw F_ES(%bp), %es
     movw F_BX(%bp), %di
+    cmpb $0, L_EMU(%bp)
+    jne 2f
     call disk_op
-    movb L_DONE(%bp), %al
+    jmp 3f
+2:  call emu_op
+3:  movb L_DONE(%bp), %al
     movb %al, F_AL(%bp)
     jmp finish
 chs_invalid:
@@ -1049,6 +1405,9 @@ ata_reset:
 /* EDD services. */
 .include "edd.inc"
 
+/* CD-ROM drives: packet commands, El Torito boot and emulation. */
+.include "cdrom.inc"
+
 /* Status helpers.  BX: drive entry.  AL: status; CF: timeout or error. */
 ata_delay:
     movw %cs:D_CTL(%bx), %dx
@@ -1132,13 +1491,14 @@ dispatch:
     .word ret_ok - _start
     .byte 0x4e
     .word h_config - _start
-dispatch_end:
+    .byte 0xff
+    .word ret_param - _start
 
 /* READ/WRITE/VERIFY SECTORS, then their EXT forms. */
 ata_commands:
     .byte 0x20, 0x30, 0x40, 0x24, 0x34, 0x42
 id_words:
-    .byte 1, 3, 6, 49, 60, 61, 83, 100, 101, 102, 103, 106
+    .byte 0, 1, 3, 6, 49, 60, 61, 83, 100, 101, 102, 103, 106
 channel_io:
     .word 0x1f0, 0x3f6, 0x170, 0x376
 channel_io_end:
@@ -1146,15 +1506,19 @@ channel_irq:
     .byte 14, 15
 manufacturer: .asciz "WHP"
 product: .asciz "ISA IDE disk services"
+cd_product: .asciz "ISA IDE CD-ROM boot"
 
 /* Written by the BCV only. */
     .balign 4
 previous_int13: .long 0
+ram_seg: .word 0                    /* PMM memory for CD state. */
 first_drive: .byte 0
 drive_count: .byte 0
+cd_count: .byte 0
     .balign 4
 fdpt0: .space 16
 fdpt1: .space 16
 drives: .space MAX_DRIVES * D_SIZE
+cd_drives: .space MAX_DRIVES * D_SIZE
     .byte 0                         /* Checksum (seal.py). */
     .balign 512, 0

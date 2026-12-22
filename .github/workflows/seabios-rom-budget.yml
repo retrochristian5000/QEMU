@@ -16,6 +16,7 @@ on:
       - 'roms/ide-optionrom/**'
       - 'scripts/tests/test-ide-optionrom.py'
       - 'scripts/tests/test-ide-optionrom-parity.py'
+      - 'scripts/tests/test-ide-optionrom-cdrom.py'
       - 'scripts/meson-build-seabios.bash'
       - 'pc-bios/meson.build'
       - 'scripts/whp-build/seabios-clang-gcc.bash'
@@ -401,7 +402,7 @@ jobs:
             --bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
             --qemu "$(command -v qemu-system-i386)"
 
-      - name: Match the core ATA driver with the external IDE core and IDE ROM
+      - name: Match the core ATA/ATAPI drivers with the external IDE core and IDE ROM
         run: |
           set -eu
           rom="$RUNNER_TEMP/whp-ide-rom"
@@ -417,6 +418,10 @@ jobs:
           for image in "$rom/gnu/ide-isa.rom" "$rom/llvm/ide-isa.rom"; do
             printf '=== %s ===\n' "$image"
             python3 scripts/tests/test-ide-optionrom-parity.py \
+              --core-bios "$RUNNER_TEMP/whp-seabios-rom-budget/seabios-128k/bios.bin" \
+              --external-bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
+              --rom "$image" --qemu "$(command -v qemu-system-i386)"
+            python3 scripts/tests/test-ide-optionrom-cdrom.py \
               --core-bios "$RUNNER_TEMP/whp-seabios-rom-budget/seabios-128k/bios.bin" \
               --external-bios "$RUNNER_TEMP/whp-seabios-external-ide/seabios-128k-external-ide/bios.bin" \
               --rom "$image" --qemu "$(command -v qemu-system-i386)"

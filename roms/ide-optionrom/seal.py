@@ -23,11 +23,20 @@ def seal(raw: bytes) -> bytes:
     bcv, dv, bev = struct.unpack_from('<HHH', raw, pnp + 0x16)
     if not pnp + 32 <= bcv < len(raw) - 1 or dv or bev:
         raise ValueError('invalid boot connection vector')
+    # A second header carries the CD bootstrap entry vector (BEV) alone.
+    cd = struct.unpack_from('<H', raw, pnp + 6)[0]
+    if cd:
+        if cd < pnp + 32 or cd + 32 >= len(raw) or raw[cd:cd + 6] != b'$PnP\x01\x02':
+            raise ValueError('invalid second PnP expansion header')
+        bcv, dv, bev = struct.unpack_from('<HHH', raw, cd + 0x16)
+        if bcv or dv or not cd + 32 <= bev < len(raw) - 1 or raw[cd + 6:cd + 8] != b'\0\0':
+            raise ValueError('invalid bootstrap entry vector')
     data = bytearray(raw)
     # Derive the size from the linked, padded binary, not a GAS expression.
     data[2] = len(data) // 512
-    data[pnp + 9] = 0
-    data[pnp + 9] = -sum(data[pnp:pnp + 32]) & 0xff
+    for header in (pnp, cd) if cd else (pnp,):
+        data[header + 9] = 0
+        data[header + 9] = -sum(data[header:header + 32]) & 0xff
     data[-1] = -sum(data) & 0xff
     return bytes(data)
 

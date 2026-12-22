@@ -77,29 +77,7 @@ edd_range:
 
 /* AH=48h: 26-byte EDD 1.x table, DPTE pointer (30), EDD 3.0 path (66/74). */
 edd_parameters:
-    movw F_SI(%bp), %si
-    cmpw $0xfffe, %si
-    ja ret_param
-    movw %fs:(%si), %ax
-    movw $26, %cx
-    cmpw $30, %ax
-    jb 1f
-    movw $30, %cx
-    cmpw $66, %ax
-    jb 1f
-    movw $66, %cx
-    cmpw $74, %ax
-    jne 1f
-    movw $74, %cx
-1:  cmpw $26, %ax
-    jb ret_param
-    movzwl %si, %edx                /* Every byte returned must fit. */
-    movzwl %cx, %ecx
-    addl %ecx, %edx
-    cmpl $0x10000, %edx
-    ja ret_param
-    movw %ax, L_CNT(%bp)
-    movw $26, %fs:(%si)
+    call edd_check_size
     movzwl %cs:D_PHEAD(%bx), %eax
     movl %eax, %fs:8(%si)
     movzwl %cs:D_PSPT(%bx), %ecx
@@ -134,26 +112,63 @@ edd_parameters:
     movl %cs:D_SECT+4(%bx), %eax
     movl %eax, %fs:20(%si)
     movw $512, %fs:24(%si)
+    call edd_tail
+    jmp ret_ok
+
+/* FS:SI: the caller's table, which must hold every byte returned. */
+edd_check_size:
+    movw F_SI(%bp), %si
+    cmpw $0xfffe, %si
+    ja ret_param
+    movw %fs:(%si), %ax
+    movw $26, %cx
+    cmpw $30, %ax
+    jb 1f
+    movw $30, %cx
+    cmpw $66, %ax
+    jb 1f
+    movw $66, %cx
+    cmpw $74, %ax
+    jne 1f
+    movw $74, %cx
+1:  cmpw $26, %ax
+    jb ret_param
+    movzwl %si, %edx                /* Every byte returned must fit. */
+    movzwl %cx, %ecx
+    addl %ecx, %edx
+    cmpl $0x10000, %edx
+    ja ret_param
+    movw %ax, L_CNT(%bp)
+    movw $26, %fs:(%si)
+    ret
+
+/* The DPTE pointer and EDD 3.0 device path, as the requested size allows. */
+edd_tail:
     movw L_CNT(%bp), %ax
     cmpw $30, %ax
-    jb ret_ok
+    jb 9f
     movw $30, %fs:(%si)
     leaw D_DPTE(%bx), %dx
     movw %dx, %fs:26(%si)
     movw %cs, %fs:28(%si)
     cmpw $66, %ax
-    jb ret_ok
+    jb 9f
     movw $0xbedd, %fs:30(%si)
     movb $36, %cl
     cmpw $74, %ax
-    jne 5f
+    jne 1f
     movb $44, %cl                   /* T13 EDD 3.0 layout. */
-5:  movb %cl, %fs:32(%si)
+1:  movb %cl, %fs:32(%si)
     movb $0, %fs:33(%si)
     movw $0, %fs:34(%si)
     movl $0x20415349, %fs:36(%si)   /* "ISA " */
     movl $0x20415441, %fs:40(%si)   /* "ATA     " */
     movl $0x20202020, %fs:44(%si)
+    cmpw $cd_drives - _start, %bx
+    jb 5f
+    movl $0x50415441, %fs:40(%si)   /* "ATAPI   " */
+    movl $0x20202049, %fs:44(%si)
+5:
     movzwl %cs:D_IO1(%bx), %edx
     movl %edx, %fs:48(%si)
     movl $0, %fs:52(%si)
@@ -176,4 +191,4 @@ edd_parameters:
     loop 8b
     negb %al
     movb %al, %fs:(%di)
-    jmp ret_ok
+9:  ret

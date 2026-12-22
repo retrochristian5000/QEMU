@@ -29,6 +29,14 @@ def check_image(path):
     assert sum(data[pnp:pnp + 32]) % 256 == 0
     bcv, dv, bev = struct.unpack_from('<HHH', data, pnp + 0x16)
     assert pnp + 32 <= bcv < len(data) - 1 and dv == bev == 0
+    # The second header carries only the CD boot entry (BEV) and ends the chain.
+    cd = struct.unpack_from('<H', data, pnp + 6)[0]
+    assert pnp + 32 <= cd < len(data) - 32
+    assert data[cd:cd + 6] == b'$PnP\x01\x02'
+    assert sum(data[cd:cd + 32]) % 256 == 0
+    bcv, dv, bev = struct.unpack_from('<HHH', data, cd + 0x16)
+    assert bcv == dv == 0 and cd + 32 <= bev < len(data) - 1
+    assert struct.unpack_from('<H', data, cd + 6)[0] == 0
     return data
 
 
@@ -113,10 +121,14 @@ def build_and_check(work):
     assert data[2] == len(raw) // 512
     # Only the length and checksum bytes may change during sealing.
     pnp = struct.unpack_from('<H', raw, 0x1a)[0]
-    assert all(a == b or i in (2, pnp + 9, len(raw) - 1)
+    cd = struct.unpack_from('<H', raw, pnp + 6)[0]
+    assert all(a == b or i in (2, pnp + 9, cd + 9, len(raw) - 1)
                for i, (a, b) in enumerate(zip(raw, data)))
+    no_bev = bytearray(raw)
+    no_bev[cd + 0x1a:cd + 0x1c] = b'\0\0'
     for malformed in (b'\x00' + raw[1:], raw[:2] + b'\x03' + raw[3:],
-                      raw[:-1] + b'\x01', raw[:-1], raw.ljust(8704, b'\x00')):
+                      raw[:-1] + b'\x01', raw[:-1], raw.ljust(8704, b'\x00'),
+                      bytes(no_bev)):
         broken.write_bytes(malformed)
         bad = subprocess.run([sys.executable, SOURCE / 'seal.py', broken, rom],
                              capture_output=True)
