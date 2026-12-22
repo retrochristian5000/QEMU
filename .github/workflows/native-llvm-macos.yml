@@ -86,6 +86,8 @@ on:
       - 'scripts/tests/test-tcg-arm64e-ptrauth.py'
       - 'scripts/tests/test-arm64e-ata-runtime.py'
       - 'scripts/tests/arm64e-ata-runtime.S'
+      - 'scripts/tests/test-arm64e-x86-boot.py'
+      - 'scripts/tests/arm64e-x86-boot.S'
       - 'scripts/tests/test-split-wx-benchmark.py'
       - 'scripts/bench-i386-tcg.py'
       - 'scripts/tests/test-tcg-memory-budget.py'
@@ -1067,6 +1069,19 @@ jobs:
             --qemu "$BUILD_DIR/qemu-system-i386" \
             --clang "$NATIVE_LLVM_DIR/bin/clang" \
             --objcopy "$NATIVE_LLVM_DIR/bin/llvm-objcopy"
+
+          # Boot through SeaBIOS, then fault inside helpers (GETPC), fault on
+          # JIT loads, patch the executing block and switch CPU modes: each
+          # maps a host return address back to the guest across PAC.
+          boot_bios=()
+          if [[ -f "$BUILD_DIR/pc-bios/bios-256k.bin" ]]; then
+            boot_bios=(--bios "$BUILD_DIR/pc-bios/bios-256k.bin")
+          fi
+          python3 scripts/tests/test-arm64e-x86-boot.py \
+            --qemu "$BUILD_DIR/qemu-system-i386" \
+            --clang "$NATIVE_LLVM_DIR/bin/clang" \
+            --objcopy "$NATIVE_LLVM_DIR/bin/llvm-objcopy" \
+            ${boot_bios[@]+"${boot_bios[@]}"}
 
           # Alternate split-W^X modes in paired runs to estimate startup
           # overhead versus a CPU-intensive workload without changing TCG.
