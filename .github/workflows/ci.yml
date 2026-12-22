@@ -308,6 +308,10 @@ jobs:
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-i386
 
+      - name: Test real-mode TCG near transfer faults
+        if: matrix.target == 'i386'
+        run: python3 scripts/tests/test-real-mode-near-transfer.py --qemu build-ci/qemu-system-i386
+
       - name: Build and stage pinned i386 firmware
         if: matrix.target == 'i386'
         run: |

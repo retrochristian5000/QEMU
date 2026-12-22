@@ -51,7 +51,6 @@ typedef void (*SSEFunc_0_eppppii)(TCGv_ptr env, TCGv_ptr reg_a, TCGv_ptr reg_b,
                                   TCGv_ptr reg_c, TCGv_ptr reg_d, TCGv_i32 even,
                                   TCGv_i32 odd);
 
-static void gen_JMP_m(DisasContext *s, X86DecodedInsn *decode);
 static void gen_JMP(DisasContext *s, X86DecodedInsn *decode);
 
 static inline TCGv_i32 tcg_constant8u_i32(uint8_t val)
@@ -1597,8 +1596,14 @@ static void gen_CALL(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_CALL_m(DisasContext *s, X86DecodedInsn *decode)
 {
+    /* A bad near target faults at CALL, before pushing the return IP. */
+    if (!PE(s) || VM86(s)) {
+        gen_check_real_cs_limit(s, s->T0);
+    }
     gen_push_v(s, eip_next_tl(s));
-    gen_JMP_m(s, decode);
+    gen_op_jmp_v(s, s->T0);
+    gen_bnd_jmp(s);
+    s->base.is_jmp = DISAS_JUMP;
 }
 
 static void gen_CALLF(DisasContext *s, X86DecodedInsn *decode)
@@ -2351,6 +2356,9 @@ static void gen_JMP(DisasContext *s, X86DecodedInsn *decode)
 
 static void gen_JMP_m(DisasContext *s, X86DecodedInsn *decode)
 {
+    if (!PE(s) || VM86(s)) {
+        gen_check_real_cs_limit(s, s->T0);
+    }
     gen_op_jmp_v(s, s->T0);
     gen_bnd_jmp(s);
     s->base.is_jmp = DISAS_JUMP;
@@ -3674,6 +3682,10 @@ static void gen_RET(DisasContext *s, X86DecodedInsn *decode)
     uint16_t adjust = decode->e.op1 == X86_TYPE_I ? decode->immediate : 0;
 
     MemOp ot = gen_pop_T0(s);
+    /* Preserve both the return address and argument area if IP is invalid. */
+    if (!PE(s) || VM86(s)) {
+        gen_check_real_cs_limit(s, s->T0);
+    }
     gen_stack_update(s, adjust + (1 << ot));
     gen_op_jmp_v(s, s->T0);
     gen_bnd_jmp(s);
