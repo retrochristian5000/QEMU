@@ -462,7 +462,7 @@ build_dpte:
     movb %es:D_DEV(%bx), %al
     orb $DEV_LBA, %al
     stosb
-    movb $0xcb, %al
+    xorb %al, %al                   /* AMIBIOS: byte 5 is reserved zero. */
     stosb
     movb %es:D_IRQ(%bx), %al
     stosb
