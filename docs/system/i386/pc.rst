@@ -1781,6 +1781,32 @@ modeled by this policy. Generic and versioned machines retain the
 previous default. The policy can be disabled with
 ``-global piix3-ide.strict-timing-regs=off``.
 
+The desktop also enables ``piix3-ide.strict-header`` (Intel 290550-001,
+sections 2.3.3-2.3.9). In PCICMD only I/O space, memory space and bus
+master enable latch. In PCISTS only the three abort bits clear when 1
+is written, and fast back-to-back capable reads as 1. MLT keeps bits
+7:4. HEDT reads 00h. The reserved bytes 0Ch, 0Fh-1Fh and 24h-3Fh read
+zero, so there are no subsystem IDs and no interrupt line. A bus-master
+DMA cycle that is not claimed sets PCISTS master-abort, and one that a
+target refuses sets received target-abort. Both also set BMISX error.
+With BME clear, no cycle reaches PCI and PCISTS is unchanged. The
+datasheet contradicts itself on PCICMD bit 1: it gives a 0000h default
+but also says the bit is hardwired to 1. The bit keeps its previous
+writable behaviour. Disable the policy with
+``-global piix3-ide.strict-header=off``.
+
+``PIIX3.strict-config-regs`` (also desktop-only) applies Intel
+290550-001 Table 2 and sections 2.2.8-2.2.24 to function 0 above 4Bh.
+IORT, XBCS, PIRQRC, TOM, MSTAT, MBIRQ0, MBDMA, PCSC, APICBASE, DLC,
+SMICNTL, SMIEN, SEE, FTMR, SMIREQ, CTLTMR and CTHTMR latch only their
+documented bits. Every reserved byte and bit reads zero, including
+71h, which is MBIRQ1 on PIIX only. One exception: MBDMA bit 3 is
+reserved on PIIX3 but keeps its documented default of 1. On reset,
+MSTAT returns to its per-bit defaults (0). Loading an older migration
+stream clears any reserved values it carries. This is register
+storage only: SMI, STPCLK#, the fast-off timer and type F DMA are not
+modeled. Disable the policy with ``-global PIIX3.strict-config-regs=off``.
+
 References: Intel 82371FB/82371SB, 290550-002, IDETIM and SIDETIM;
 Linux drivers/ata/ata_piix.c, PIO timing programming.
 

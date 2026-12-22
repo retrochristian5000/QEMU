@@ -77,6 +77,72 @@ static void piix3_init_header(PCIDevice *dev)
     piix3_normalize_header(dev);
 }
 
+/*
+ * Intel 290550-001, Table 2 and sections 2.2.8-2.2.24: the function 0
+ * registers above 4Bh. Every byte not listed is reserved and reads 0.
+ * "fixed" holds reserved bits whose documented default is non-zero.
+ */
+typedef struct PIIX3ConfigByte {
+    uint8_t offset;
+    uint8_t wmask;
+    uint8_t w1cmask;
+    uint8_t fixed;
+} PIIX3ConfigByte;
+
+static const PIIX3ConfigByte piix3_config_bytes[] = {
+    { 0x4c, 0xff },                     /* IORT */
+    { 0x4e, 0xf7 }, { 0x4f, 0x01 },     /* XBCS: 15:9 and 3 reserved */
+    { 0x60, 0x8f }, { 0x61, 0x8f },     /* PIRQRC[A:D]: 6:4 reserved */
+    { 0x62, 0x8f }, { 0x63, 0x8f },
+    { 0x69, 0xfe },                     /* TOM: bit 0 reserved */
+    { 0x6a, 0xd1 },                     /* MSTAT: NBRE, ESMIME, USBE, divisor */
+    { 0x6b, 0x00, 0x80 },               /* MSTAT bit 15 is R/WC */
+    { 0x70, 0xef },                     /* MBIRQ0; 71h is PIIX-only */
+    { 0x76, 0x87, 0, 0x08 },            /* MBDMA: bit 3 reserved, default 1 */
+    { 0x77, 0x87, 0, 0x08 },
+    { 0x78, 0xff }, { 0x79, 0xff },     /* PCSC */
+    { 0x80, 0x7f },                     /* APICBASE: bit 7 reserved */
+    { 0x82, 0x0f },                     /* DLC: 7:4 reserved */
+    { 0xa0, 0x1f },                     /* SMICNTL: 7:5 reserved */
+    { 0xa2, 0xff }, { 0xa3, 0x01 },     /* SMIEN: 15:9 reserved */
+    { 0xa4, 0xfb }, { 0xa5, 0xff },     /* SEE: 27:16 and 2 reserved */
+    { 0xa7, 0xf0 },
+    { 0xa8, 0xff },                     /* FTMR */
+    { 0xaa, 0xff }, { 0xab, 0x01 },     /* SMIREQ: 15:9 reserved */
+    { 0xac, 0xff },                     /* CTLTMR */
+    { 0xae, 0xff },                     /* CTHTMR */
+};
+
+static void piix3_init_config_masks(PCIDevice *dev)
+{
+    memset(dev->wmask + 0x4c, 0, PCI_CONFIG_SPACE_SIZE - 0x4c);
+    memset(dev->w1cmask + 0x4c, 0, PCI_CONFIG_SPACE_SIZE - 0x4c);
+    for (size_t i = 0; i < ARRAY_SIZE(piix3_config_bytes); i++) {
+        const PIIX3ConfigByte *b = &piix3_config_bytes[i];
+
+        dev->wmask[b->offset] = b->wmask;
+        dev->w1cmask[b->offset] = b->w1cmask;
+    }
+}
+
+/* Drop reserved values left by older streams or by the shared reset. */
+static void piix3_canonicalize_config(PCIDevice *dev)
+{
+    for (unsigned offset = 0x4c; offset < PCI_CONFIG_SPACE_SIZE; offset++) {
+        dev->config[offset] &= dev->wmask[offset] | dev->w1cmask[offset];
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(piix3_config_bytes); i++) {
+        dev->config[piix3_config_bytes[i].offset] |=
+            piix3_config_bytes[i].fixed;
+    }
+}
+
+static bool piix3_strict_config(PIIXState *s)
+{
+    return s->strict_config_regs &&
+           object_dynamic_cast(OBJECT(s), TYPE_PIIX3_DEVICE);
+}
+
 /* Intel 290550-001, sections 2.2.9 and 3.1.3. */
 #define PIIX_XBCS           0x4e
 #define PIIX_XBCS_LOWER     0x40
@@ -223,6 +289,14 @@ static void piix_reset(DeviceState *dev)
     if (object_dynamic_cast(OBJECT(dev), TYPE_PIIX3_DEVICE)) {
         piix3_normalize_header(&d->dev);
     }
+    if (piix3_strict_config(d)) {
+        /*
+         * MSTAT's register default is "undefined", but each PIIX3 bit
+         * defaults to 0 except the SYSCLK strap, which this board leaves 0.
+         */
+        pci_set_word(pci_conf + 0x6a, 0);
+        piix3_canonicalize_config(&d->dev);
+    }
 
     d->pic_levels = 0;
     d->rcr = 0;
@@ -246,6 +320,9 @@ static int piix_post_load(void *opaque, int version_id)
      */
     for (int i = 0; i < PIIX_NUM_PIRQS; i++) {
         s->dev.config[PIIX_PIRQCA + i] &= 0x8f;
+    }
+    if (piix3_strict_config(s)) {
+        piix3_canonicalize_config(&s->dev);
     }
 
     /*
@@ -671,6 +748,9 @@ static const Property pci_piix_props[] = {
     DEFINE_PROP_BOOL("smm-enabled", PIIXState, smm_enabled, false),
     DEFINE_PROP_BOOL("strict-bios-decode", PIIXState, strict_bios_decode, false),
     DEFINE_PROP_BOOL("strict-reset-control", PIIXState, strict_reset_control, false),
+    /* Only PIIX3 implements this register map; PIIX4 ignores the flag. */
+    DEFINE_PROP_BOOL("strict-config-regs", PIIXState, strict_config_regs,
+                     false),
 };
 
 static void pci_piix_class_init(ObjectClass *klass, const void *data)
@@ -710,8 +790,17 @@ static const TypeInfo piix_pci_type_info = {
 
 static void piix3_realize(PCIDevice *dev, Error **errp)
 {
+    ERRP_GUARD();
+
     piix3_init_header(dev);
     pci_piix_realize(dev, TYPE_PIIX3_USB_UHCI, errp);
+    if (*errp) {
+        return;
+    }
+    if (piix3_strict_config(PIIX_PCI_DEVICE(dev))) {
+        piix3_init_config_masks(dev);
+        piix3_canonicalize_config(dev);
+    }
 }
 
 static void piix3_init(Object *obj)

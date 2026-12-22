@@ -3332,6 +3332,22 @@ static void test_cdrom_dma_fault(bool no_busmaster)
     g_assert_cmphex(status, ==, BM_STS_ERROR | BM_STS_INTR);
     assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), ERR);
 
+    /*
+     * Intel 290550-001, 2.3.4: a master abort by the bus-master function
+     * sets PCISTS.MAS, cleared by writing one. With BME clear no PCI
+     * cycle is started, so there is nothing to abort.
+     */
+    if (no_busmaster) {
+        assert_bit_clear(qpci_config_readw(dev, PCI_STATUS),
+                         PCI_STATUS_REC_MASTER_ABORT);
+    } else {
+        assert_bit_set(qpci_config_readw(dev, PCI_STATUS),
+                       PCI_STATUS_REC_MASTER_ABORT);
+        qpci_config_writew(dev, PCI_STATUS, PCI_STATUS_REC_MASTER_ABORT);
+        assert_bit_clear(qpci_config_readw(dev, PCI_STATUS),
+                         PCI_STATUS_REC_MASTER_ABORT);
+    }
+
     free_pci_device(dev);
     test_bmdma_teardown(qts);
 }

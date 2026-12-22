@@ -253,6 +253,10 @@ static void piix3_ide_reset(DeviceState *dev)
         memset(pd->config + PIIX_IDETIM_PRIMARY, 0,
                PCI_CONFIG_SPACE_SIZE - PIIX_IDETIM_PRIMARY);
     }
+    if (d->piix3_strict_header) {
+        pd->config[PCI_LATENCY_TIMER] = 0;    /* MLT default 00h */
+        piix3_ide_normalize_header(d);
+    }
     piix_ide_update_decode(d);
 }
 
@@ -274,6 +278,9 @@ static void pci_piix3_ide_realize(PCIDevice *dev, Error **errp)
         error_propagate(errp, local_err);
         return;
     }
+    if (d->piix3_strict_header) {
+        piix3_ide_init_header(d);
+    }
     piix_ide_update_decode(d);
 }
 
@@ -282,6 +289,7 @@ static const Property piix3_ide_properties[] = {
     DEFINE_PROP_BOOL("strict-bmiba", PCIIDEState, piix3_strict_bmiba, false),
     DEFINE_PROP_BOOL("strict-timing-regs", PCIIDEState,
                      piix3_strict_timing_regs, false),
+    DEFINE_PROP_BOOL("strict-header", PCIIDEState, piix3_strict_header, false),
 };
 
 /* NOTE: for the PIIX3, the IRQs and IOports are hardcoded */

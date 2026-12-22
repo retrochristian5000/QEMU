@@ -52,6 +52,141 @@ static void test_piix3_header(void)
     qtest_quit(s);
 }
 
+/*
+ * Intel 290550-001, Table 2 and sections 2.2.8-2.2.24: only documented
+ * fields above 4Bh latch; reserved bytes and bits read as zero.
+ */
+static const struct {
+    unsigned offset;
+    uint32_t ones;   /* readback after writing all ones */
+    uint32_t reset;  /* register defaults */
+} piix3_dwords[] = {
+    { 0x60, 0x8f8f8f8f, 0x80808080 },  /* PIRQRC[A:D] */
+    { 0x64, 0x00000000, 0x00000000 },
+    { 0x68, 0x00d1fe00, 0x00000200 },  /* TOM, MSTAT */
+    { 0x6c, 0x00000000, 0x00000000 },
+    { 0x70, 0x000000ef, 0x00000080 },  /* MBIRQ0; 71h reserved on PIIX3 */
+    { 0x74, 0x8f8f0000, 0x0c0c0000 },  /* MBDMA[1:0] */
+    { 0x78, 0x0000ffff, 0x00000002 },  /* PCSC */
+    { 0x7c, 0x00000000, 0x00000000 },
+    { 0x80, 0x000f007f, 0x00000000 },  /* APICBASE, DLC */
+    { 0xa0, 0x01ff001f, 0x00000008 },  /* SMICNTL, SMIEN */
+    { 0xa4, 0xf000fffb, 0x00000000 },  /* SEE */
+    { 0xa8, 0x01ff00ff, 0x0000000f },  /* FTMR, SMIREQ */
+    { 0xac, 0x00ff00ff, 0x00000000 },  /* CTLTMR, CTHTMR */
+};
+
+static void test_piix3_config_regs(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc-i440fx,x-south-bridge=PIIX3 -nodefaults "
+                                "-global PIIX3.strict-config-regs=%s",
+                                strict ? "on" : "off");
+    /* XBCS bits 7:6 follow the installed BIOS banks on this board. */
+    uint32_t bios = config_read(s, 0x4c) & 0x00c00000;
+
+    if (!strict) {
+        /* Compatibility mode keeps the historical writable bytes. */
+        config_write(s, 0x50, UINT32_MAX);
+        g_assert_cmphex(config_read(s, 0x50), ==, UINT32_MAX);
+        qtest_quit(s);
+        return;
+    }
+
+    g_assert_cmphex(config_read(s, 0x4c), ==, 0x0003004d | bios);
+    config_write(s, 0x4c, UINT32_MAX);
+    /* IORT, reserved 4Dh, XBCS bits 8 and 7:4,2:0. */
+    g_assert_cmphex(config_read(s, 0x4c), ==, 0x01f700ff);
+    for (unsigned offset = 0x50; offset < 0x60; offset += 4) {
+        config_write(s, offset, UINT32_MAX);
+        g_assert_cmphex(config_read(s, offset), ==, 0);
+    }
+    for (size_t i = 0; i < G_N_ELEMENTS(piix3_dwords); i++) {
+        config_write(s, piix3_dwords[i].offset, UINT32_MAX);
+        g_assert_cmphex(config_read(s, piix3_dwords[i].offset), ==,
+                        piix3_dwords[i].ones);
+    }
+    for (unsigned offset = 0x84; offset < 0xa0; offset += 4) {
+        config_write(s, offset, UINT32_MAX);
+        g_assert_cmphex(config_read(s, offset), ==, 0);
+    }
+    for (unsigned offset = 0xb0; offset < 0x100; offset += 4) {
+        config_write(s, offset, UINT32_MAX);
+        g_assert_cmphex(config_read(s, offset), ==, 0);
+    }
+
+    /* MBDMA bit 3 is reserved on PIIX3 and keeps its default. */
+    config_write(s, 0x74, 0);
+    g_assert_cmphex(config_read(s, 0x74), ==, 0x08080000);
+
+    qtest_system_reset(s);
+    g_assert_cmphex(config_read(s, 0x4c), ==, 0x0003004d | bios);
+    for (size_t i = 0; i < G_N_ELEMENTS(piix3_dwords); i++) {
+        g_assert_cmphex(config_read(s, piix3_dwords[i].offset), ==,
+                        piix3_dwords[i].reset);
+    }
+    qtest_quit(s);
+}
+
+#define PIIX3_IDE_CONFIG 0x80000900U
+
+static uint32_t ide_config_read(QTestState *s, unsigned offset)
+{
+    qtest_outl(s, 0xcf8, PIIX3_IDE_CONFIG | offset);
+    return qtest_inl(s, 0xcfc);
+}
+
+static void ide_config_write(QTestState *s, unsigned offset, uint32_t value)
+{
+    qtest_outl(s, 0xcf8, PIIX3_IDE_CONFIG | offset);
+    qtest_outl(s, 0xcfc, value);
+}
+
+/* Intel 290550-001, Table 3 and sections 2.3.3-2.3.9. */
+static void test_piix3_ide_header(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc-i440fx,x-south-bridge=PIIX3 -nodefaults "
+                                "-global piix3-ide.strict-header=%s",
+                                strict ? "on" : "off");
+
+    g_assert_cmphex(ide_config_read(s, 0), ==, 0x70108086);
+    g_assert_cmphex(ide_config_read(s, 4), ==, 0x02800000);
+    g_assert_cmphex(ide_config_read(s, 8) >> 8, ==, 0x010180);
+
+    if (!strict) {
+        ide_config_write(s, 0x3c, UINT32_MAX);
+        g_assert_cmphex(ide_config_read(s, 0x3c) & 0xff, ==, 0xff);
+        qtest_quit(s);
+        return;
+    }
+
+    /* IOSE and BME latch; INTx disable and SERR# enable are reserved. */
+    ide_config_write(s, 4, 0x0000ffff);
+    g_assert_cmphex(ide_config_read(s, 4) & ~2u, ==, 0x02800005);
+    /* Abort status bits clear by writing one; nothing else is writable. */
+    ide_config_write(s, 4, 0xffff0000);
+    g_assert_cmphex(ide_config_read(s, 4), ==, 0x02800000);
+
+    /* Reserved 0Ch, MLT bits 7:4 only, HEDT 00h, reserved 0Fh. */
+    ide_config_write(s, 0x0c, UINT32_MAX);
+    g_assert_cmphex(ide_config_read(s, 0x0c), ==, 0x0000f000);
+    for (unsigned offset = 0x10; offset < 0x20; offset += 4) {
+        ide_config_write(s, offset, UINT32_MAX);
+        g_assert_cmphex(ide_config_read(s, offset), ==, 0);
+    }
+    for (unsigned offset = 0x24; offset < 0x40; offset += 4) {
+        ide_config_write(s, offset, UINT32_MAX);
+        g_assert_cmphex(ide_config_read(s, offset), ==, 0);
+    }
+
+    qtest_system_reset(s);
+    g_assert_cmphex(ide_config_read(s, 4), ==, 0x02800000);
+    g_assert_cmphex(ide_config_read(s, 0x0c), ==, 0);
+    g_assert_cmphex(ide_config_read(s, 0x20), ==, 1);
+    qtest_quit(s);
+}
+
 static void test_piix3_pirq_rewrites(void)
 {
     QTestState *s = qtest_init("-M pc-i440fx,x-south-bridge=piix3 -nodefaults");
@@ -366,6 +501,14 @@ int main(int argc, char **argv)
                         test_fx_machine_name);
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
     qtest_add_func("/piix/config/pirq-rewrites", test_piix3_pirq_rewrites);
+    qtest_add_data_func("/piix/config/regs/strict", GINT_TO_POINTER(1),
+                        test_piix3_config_regs);
+    qtest_add_data_func("/piix/config/regs/compat", GINT_TO_POINTER(0),
+                        test_piix3_config_regs);
+    qtest_add_data_func("/piix/config/ide-header/strict", GINT_TO_POINTER(1),
+                        test_piix3_ide_header);
+    qtest_add_data_func("/piix/config/ide-header/compat", GINT_TO_POINTER(0),
+                        test_piix3_ide_header);
     qtest_add_data_func("/piix/config/440fx-native", GINT_TO_POINTER(0),
                         test_440fx_pairing);
     if (qtest_has_device("PIIX4_PM")) {

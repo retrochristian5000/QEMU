@@ -86,6 +86,8 @@ struct PIIXState {
     bool has_usb;
     bool has_ide;
     bool smm_enabled;
+    /* PIIX3: latch only documented function 0 fields above 4Bh. */
+    bool strict_config_regs;
 
     /* Board-backed BIOS windows controlled by PIIX3 XBCS. */
     bool strict_bios_decode;

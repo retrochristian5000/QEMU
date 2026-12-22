@@ -240,6 +240,24 @@ static uint32_t bmdma_prdt_limit(const BMDMAState *bm)
  * by the PRDs, or a lower bound greater than @limit when PIIX has
  * not reached EOT.
  */
+/*
+ * Intel 290550-001, 2.3.4: report a master abort or received target abort
+ * by the bus-master function. With BME clear no cycle reaches PCI.
+ */
+static void bmdma_report_abort(BMDMAState *bm, MemTxResult result)
+{
+    PCIDevice *dev = PCI_DEVICE(bm->pci_dev);
+    uint16_t bit;
+
+    if (!bm->pci_dev->piix3_strict_header ||
+        !(pci_get_word(dev->config + PCI_COMMAND) & PCI_COMMAND_MASTER)) {
+        return;
+    }
+    bit = (result & MEMTX_DECODE_ERROR) ? PCI_STATUS_REC_MASTER_ABORT
+                                        : PCI_STATUS_REC_TARGET_ABORT;
+    pci_word_test_and_set_mask(dev->config + PCI_STATUS, bit);
+}
+
 static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
 {
     BMDMAState *bm = DO_UPCAST(BMDMAState, dma, dma);
@@ -251,6 +269,7 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
     } prd;
     int l, len;
     uint32_t table_limit = bmdma_prdt_limit(bm);
+    MemTxResult result;
     bool piix = object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX3_IDE) ||
                 object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX4_IDE);
 
@@ -267,9 +286,10 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
             }
             /* PRD fetches can fail when bus mastering is disabled or
              * guest DMA memory is not accessible. Never parse stale data. */
-            if (pci_dma_read(pci_dev, bm->cur_addr, &prd,
-                             sizeof(prd)) != MEMTX_OK) {
+            result = pci_dma_read(pci_dev, bm->cur_addr, &prd, sizeof(prd));
+            if (result != MEMTX_OK) {
                 bm->status |= BM_STATUS_ERROR;
+                bmdma_report_abort(bm, result);
                 return -1;
             }
             bm->cur_addr += sizeof(prd);
@@ -326,6 +346,7 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
     } prd;
     int l, len;
     uint32_t table_limit = bmdma_prdt_limit(bm);
+    MemTxResult result;
 
     for(;;) {
         l = s->io_buffer_size - s->io_buffer_index;
@@ -339,9 +360,10 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
                 return 0;
             /* PRD fetches can fail when bus mastering is disabled or
              * guest DMA memory is not accessible. Never parse stale data. */
-            if (pci_dma_read(pci_dev, bm->cur_addr, &prd,
-                             sizeof(prd)) != MEMTX_OK) {
+            result = pci_dma_read(pci_dev, bm->cur_addr, &prd, sizeof(prd));
+            if (result != MEMTX_OK) {
                 bm->status |= BM_STATUS_ERROR;
+                bmdma_report_abort(bm, result);
                 return -1;
             }
             bm->cur_addr += sizeof(prd);
@@ -357,8 +379,6 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
         if (l > bm->cur_prd_len)
             l = bm->cur_prd_len;
         if (l > 0) {
-            MemTxResult result;
-
             if (is_write) {
                 result = pci_dma_write(pci_dev, bm->cur_prd_addr,
                                        s->io_buffer + s->io_buffer_index, l);
@@ -368,6 +388,7 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
             }
             if (result != MEMTX_OK) {
                 bm->status |= BM_STATUS_ERROR;
+                bmdma_report_abort(bm, result);
                 return -1;
             }
             bm->cur_prd_addr += l;
@@ -619,6 +640,46 @@ void piix_ide_update_decode(PCIIDEState *d)
     memory_region_transaction_commit();
 }
 
+/*
+ * Intel 290550-001, sections 2.3.3-2.3.9. PCICMD.MSE is left alone: the
+ * datasheet gives a 0000h default but also calls the bit hardwired to 1.
+ */
+#define PIIX3_IDE_COMMAND_WRITABLE (PCI_COMMAND_IO | PCI_COMMAND_MEMORY | \
+                                    PCI_COMMAND_MASTER)
+#define PIIX3_IDE_STATUS_W1C (PCI_STATUS_SIG_TARGET_ABORT | \
+                              PCI_STATUS_REC_TARGET_ABORT | \
+                              PCI_STATUS_REC_MASTER_ABORT)
+
+void piix3_ide_init_header(PCIIDEState *d)
+{
+    PCIDevice *dev = PCI_DEVICE(d);
+
+    pci_set_word(dev->wmask + PCI_COMMAND, PIIX3_IDE_COMMAND_WRITABLE);
+    pci_set_word(dev->w1cmask + PCI_STATUS, PIIX3_IDE_STATUS_W1C);
+    dev->wmask[PCI_CACHE_LINE_SIZE] = 0;
+    dev->wmask[PCI_LATENCY_TIMER] = 0xf0;          /* MLT[3:0] reserved */
+    /* 0Fh-1Fh and 24h-3Fh are reserved; BMIBA keeps its own mask. */
+    memset(dev->wmask + PCI_BIST, 0, PCI_BASE_ADDRESS_4 - PCI_BIST);
+    memset(dev->wmask + PCI_BASE_ADDRESS_5, 0, 0x40 - PCI_BASE_ADDRESS_5);
+    piix3_ide_normalize_header(d);
+}
+
+void piix3_ide_normalize_header(PCIIDEState *d)
+{
+    uint8_t *conf = PCI_DEVICE(d)->config;
+
+    pci_set_word(conf + PCI_COMMAND,
+                 pci_get_word(conf + PCI_COMMAND) & PIIX3_IDE_COMMAND_WRITABLE);
+    pci_set_word(conf + PCI_STATUS,
+                 (pci_get_word(conf + PCI_STATUS) & PIIX3_IDE_STATUS_W1C) |
+                 PCI_STATUS_DEVSEL_MEDIUM | PCI_STATUS_FAST_BACK);
+    conf[PCI_CACHE_LINE_SIZE] = 0;
+    conf[PCI_LATENCY_TIMER] &= 0xf0;
+    conf[PCI_HEADER_TYPE] = PCI_HEADER_TYPE_NORMAL;  /* HEDT 00h */
+    memset(conf + PCI_BIST, 0, PCI_BASE_ADDRESS_4 - PCI_BIST);
+    memset(conf + PCI_BASE_ADDRESS_5, 0, 0x40 - PCI_BASE_ADDRESS_5);
+}
+
 static int ide_pci_post_load(void *opaque, int version_id)
 {
     PCIIDEState *d = opaque;
@@ -639,6 +700,9 @@ static int ide_pci_post_load(void *opaque, int version_id)
     if (d->piix3_strict_timing_regs || d->piix3_strict_decode) {
         memset(PCI_DEVICE(d)->config + 0x45, 0,
                PCI_CONFIG_SPACE_SIZE - 0x45);
+    }
+    if (d->piix3_strict_header) {
+        piix3_ide_normalize_header(d);
     }
     piix_ide_update_decode(d);
     return 0;

@@ -54,6 +54,7 @@ struct PCIIDEState {
     bool piix3_strict_bmiba;
     bool piix3_strict_timing_regs;
     bool piix3_strict_decode;
+    bool piix3_strict_header;  /* 82371SB function 1 header and aborts */
     bool piix4_strict_timing_regs; /* PIIX4 configuration policy */
     bool piix4_strict_decode;
     MemoryRegion bmdma_bar;
@@ -70,6 +71,8 @@ void pci_ide_create_devs_with_models(PCIDevice *dev, const char *hd_model,
                                      const char *cd_model);
 void pci_ide_update_mode(PCIIDEState *s);
 void piix_ide_update_decode(PCIIDEState *d);
+void piix3_ide_init_header(PCIIDEState *d);
+void piix3_ide_normalize_header(PCIIDEState *d);
 
 extern const VMStateDescription vmstate_ide_pci;
 extern const MemoryRegionOps pci_ide_cmd_le_ops;
