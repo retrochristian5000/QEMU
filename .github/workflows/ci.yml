@@ -410,6 +410,19 @@ jobs:
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/piix4/long-prdt
 
+      - name: Test Cirrus firmware DOS text mode handoff
+        if: matrix.target == 'i386'
+        run: |
+          python3 roms/seabios/scripts/test-cirrus-vga-handoff.py
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          for model in gd5430-pci gd5446b-pci; do
+            python3 roms/seabios/scripts/test-cirrus-palette.py \
+              --qemu build-ci/qemu-system-i386 \
+              --bios "$root/seabios-256k/bios.bin" \
+              --vgabios "$root/roms/vgabios-cirrus.bin" \
+              --legacy-handoff --model "$model"
+          done
+
       - name: Test floppy read/write accounting for activity indicators
         if: matrix.target == 'i386'
         run: |
