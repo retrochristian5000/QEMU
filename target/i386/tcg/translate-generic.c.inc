@@ -2131,11 +2131,19 @@ static void gen_jmp_rel(DisasContext *s, MemOp ot, int diff, int tb_num)
     if (tb_cflags(s->base.tb) & CF_PCREL) {
         tcg_gen_addi_tl(cpu_eip, cpu_eip, new_pc - s->pc_save);
         /*
-         * If we can prove the branch does not leave the page and we have
-         * no extra masking to apply (data16 branch in code32, see above),
-         * then we have also proven that the addition does not wrap.
+         * With a non-page-aligned CS base, the legacy IP wrap boundary
+         * lies inside the linear page. A same-page branch is safe to
+         * chain only if both addresses are on the same side of that
+         * boundary. Use page offsets so this also works when a PCREL
+         * translation is reused at another linear address.
          */
-        if (!use_goto_tb || !translator_is_same_page(&s->base, new_pc)) {
+        target_ulong wrap_offset = s->cs_base & ~TARGET_PAGE_MASK;
+        bool crosses_wrap = !CODE64(s) &&
+            (!translator_is_same_page(&s->base, s->pc_save) ||
+             (((s->pc_save & ~TARGET_PAGE_MASK) < wrap_offset) !=
+              ((new_pc & ~TARGET_PAGE_MASK) < wrap_offset)));
+        if (!use_goto_tb || !translator_is_same_page(&s->base, new_pc) ||
+            crosses_wrap) {
             tcg_gen_andi_tl(cpu_eip, cpu_eip, mask);
             use_goto_tb = false;
         }

@@ -197,6 +197,7 @@ jobs:
           - trimedia
           - ppc
           - i386
+          - x86_64
           - x86
 
     env:
@@ -305,12 +306,16 @@ jobs:
           fi
 
       - name: Test real-mode TCG optical string I/O boundaries
-        if: matrix.target == 'i386'
-        run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-i386
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
       - name: Test real-mode TCG near transfer faults
-        if: matrix.target == 'i386'
-        run: python3 scripts/tests/test-real-mode-near-transfer.py --qemu build-ci/qemu-system-i386
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-real-mode-near-transfer.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Test legacy IP wrap on max CPU
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
       - name: Build and stage pinned i386 firmware
         if: matrix.target == 'i386'
