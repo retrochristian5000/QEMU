@@ -7,6 +7,7 @@ on:
       - 'hw/display/vga.c'
       - 'hw/display/vga_int.h'
       - 'hw/display/vga_regs.h'
+      - 'hw/display/cirrus_vga*'
       - 'tests/qtest/display-vga-test.c'
       - '.github/workflows/vga-register-contract.yml'
   workflow_dispatch:
@@ -18,7 +19,7 @@ jobs:
   register-contract:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install QEMU build dependencies
         run: |
           sudo apt-get update
@@ -32,5 +33,10 @@ jobs:
         run: ./configure --target-list=x86_64-softmmu --disable-docs --disable-werror
       - name: Build VGA qtest
         run: ninja -C build qemu-system-x86_64 tests/qtest/display-vga-test
+      - name: Check GD5446 buffered BitBLT
+        run: |
+          export QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build/qemu-system-x86_64"
+          build/tests/qtest/display-vga-test -p /x86_64/display/pci/gd5446a-buffered-blt
+          build/tests/qtest/display-vga-test -p /x86_64/display/pci/gd5446b-buffered-blt
       - name: Check IBM VGA register contract
-        run: meson test -C build --print-errorlogs qtest-x86_64/display-vga-test
+        run: build/pyvenv/bin/python3 toolchains/meson/meson.py test -C build --print-errorlogs qtest-x86_64/display-vga-test
