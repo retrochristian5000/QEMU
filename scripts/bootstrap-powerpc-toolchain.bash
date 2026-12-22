@@ -1110,9 +1110,16 @@ gcc_host_math_build_identity()
         read -r -a site_files <<< "$CONFIG_SITE"
     fi
     {
-        # The main GCC source pin is deliberately excluded. Top-level
-        # configure/Makefile changes can affect how GCC builds its host libs.
-        printf 'GCC_HOST_MATH_BUILD_SCHEMA=1\n%s\n%s\n' "$gcc_math_identity" "$binutils_config_identity"
+        # GMP, MPFR and MPC are compiled for the native host, not by the
+        # firmware target's Binutils. The full GCC configuration still
+        # depends on that target toolchain; the host math cache must not.
+        # Keep host ABI/compiler/SDK identity and the actual environment,
+        # plus top-level GCC build rules and math source inputs below.
+        printf 'GCC_HOST_MATH_BUILD_SCHEMA=2\n%s\n' "$gcc_math_identity"
+        printf '%s\n' "$expected_marker" |
+            sed '/^GCC_/d; /^BINUTILS_/d' || return 1
+        env "${common_host_env[@]}" env | LC_ALL=C sort |
+            sed '/^PWD=/d; /^OLDPWD=/d; /^SHLVL=/d; /^_=/d; /^JOBS=/d; /^POWERPC_TOOLCHAIN_FORCE_REBUILD=/d; /^I386_TOOLCHAIN_FORCE_REBUILD=/d; /^POWERPC_BINUTILS_VERSION=/d; /^POWERPC_BINUTILS_URL=/d; /^POWERPC_BINUTILS_SHA256=/d' || return 1
         printf '%q\n' "$MAKE_CMD" "${gcc_configure_args[@]}" "${common_host_env[@]}" "${target_tool_env[@]}"
         "${hash_cmd[@]}" "$gcc_src/configure" "$gcc_src/Makefile.in" "$gcc_src/config.sub" || return 1
         for library in gmp mpfr mpc; do

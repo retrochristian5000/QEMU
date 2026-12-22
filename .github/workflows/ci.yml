@@ -30,6 +30,9 @@ jobs:
       - name: Verify Gravis UltraSound ISA connector and DMA ownership
         run: python3 scripts/tests/test-gus-isa-resources.py
 
+      - name: Check GCC host-math reuse across target Binutils updates
+        run: bash scripts/tests/test-gcc-host-math-identity.bash
+
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
