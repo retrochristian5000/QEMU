@@ -1782,17 +1782,19 @@ previous default. The policy can be disabled with
 ``-global piix3-ide.strict-timing-regs=off``.
 
 The desktop also enables ``piix3-ide.strict-header`` (Intel 290550-001,
-sections 2.3.3-2.3.9). In PCICMD only I/O space, memory space and bus
-master enable latch. In PCISTS only the three abort bits clear when 1
+sections 2.3.3-2.3.9). In PCICMD only I/O space and bus master enable
+latch. In PCISTS only the three abort bits clear when 1
 is written, and fast back-to-back capable reads as 1. MLT keeps bits
 7:4. HEDT reads 00h. The reserved bytes 0Ch, 0Fh-1Fh and 24h-3Fh read
 zero, so there are no subsystem IDs and no interrupt line. A bus-master
 DMA cycle that is not claimed sets PCISTS master-abort, and one that a
 target refuses sets received target-abort. Both also set BMISX error.
-With BME clear, no cycle reaches PCI and PCISTS is unchanged. The
-datasheet contradicts itself on PCICMD bit 1: it gives a 0000h default
-but also says the bit is hardwired to 1. The bit keeps its previous
-writable behaviour. Disable the policy with
+With BME clear, no cycle reaches PCI and PCISTS is unchanged. PCICMD
+bit 1 (memory space) reads 0. The datasheet marks it "Not Implemented"
+with a 0000h default, but the same entry also calls it "hardwired to
+1". lspci reports from real 82371SB boards show function 1 as
+``Mem-``, which rules out the "hardwired to 1" reading. Disable the
+policy with
 ``-global piix3-ide.strict-header=off``.
 
 ``PIIX3.strict-config-regs`` (also desktop-only) applies Intel
@@ -1807,10 +1809,17 @@ stream clears any reserved values it carries. This is register
 storage only: SMI, STPCLK#, the fast-off timer and type F DMA are not
 modeled. Disable the policy with ``-global PIIX3.strict-config-regs=off``.
 
+PIIX3 creates its IDE function when the object is built. When the
+machine runs with ``ide=off`` (or uses another disk controller), that
+function is removed instead of being left unrealized. Before this fix,
+``-M pc,ide=off`` with SCSI, SATA or a separate IDE controller aborted
+at startup with ``Assertion `dev->realized' failed``.
+
 References: Intel 82371FB/82371SB, 290550-002, IDETIM and SIDETIM;
 Linux drivers/ata/ata_piix.c, PIO timing programming.
 
 * https://www.alldatasheet.com/html-pdf/66091/INTEL/82371SB/6676/51/82371SB.html
+* https://ratatoskr.run/lkml/2002/09/484803 (lspci of a PIIX3 board)
 * https://github.com/torvalds/linux/blob/master/drivers/ata/ata_piix.c
 
 The ATAPI sense lifecycle also clears both sense key and additional sense

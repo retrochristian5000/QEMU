@@ -159,6 +159,21 @@ static void ide_test_quit(QTestState *qts)
     qtest_quit(qts);
 }
 
+/*
+ * The PIIX3 IDE function implements only IOSE and BME in PCICMD; MSE reads
+ * 0 (Intel 290550-001, 2.3.3). qpci_device_enable() requires MSE to latch.
+ */
+static void piix3_ide_enable(QPCIDevice *dev)
+{
+    uint16_t cmd = qpci_config_readw(dev, PCI_COMMAND);
+
+    qpci_config_writew(dev, PCI_COMMAND,
+                       cmd | PCI_COMMAND_IO | PCI_COMMAND_MASTER);
+    cmd = qpci_config_readw(dev, PCI_COMMAND);
+    assert_bit_set(cmd, PCI_COMMAND_IO | PCI_COMMAND_MASTER);
+    assert_bit_clear(cmd, PCI_COMMAND_MEMORY);
+}
+
 static QPCIDevice *get_pci_device(QTestState *qts, QPCIBar *bmdma_bar,
                                   QPCIBar *ide_bar)
 {
@@ -183,7 +198,7 @@ static QPCIDevice *get_pci_device(QTestState *qts, QPCIBar *bmdma_bar,
 
     *ide_bar = qpci_legacy_iomap(dev, IDE_BASE);
 
-    qpci_device_enable(dev);
+    piix3_ide_enable(dev);
 
     return dev;
 }
@@ -2497,7 +2512,7 @@ static void test_xm6202b_power_mode(void)
     xm6202b_power_command(qts, 0xe5, true, 0xff);
     xm6202b_power_command(qts, 0xe0, false, 0);
     qtest_system_reset(qts);
-    qpci_device_enable(dev);
+    piix3_ide_enable(dev);
     xm6202b_power_command(qts, 0xe5, true, 0xff);
     free_pci_device(dev);
     ide_test_quit(qts);
@@ -2600,7 +2615,7 @@ static void test_atapi_selected_speed(void)
     }
 
     qtest_system_reset(qts);
-    qpci_device_enable(dev);
+    piix3_ide_enable(dev);
     xm6202b_secondary_packet(qts, sense, 30, reply, 30, false);
     g_assert_cmpuint(lduw_be_p(reply + 22), ==, 4800);
     free_pci_device(dev);
@@ -2663,7 +2678,7 @@ static void test_xm6202b_pio_reset(gconstpointer opaque)
         qtest_clock_step(qts, 2000000);
     } else {
         qtest_system_reset(qts);
-        qpci_device_enable(dev);
+        piix3_ide_enable(dev);
     }
     /* RESET must not publish an abandoned command's completion IRQ. */
     g_assert_false(qtest_get_irq(qts, 15));
@@ -2923,7 +2938,7 @@ static void test_oak_reset_ua(gconstpointer opaque)
 
         if (reset == 0) {
             qtest_system_reset(qts);
-            qpci_device_enable(dev);
+            piix3_ide_enable(dev);
         }
     }
     free_pci_device(dev);

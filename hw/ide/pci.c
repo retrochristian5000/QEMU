@@ -641,11 +641,11 @@ void piix_ide_update_decode(PCIIDEState *d)
 }
 
 /*
- * Intel 290550-001, sections 2.3.3-2.3.9. PCICMD.MSE is left alone: the
- * datasheet gives a 0000h default but also calls the bit hardwired to 1.
+ * Intel 290550-001, sections 2.3.3-2.3.9. PCICMD.MSE is "Not Implemented"
+ * and the register defaults to 0000h; the same entry also says "hardwired
+ * to 1", but real 82371SB boards report Mem- for function 1, so MSE reads 0.
  */
-#define PIIX3_IDE_COMMAND_WRITABLE (PCI_COMMAND_IO | PCI_COMMAND_MEMORY | \
-                                    PCI_COMMAND_MASTER)
+#define PIIX3_IDE_COMMAND_WRITABLE (PCI_COMMAND_IO | PCI_COMMAND_MASTER)
 #define PIIX3_IDE_STATUS_W1C (PCI_STATUS_SIG_TARGET_ABORT | \
                               PCI_STATUS_REC_TARGET_ABORT | \
                               PCI_STATUS_REC_MASTER_ABORT)

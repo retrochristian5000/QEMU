@@ -543,6 +543,13 @@ static void pci_piix_realize(PCIDevice *dev, const char *uhci_type,
         if (!qdev_realize(DEVICE(&d->ide), BUS(pci_bus), errp)) {
             return;
         }
+    } else {
+        /*
+         * instance_init always creates function 1. Without IDE it is
+         * never realized, so drop it: an unrealized child left in the
+         * tree aborts qdev_machine_creation_done().
+         */
+        object_unparent(OBJECT(&d->ide));
     }
 
     /* USB */

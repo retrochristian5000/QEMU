@@ -161,9 +161,9 @@ static void test_piix3_ide_header(gconstpointer opaque)
         return;
     }
 
-    /* IOSE and BME latch; INTx disable and SERR# enable are reserved. */
+    /* Only IOSE and BME latch; MSE is not implemented and reads 0. */
     ide_config_write(s, 4, 0x0000ffff);
-    g_assert_cmphex(ide_config_read(s, 4) & ~2u, ==, 0x02800005);
+    g_assert_cmphex(ide_config_read(s, 4), ==, 0x02800005);
     /* Abort status bits clear by writing one; nothing else is writable. */
     ide_config_write(s, 4, 0xffff0000);
     g_assert_cmphex(ide_config_read(s, 4), ==, 0x02800000);
