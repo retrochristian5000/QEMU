@@ -15,6 +15,8 @@ BLOCK = 2048
 BOOT_LBA = 24
 DATA_LBA = 30
 MARKER = b"CDOK"
+SECOND_LBA = BOOT_LBA + 720
+SECOND_LOAD_COUNT = 9
 
 SOURCE = """
 .code16
@@ -50,6 +52,19 @@ finish:
 .word 0xaa55
 """
 
+def assemble_sector(root, text):
+    source = root / "boot.S"
+    obj = root / "boot.o"
+    binary = root / "boot.bin"
+    source.write_text(text)
+    subprocess.run(["as", "--32", "-o", obj, source], check=True)
+    subprocess.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00",
+                    "--oformat", "binary", "-o", binary, obj], check=True)
+    data = binary.read_bytes()
+    assert len(data) == 512 and data[-2:] == b"\x55\xaa"
+    return data
+
+
 def make_boot_sector(root, floppy):
     if floppy:
         read = """
@@ -73,16 +88,7 @@ packet:
     .word 1, 0x8000, 0
     .quad {DATA_LBA}
 """
-    source = root / "boot.S"
-    obj = root / "boot.o"
-    binary = root / "boot.bin"
-    source.write_text(SOURCE.format(read=read, dap=dap))
-    subprocess.run(["as", "--32", "-o", obj, source], check=True)
-    subprocess.run(["ld", "-m", "elf_i386", "-Ttext", "0x7c00",
-                    "--oformat", "binary", "-o", binary, obj], check=True)
-    data = binary.read_bytes()
-    assert len(data) == 512 and data[-2:] == b"\x55\xaa"
-    return data
+    return assemble_sector(root, SOURCE.format(read=read, dap=dap))
 
 
 def make_disc(root, floppy):
@@ -118,6 +124,90 @@ def make_disc(root, floppy):
     return path
 
 
+def make_selection_disc(root):
+    """First boot image selects a second, multi-block El Torito image."""
+    path = make_disc(root, True)
+    image = bytearray(path.read_bytes())
+    image.extend(bytes(720 * BLOCK))
+    blocks = len(image) // BLOCK
+    struct.pack_into("<I", image, 16 * BLOCK + 80, blocks)
+    struct.pack_into(">I", image, 16 * BLOCK + 84, blocks)
+    # Final x86 section header, then the selected floppy image entry.
+    off = 20 * BLOCK + 64
+    image[off:off + 4] = b"\x91\x00\x01\x00"
+    entry = off + 32
+    image[entry:entry + 2] = b"\x88\x02"
+    struct.pack_into("<H", image, entry + 6, SECOND_LOAD_COUNT)
+    struct.pack_into("<I", image, entry + 8, SECOND_LBA)
+    first = f"""
+    .code16
+    .global _start
+_start:
+    ljmp $0, $entrypoint
+entrypoint:
+    cli
+    xorw %ax, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movw $0x7c00, %sp
+    sti
+    /* Fetch the catalog via the currently emulated floppy drive. */
+    movw $catalog, %si
+    movw $0x4d00, %ax
+    int $0x13
+    jc fail
+    cmpb $0x91, 0x9000 + 64
+    jne fail
+    cmpw $0x0288, 0x9000 + 96
+    jne fail
+    movw 0x9000 + 102, %ax
+    movw %ax, packet + 14
+    movl 0x9000 + 104, %eax
+    movl %eax, packet + 4
+    /* Function 4Ch must not return on success. */
+    movw $packet, %si
+    movw $0x4c00, %ax
+    int $0x13
+fail:
+    movw $0xf4, %dx
+    movb $0x12, %al
+    outb %al, %dx
+1:  hlt
+    jmp 1b
+catalog:
+    .byte 8, 1
+    .word 0x9000, 0, 0
+packet:
+    .byte 19, 2, 0, 1
+    .long 0
+    .word 0, 0, 0x07c0, 0
+    .byte 79, 18, 1
+.org 510
+.word 0xaa55
+"""
+    start = BOOT_LBA * BLOCK
+    image[start:start + 512] = assemble_sector(root, first)
+    second = """
+    /* The ninth loaded virtual sector starts at 8c00h. */
+    cmpw $0x4c45, 0x8c00
+    jne fail
+    cmpw $0x3242, 0x8c02
+    jne fail
+    movw $0x8000, %bx
+    movw $0x0201, %ax
+    movw $12, %cx
+    xorb %dh, %dh
+    int $0x13
+"""
+    start = SECOND_LBA * BLOCK
+    image[start:start + 512] = assemble_sector(root, SOURCE.format(read=second, dap=""))
+    image[start + 4096:start + 4100] = b"ELB2"
+    image[start + 11 * 512:start + 11 * 512 + len(MARKER)] = MARKER
+    path.write_bytes(image)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", required=True, type=Path)
@@ -125,9 +215,9 @@ def main():
     qemu = args.qemu.resolve()
     with tempfile.TemporaryDirectory(prefix="eltorito-drive-") as work:
         root = Path(work)
-        for floppy in (False, True):
-            path = make_disc(root, floppy)
-            mode = "floppy-emulation" if floppy else "no-emulation"
+        for mode in ("no-emulation", "floppy-emulation", "second-stage-selection"):
+            path = (make_selection_disc(root) if mode == "second-stage-selection"
+                    else make_disc(root, mode == "floppy-emulation"))
             for profile in ("ide-cd", "toshiba-xm-6202b"):
                 command = [str(qemu), "-M", "pc", "-cpu", "486",
                            "-display", "none", "-nodefaults",
