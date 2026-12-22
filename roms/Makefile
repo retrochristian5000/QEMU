@@ -61,6 +61,7 @@ SEABIOS_HOSTCC ?= cc
 SEABIOS_OUTPUT_DIR ?= ../build/pc-bios
 SEABIOS_BUILD_ROOT ?= $(abspath ../build/firmware/seabios)
 SEABIOS_CPU_PROFILE = i386
+SEABIOS_CPU_TUNE ?=
 # Reuse the companion installed by the i386 LLVM bootstrap. External
 # compilers can explicitly supply an i586 prefix; otherwise their named
 # -march/-mtune options remain the architecture contract.
@@ -90,6 +91,7 @@ default help:
 	@echo "  bios               -- update bios.bin (seabios)"
 	@echo "  seabios-pentium    -- build optional P54C-tuned 256 KiB BIOS"
 	@echo "  seabios-pentium-mmx -- build optional P55C-tuned 256 KiB BIOS"
+	@echo "  seabios-tuned     -- build i386 ISA ROMs tuned for i486, pentium, k6-2"
 	@echo "  seabios-grub       -- build GRUB Multiboot SeaBIOS payload"
 	@echo "  seabios-upi41-8041 -- stage local 1 KiB 8041 ROM (UPI41_ROM=path)"
 	@echo "  seabios-upi41-8741 -- stage local 1 KiB 8741 ROM (UPI41_ROM=path)"
@@ -159,6 +161,22 @@ seabios-pentium-mmx: build-seabios-config-seabios-256k-pentium-mmx
 
 build-seabios-config-seabios-256k-pentium: SEABIOS_CPU_PROFILE = pentium
 build-seabios-config-seabios-256k-pentium-mmx: SEABIOS_CPU_PROFILE = pentium-mmx
+
+# Tune-only images use a fixed 386 ISA baseline and separate output names.
+# These optional targets never overwrite the stock or ISA-specific ROMs.
+seabios_tuned_cpus := i486 pentium k6-2
+seabios_tuned_targets := $(addprefix seabios-tuned-,$(seabios_tuned_cpus))
+seabios_tuned_builds := $(addprefix build-seabios-config-seabios-256k-tuned-,$(seabios_tuned_cpus))
+.PHONY: seabios-tuned $(seabios_tuned_targets)
+seabios-tuned: $(seabios_tuned_targets)
+$(seabios_tuned_targets): seabios-tuned-%: build-seabios-config-seabios-256k-tuned-%
+	@mkdir -p "$(SEABIOS_OUTPUT_DIR)"
+	@$(call seabios_publish,$(SEABIOS_BUILD_ROOT)/seabios-256k-tuned-$*/bios.bin,$(SEABIOS_OUTPUT_DIR)/bios-tuned-$*-256k.bin)
+
+$(seabios_tuned_builds): override SEABIOS_CPU_PROFILE = i386
+build-seabios-config-seabios-256k-tuned-i486: override SEABIOS_CPU_TUNE = i486
+build-seabios-config-seabios-256k-tuned-pentium: override SEABIOS_CPU_TUNE = pentium
+build-seabios-config-seabios-256k-tuned-k6-2: override SEABIOS_CPU_TUNE = k6-2
 
 # Build the expansion ROM with the same i386 tools, independently of the
 # motherboard BIOS. Publishing it does not activate it in any guest.
@@ -259,6 +277,7 @@ seabios_make = $(MAKE) -C "$(SEABIOS_SOURCE_DIR)" \
     OBJDUMP="$(SEABIOS_BUILD_CROSS_PREFIX)objdump" STRIP="$(SEABIOS_BUILD_CROSS_PREFIX)strip" \
     KCONFIG_CONFIG="$(SEABIOS_BUILD_ROOT)/$*/.config" \
     OUT="$(SEABIOS_BUILD_ROOT)/$*/" BIOS_CPU="$(SEABIOS_CPU_PROFILE)" \
+    BIOS_TUNE="$(SEABIOS_CPU_TUNE)" \
     BIOS_IRQ_ASM="$(BIOS_IRQ_ASM)" BIOS_DEBUG_INFO="$(BIOS_DEBUG_INFO)"
 
 build-seabios-config-%: config.%
@@ -287,6 +306,7 @@ build-seabios-config-%: config.%
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
+			"cpu_tune=$(SEABIOS_CPU_TUNE)" \
 			"irq_asm=$(BIOS_IRQ_ASM)" \
 			"debug_info=$(BIOS_DEBUG_INFO)" \
 			"nasm=$(NASM)" \
@@ -317,6 +337,7 @@ build-seabios-config-%: config.%
 			"clang_elf_split=$(SEABIOS_CLANG_ELF_SPLIT)" \
 			"clang_inline_profile=$(SEABIOS_CLANG_INLINE_PROFILE)" \
 			"cpu_profile=$(SEABIOS_CPU_PROFILE)" \
+			"cpu_tune=$(SEABIOS_CPU_TUNE)" \
 			"irq_asm=$(BIOS_IRQ_ASM)" \
 			"debug_info=$(BIOS_DEBUG_INFO)" \
 			"nasm=$(NASM)" \
@@ -333,7 +354,7 @@ build-seabios-config-%: config.%
 		cp "$<" "$(SEABIOS_BUILD_ROOT)/$*/.config.source"; \
 	fi
 	+$(seabios_make) \
-		ROM_LAYOUT_VARIANT=$(if $(filter seabios-256k-pentium seabios-256k-pentium-mmx,$*),seabios-256k,$(if $(filter seabios-%,$*),$*,auto)) \
+		ROM_LAYOUT_VARIANT=$(if $(filter seabios-256k-pentium seabios-256k-pentium-mmx seabios-256k-tuned-%,$*),seabios-256k,$(if $(filter seabios-%,$*),$*,auto)) \
 		ROM_LAYOUT_PACK=$(if $(filter seabios-128k seabios-microvm,$*),$(SEABIOS_LAYOUT_PACK),0) \
 		ROM_FLAT_SIZE_PROFILE="$(seabios_flat_size_profile)" \
 		"$(if $(filter vga-%,$*),$(SEABIOS_BUILD_ROOT)/$*/vgabios.bin,all)"
