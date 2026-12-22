@@ -97,10 +97,20 @@ static void postcard_unrealize(DeviceState *dev)
     memory_region_del_subregion(isa_address_space_io(ISA_DEVICE(dev)), &s->io);
 }
 
+static int postcard_post_load(void *opaque, int version_id)
+{
+    ISAPostcardState *s = opaque;
+
+    /* Restore the host inspector from the migrated diagnostic latch. */
+    qemu_postcode_restore(s->code, s->previous, s->count);
+    return 0;
+}
+
 static const VMStateDescription vmstate_postcard = {
     .name = TYPE_ISA_POSTCARD,
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = postcard_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(code, ISAPostcardState),
         VMSTATE_UINT8(previous, ISAPostcardState),

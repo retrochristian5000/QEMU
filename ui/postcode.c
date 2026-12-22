@@ -37,6 +37,24 @@ void qemu_postcode_record(uint8_t code)
     } while (qatomic_cmpxchg(&snapshot, old, next) != old);
 }
 
+/*
+ * The ISA card owns the migrated latch. Publish it as one atomic snapshot
+ * so the host inspector never displays a mix of saved and old codes.
+ * A count of zero is distinct from a real write of FFh.
+ */
+void qemu_postcode_restore(uint8_t code, uint8_t previous, uint64_t count)
+{
+    uint32_t state = POSTCODE_AVAILABLE;
+
+    if (count) {
+        state |= POSTCODE_VALID | code;
+    }
+    if (count > 1) {
+        state |= POSTCODE_PREVIOUS_VALID | ((uint32_t)previous << 8);
+    }
+    qatomic_set(&snapshot, state);
+}
+
 uint32_t qemu_postcode_snapshot(void)
 {
     return qatomic_read(&snapshot);

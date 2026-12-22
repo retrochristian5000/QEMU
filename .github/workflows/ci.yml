@@ -27,6 +27,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify POSTcard saved-state display synchronization
+        run: python3 scripts/tests/test-postcard-snapshot.py
+
       - name: Verify Gravis UltraSound ISA connector and DMA ownership
         run: python3 scripts/tests/test-gus-isa-resources.py
 
@@ -379,6 +382,13 @@ jobs:
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/medium-status
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/selected-speed
+
+      - name: Test ISA POSTcard latch and reset
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/isa-postcard-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/isa-postcard-test
 
       - name: Test PIIX3 and PIIX4 IDE DMA boundaries
         if: matrix.target == 'i386'
