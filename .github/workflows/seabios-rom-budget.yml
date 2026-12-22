@@ -409,7 +409,7 @@ jobs:
             "SEABIOS_BUILD_ROOT=$rom/build" "SEABIOS_OUTPUT_DIR=$rom/gnu"
           mkdir -p "$rom/llvm"
           clang-18 --target=i386-none-elf -m32 -c -x assembler \
-            -o "$rom/llvm/ide.o" roms/ide-optionrom/ide-rom.S
+            -I roms/ide-optionrom -o "$rom/llvm/ide.o" roms/ide-optionrom/ide-rom.S
           ld.lld-18 -m elf_i386 -T roms/ide-optionrom/ide-rom.ld \
             -o "$rom/llvm/ide.elf" "$rom/llvm/ide.o"
           objcopy -O binary -j .text "$rom/llvm/ide.elf" "$rom/llvm/ide.raw"
