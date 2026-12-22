@@ -36,10 +36,25 @@
 #include "trace.h"
 
 /* Packet-device state is reset even in unused IDE slots for compatibility. */
-void ide_atapi_reset_state(IDEState *s)
+void ide_atapi_reset_state(IDEState *s, bool hard_reset)
 {
-    s->sense_key = 0;
-    s->asc = 0;
+    /*
+     * SFF-8020i rev 2.6 sections 6.1.1 and 10.6: a hardware or
+     * power-on reset sets the packet-device signature and Unit Attention.
+     * A transport-only reset must not prematurely consume pending UA.
+     * Keep generic and pre-standard compatibility profiles unchanged.
+     */
+    bool strict = s->drive_kind == IDE_CD && s->atapi_reset_ua;
+
+    if (strict && hard_reset) {
+        s->sense_key = UNIT_ATTENTION;
+        s->asc = ASC_POWER_ON_RESET;
+        s->status = 0;
+        s->error = 1;
+    } else if (!strict || s->sense_key != UNIT_ATTENTION) {
+        s->sense_key = NO_SENSE;
+        s->asc = 0;
+    }
     s->cdrom_changed = 0;
     s->packet_transfer_size = 0;
     s->elementary_transfer_size = 0;

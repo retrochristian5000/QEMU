@@ -275,6 +275,7 @@ static void oti910_class_init(ObjectClass *klass, const void *data)
 
     dc->desc = "Oak OTI-910 ATAPI CD-ROM (experimental compatibility profile)";
     k->atapi_cd_only = true;
+    k->atapi_reset_ua = true;
     k->atapi_default_model = "QEMU OTI-910 CD-ROM";
     k->atapi_inquiry_product = "OTI-910 CD-ROM";
 }

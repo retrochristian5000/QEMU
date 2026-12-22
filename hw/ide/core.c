@@ -967,7 +967,7 @@ static void ide_cmd_lba48_transform(IDEState *s, int lba48)
     }
 }
 
-static void ide_reset(IDEState *s)
+static void ide_reset(IDEState *s, bool hard_reset)
 {
     trace_ide_reset(s);
 
@@ -1006,7 +1006,7 @@ static void ide_reset(IDEState *s)
     s->lba48 = 0;
     s->standby = false;
 
-    ide_atapi_reset_state(s);
+    ide_atapi_reset_state(s, hard_reset);
     /* ATA DMA state */
     s->io_buffer_size = 0;
     s->req_nb_sectors = 0;
@@ -1808,7 +1808,7 @@ void ide_reset_transfers(IDEState *s)
     ide_cancel_dma_sync(s);
 
     /* Cancel PIO callback, reset registers/signature, etc */
-    ide_reset(s);
+    ide_reset(s, false);
 }
 
 static void ide_perform_srst(IDEState *s)
@@ -1907,8 +1907,8 @@ void ide_bus_reset(IDEBus *bus)
     bus->srst_pending = false;
     ide_clear_retry(&bus->ifs[0]);
     bus->error_status = 0;
-    ide_reset(&bus->ifs[0]);
-    ide_reset(&bus->ifs[1]);
+    ide_reset(&bus->ifs[0], true);
+    ide_reset(&bus->ifs[1], true);
     /* Reset also clears the high-order-byte selector and interrupt output. */
     bus->cmd &= ~IDE_CTRL_HOB;
     ide_bus_clear_irq(bus);
@@ -1936,6 +1936,7 @@ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp)
     s->ata_revision = dev->ata_revision;
     s->atapi_cd_only = dc->atapi_cd_only;
     s->atapi_unswapped_model = dc->atapi_unswapped_model;
+    s->atapi_reset_ua = dc->atapi_reset_ua;
     s->atapi_inquiry_product = dc->atapi_inquiry_product;
     s->atapi_inquiry_vendor = dc->atapi_inquiry_vendor;
     s->atapi_read_speed = dc->atapi_read_speed;
@@ -1997,7 +1998,7 @@ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp)
         pstrcpy(s->version, sizeof(s->version), QEMU_HW_VERSION);
     }
 
-    ide_reset(s);
+    ide_reset(s, true);
     blk_iostatus_enable(s->blk);
     return 0;
 }
@@ -2143,7 +2144,7 @@ void ide_bus_init_output_irq(IDEBus *bus, qemu_irq irq_out)
 
     for(i = 0; i < 2; i++) {
         ide_init1(bus, i);
-        ide_reset(&bus->ifs[i]);
+        ide_reset(&bus->ifs[i], true);
     }
     bus->irq = irq_out;
     bus->dma = &ide_dma_nop;

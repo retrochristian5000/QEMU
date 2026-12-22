@@ -292,6 +292,7 @@
 #define ASC_LOGICAL_BLOCK_OOR                0x21
 #define ASC_INV_FIELD_IN_CMD_PACKET          0x24
 #define ASC_MEDIUM_MAY_HAVE_CHANGED          0x28
+#define ASC_POWER_ON_RESET                   0x29
 #define ASC_INCOMPATIBLE_FORMAT              0x30
 #define ASC_MEDIUM_NOT_PRESENT               0x3a
 #define ASC_SAVING_PARAMETERS_NOT_SUPPORTED  0x39
@@ -484,7 +485,7 @@ bool ide_ata_cmd_smart(IDEState *s, uint8_t cmd);
 extern const struct BlockDevOps ide_hd_block_ops;
 
 /* hw/ide/atapi.c */
-void ide_atapi_reset_state(IDEState *s);
+void ide_atapi_reset_state(IDEState *s, bool hard_reset);
 bool ide_atapi_cmd_device_reset(IDEState *s, uint8_t cmd);
 extern const VMStateDescription vmstate_ide_tray_state;
 extern const VMStateDescription vmstate_ide_atapi_gesn_state;

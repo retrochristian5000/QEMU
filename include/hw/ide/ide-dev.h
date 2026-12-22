@@ -103,6 +103,7 @@ struct IDEState {
     /* ATAPI specific */
     bool atapi_cd_only; /* Immutable device profile, not migrated. */
     bool atapi_unswapped_model;
+    bool atapi_reset_ua; /* SFF-8020i hardware/power-on reset notification. */
     const char *atapi_inquiry_product;
     const char *atapi_inquiry_vendor;
     uint16_t atapi_read_speed; /* Reported kB/s, zero uses legacy default. */
@@ -163,6 +164,7 @@ struct IDEDeviceClass {
     void (*realize)(IDEDevice *dev, Error **errp);
     bool atapi_cd_only;
     bool atapi_unswapped_model;
+    bool atapi_reset_ua; /* SFF-8020i hardware/power-on reset notification. */
     const char *atapi_default_model;
     const char *atapi_inquiry_product;
     const char *atapi_inquiry_vendor;

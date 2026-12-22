@@ -2565,6 +2565,69 @@ static void test_xm6202b_sense_lifecycle(void)
     ide_test_quit(qts);
 }
 
+/* SFF-8020i rev 2.6: reset UA survives INQUIRY until REQUEST SENSE. */
+static void test_oak_reset_ua(gconstpointer opaque)
+{
+    const char *profile = opaque;
+    bool strict = g_str_equal(profile, "oti-910");
+    const uint8_t tur[12] = { 0 };
+    const uint8_t inquiry[12] = { 0x12, 0, 0, 0, 36 };
+    uint8_t reply[36];
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+    FILE *fh = fopen(tmp_path[0], "wb");
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    g_assert_cmpint(fclose(fh), ==, 0);
+    qts = ide_test_start("-nodefaults "
+                         "-drive if=none,media=cdrom,id=sr0,format=raw,file=%s "
+                         "-device %s,drive=sr0,bus=ide.1,unit=0",
+                         tmp_path[0], profile);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    for (unsigned reset = 0; reset < 2; reset++) {
+        qtest_outb(qts, 0x176, 0xa0);
+        if (strict) {
+            g_assert_cmphex(qtest_inb(qts, 0x177), ==, 0);
+            g_assert_cmphex(qtest_inb(qts, 0x171), ==, 1);
+        }
+        g_assert_cmphex(qtest_inb(qts, 0x172), ==, 1);
+        g_assert_cmphex(qtest_inb(qts, 0x173), ==, 1);
+        g_assert_cmphex(qtest_inb(qts, 0x174), ==, 0x14);
+        g_assert_cmphex(qtest_inb(qts, 0x175), ==, 0xeb);
+
+        /* DEVICE RESET does not discard pending reset Unit Attention. */
+        qtest_outb(qts, 0x177, CMD_DEVICE_RESET);
+        g_assert_cmphex(qtest_inb(qts, 0x177), ==, 0);
+        xm6202b_secondary_packet(qts, inquiry, 2048, reply, 36, false);
+        xm6202b_secondary_packet(qts, tur, 0, NULL, 0, strict);
+        if (strict) {
+            g_assert_cmphex(qtest_inb(qts, 0x171) >> 4, ==, 6);
+            /* Until sense is fetched, testing again still reports UA. */
+            xm6202b_secondary_packet(qts, tur, 0, NULL, 0, true);
+            xm6202b_expect_sense(qts, 6, 0x29);
+        } else {
+            xm6202b_expect_sense(qts, 0, 0);
+        }
+        xm6202b_expect_sense(qts, 0, 0);
+        xm6202b_secondary_packet(qts, tur, 0, NULL, 0, false);
+
+        /* A subsequent transport reset alone does not create reset UA. */
+        qtest_outb(qts, 0x177, CMD_DEVICE_RESET);
+        xm6202b_secondary_packet(qts, tur, 0, NULL, 0, false);
+
+        if (reset == 0) {
+            qtest_system_reset(qts);
+            qpci_device_enable(dev);
+        }
+    }
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_oti910_profile(void)
 {
     QTestState *qts;
@@ -3952,6 +4015,12 @@ int main(int argc, char **argv)
                             test_pc_legacy_cd_model);
     }
     qtest_add_func("/ide/oti-910/profile", test_oti910_profile);
+    qtest_add_data_func("/ide/oti-910/reset-ua", "oti-910",
+                        test_oak_reset_ua);
+    qtest_add_data_func("/ide/oti-011/reset-compat", "oti-011",
+                        test_oak_reset_ua);
+    qtest_add_data_func("/ide/ide-cd/reset-compat", "ide-cd",
+                        test_oak_reset_ua);
     qtest_add_data_func("/ide/oti-011/identify", "oti-011",
                         test_oak_identify_model);
     qtest_add_data_func("/ide/oti-910/identify", "oti-910",
