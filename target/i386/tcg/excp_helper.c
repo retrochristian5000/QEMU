@@ -38,9 +38,11 @@ G_NORETURN void helper_raise_exception(CPUX86State *env, int exception_index)
 }
 
 /* Fault at the current string instruction, including a partial REP. */
-G_NORETURN void helper_raise_real_io_limit(CPUX86State *env)
+G_NORETURN void helper_raise_real_io_limit(CPUX86State *env, int seg)
 {
-    raise_exception_err_ra(env, EXCP0D_GPF, 0, GETPC());
+    /* OUTS can select SS with a segment override. */
+    int exception = seg == R_SS ? EXCP0C_STACK : EXCP0D_GPF;
+    raise_exception_err_ra(env, exception, 0, GETPC());
 }
 
 /*

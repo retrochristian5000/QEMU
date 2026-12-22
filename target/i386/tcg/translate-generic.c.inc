@@ -1299,7 +1299,7 @@ static void gen_check_real_io_limit(DisasContext *s, MemOp ot,
                           seg * sizeof(SegmentCache) +
                           offsetof(SegmentCache, limit));
         tcg_gen_brcond_i64(TCG_COND_LEU, end, limit, valid);
-        gen_helper_raise_real_io_limit(tcg_env);
+        gen_helper_raise_real_io_limit(tcg_env, tcg_constant_i32(seg));
         gen_set_label(valid);
     }
 #endif
