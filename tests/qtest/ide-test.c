@@ -2386,6 +2386,51 @@ static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
     g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 3);
 }
 
+static void test_atapi_selected_speed(void)
+{
+    QTestState *qts = ide_test_start(
+        "-nodefaults -drive if=none,media=cdrom,id=sr0 "
+        "-device toshiba-xm-6202b,drive=sr0,bus=ide.1,unit=0");
+    const uint8_t sense[12] = { 0x5a, 0, 0x2a, 0, 0, 0, 0, 0, 30 };
+    uint8_t set[12] = { 0xbb };
+    uint8_t reply[30];
+    static const struct {
+        uint16_t requested;
+        uint16_t selected;
+        bool fail;
+    } cases[] = {
+        { 352, 352, false },
+        { 175, 352, true },
+        { 0, 352, true },
+        { 176, 176, false },
+        { 5000, 4800, false },
+        { 704, 704, false },
+        { 0xffff, 4800, false },
+        { 352, 352, false },
+    };
+
+    QPCIBar bmdma_bar, ide_bar;
+    QPCIDevice *dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+
+    qtest_irq_intercept_in(qts, "ioapic");
+    xm6202b_secondary_packet(qts, sense, 30, reply, 30, false);
+    g_assert_cmpuint(lduw_be_p(reply + 22), ==, 4800);
+    for (unsigned i = 0; i < ARRAY_SIZE(cases); i++) {
+        stw_be_p(set + 2, cases[i].requested);
+        xm6202b_secondary_packet(qts, set, 0, NULL, 0, cases[i].fail);
+        xm6202b_secondary_packet(qts, sense, 30, reply, 30, false);
+        g_assert_cmpuint(lduw_be_p(reply + 16), ==, 4800);
+        g_assert_cmpuint(lduw_be_p(reply + 22), ==, cases[i].selected);
+    }
+
+    qtest_system_reset(qts);
+    qpci_device_enable(dev);
+    xm6202b_secondary_packet(qts, sense, 30, reply, 30, false);
+    g_assert_cmpuint(lduw_be_p(reply + 22), ==, 4800);
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 static void test_xm6202b_legacy_boot_reads(void)
 {
     const size_t image_size = 64 * ATAPI_BLOCK_SIZE;
@@ -4001,6 +4046,8 @@ int main(int argc, char **argv)
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/toshiba-xm-6202b",
                             "toshiba-xm-6202b", test_pc_legacy_cd_model);
+        qtest_add_func("/ide/toshiba-xm-6202b/selected-speed",
+                       test_atapi_selected_speed);
         qtest_add_func("/ide/toshiba-xm-6202b/capabilities",
                        test_xm6202b_capabilities);
         qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",

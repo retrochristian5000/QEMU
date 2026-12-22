@@ -106,7 +106,8 @@ struct IDEState {
     bool atapi_reset_ua; /* SFF-8020i hardware/power-on reset notification. */
     const char *atapi_inquiry_product;
     const char *atapi_inquiry_vendor;
-    uint16_t atapi_read_speed; /* Reported kB/s, zero uses legacy default. */
+    uint16_t atapi_read_speed; /* Maximum kB/s, zero uses legacy default. */
+    uint16_t atapi_selected_speed; /* Zero selects the profile maximum. */
     uint16_t atapi_buffer_kib; /* Reported cache, not the host I/O buffer. */
     bool atapi_pio_only;
     struct unreported_events events;

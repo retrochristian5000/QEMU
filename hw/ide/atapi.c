@@ -55,6 +55,9 @@ void ide_atapi_reset_state(IDEState *s, bool hard_reset)
         s->sense_key = NO_SENSE;
         s->asc = 0;
     }
+    if (hard_reset) {
+        s->atapi_selected_speed = 0;
+    }
     s->cdrom_changed = 0;
     s->packet_transfer_size = 0;
     s->elementary_transfer_size = 0;
@@ -1068,7 +1071,8 @@ static void cmd_mode_sense(IDEState *s, uint8_t *buf)
             buf[18] = 0; /* Two volume levels */
             buf[19] = 2;
             stw_be_p(&buf[20], s->atapi_buffer_kib ?: 512);
-            stw_be_p(&buf[22], s->atapi_read_speed ?: 704);
+            stw_be_p(&buf[22], s->atapi_selected_speed ?:
+                     (s->atapi_read_speed ?: 704));
             buf[24] = 0;
             buf[25] = 0;
             buf[26] = 0;
@@ -1398,8 +1402,24 @@ static void cmd_read_dvd_structure(IDEState *s, uint8_t* buf)
     }
 }
 
-static void cmd_set_speed(IDEState *s, uint8_t* buf)
+static void cmd_set_speed(IDEState *s, uint8_t *buf)
 {
+    uint16_t speed = lduw_be_p(buf + 2);
+
+    /*
+     * SFF-8020i rev 2.6, section 10.8.23. Only profiles with an
+     * explicit maximum opt into speed selection; preserve generic and
+     * older drive behavior. This models the reported spindle setting,
+     * not host block I/O throttling.
+     */
+    if (s->atapi_read_speed) {
+        if (speed < 176) { /* 1x, table 69 */
+            ide_atapi_cmd_error(s, ILLEGAL_REQUEST,
+                                ASC_INV_FIELD_IN_CMD_PACKET);
+            return;
+        }
+        s->atapi_selected_speed = speed >= s->atapi_read_speed ? 0 : speed;
+    }
     ide_atapi_cmd_ok(s);
 }
 

@@ -310,6 +310,13 @@ jobs:
         if: matrix.target == 'i386'
         run: python3 scripts/tests/test-monorail-pc133-machine.py --qemu build-ci/qemu-system-i386
 
+      - name: Test ATAPI selected optical read speed
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/ide-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/toshiba-xm-6202b/selected-speed
+
       - name: Test floppy read/write accounting for activity indicators
         if: matrix.target == 'i386'
         run: |

@@ -2295,6 +2295,7 @@ static int ide_drive_pre_load(void *opaque)
 
     /* Streams from older versions have no standby subsection. */
     s->standby = false;
+    s->atapi_selected_speed = 0;
     return 0;
 }
 
@@ -2312,6 +2313,37 @@ static const VMStateDescription vmstate_ide_drive_standby = {
     .needed = ide_drive_standby_needed,
     .fields = (const VMStateField[]) {
         VMSTATE_BOOL(standby, IDEState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static bool ide_drive_speed_needed(void *opaque)
+{
+    IDEState *s = opaque;
+
+    return s->atapi_selected_speed != 0;
+}
+
+static int ide_drive_speed_post_load(void *opaque, int version_id)
+{
+    IDEState *s = opaque;
+
+    if (s->drive_kind != IDE_CD || !s->atapi_read_speed ||
+        s->atapi_selected_speed < 176 ||
+        s->atapi_selected_speed >= s->atapi_read_speed) {
+        return -EINVAL;
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_ide_drive_speed = {
+    .name = "ide_drive/atapi_selected_speed",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = ide_drive_speed_needed,
+    .post_load = ide_drive_speed_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT16(atapi_selected_speed, IDEState),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -2348,6 +2380,7 @@ const VMStateDescription vmstate_ide_drive = {
     .subsections = (const VMStateDescription * const []) {
         &vmstate_ide_drive_pio_state,
         &vmstate_ide_drive_standby,
+        &vmstate_ide_drive_speed,
         &vmstate_ide_tray_state,
         &vmstate_ide_atapi_gesn_state,
         NULL
