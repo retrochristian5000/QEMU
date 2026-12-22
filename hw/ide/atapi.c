@@ -537,6 +537,15 @@ static void ide_atapi_cmd_reply(IDEState *s, int size, int max_size)
 {
     if (size > max_size)
         size = max_size;
+    /*
+     * SPC-4 4.2.5.6: a zero allocation length transfers no data and is not
+     * an error. Complete now instead of opening an empty PIO or DMA phase,
+     * which in DMA mode would wait for a bus-master start that never comes.
+     */
+    if (size <= 0) {
+        ide_atapi_cmd_ok(s);
+        return;
+    }
     s->lba = -1; /* no sector read */
     s->packet_transfer_size = size;
     s->io_buffer_size = size;    /* dma: send the reply data as one chunk */
@@ -802,6 +811,12 @@ static void cmd_get_event_status_notification(IDEState *s,
         /* Only polling is supported, asynchronous mode is not. */
         ide_atapi_cmd_error(s, ILLEGAL_REQUEST,
                             ASC_INV_FIELD_IN_CMD_PACKET);
+        return;
+    }
+
+    /* Nothing reaches the host, so keep any pending media event for it. */
+    if (!max_len) {
+        ide_atapi_cmd_ok(s);
         return;
     }
 
@@ -1525,6 +1540,30 @@ static const struct AtapiCmd {
     /* [1] handler detects and reports not ready condition itself */
 };
 
+/*
+ * Allocation length of a data-in command whose reply is bounded by one,
+ * or -1. A zero value transfers no data (SPC-4 4.2.5.6), so the byte count
+ * limit does not apply to it.
+ */
+static int atapi_alloc_len(const uint8_t *buf)
+{
+    switch (buf[0]) {
+    case 0x12:                          /* INQUIRY */
+        return buf[4];
+    case 0x43:                          /* READ TOC/PMA/ATIP */
+    case 0x46:                          /* GET CONFIGURATION */
+    case 0x4a:                          /* GET EVENT STATUS NOTIFICATION */
+    case 0x51:                          /* READ DISC INFORMATION */
+    case 0x5a:                          /* MODE SENSE (10) */
+        return lduw_be_p(buf + 7);
+    case 0xad:                          /* READ DVD STRUCTURE */
+    case 0xbd:                          /* MECHANISM STATUS */
+        return lduw_be_p(buf + 8);
+    default:
+        return -1;
+    }
+}
+
 void ide_atapi_cmd(IDEState *s)
 {
     uint8_t *buf = s->io_buffer;
@@ -1601,7 +1640,8 @@ void ide_atapi_cmd(IDEState *s)
      * If this is a data-transferring PIO command and BCL is 0,
      * we abort at the /ATA/ level, not the ATAPI level.
      * See ATA8 ACS3 section 7.17.6.49 and 7.21.5 */
-    if (cmd->handler && !(cmd->flags & (NONDATA | CONDDATA))) {
+    if (cmd->handler && !(cmd->flags & (NONDATA | CONDDATA)) &&
+        atapi_alloc_len(buf) != 0) {
         if (!validate_bcl(s)) {
             return;
         }

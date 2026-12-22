@@ -2577,6 +2577,74 @@ static void test_xm6202b_medium_status(void)
     ide_test_quit(qts);
 }
 
+/*
+ * SPC-4 4.2.5.6: "An allocation length of zero specifies that no data
+ * shall be transferred. This condition shall not be considered an error."
+ * Each command must complete at once with no data phase: in PIO mode even
+ * with a zero byte count limit, in DMA mode without a bus-master start.
+ */
+static const uint8_t atapi_zero_alloc_cdbs[][12] = {
+    { 0x03 },                                       /* REQUEST SENSE */
+    { 0x12 },                                       /* INQUIRY */
+    { 0x42, 0, 0, 1 },                              /* READ SUB-CHANNEL */
+    { 0x43 },                                       /* READ TOC */
+    { 0x46 },                                       /* GET CONFIGURATION */
+    { 0x4a, 1, 0, 0, 1 << 4 },                      /* GESN, media class */
+    { 0x51 },                                       /* READ DISC INFORMATION */
+    { 0x5a, 0, 0x2a },                              /* MODE SENSE (10) */
+    { 0xad, 0, 0, 0, 0, 0, 0, 0xff },               /* READ DVD STRUCTURE */
+    { 0xbd },                                       /* MECHANISM STATUS */
+};
+
+static void atapi_zero_alloc_dma(QTestState *qts, const uint8_t *cdb)
+{
+    const unsigned base = 0x170;
+    uint8_t status;
+
+    qtest_outb(qts, base + reg_device, 0xa0);
+    qtest_outb(qts, base + reg_feature, 1);        /* DMA data transfer */
+    qtest_outb(qts, base + reg_command, CMD_PACKET);
+    assert_bit_set(qtest_inb(qts, base + reg_status), DRQ);
+    for (unsigned i = 0; i < 12; i += 2) {
+        qtest_outw(qts, base + reg_data, cdb[i] | (cdb[i + 1] << 8));
+    }
+    ide_wait_intr(qts, 15);
+    status = qtest_inb(qts, base + reg_status);
+    assert_bit_clear(status, BSY | DRQ | ERR);
+    g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 3);
+}
+
+static void test_atapi_zero_alloc(gconstpointer opaque)
+{
+    bool dma = GPOINTER_TO_INT(opaque);
+    char image[ATAPI_BLOCK_SIZE * 16] = { 0 };
+    QTestState *qts;
+    FILE *fh;
+
+    fh = fopen(tmp_path[0], "wb+");
+    g_assert_nonnull(fh);
+    g_assert_cmpuint(fwrite(image, 1, sizeof(image), fh), ==, sizeof(image));
+    fclose(fh);
+
+    qts = ide_test_start(
+        "-nodefaults -drive if=none,file=%s,media=cdrom,format=raw,id=sr0 "
+        "-device ide-cd,drive=sr0,bus=ide.1,unit=0", tmp_path[0]);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    for (size_t i = 0; i < ARRAY_SIZE(atapi_zero_alloc_cdbs); i++) {
+        if (g_test_verbose()) {
+            g_test_message("opcode %02x", atapi_zero_alloc_cdbs[i][0]);
+        }
+        if (dma) {
+            atapi_zero_alloc_dma(qts, atapi_zero_alloc_cdbs[i]);
+        } else {
+            xm6202b_secondary_packet(qts, atapi_zero_alloc_cdbs[i],
+                                     0, NULL, 0, false);
+        }
+    }
+    ide_test_quit(qts);
+}
+
 static void test_atapi_selected_speed(void)
 {
     QTestState *qts = ide_test_start(
@@ -4351,6 +4419,10 @@ int main(int argc, char **argv)
                        test_xm6202b_medium_status);
         qtest_add_func("/ide/toshiba-xm-6202b/selected-speed",
                        test_atapi_selected_speed);
+    qtest_add_data_func("/ide/atapi/zero-alloc/pio", GINT_TO_POINTER(0),
+                        test_atapi_zero_alloc);
+    qtest_add_data_func("/ide/atapi/zero-alloc/dma", GINT_TO_POINTER(1),
+                        test_atapi_zero_alloc);
         qtest_add_func("/ide/toshiba-xm-6202b/capabilities",
                        test_xm6202b_capabilities);
         qtest_add_func("/ide/toshiba-xm-6202b/legacy-boot-reads",
