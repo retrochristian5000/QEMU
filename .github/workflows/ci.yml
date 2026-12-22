@@ -326,6 +326,19 @@ jobs:
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
 
+      - name: Test BIOS interrupts from a flat DOS COM image
+        if: matrix.target == 'i386'
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-com-bios.py \
+            --qemu build-ci/qemu-system-i386 \
+            --bios "$root/seabios-256k/bios.bin" \
+            --vgabios "$root/roms/vgabios-stdvga.bin" --model VGA
+          python3 roms/seabios/scripts/test-com-bios.py \
+            --qemu build-ci/qemu-system-i386 \
+            --bios "$root/seabios-256k/bios.bin" \
+            --vgabios "$root/roms/vgabios-cirrus.bin" --model gd5446b-pci
+
       - name: Exercise Gravis UltraSound ISA wiring in i386 QEMU
         if: matrix.target == 'i386'
         run: |
