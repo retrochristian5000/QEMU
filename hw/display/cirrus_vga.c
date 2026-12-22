@@ -36,6 +36,7 @@
 #include "qemu/module.h"
 #include "qemu/units.h"
 #include "qemu/log.h"
+#include "qemu/error-report.h"
 #include "system/reset.h"
 #include "qapi/error.h"
 #include "trace.h"
@@ -217,6 +218,9 @@ static uint8_t rop_to_index[256];
 
 
 static void cirrus_bitblt_reset(CirrusVGAState *s);
+static void cirrus_bitblt_complete(CirrusVGAState *s);
+static void cirrus_bitblt_execute(CirrusVGAState *s, const uint8_t *gr,
+                                  uint8_t bg, uint8_t fg);
 static void cirrus_update_memory_access(CirrusVGAState *s);
 
 /* TRM 8.24: system-level power management inhibits host VRAM access
@@ -319,6 +323,20 @@ static bool blit_region_is_unsafe(struct CirrusVGAState *s,
     return false;
 }
 
+/* Only the explicit silicon profiles promise double-buffered commands. */
+static bool cirrus_blt_buffered_supported(const CirrusVGAState *s)
+{
+    return s->gd5446_revision == CIRRUS_GD5446_REV_A ||
+           s->gd5446_revision == CIRRUS_GD5446_REV_B;
+}
+
+/* A guest can program the next command during a host transfer. */
+static uint8_t cirrus_blt_working_gr(const CirrusVGAState *s, unsigned index)
+{
+    return cirrus_blt_buffered_supported(s) ?
+           s->cirrus_blt_working[index] : s->vga.gr[index];
+}
+
 static bool blit_is_unsafe(struct CirrusVGAState *s, bool dst_only)
 {
     /* should be the case, see cirrus_bitblt_start */
@@ -353,7 +371,8 @@ static bool blit_is_unsafe(struct CirrusVGAState *s, bool dst_only)
             (s->cirrus_blt_mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) &&
             !(s->device_id == CIRRUS_ID_CLGD5446 &&
               (s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP))) {
-            row_bytes = MAX(row_bytes, 1U + (s->vga.gr[0x2f] & 0x1f) / 24);
+            row_bytes = MAX(row_bytes, 1U +
+                            (cirrus_blt_working_gr(s, 0x2f) & 0x1f) / 24);
         }
         return (uint64_t)s->cirrus_blt_srcaddr +
                (uint64_t)row_bytes * s->cirrus_blt_height > limit;
@@ -691,49 +710,51 @@ static const cirrus_fill_t cirrus_fill[16][4] = {
     ROP2(cirrus_fill_notsrc_and_notdst),
 };
 
-static inline void cirrus_bitblt_fgcol(CirrusVGAState *s)
+static inline void cirrus_bitblt_fgcol(CirrusVGAState *s, const uint8_t *gr,
+                                      uint8_t fg)
 {
     unsigned int color;
     switch (s->cirrus_blt_pixelwidth) {
     case 1:
-        s->cirrus_blt_fgcol = s->cirrus_shadow_gr1;
+        s->cirrus_blt_fgcol = fg;
         break;
     case 2:
-        color = s->cirrus_shadow_gr1 | (s->vga.gr[0x11] << 8);
+        color = fg | (gr[0x11] << 8);
         s->cirrus_blt_fgcol = le16_to_cpu(color);
         break;
     case 3:
-        s->cirrus_blt_fgcol = s->cirrus_shadow_gr1 |
-            (s->vga.gr[0x11] << 8) | (s->vga.gr[0x13] << 16);
+        s->cirrus_blt_fgcol = fg |
+            (gr[0x11] << 8) | (gr[0x13] << 16);
         break;
     default:
     case 4:
-        color = s->cirrus_shadow_gr1 | (s->vga.gr[0x11] << 8) |
-            (s->vga.gr[0x13] << 16) | (s->vga.gr[0x15] << 24);
+        color = fg | (gr[0x11] << 8) |
+            (gr[0x13] << 16) | ((uint32_t)gr[0x15] << 24);
         s->cirrus_blt_fgcol = le32_to_cpu(color);
         break;
     }
 }
 
-static inline void cirrus_bitblt_bgcol(CirrusVGAState *s)
+static inline void cirrus_bitblt_bgcol(CirrusVGAState *s, const uint8_t *gr,
+                                      uint8_t bg)
 {
     unsigned int color;
     switch (s->cirrus_blt_pixelwidth) {
     case 1:
-        s->cirrus_blt_bgcol = s->cirrus_shadow_gr0;
+        s->cirrus_blt_bgcol = bg;
         break;
     case 2:
-        color = s->cirrus_shadow_gr0 | (s->vga.gr[0x10] << 8);
+        color = bg | (gr[0x10] << 8);
         s->cirrus_blt_bgcol = le16_to_cpu(color);
         break;
     case 3:
-        s->cirrus_blt_bgcol = s->cirrus_shadow_gr0 |
-            (s->vga.gr[0x10] << 8) | (s->vga.gr[0x12] << 16);
+        s->cirrus_blt_bgcol = bg |
+            (gr[0x10] << 8) | (gr[0x12] << 16);
         break;
     default:
     case 4:
-        color = s->cirrus_shadow_gr0 | (s->vga.gr[0x10] << 8) |
-            (s->vga.gr[0x12] << 16) | (s->vga.gr[0x14] << 24);
+        color = bg | (gr[0x10] << 8) |
+            (gr[0x12] << 16) | ((uint32_t)gr[0x14] << 24);
         s->cirrus_blt_bgcol = le32_to_cpu(color);
         break;
     }
@@ -862,7 +883,7 @@ static int cirrus_bitblt_solidfill(CirrusVGAState *s, int blt_rop)
     cirrus_invalidate_region(s, s->cirrus_blt_dstaddr,
                              s->cirrus_blt_dstpitch, s->cirrus_blt_width,
                              s->cirrus_blt_height);
-    cirrus_bitblt_reset(s);
+    cirrus_bitblt_complete(s);
     return 1;
 }
 
@@ -927,7 +948,7 @@ static void cirrus_bitblt_cputovideo_next(CirrusVGAState * s)
             cirrus_bitblt_common_patterncopy(s);
         the_end:
             s->cirrus_srccounter = 0;
-            cirrus_bitblt_reset(s);
+            cirrus_bitblt_complete(s);
         } else {
             /* at least one scan line */
             do {
@@ -1007,7 +1028,7 @@ static int cirrus_bitblt_cputovideo(CirrusVGAState * s)
                                CIRRUS_BLTMODE_COLOREXPAND)) &&
         (!(s->cirrus_blt_mode & CIRRUS_BLTMODE_TRANSPARENTCOMP) ||
          s->cirrus_blt_pixelwidth == 1)) {
-        s->cirrus_blt_host_skip = (s->vga.gr[0x2f] >> 5) & 3;
+        s->cirrus_blt_host_skip = (cirrus_blt_working_gr(s, 0x2f) >> 5) & 3;
     }
     s->cirrus_srcptr = &s->cirrus_bltbuf[0];
     s->cirrus_srcptr_end = &s->cirrus_bltbuf[0];
@@ -1066,24 +1087,16 @@ static int cirrus_bitblt_videotovideo(CirrusVGAState * s)
     } else {
         ret = cirrus_bitblt_videotovideo_copy(s);
     }
-    if (ret)
-        cirrus_bitblt_reset(s);
+    if (ret) {
+        cirrus_bitblt_complete(s);
+    }
     return ret;
 }
 
-static void cirrus_bitblt_start(CirrusVGAState * s)
+static void cirrus_bitblt_execute(CirrusVGAState *s, const uint8_t *gr,
+                                  uint8_t bg, uint8_t fg)
 {
     uint8_t blt_rop;
-
-    /*
-     * GD5446 has distinct active and buffered commands. Until buffered
-     * commands are implemented, do not replace an active source transfer.
-     */
-    if (s->device_id == CIRRUS_ID_CLGD5446 &&
-        ((s->vga.gr[0x31] & CIRRUS_BLT_RESET) ||
-         s->cirrus_srccounter)) {
-        return;
-    }
 
     if (!s->enable_blitter || s->device_id == CIRRUS_ID_CLGD5422 ||
         s->device_id == CIRRUS_ID_CLGD5424) {
@@ -1091,20 +1104,23 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
     }
 
     s->vga.gr[0x31] |= CIRRUS_BLT_BUSY;
+    if (cirrus_blt_buffered_supported(s)) {
+        memcpy(s->cirrus_blt_working, gr, sizeof(s->cirrus_blt_working));
+    }
 
-    s->cirrus_blt_width = (s->vga.gr[0x20] | (s->vga.gr[0x21] << 8)) + 1;
-    s->cirrus_blt_height = (s->vga.gr[0x22] |
-                           ((s->vga.gr[0x23] &
+    s->cirrus_blt_width = (gr[0x20] | (gr[0x21] << 8)) + 1;
+    s->cirrus_blt_height = (gr[0x22] |
+                           ((gr[0x23] &
                              cirrus_blt_height_hi_mask(s)) << 8)) + 1;
-    s->cirrus_blt_dstpitch = (s->vga.gr[0x24] | (s->vga.gr[0x25] << 8));
-    s->cirrus_blt_srcpitch = (s->vga.gr[0x26] | (s->vga.gr[0x27] << 8));
+    s->cirrus_blt_dstpitch = (gr[0x24] | (gr[0x25] << 8));
+    s->cirrus_blt_srcpitch = (gr[0x26] | (gr[0x27] << 8));
     s->cirrus_blt_dstaddr =
-        (s->vga.gr[0x28] | (s->vga.gr[0x29] << 8) | (s->vga.gr[0x2a] << 16));
+        (gr[0x28] | (gr[0x29] << 8) | (gr[0x2a] << 16));
     s->cirrus_blt_srcaddr =
-        (s->vga.gr[0x2c] | (s->vga.gr[0x2d] << 8) | (s->vga.gr[0x2e] << 16));
-    s->cirrus_blt_mode = s->vga.gr[0x30];
-    s->cirrus_blt_modeext = cirrus_has_blt_modeext(s) ? s->vga.gr[0x33] : 0;
-    blt_rop = s->vga.gr[0x32];
+        (gr[0x2c] | (gr[0x2d] << 8) | (gr[0x2e] << 16));
+    s->cirrus_blt_mode = gr[0x30];
+    s->cirrus_blt_modeext = cirrus_has_blt_modeext(s) ? gr[0x33] : 0;
+    blt_rop = gr[0x32];
 
     s->cirrus_blt_dstaddr &= s->cirrus_addr_mask;
     s->cirrus_blt_srcaddr &= s->cirrus_addr_mask;
@@ -1118,7 +1134,7 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                                   s->cirrus_blt_srcpitch,
                                   s->cirrus_blt_dstaddr,
                                   s->cirrus_blt_srcaddr,
-                                  s->vga.gr[0x2f]);
+                                  gr[0x2f]);
 
     switch (s->cirrus_blt_mode & CIRRUS_BLTMODE_PIXELWIDTHMASK) {
     case CIRRUS_BLTMODE_PIXELWIDTH8:
@@ -1155,7 +1171,7 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                                CIRRUS_BLTMODE_PATTERNCOPY |
                                CIRRUS_BLTMODE_COLOREXPAND)) ==
          (CIRRUS_BLTMODE_PATTERNCOPY | CIRRUS_BLTMODE_COLOREXPAND)) {
-        cirrus_bitblt_fgcol(s);
+        cirrus_bitblt_fgcol(s, gr, fg);
         if (!cirrus_bitblt_solidfill(s, blt_rop)) {
             goto bitblt_ignore;
         }
@@ -1169,14 +1185,14 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                  * foreground, not background, for a zero source bit. */
                 if ((s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) &&
                     s->device_id != CIRRUS_ID_CLGD5446) {
-                    cirrus_bitblt_bgcol(s);
+                    cirrus_bitblt_bgcol(s, gr, bg);
                 } else {
-                    cirrus_bitblt_fgcol(s);
+                    cirrus_bitblt_fgcol(s, gr, fg);
                 }
                 s->cirrus_rop = cirrus_colorexpand_transp[rop_to_index[blt_rop]][s->cirrus_blt_pixelwidth - 1];
             } else {
-                cirrus_bitblt_fgcol(s);
-                cirrus_bitblt_bgcol(s);
+                cirrus_bitblt_fgcol(s, gr, fg);
+                cirrus_bitblt_bgcol(s, gr, bg);
                 s->cirrus_rop = cirrus_colorexpand[rop_to_index[blt_rop]][s->cirrus_blt_pixelwidth - 1];
             }
         } else if (s->cirrus_blt_mode & CIRRUS_BLTMODE_PATTERNCOPY) {
@@ -1186,14 +1202,14 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
                      * foreground, not background, for a zero source bit. */
                     if ((s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_COLOREXPINV) &&
                         s->device_id != CIRRUS_ID_CLGD5446) {
-                        cirrus_bitblt_bgcol(s);
+                        cirrus_bitblt_bgcol(s, gr, bg);
                     } else {
-                        cirrus_bitblt_fgcol(s);
+                        cirrus_bitblt_fgcol(s, gr, fg);
                     }
                     s->cirrus_rop = cirrus_colorexpand_pattern_transp[rop_to_index[blt_rop]][s->cirrus_blt_pixelwidth - 1];
                 } else {
-                    cirrus_bitblt_fgcol(s);
-                    cirrus_bitblt_bgcol(s);
+                    cirrus_bitblt_fgcol(s, gr, fg);
+                    cirrus_bitblt_bgcol(s, gr, bg);
                     s->cirrus_rop = cirrus_colorexpand_pattern[rop_to_index[blt_rop]][s->cirrus_blt_pixelwidth - 1];
                 }
             } else {
@@ -1241,6 +1257,47 @@ static void cirrus_bitblt_start(CirrusVGAState * s)
     cirrus_bitblt_reset(s);
 }
 
+static void cirrus_bitblt_start(CirrusVGAState *s)
+{
+    if (s->device_id == CIRRUS_ID_CLGD5446) {
+        if (s->vga.gr[0x31] & CIRRUS_BLT_RESET) {
+            return;
+        }
+        if (s->cirrus_srccounter) {
+            /* GR2A autostart can submit one command while a blit is active. */
+            if (cirrus_blt_buffered_supported(s) &&
+                !(s->vga.gr[0x31] & CIRRUS_BLT_FIFOUSED)) {
+                memcpy(s->cirrus_blt_buffered, s->vga.gr,
+                       sizeof(s->cirrus_blt_buffered));
+                s->cirrus_blt_buffered[0] = s->cirrus_shadow_gr0;
+                s->cirrus_blt_buffered[1] = s->cirrus_shadow_gr1;
+                s->vga.gr[0x31] |= CIRRUS_BLT_FIFOUSED;
+            }
+            return;
+        }
+    }
+    cirrus_bitblt_execute(s, s->vga.gr, s->cirrus_shadow_gr0,
+                          s->cirrus_shadow_gr1);
+}
+
+static void cirrus_bitblt_complete(CirrusVGAState *s)
+{
+    bool pending = cirrus_blt_buffered_supported(s) &&
+                   (s->vga.gr[0x31] & CIRRUS_BLT_FIFOUSED);
+
+    /*
+     * Clearing the pending bit before execution also bounds synchronous
+     * completion: the single queued command cannot recursively re-run.
+     */
+    cirrus_bitblt_reset(s);
+    if (pending) {
+        const uint8_t *gr = s->cirrus_blt_buffered;
+
+        s->vga.gr[0x31] |= CIRRUS_BLT_START;
+        cirrus_bitblt_execute(s, gr, gr[0], gr[1]);
+    }
+}
+
 /*
  * TRM 5.10: a paused host transfer remains active internally, but
  * ordinary display-memory writes must bypass its source FIFO.
@@ -1264,10 +1321,13 @@ static void cirrus_write_bitblt(CirrusVGAState * s, unsigned reg_value)
     if (s->device_id == CIRRUS_ID_CLGD5446) {
         /*
          * GD5446 TRM 5.10: BUSY and buffered-register status are
-         * read-only; bit 3 is reserved. No command queue is modeled yet.
+         * read-only; bit 3 is reserved.
          */
         s->vga.gr[0x31] = (reg_value & 0xe4) |
                           (old_value & (CIRRUS_BLT_BUSY | CIRRUS_BLT_START));
+        if (cirrus_blt_buffered_supported(s)) {
+            s->vga.gr[0x31] |= old_value & CIRRUS_BLT_FIFOUSED;
+        }
         if (reg_value & CIRRUS_BLT_RESET) {
             cirrus_bitblt_reset(s);
         } else if ((reg_value & CIRRUS_BLT_START) &&
@@ -3865,6 +3925,9 @@ static int cirrus_post_load(void *opaque, int version_id)
         s->cirrus_hidden_dac_lockindex = 0;
     }
 
+    if (cirrus_blt_buffered_supported(s)) {
+        s->vga.gr[0x31] &= ~CIRRUS_BLT_FIFOUSED;
+    }
     s->vga.gr[0x00] = s->cirrus_shadow_gr0 & 0x0f;
     s->vga.gr[0x01] = s->cirrus_shadow_gr1 & 0x0f;
     if (s->device_id == CIRRUS_ID_CLGD5446) {
@@ -3903,10 +3966,24 @@ static int cirrus_post_load(void *opaque, int version_id)
     return 0;
 }
 
+static int cirrus_pre_save(void *opaque)
+{
+    CirrusVGAState *s = opaque;
+
+    /* The legacy VMState does not carry the active source FIFO. */
+    if (cirrus_blt_buffered_supported(s) &&
+        (s->vga.gr[0x31] & CIRRUS_BLT_FIFOUSED)) {
+        error_report("cirrus: cannot save a buffered BitBLT command");
+        return -EBUSY;
+    }
+    return 0;
+}
+
 const VMStateDescription vmstate_cirrus_vga = {
     .name = "cirrus_vga",
     .version_id = 2,
     .minimum_version_id = 1,
+    .pre_save = cirrus_pre_save,
     .pre_load = cirrus_pre_load,
     .post_load = cirrus_post_load,
     .fields = (const VMStateField[]) {

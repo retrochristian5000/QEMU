@@ -2009,6 +2009,87 @@ static void test_gd5446b_source_padding(gconstpointer opaque)
 }
 
 /* TRM 8.12 and 9.4.5: threshold readback and final bus-cycle padding. */
+/* GD5446 TRM 2.5/5.10: one buffered AutoStart command. */
+static void test_gd5446_buffered_blt(gconstpointer opaque)
+{
+    const char *model = opaque;
+    const uint32_t config = 0x80002000U;
+    const uint32_t lfb = 0xe0000000U;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=", model);
+
+    cirrus_pci_command(qts, config, 0);
+    qtest_outl(qts, 0xcf8, config | 0x10);
+    qtest_outl(qts, 0xcfc, lfb);
+    cirrus_pci_command(qts, config, 3);
+    qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+    vga_seq_write(qts, 6, 0x12);
+    vga_seq_write(qts, 7, 1);
+    vga_gfx_write(qts, 0x0b, 0);
+    for (unsigned reset = 0; reset < 2; reset++) {
+        qtest_writel(qts, lfb + 0x100, 0);
+        qtest_writel(qts, lfb + 0x104, 0);
+        qtest_writel(qts, lfb + 0x108, 0);
+        qtest_writel(qts, lfb + 0x10c, 0);
+        qtest_writel(qts, lfb + 0x200, 0);
+        qtest_writel(qts, lfb + 0x204, 0);
+        qtest_writel(qts, lfb + 0x300, 0);
+        vga_gfx_write(qts, 0, 0x11);
+        vga_gfx_write(qts, 1, 0x77);
+        vga_gfx_write(qts, 0x20, 7);
+        vga_gfx_write(qts, 0x22, 1);
+        vga_gfx_write(qts, 0x24, 8);
+        vga_gfx_write(qts, 0x29, 1);
+        vga_gfx_write(qts, 0x2f, 0);
+        vga_gfx_write(qts, 0x30, 0x84);
+        vga_gfx_write(qts, 0x32, 0x0d);
+        vga_gfx_write(qts, 0x33, 1);
+        vga_gfx_write(qts, 0x31, 0x80);
+        vga_gfx_write(qts, 0x2a, 0);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x11, ==, 1);
+
+        /* Prepare a different one-row command before the first receives
+         * data. Neither its colors nor the mask may affect the first. */
+        vga_gfx_write(qts, 0, 0x22);
+        vga_gfx_write(qts, 1, 0x88);
+        vga_gfx_write(qts, 0x22, 0);
+        vga_gfx_write(qts, 0x29, 2);
+        vga_gfx_write(qts, 0x2a, 0);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x11, ==, 0x11);
+
+        /* A third submission must not displace the waiting command. */
+        vga_gfx_write(qts, 1, 0x99);
+        vga_gfx_write(qts, 0x2f, 3);
+        vga_gfx_write(qts, 0x29, 3);
+        vga_gfx_write(qts, 0x2a, 0);
+        vga_gfx_write(qts, 0x31, 0x80);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x11, ==, 0x11);
+
+        if (reset) {
+            vga_gfx_write(qts, 0x31, 4);
+            g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x17, ==, 4);
+            vga_gfx_write(qts, 0x31, 0);
+            qtest_writel(qts, lfb + 0x1000, 0xffffffffU);
+            g_assert_cmphex(qtest_readb(qts, lfb + 0x100), ==, 0);
+            g_assert_cmphex(qtest_readb(qts, lfb + 0x200), ==, 0);
+            continue;
+        }
+        qtest_writel(qts, lfb + 0x1000, 0xff);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x11, ==, 0x11);
+        qtest_writel(qts, lfb + 0x1004, 0);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x11, ==, 1);
+        qtest_writel(qts, lfb + 0x1008, 0xff);
+        g_assert_cmphex(vga_gfx_read(qts, 0x31) & 0x13, ==, 0);
+        for (unsigned j = 0; j < 8; j++) {
+            g_assert_cmphex(qtest_readb(qts, lfb + 0x100 + j), ==, 0x77);
+            g_assert_cmphex(qtest_readb(qts, lfb + 0x108 + j), ==, 0x11);
+            g_assert_cmphex(qtest_readb(qts, lfb + 0x200 + j), ==, 0x88);
+        }
+        g_assert_cmphex(qtest_readb(qts, lfb + 0x300), ==, 0);
+    }
+    qtest_quit(qts);
+}
+
 static void test_gd5446_fifo(gconstpointer opaque)
 {
     const char *model = opaque;
@@ -5239,6 +5320,8 @@ int main(int argc, char **argv)
         if (qtest_has_device("gd5446a-pci")) {
             qtest_add_data_func("/display/pci/gd5446a-fifo",
                                 "gd5446a-pci", test_gd5446_fifo);
+            qtest_add_data_func("/display/pci/gd5446a-buffered-blt",
+                                "gd5446a-pci", test_gd5446_buffered_blt);
             qtest_add_data_func("/display/pci/gd5446a-default-timing",
                                 "gd5446a-pci", test_cirrus_pci_timing);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-revision",
@@ -5249,6 +5332,8 @@ int main(int argc, char **argv)
         if (qtest_has_device("gd5446b-pci")) {
             qtest_add_data_func("/display/pci/gd5446b-fifo",
                                 "gd5446b-pci", test_gd5446_fifo);
+            qtest_add_data_func("/display/pci/gd5446b-buffered-blt",
+                                "gd5446b-pci", test_gd5446_buffered_blt);
             qtest_add_data_func("/display/pci/gd5446b-default-timing",
                                 "gd5446b-pci", test_cirrus_pci_timing);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-bgclip-linear",

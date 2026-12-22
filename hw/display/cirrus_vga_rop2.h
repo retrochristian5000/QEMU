@@ -50,9 +50,9 @@ glue(glue(glue(cirrus_patternfill_, ROP_NAME), _),DEPTH)
     unsigned int col;
     uint32_t src1addr;
 #if DEPTH == 24
-    int skipleft = s->vga.gr[0x2f] & 0x1f;
+    int skipleft = cirrus_blt_working_gr(s, 0x2f) & 0x1f;
 #else
-    int skipleft = (s->vga.gr[0x2f] & 0x07) * (DEPTH / 8);
+    int skipleft = (cirrus_blt_working_gr(s, 0x2f) & 0x07) * (DEPTH / 8);
 #endif
 
 #if DEPTH == 8
@@ -135,7 +135,7 @@ glue(glue(glue(cirrus_colorexpand_transp_, ROP_NAME), _),DEPTH)
      * to skip in the source (always either 0 or 1) and the number
      * of bits within the byte to skip.
      */
-    int dstskipleft = s->vga.gr[0x2f] & 0x1f;
+    int dstskipleft = cirrus_blt_working_gr(s, 0x2f) & 0x1f;
     int srcskipleftbits = (dstskipleft / 3) & 0x7;
     int srcskipleftbytes = (dstskipleft / 3) >> 3;
 #else
@@ -146,7 +146,7 @@ glue(glue(glue(cirrus_colorexpand_transp_, ROP_NAME), _),DEPTH)
      * skip, by multiplying this by the bytes-per-pixel. In these
      * modes we never need to skip an entire source byte.
      */
-    int srcskipleftbits = s->vga.gr[0x2f] & 0x07;
+    int srcskipleftbits = cirrus_blt_working_gr(s, 0x2f) & 0x07;
     int srcskipleftbytes = 0;
     int dstskipleft = srcskipleftbits * (DEPTH / 8);
 #endif
@@ -221,7 +221,7 @@ glue(glue(glue(cirrus_colorexpand_, ROP_NAME), _),DEPTH)
     unsigned bits;
     unsigned int col;
     unsigned bitmask;
-    int srcskipleft = s->vga.gr[0x2f] & 0x07;
+    int srcskipleft = cirrus_blt_working_gr(s, 0x2f) & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
     int bgclip = 0;
 
@@ -280,7 +280,7 @@ glue(glue(glue(cirrus_colorexpand_pattern_transp_, ROP_NAME), _),DEPTH)
      * of suppressed bytes. As the pattern repeats every 8 bits we
      * take the number of pixels mod 8.
      */
-    int dstskipleft = s->vga.gr[0x2f] & 0x1f;
+    int dstskipleft = cirrus_blt_working_gr(s, 0x2f) & 0x1f;
     int srcskipleft = (dstskipleft / 3) & 0x7;
 #else
     /*
@@ -289,7 +289,7 @@ glue(glue(glue(cirrus_colorexpand_pattern_transp_, ROP_NAME), _),DEPTH)
      * srcskipleft. We get dstskipleft, the number of bytes to skip,
      * by multiplying this by the bytes-per-pixel.
      */
-    int srcskipleft = s->vga.gr[0x2f] & 0x07;
+    int srcskipleft = cirrus_blt_working_gr(s, 0x2f) & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
 #endif
 
@@ -344,7 +344,7 @@ glue(glue(glue(cirrus_colorexpand_pattern_, ROP_NAME), _),DEPTH)
     int x, y, bitpos, pattern_y;
     unsigned int bits;
     unsigned int col;
-    int srcskipleft = s->vga.gr[0x2f] & 0x07;
+    int srcskipleft = cirrus_blt_working_gr(s, 0x2f) & 0x07;
     int dstskipleft = srcskipleft * (DEPTH / 8);
     int bgclip = 0;
 
@@ -394,9 +394,9 @@ glue(glue(glue(cirrus_fill_, ROP_NAME), _),DEPTH)
     if (s->device_id == CIRRUS_ID_CLGD5446 &&
         !(s->cirrus_blt_modeext & CIRRUS_BLTMODEEXT_BGCLIP)) {
 #if DEPTH == 24
-        skipleft = s->vga.gr[0x2f] & 0x1f;
+        skipleft = cirrus_blt_working_gr(s, 0x2f) & 0x1f;
 #else
-        skipleft = (s->vga.gr[0x2f] & 7) * (DEPTH / 8);
+        skipleft = (cirrus_blt_working_gr(s, 0x2f) & 7) * (DEPTH / 8);
 #endif
     }
 

@@ -132,7 +132,7 @@ glue(glue(cirrus_bitblt_rop_fwd_transp_, ROP_NAME),_8)(CirrusVGAState *s,
                                                        int bltheight)
 {
     int x,y;
-    uint8_t transp = s->vga.gr[0x34];
+    uint8_t transp = cirrus_blt_working_gr(s, 0x34);
     dstpitch -= bltwidth;
     srcpitch -= bltwidth;
 
@@ -161,7 +161,7 @@ glue(glue(cirrus_bitblt_rop_bkwd_transp_, ROP_NAME),_8)(CirrusVGAState *s,
                                                         int bltheight)
 {
     int x,y;
-    uint8_t transp = s->vga.gr[0x34];
+    uint8_t transp = cirrus_blt_working_gr(s, 0x34);
     dstpitch += bltwidth;
     srcpitch += bltwidth;
     for (y = 0; y < bltheight; y++) {
@@ -186,8 +186,8 @@ glue(glue(cirrus_bitblt_rop_fwd_transp_, ROP_NAME),_16)(CirrusVGAState *s,
 {
     int x,y;
     /* TRM 5.13: GR34 is low byte, GR35 high; pixels are host-native. */
-    uint16_t transp = le16_to_cpu(s->vga.gr[0x34] |
-                                 (uint16_t)s->vga.gr[0x35] << 8);
+    uint16_t transp = le16_to_cpu(cirrus_blt_working_gr(s, 0x34) |
+                                 (uint16_t)cirrus_blt_working_gr(s, 0x35) << 8);
     dstpitch -= bltwidth;
     srcpitch -= bltwidth;
 
@@ -217,8 +217,8 @@ glue(glue(cirrus_bitblt_rop_bkwd_transp_, ROP_NAME),_16)(CirrusVGAState *s,
 {
     int x,y;
     /* TRM 5.13: GR34 is low byte, GR35 high; pixels are host-native. */
-    uint16_t transp = le16_to_cpu(s->vga.gr[0x34] |
-                                 (uint16_t)s->vga.gr[0x35] << 8);
+    uint16_t transp = le16_to_cpu(cirrus_blt_working_gr(s, 0x34) |
+                                 (uint16_t)cirrus_blt_working_gr(s, 0x35) << 8);
     dstpitch += bltwidth;
     srcpitch += bltwidth;
     for (y = 0; y < bltheight; y++) {

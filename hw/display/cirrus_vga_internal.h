@@ -115,6 +115,9 @@ typedef struct CirrusVGAState {
     uint32_t cirrus_blt_srcaddr;
     uint8_t cirrus_blt_mode;
     uint8_t cirrus_blt_modeext;
+    /* GD5446 working and one buffered command, separate from guest GRs. */
+    uint8_t cirrus_blt_working[0x3a];
+    uint8_t cirrus_blt_buffered[0x3a];
     cirrus_bitblt_rop_t cirrus_rop;
 #define CIRRUS_BLTBUFSIZE (2048 * 4) /* one line width */
     uint8_t cirrus_bltbuf[CIRRUS_BLTBUFSIZE];
