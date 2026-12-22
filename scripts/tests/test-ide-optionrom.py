@@ -4,6 +4,7 @@
 
 import argparse
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -15,6 +16,17 @@ SOURCE = ROOT / 'roms' / 'ide-optionrom'
 
 def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
+
+
+def check_no_division():
+    # i386-elf GAS (the SeaBIOS cross toolchain) treats "/" as a comment
+    # character outside /* */; the host's Linux GAS does not, so check here.
+    for path in sorted(SOURCE.glob('*.S')) + sorted(SOURCE.glob('*.inc')):
+        text = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group()),
+                      path.read_text(), flags=re.S)
+        for number, line in enumerate(text.splitlines(), 1):
+            assert '/' not in line, (
+                f'{path.name}:{number}: "/" begins a comment for i386-elf GAS')
 
 
 def check_image(path):
@@ -105,6 +117,7 @@ def build_and_check(work):
         'SEABIOS_CROSS_PREFIX=', f'SEABIOS_BUILD_ROOT={root}',
         f'SEABIOS_OUTPUT_DIR={output}',
     ]
+    check_no_division()
     run(*command)
     rom = output / 'ide-isa.rom'
     data = check_image(rom)

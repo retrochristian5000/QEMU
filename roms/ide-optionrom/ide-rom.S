@@ -509,7 +509,7 @@ add_cd:
     addw $cd_drives - _start, %ax
     movw %ax, %di
     movw %bx, %si
-    movw $D_SIZE / 2, %cx
+    movw $(D_SIZE >> 1), %cx        /* Words; "/" is a comment on i386-elf. */
     pushw %ds
     pushw %es
     popw %ds
