@@ -1652,6 +1652,8 @@ static bool cmd_ibm_sense_condition(IDEState *s, uint8_t cmd)
 /* Set the Disk Seek Completed status bit during completion */
 #define SET_DSC (1u << 8)
 #define MEDIA_ACCESS (1u << 9)
+/* SFF-8020i immediate power commands on opt-in packet devices. */
+#define ATAPI_POWER_OK (1u << 10)
 
 /* See ACS-2 T13/2015-D Table B.2 Command codes */
 static const struct {
@@ -1703,11 +1705,11 @@ static const struct {
     [WIN_WRITEDMA]                = { cmd_write_dma, HD_CFA_OK | MEDIA_ACCESS },
     [WIN_WRITEDMA_ONCE]           = { cmd_write_dma, HD_CFA_OK | MEDIA_ACCESS },
     [CFA_WRITE_MULTI_WO_ERASE]    = { cmd_write_multiple, CFA_OK | MEDIA_ACCESS },
-    [WIN_STANDBYNOW1]             = { cmd_standby, HD_CFA_OK },
-    [WIN_IDLEIMMEDIATE]           = { cmd_idle, HD_CFA_OK },
+    [WIN_STANDBYNOW1]             = { cmd_standby, HD_CFA_OK | ATAPI_POWER_OK },
+    [WIN_IDLEIMMEDIATE]           = { cmd_idle, HD_CFA_OK | ATAPI_POWER_OK },
     [WIN_STANDBY]                 = { cmd_standby, HD_CFA_OK },
     [WIN_SETIDLE1]                = { cmd_idle, HD_CFA_OK },
-    [WIN_CHECKPOWERMODE1]         = { cmd_check_power_mode, HD_CFA_OK | SET_DSC },
+    [WIN_CHECKPOWERMODE1]         = { cmd_check_power_mode, HD_CFA_OK | SET_DSC | ATAPI_POWER_OK },
     [WIN_SLEEPNOW1]               = { cmd_nop, HD_CFA_OK },
     [WIN_FLUSH_CACHE]             = { cmd_flush_cache, ALL_OK },
     [WIN_FLUSH_CACHE_EXT]         = { cmd_flush_cache, HD_CFA_OK },
@@ -1743,8 +1745,14 @@ static bool ide_cmd_permitted(IDEState *s, uint32_t cmd)
             break;
         }
     }
-    return cmd < ARRAY_SIZE(ide_cmd_table)
-        && (ide_cmd_table[cmd].flags & (1u << s->drive_kind));
+    if (cmd >= ARRAY_SIZE(ide_cmd_table)) {
+        return false;
+    }
+    if (ide_cmd_table[cmd].flags & (1u << s->drive_kind)) {
+        return true;
+    }
+    return s->drive_kind == IDE_CD && s->atapi_power_modes &&
+           (ide_cmd_table[cmd].flags & ATAPI_POWER_OK);
 }
 
 void ide_bus_exec_cmd(IDEBus *bus, uint32_t val)
@@ -1786,7 +1794,9 @@ void ide_bus_exec_cmd(IDEBus *bus, uint32_t val)
         s->status &= ~BUSY_STAT;
         assert(!!s->error == !!(s->status & ERR_STAT));
 
-        if ((ide_cmd_table[val].flags & SET_DSC) && !s->error) {
+        if ((ide_cmd_table[val].flags & SET_DSC) && !s->error &&
+            !(s->drive_kind == IDE_CD &&
+              (ide_cmd_table[val].flags & ATAPI_POWER_OK))) {
             s->status |= SEEK_STAT;
         }
 
@@ -1937,6 +1947,7 @@ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp)
     s->atapi_cd_only = dc->atapi_cd_only;
     s->atapi_read_recordable = dc->atapi_read_recordable;
     s->atapi_report_media_type = dc->atapi_report_media_type;
+    s->atapi_power_modes = dc->atapi_power_modes;
     s->atapi_unswapped_model = dc->atapi_unswapped_model;
     s->atapi_reset_ua = dc->atapi_reset_ua;
     s->atapi_inquiry_product = dc->atapi_inquiry_product;

@@ -670,6 +670,10 @@ static void ide_atapi_cmd_read(IDEState *s, unsigned int lba,
         return;
     }
 
+    /* A valid, nonempty media read can resume from ATA standby. */
+    if (s->atapi_power_modes && nb_sectors) {
+        s->standby = false;
+    }
     trace_ide_atapi_cmd_read(s, s->atapi_dma ? "dma" : "pio",
                              lba, nb_sectors);
     if (s->atapi_dma) {
@@ -1234,6 +1238,9 @@ static void cmd_seek(IDEState *s, uint8_t* buf)
         return;
     }
 
+    if (s->atapi_power_modes) {
+        s->standby = false;
+    }
     ide_atapi_cmd_ok(s);
 }
 

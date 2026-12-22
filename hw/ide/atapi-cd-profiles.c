@@ -27,6 +27,12 @@ static void xm6202b_class_init(ObjectClass *klass, const void *data)
      */
     k->atapi_read_recordable = true;
     k->atapi_report_media_type = true;
+    /*
+     * The XM-6202B specification lists 8.5 W average, 9 W maximum
+     * and 0.5 W standby (5 V/12 V rails). Model the ATA-visible state,
+     * not analog power consumption or made-up spin-up delays.
+     */
+    k->atapi_power_modes = true;
     k->atapi_default_model = "TOSHIBA CD-ROM XM-6202B";
     k->atapi_inquiry_vendor = "TOSHIBA";
     k->atapi_inquiry_product = "CD-ROM XM-6202B";

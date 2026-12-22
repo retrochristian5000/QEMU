@@ -188,6 +188,8 @@ static QPCIDevice *get_pci_device(QTestState *qts, QPCIBar *bmdma_bar,
     return dev;
 }
 
+static void ide_wait_intr(QTestState *qts, int irq);
+
 static void free_pci_device(QPCIDevice *dev)
 {
     /* libqos doesn't have a function for this, so free it manually */
@@ -1021,8 +1023,8 @@ static void test_verify_range(void)
 
         qpci_io_writeb(dev, ide_bar, reg_device, LBA | (last >> 24));
         qpci_io_writeb(dev, ide_bar, reg_nsectors, count);
-        qpci_io_writeb(dev, ide_bar, reg_lba_low, last);
-        qpci_io_writeb(dev, ide_bar, reg_lba_middle, last >> 8);
+        qpci_io_writeb(dev, ide_bar, reg_lba_low, last & 0xff);
+        qpci_io_writeb(dev, ide_bar, reg_lba_middle, (last >> 8) & 0xff);
         qpci_io_writeb(dev, ide_bar, reg_lba_high, last >> 16);
         qpci_io_writeb(dev, ide_bar, reg_command, 0x40);
         status = qpci_io_readb(dev, ide_bar, reg_status);
@@ -2385,6 +2387,65 @@ static void xm6202b_secondary_packet(QTestState *qts, const uint8_t *packet,
         assert_bit_clear(status, ERR);
     }
     g_assert_cmphex(qtest_inb(qts, base + reg_nsectors) & 7, ==, 3);
+}
+
+static void xm6202b_power_command(QTestState *qts, uint8_t cmd,
+                                  bool query, uint8_t expected)
+{
+    qtest_outb(qts, 0x176, 0xa0);
+    qtest_outb(qts, 0x177, cmd);
+    ide_wait_intr(qts, 15);
+    assert_bit_clear(qtest_inb(qts, 0x177), BSY | DRQ | ERR);
+    g_assert_false(qtest_get_irq(qts, 15));
+    if (query) {
+        g_assert_cmphex(qtest_inb(qts, 0x172), ==, expected);
+    }
+}
+
+static void test_xm6202b_power_mode(void)
+{
+    QTestState *qts;
+    QPCIBar bmdma_bar, ide_bar;
+    QPCIDevice *dev;
+    FILE *fh = fopen(tmp_path[0], "wb");
+    uint8_t reply[2048];
+    const uint8_t inquiry[12] = { 0x12, 0, 0, 0, 36 };
+    const uint8_t read[12] = { 0x28, 0, 0, 0, 0, 0, 0, 0, 1 };
+    const uint8_t zero_read[12] = { 0x28 };
+    const uint8_t seek[12] = { 0x2b };
+
+    g_assert_nonnull(fh);
+    g_assert_cmpint(ftruncate(fileno(fh), 16 * ATAPI_BLOCK_SIZE), ==, 0);
+    g_assert_cmpint(fclose(fh), ==, 0);
+    qts = ide_test_start("-nodefaults "
+                         "-drive if=none,media=cdrom,id=sr0,format=raw,file=%s "
+                         "-device toshiba-xm-6202b,drive=sr0,bus=ide.1,unit=0",
+                         tmp_path[0]);
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    xm6202b_power_command(qts, 0xe5, true, 0xff);
+    xm6202b_power_command(qts, 0xe0, false, 0);
+    xm6202b_power_command(qts, 0xe5, true, 0);
+    xm6202b_secondary_packet(qts, inquiry, 36, reply, 36, false);
+    xm6202b_power_command(qts, 0xe5, true, 0);
+    xm6202b_secondary_packet(qts, zero_read, 2, NULL, 0, false);
+    xm6202b_power_command(qts, 0xe5, true, 0);
+    xm6202b_secondary_packet(qts, read, 2048, reply, 2048, false);
+    xm6202b_power_command(qts, 0xe5, true, 0xff);
+
+    xm6202b_power_command(qts, 0xe0, false, 0);
+    xm6202b_secondary_packet(qts, seek, 0, NULL, 0, false);
+    xm6202b_power_command(qts, 0xe5, true, 0xff);
+    xm6202b_power_command(qts, 0xe0, false, 0);
+    xm6202b_power_command(qts, 0xe1, false, 0);
+    xm6202b_power_command(qts, 0xe5, true, 0xff);
+    xm6202b_power_command(qts, 0xe0, false, 0);
+    qtest_system_reset(qts);
+    qpci_device_enable(dev);
+    xm6202b_power_command(qts, 0xe5, true, 0xff);
+    free_pci_device(dev);
+    ide_test_quit(qts);
 }
 
 static void test_xm6202b_medium_status(void)
@@ -3999,10 +4060,11 @@ int main(int argc, char **argv)
         qtest_add_data_func("/ide/ssd/lba48", GINT_TO_POINTER(1),
                             test_pc_legacy_ssd);
     }
-    for (unsigned i = 0; i < ARRAY_SIZE(ata_hd_identities); i++) {
-        const AtaHdIdentity *profile = &ata_hd_identities[i];
+    for (unsigned profile_idx = 0;
+         profile_idx < ARRAY_SIZE(ata_hd_identities); profile_idx++) {
+        const AtaHdIdentity *profile = &ata_hd_identities[profile_idx];
         g_autofree char *name = g_strdup_printf("/ide/hdd-identity/%s/%u",
-                                                profile->type, i);
+                                                profile->type, profile_idx);
 
         qtest_add_data_func(name, profile, test_ata_hd_identity);
         if (!profile->options[0] && qtest_has_machine("pc")) {
@@ -4106,6 +4168,8 @@ int main(int argc, char **argv)
                             test_pc_legacy_cd_model);
         qtest_add_data_func("/ide/legacy-model/toshiba-xm-6202b",
                             "toshiba-xm-6202b", test_pc_legacy_cd_model);
+        qtest_add_func("/ide/toshiba-xm-6202b/power-mode",
+                       test_xm6202b_power_mode);
         qtest_add_func("/ide/toshiba-xm-6202b/medium-status",
                        test_xm6202b_medium_status);
         qtest_add_func("/ide/toshiba-xm-6202b/selected-speed",
