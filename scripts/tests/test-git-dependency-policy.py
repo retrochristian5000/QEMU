@@ -49,7 +49,7 @@ def verify_git_cache_recovery() -> None:
             "select_bootstrap_ldflags": mock.Mock(return_value=""),
             "select_gnu_make": mock.Mock(return_value="make"),
             "curl_prefix": mock.Mock(return_value=""),
-            "iconv_prefix": mock.Mock(return_value=""),
+            "iconv_prefix": mock.Mock(return_value=("", "")),
             "zlib_prefix": mock.Mock(return_value=("", "")),
             "marker_text": mock.Mock(
                 side_effect=lambda *args: args[5] + "-cache\n"
@@ -359,6 +359,71 @@ def verify_gettext_late_profile():
     print("Git late gettext provider, separate prefix, exact link and identity passed")
 
 
+def verify_iconv_provider():
+    import os
+    import bootstrap_iconv as iconv
+    spec = importlib.util.spec_from_file_location(
+        "whp_git_iconv_test", ROOT / "scripts/ensure-git.py")
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with tempfile.TemporaryDirectory() as temp:
+        path = pathlib.Path(temp)
+        provider = path / "iconv"
+        (provider / "include").mkdir(parents=True)
+        (provider / "lib").mkdir()
+        (provider / "include/iconv.h").write_text("header")
+        library = provider / "lib/libiconv.dylib"
+        library.write_text("library")
+        with (mock.patch.dict(os.environ, {"WHP_ICONV_PREFIX": str(provider)}, clear=True),
+              mock.patch.object(iconv.platform, "system", return_value="Darwin")):
+            prefix, digest = iconv.provider()
+            assert prefix == str(provider)
+            assert helper.iconv_prefix() == (prefix, digest)
+            library.write_text("updated library")
+            assert iconv.provider()[1] != digest
+            with mock.patch.dict(os.environ, {"WHP_GIT_ICONVDIR": str(path)}):
+                try:
+                    iconv.provider()
+                except RuntimeError as exc:
+                    assert "disagree" in str(exc)
+                else:
+                    raise AssertionError("conflicting providers accepted")
+            library.unlink()
+            try:
+                iconv.provider()
+            except RuntimeError as exc:
+                assert "invalid GNU libiconv" in str(exc)
+            else:
+                raise AssertionError("missing provider library accepted")
+            library.write_text("updated library")
+        with (mock.patch.object(iconv.shutil, "which", return_value="/usr/bin/otool"),
+              mock.patch.object(iconv.subprocess, "check_output", side_effect=[
+                  f"libiconv:\n{library}\n",
+                  f"git:\n    {library} (compatibility version 1.0.0)\n",
+                  f"libiconv:\n{library}\n",
+                  "git:\n    /usr/lib/libiconv.2.dylib (compatibility version 1.0.0)\n",
+              ])):
+            assert iconv.links_provider(path / "git", str(provider))
+            assert not iconv.links_provider(path / "git", str(provider))
+        with (mock.patch.object(helper, "copy_source"),
+              mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "run_logged",
+                                side_effect=RuntimeError("stop after make")) as run):
+            try:
+                helper.build_profile("seed", "rev", "sha1", "cc", "make",
+                                     path, "core", "", str(provider), "", "", "", "",
+                                     "identity")
+            except RuntimeError as exc:
+                assert str(exc) == "stop after make"
+            else:
+                raise AssertionError("missing Make invocation")
+            argv = run.call_args.args[0]
+            assert f"ICONVDIR={provider}" in argv
+            assert f"ICONV_LIB={library}" in argv
+            assert "HAS_GOOD_LIBICONV=YesPlease" in argv
+    print("Shared GNU libiconv selection, cache digest, exact link and mismatch rejection passed")
+
+
 def main() -> int:
     parser = configparser.ConfigParser()
     parser.read(ROOT / ".gitmodules", encoding="utf-8")
@@ -426,7 +491,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "8"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "9"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
@@ -459,6 +524,7 @@ def main() -> int:
     verify_curl_config_preflight()
     verify_darwin_architecture()
     verify_gettext_late_profile()
+    verify_iconv_provider()
     print("WHP Git dependency policy: verified")
     return 0
 

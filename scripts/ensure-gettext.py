@@ -20,6 +20,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_iconv import (provider as shared_iconv_provider,
+                             library as iconv_library,
+                             links_provider as iconv_link_usable)
 from bootstrap_env import (
     GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
     reconcile_submodule, seed_directory, select_native_sdk,
@@ -66,12 +69,14 @@ def tool_identity(path):
     return [path, str(Path(path).resolve()), info.st_size, info.st_mtime_ns]
 
 
-def verify(prefix, cc, flags, arch, env, lipo):
+def verify(prefix, cc, flags, arch, env, lipo, iconv_dir=""):
     header = prefix / "include/libintl.h"
     library = prefix / "lib/libintl.dylib"
     for path in (header, library):
         if not path.is_file() or not path.resolve().is_relative_to(prefix):
             raise RuntimeError(f"invalid managed gettext artifact: {path}")
+    if not iconv_link_usable(library, iconv_dir):
+        raise RuntimeError(f"gettext did not link selected GNU libiconv: {iconv_dir}")
     actual = run([lipo, "-archs", library], env=env, capture=True).split()
     if actual != [arch]:
         raise RuntimeError(f"gettext ABI mismatch: expected {arch}, found {actual}")
@@ -94,6 +99,23 @@ def verify(prefix, cc, flags, arch, env, lipo):
         if actual != [arch]:
             raise RuntimeError(f"gettext link probe ABI mismatch: {actual}, expected {arch}")
         run([binary], env=env)
+        if iconv_dir:
+            source.write_text(
+                '#include <iconv.h>\n'
+                'int main(void) { char input[] = "A", output[4] = {0}; '
+                'char *in = input, *out = output; size_t n = 1, m = 4; '
+                'iconv_t cd = iconv_open("UTF-16LE", "UTF-8"); '
+                'if (cd == (iconv_t)-1) return 1; '
+                'size_t converted = iconv(cd, &in, &n, &out, &m); '
+                'return iconv_close(cd) || converted == (size_t)-1 || '
+                'n != 0 || m != 2 || output[0] != 65 || output[1] != 0; }\n',
+                encoding="utf-8")
+            run([*cc, *flags, "-I" + str(Path(iconv_dir) / "include"),
+                 source, iconv_library(iconv_dir), "-Wl,-fatal_warnings",
+                 "-o", binary], env=env)
+            if not iconv_link_usable(binary, iconv_dir):
+                raise RuntimeError("gettext iconv smoke probe linked wrong provider")
+            run([binary], env=env)
 
 
 def check_target_macros(arch, macros):
@@ -154,6 +176,9 @@ def build(build_dir):
     if not re.fullmatch(r"\d+(?:\.\d+){0,2}", deployment):
         raise RuntimeError("invalid gettext deployment target")
     flags = ["-O2", *darwin_target_flags(sdk, arch, deployment)]
+    iconv_dir, iconv_id = shared_iconv_provider()
+    if any(c.isspace() for c in iconv_dir):
+        raise RuntimeError("gettext bootstrap requires libiconv paths without whitespace")
     if any(any(c.isspace() for c in flag) for flag in flags):
         raise RuntimeError("gettext bootstrap requires SDK paths without whitespace")
 
@@ -182,11 +207,15 @@ def build(build_dir):
                 "M4": tools["m4"], "SED": tools["sed"],
                 "LIBTOOLIZE": tools["libtoolize"], "CONFIG_SHELL": config_shell,
                 "SHELL": config_shell, "INTLBISON": tools["bison"]})
+    if iconv_dir:
+        env["CPPFLAGS"] = "-I" + str(Path(iconv_dir) / "include")
+        env["LDFLAGS"] = "-L" + str(Path(iconv_dir) / "lib")
     macros = target_macros(cc, flags, env)
     check_target_macros(arch, macros)
 
     identity = {
-        "schema": 3, "revision": revision, "gnulib": gnulib,
+        "schema": 4, "revision": revision, "gnulib": gnulib,
+        "iconv_prefix": iconv_dir, "iconv_identity": iconv_id,
         "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),
         "tools": {name: tool_identity(path) for name, path in tools.items()},
@@ -207,7 +236,7 @@ def build(build_dir):
     with (home / ".whp-gettext.lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if marker.is_file() and marker.read_text(encoding="utf-8") == key + "\n":
-            verify(prefix, cc, flags, arch, env, tools["lipo"])
+            verify(prefix, cc, flags, arch, env, tools["lipo"], iconv_dir)
             return prefix
         lane.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="stage-", dir=lane) as tmp:
@@ -238,14 +267,15 @@ def build(build_dir):
             obj.mkdir()
             run([config_shell, runtime / "configure", "--prefix=" + str(prefix),
                  "--libdir=" + str(prefix / "lib"), "--with-included-gettext",
-                 "--enable-shared", "--disable-static", "--disable-libasprintf"],
+                 "--enable-shared", "--disable-static", "--disable-libasprintf",
+                 *([] if not iconv_dir else ["--with-libiconv-prefix=" + iconv_dir])],
                 cwd=obj, env=env)
             # GNU Make does not use the environment's SHELL as its recipe shell.
             run([tools["make"], "SHELL=" + config_shell, "-C", "intl", "-j", jobs],
                 cwd=obj, env=env)
             run([tools["make"], "SHELL=" + config_shell, "-C", "intl", "install"],
                 cwd=obj, env=env)
-            verify(prefix, cc, flags, arch, env, tools["lipo"])
+            verify(prefix, cc, flags, arch, env, tools["lipo"], iconv_dir)
         marker.write_text(key + "\n", encoding="utf-8")
     return prefix
 

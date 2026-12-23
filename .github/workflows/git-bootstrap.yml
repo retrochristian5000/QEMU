@@ -17,6 +17,8 @@ on:
       - 'scripts/ensure-git.py'
       - 'scripts/whp-config/config.py'
       - 'scripts/tests/test-git-dependency-policy.py'
+      - 'scripts/bootstrap_iconv.py'
+      - 'scripts/ensure-gettext.py'
       - 'scripts/tests/test-ensure-dtc-subproject.py'
       - 'docs/devel/whp-dependency-ledger.rst'
       - 'scripts/bootstrap_env.py'
@@ -35,6 +37,8 @@ on:
       - 'scripts/ensure-git.py'
       - 'scripts/whp-config/config.py'
       - 'scripts/tests/test-git-dependency-policy.py'
+      - 'scripts/bootstrap_iconv.py'
+      - 'scripts/ensure-gettext.py'
       - 'docs/devel/whp-dependency-ledger.rst'
       - 'scripts/bootstrap_env.py'
       - 'scripts/tests/test-bootstrap-env.py'
@@ -75,7 +79,7 @@ jobs:
         run: |
           brew install curl libiconv
           echo "WHP_GIT_CURLDIR=$(brew --prefix curl)" >> "$GITHUB_ENV"
-          echo "WHP_GIT_ICONVDIR=$(brew --prefix libiconv)" >> "$GITHUB_ENV"
+          echo "WHP_ICONV_PREFIX=$(brew --prefix libiconv)" >> "$GITHUB_ENV"
 
       - name: Reject corrupt bootstrap variables
         run: python3 scripts/tests/test-bootstrap-env.py
@@ -176,8 +180,11 @@ jobs:
           export WHP_GIT_ZLIB_PREFIX="$root/deps/git-zlib"
           WHP_GIT_GETTEXT_PREFIX="$(python3 scripts/ensure-gettext.py --build-dir "$root")"
           export WHP_GIT_GETTEXT_PREFIX
+          otool -L "$WHP_GIT_GETTEXT_PREFIX/lib/libintl.dylib"
           late="$(python3 scripts/ensure-git.py --build-dir "$root" --mode force)"
           test "$late" = "$root/deps/git-gettext"
+          otool -L "$late/bin/git"
+          grep -q "^ICONV_ID=" "$late/.whp-git-bootstrap"
           "$late/bin/git" --version
           "$GIT" --version
           "$late/bin/git" ls-remote https://github.com/retrochristian5000/git-tools.git HEAD
