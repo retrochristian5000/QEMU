@@ -840,6 +840,7 @@ static void pc_set_ide_cd_model(Object *obj, const char *value, Error **errp)
 
 static GlobalProperty pc_desktop_defaults[] = {
     { "PIIX4_PM", "strict-pm-timer", "on" },
+    { "PIIX4_PM", "strict-sci-mode", "on" },
     { "mc146818rtc", "nmi-mask-output", "on" },
     { "mc146818rtc", "strict-periodic-flag", "on" },
     { "mc146818rtc", "strict-shutdown-code", "on" },

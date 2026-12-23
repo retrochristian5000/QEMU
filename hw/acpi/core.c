@@ -568,6 +568,8 @@ void acpi_pm_tmr_reset(ACPIREGS *ar)
 void acpi_pm1_cnt_update(ACPIREGS *ar,
                          bool sci_enable, bool sci_disable)
 {
+    uint16_t old = ar->pm1.cnt.cnt;
+
     /* ACPI specs 3.0, 4.7.2.5 */
     if (ar->pm1.cnt.acpi_only) {
         return;
@@ -577,6 +579,9 @@ void acpi_pm1_cnt_update(ACPIREGS *ar,
         ar->pm1.cnt.cnt |= ACPI_BITMASK_SCI_ENABLE;
     } else if (sci_disable) {
         ar->pm1.cnt.cnt &= ~ACPI_BITMASK_SCI_ENABLE;
+    }
+    if (ar->strict_sci_mode && old != ar->pm1.cnt.cnt) {
+        ar->pm1.evt.update_sci(ar);
     }
 }
 
@@ -590,11 +595,20 @@ static void acpi_pm_cnt_write(void *opaque, hwaddr addr, uint64_t val,
                               unsigned width)
 {
     ACPIREGS *ar = opaque;
+    uint16_t old = ar->pm1.cnt.cnt;
 
     if (addr == 1) {
-        val = val << 8 | (ar->pm1.cnt.cnt & 0xff);
+        val = val << 8 | (old & 0xff);
+    }
+
+    if (ar->strict_sci_mode && ar->pm1.cnt.acpi_only) {
+        val |= ACPI_BITMASK_SCI_ENABLE;
     }
     ar->pm1.cnt.cnt = val & ~(ACPI_BITMASK_SLEEP_ENABLE);
+    if (ar->strict_sci_mode &&
+        ((old ^ ar->pm1.cnt.cnt) & ACPI_BITMASK_SCI_ENABLE)) {
+        ar->pm1.evt.update_sci(ar);
+    }
 
     if (val & ACPI_BITMASK_SLEEP_ENABLE) {
         /* change suspend type */
@@ -744,12 +758,24 @@ void acpi_send_gpe_event(ACPIREGS *ar, qemu_irq irq,
 void acpi_update_sci(ACPIREGS *regs, qemu_irq irq)
 {
     int sci_level, pm1a_sts;
+    unsigned enabled = ACPI_BITMASK_PM1_COMMON_ENABLED;
+    bool gpe = (regs->gpe.sts[0] & regs->gpe.en[0]) != 0;
 
     pm1a_sts = acpi_pm1_evt_get_sts(regs);
 
-    sci_level = ((pm1a_sts &
-                  regs->pm1.evt.en & ACPI_BITMASK_PM1_COMMON_ENABLED) != 0) ||
-                ((regs->gpe.sts[0] & regs->gpe.en[0]) != 0);
+    /*
+     * Intel 297738, SCI_EN clarification (7.2.3): power-button and
+     * general-purpose events must not assert SCI in legacy mode.
+     * Timer and BIOS release SCI are explicitly independent of SCI_EN.
+     * Preserve pending status for the firmware/OS mode transition.
+     */
+    if (regs->strict_sci_mode &&
+        !(regs->pm1.cnt.cnt & ACPI_BITMASK_SCI_ENABLE)) {
+        enabled &= ~ACPI_BITMASK_POWER_BUTTON_ENABLE;
+        gpe = false;
+    }
+
+    sci_level = (pm1a_sts & regs->pm1.evt.en & enabled) != 0 || gpe;
 
     qemu_set_irq(irq, sci_level);
 

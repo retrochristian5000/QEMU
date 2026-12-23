@@ -148,6 +148,7 @@ struct ACPIREGS {
         ACPIPM1CNT  cnt;
     } pm1;
     Notifier wakeup;
+    bool strict_sci_mode;
 };
 
 /* Return whether ACPI subsystem is built in */

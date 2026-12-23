@@ -147,6 +147,9 @@ static int vmstate_acpi_post_load(void *opaque, int version_id)
 
     pm_io_space_update(s);
     smbus_io_space_update(s);
+    if (s->ar.strict_sci_mode) {
+        acpi_update_sci(&s->ar, s->irq);
+    }
     return 0;
 }
 
@@ -625,6 +628,7 @@ static const Property piix4_pm_properties[] = {
     DEFINE_PROP_BOOL("strict-io-decode", PIIX4PMState, strict_io_decode,
                      false),
     DEFINE_PROP_BOOL("strict-pm-timer", PIIX4PMState, strict_pm_timer, false),
+    DEFINE_PROP_BOOL("strict-sci-mode", PIIX4PMState, ar.strict_sci_mode, false),
     DEFINE_PROP_BOOL("strict-acpi1-fadt", PIIX4PMState, strict_acpi1_fadt,
                      false),
     DEFINE_PROP_BOOL("smm-compat", PIIX4PMState, smm_compat, false),

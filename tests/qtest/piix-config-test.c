@@ -481,6 +481,93 @@ static void test_piix_pm_timer_rearm(void)
     qtest_quit(s);
 }
 
+/*
+ * A firmware power event must not interrupt legacy optical I/O as SCI.
+ * After ACPI enable it becomes visible without consuming the ATAPI IRQ.
+ */
+static void test_piix_sci_atapi_handoff(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    enum { PM_STS = 0xb000, PM_EN = 0xb002, PM_CNT = 0xb004,
+           PWRBTN = 0x100, TMR_BIT = 1 };
+    const uint64_t edge = (UINT64_C(0x800000) * 1000000000) / 3579545;
+    QTestState *s = qtest_initf(
+        "-M pc-i440fx,acpi=on,smm=on -nodefaults -global "
+        "PIIX4_PM.strict-sci-mode=%s -drive if=ide,index=2,media=cdrom",
+        strict ? "on" : "off");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    qtest_outl(s, 0xcf8, 0x80000b40);
+    qtest_outl(s, 0xcfc, PM_STS | 1);
+    qtest_outl(s, 0xcf8, 0x80000b80);
+    qtest_outb(s, 0xcfc, 1);
+    ide_config_write(s, 4, 5);
+    qtest_outb(s, 0xb2, 0xf0);
+    g_assert_cmphex(qtest_inw(s, PM_CNT) & 1, ==, 0);
+    qtest_outw(s, PM_EN, PWRBTN);
+
+    qtest_outb(s, 0x176, 0xa0);
+    qtest_outb(s, 0x376, 0);
+    qtest_inb(s, 0x177);
+    qtest_outb(s, 0x177, 0xa1);
+    g_assert_true(qtest_get_irq(s, 15));
+
+    qtest_qmp_assert_success(s, "{'execute':'system_powerdown'}");
+    /* Powerdown notification is handled in the main loop. */
+    for (unsigned i = 0; i < 1000; i++) {
+        if (qtest_inw(s, PM_STS) & PWRBTN) {
+            break;
+        }
+    }
+    g_assert_cmphex(qtest_inw(s, PM_STS) & PWRBTN, ==, PWRBTN);
+    g_assert_cmpint(qtest_get_irq(s, 9), ==, !strict);
+    g_assert_true(qtest_get_irq(s, 15));
+
+    qtest_outb(s, 0xb2, 0xf1);
+    g_assert_true(qtest_get_irq(s, 9));
+    g_assert_true(qtest_get_irq(s, 15));
+    qtest_outb(s, 0xb2, 0xf0);
+    g_assert_cmpint(qtest_get_irq(s, 9), ==, !strict);
+    qtest_outw(s, PM_CNT, 1);
+    g_assert_true(qtest_get_irq(s, 9));
+    qtest_outw(s, PM_CNT, 0);
+    g_assert_cmpint(qtest_get_irq(s, 9), ==, !strict);
+
+    qtest_outw(s, PM_STS, PWRBTN);
+    g_assert_false(qtest_get_irq(s, 9));
+    g_assert_true(qtest_get_irq(s, 15));
+    qtest_inb(s, 0x177);
+    g_assert_false(qtest_get_irq(s, 15));
+    for (unsigned i = 0; i < 256; i++) {
+        qtest_inw(s, 0x170);
+    }
+
+    /* Intel's timer exception must still signal while SCI_EN is zero. */
+    qtest_outw(s, PM_EN, TMR_BIT);
+    qtest_clock_set(s, edge + 2);
+    g_assert_true(qtest_get_irq(s, 9));
+    qtest_outw(s, PM_STS, TMR_BIT);
+    g_assert_false(qtest_get_irq(s, 9));
+    qtest_quit(s);
+}
+
+static void test_piix_sci_acpi_only(void)
+{
+    QTestState *s = qtest_init(
+        "-M pc-i440fx,acpi=on,smm=off -nodefaults");
+
+    qtest_outl(s, 0xcf8, 0x80000b40);
+    qtest_outl(s, 0xcfc, 0xb001);
+    qtest_outl(s, 0xcf8, 0x80000b80);
+    qtest_outb(s, 0xcfc, 1);
+    g_assert_cmphex(qtest_inw(s, 0xb004) & 1, ==, 1);
+    qtest_outw(s, 0xb004, 0);
+    g_assert_cmphex(qtest_inw(s, 0xb004) & 1, ==, 1);
+    qtest_outb(s, 0xb2, 0xf0);
+    g_assert_cmphex(qtest_inw(s, 0xb004) & 1, ==, 1);
+    qtest_quit(s);
+}
+
 static void test_pc_alias(void)
 {
     QTestState *s = qtest_init("-machine none");
@@ -694,6 +781,12 @@ int main(int argc, char **argv)
     if (qtest_has_device("PIIX4_PM")) {
         qtest_add_func("/piix/config/apm-reset", test_piix4_apm_reset);
         qtest_add_func("/piix/config/pm-timer-rearm", test_piix_pm_timer_rearm);
+        qtest_add_data_func("/piix/config/sci-atapi/strict", GINT_TO_POINTER(1),
+                            test_piix_sci_atapi_handoff);
+        qtest_add_data_func("/piix/config/sci-atapi/compat", GINT_TO_POINTER(0),
+                            test_piix_sci_atapi_handoff);
+        qtest_add_func("/piix/config/sci-atapi/acpi-only",
+                       test_piix_sci_acpi_only);
         qtest_add_data_func("/piix/config/440fx-acpi-extension",
                             GINT_TO_POINTER(1), test_440fx_pairing);
     }
