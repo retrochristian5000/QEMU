@@ -749,6 +749,14 @@ static void test_read_id(void)
     uint8_t st0;
     uint8_t msr;
 
+    /* This test must own its media; the preceding eject test leaves
+     * the shared controller empty. Also run correctly in isolation. */
+    qtest_qmp_assert_success(global_qtest,
+                             "{'execute':'blockdev-change-medium', 'arguments':{"
+                             " 'id':'floppy0', 'filename': %s, 'format': 'raw' }}",
+                             test_image);
+    outb(FLOPPY_BASE + reg_dir, 0); /* 1.44 MiB: 500 kbit/s */
+
     /* Seek to track 0 and check with READ ID */
     send_seek(0);
 
@@ -762,11 +770,12 @@ static void test_read_id(void)
         assert_bit_clear(msr, RQM);
     }
 
-    while (!get_irq(FLOPPY_IRQ)) {
+    for (int i = 0; i < 10 && !get_irq(FLOPPY_IRQ); i++) {
         /* qemu involves a timer with READ ID... */
         clock_step(1000000000LL / 50);
     }
 
+    g_assert_true(get_irq(FLOPPY_IRQ));
     msr = inb(FLOPPY_BASE + reg_msr);
     assert_bit_set(msr, BUSY | RQM | DIO);
 
@@ -805,11 +814,12 @@ static void test_read_id(void)
         assert_bit_clear(msr, RQM);
     }
 
-    while (!get_irq(FLOPPY_IRQ)) {
+    for (int i = 0; i < 10 && !get_irq(FLOPPY_IRQ); i++) {
         /* qemu involves a timer with READ ID... */
         clock_step(1000000000LL / 50);
     }
 
+    g_assert_true(get_irq(FLOPPY_IRQ));
     msr = inb(FLOPPY_BASE + reg_msr);
     assert_bit_set(msr, BUSY | RQM | DIO);
 
@@ -826,6 +836,10 @@ static void test_read_id(void)
     g_assert_cmpint(cyl, ==, 8);
     g_assert_cmpint(head, ==, 1);
     g_assert_cmpint(st0, ==, head << 2);
+
+    qtest_qmp_assert_success(global_qtest,
+                             "{'execute':'eject', 'arguments':{"
+                             " 'id':'floppy0' }}");
 }
 
 

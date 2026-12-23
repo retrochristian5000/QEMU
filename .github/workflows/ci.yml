@@ -422,6 +422,7 @@ jobs:
           git submodule update --init --depth 1 roms/seabios
           test "$(git rev-parse HEAD:roms/seabios)" = "$(git -C roms/seabios rev-parse HEAD)"
           python3 roms/seabios/scripts/test-pic-initialization.py
+          python3 roms/seabios/scripts/test-floppy-irq-race.py
           python3 roms/seabios/scripts/test-rtc-alarm-race.py
           python3 roms/seabios/scripts/test-int13-packet.py
           python3 roms/seabios/scripts/test-int13-chs-read.py
@@ -436,6 +437,23 @@ jobs:
           data=build-ci/qemu-bundle/usr/local/share/qemu
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
+
+      - name: Exercise floppy READ ID with inserted media
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          ninja -C build-ci tests/qtest/fdc-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/fdc-test -p /i386/fdc/read_id
+
+      - name: Boot 1.44 MiB floppy and verify BIOS DMA handoff
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-floppy-dma.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin"
+          python3 roms/seabios/scripts/test-floppy-dma.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin" \
+            --machine pc-vs440fx,chipset-controllers=on,acpi=off
 
       - name: Exercise SeaBIOS ATA/ATAPI-4 device reset
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
