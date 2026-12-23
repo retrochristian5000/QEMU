@@ -323,6 +323,14 @@ jobs:
           ninja -C build-ci tests/qtest/piix-config-test
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/piix-config-test -p /i386/piix/config/mirq0/secondary
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/mirq0/board-irq15
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/mirq0/board-mirq0
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/mirq0/board-compat
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/vs440fx-required-ide-decode
 
       - name: Verify integrated PIIX3 USB IRQ wiring
         if: matrix.target == 'i386'

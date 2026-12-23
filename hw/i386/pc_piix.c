@@ -38,6 +38,7 @@
 #include "hw/pci-host/i440bx.h"
 #endif
 #include "hw/southbridge/piix.h"
+#include "hw/nvram/fw_cfg.h"
 #include "hw/display/ramfb.h"
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_ids.h"
@@ -375,6 +376,25 @@ static void pc_init1(MachineState *machine, const char *host_type,
         qdev_connect_gpio_out_named(dev, "isa-irqs", i, x86ms->gsi[i]);
     }
     pci_realize_and_unref(pci_dev, pcms->pcibus, &error_fatal);
+
+    /*
+     * MBIRQ0 is a reset-disabled register, not a user-facing boot option.
+     * The board tells its firmware how the secondary IDE connector is wired.
+     * The normal i440FX IOAPIC topology uses IRQ15 and MIRQ0 as IRQ0 output;
+     * the alternate PIC-only MIRQ0 wiring uses motherboard route 15.
+     * Older generic/versioned configurations keep their existing behavior.
+     */
+    if (!xen_enabled() && x86ms->fw_cfg &&
+        object_dynamic_cast(OBJECT(pci_dev), TYPE_PIIX3_DEVICE)) {
+        PIIXState *piix = PIIX_PCI_DEVICE(pci_dev);
+
+        if (piix->strict_config_regs || piix->mirq0_secondary_ide) {
+            uint8_t *mbirq0 = g_new(uint8_t, 1);
+
+            *mbirq0 = piix->mirq0_secondary_ide ? 0x0f : 0xa0;
+            fw_cfg_add_file(x86ms->fw_cfg, "etc/piix3-mbirq0", mbirq0, 1);
+        }
+    }
 
     if (pcmc->vs440fx_slots) {
         /* TPS 281812-003, table 11. Reserve all non-connector root
@@ -929,9 +949,16 @@ static void pc_vs440fx_init(MachineState *machine)
     pc_i440fx_init(machine);
 }
 
+static GlobalProperty vs440fx_required[] = {
+    /* Intel 82371SB section 2.3.11: IDETIM.IDE gates channel decode. */
+    { "piix3-ide", "strict-decode", "on" },
+};
+
 static void pc_vs440fx_machine_options(MachineClass *m)
 {
     pc_i440fx_desktop_options(m);
+    compat_props_add(m->compat_props, vs440fx_required,
+                     G_N_ELEMENTS(vs440fx_required));
     PC_MACHINE_CLASS(m)->vs440fx_slots = true;
     m->desc = "Experimental Intel VS440FX motherboard (1996)";
     m->default_ram_size = 64 * MiB;

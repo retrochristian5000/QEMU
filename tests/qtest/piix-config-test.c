@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "qemu/osdep.h"
 #include "libqtest.h"
+#include "libqos/fw_cfg.h"
 #include "qobject/qdict.h"
 #include "qobject/qlist.h"
 
@@ -274,6 +275,51 @@ static void test_piix3_usb_pirqd(gconstpointer opaque)
     qtest_outw(s, base + 2, 0x10);
     g_assert_false(qtest_get_irq(s, 10));
     g_assert_false(qtest_get_irq(s, 11));
+    qtest_quit(s);
+}
+
+static void test_piix3_board_mbirq0(gconstpointer opaque)
+{
+    int board = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M %s,acpi=off -nodefaults "
+        "-global PIIX3.mirq0-secondary-ide=%s",
+        board == 2 ? "pc-generic" : "pc-i440fx", board == 1 ? "on" : "off");
+    QFWCFG *fw = pc_fw_cfg_init(s);
+    uint8_t value = 0;
+
+    /* The silicon reset state stays disabled; firmware receives board wiring. */
+    g_assert_cmphex(config_read(s, 0x70) & 0xff, ==, 0x80);
+    g_assert_cmpuint(qfw_cfg_get_file(fw, "etc/piix3-mbirq0", &value, 1),
+                     ==, board == 2 ? 0 : 1);
+    if (board != 2) {
+        g_assert_cmphex(value, ==, board == 1 ? 0x0f : 0xa0);
+    }
+    pc_fw_cfg_uninit(fw);
+    qtest_quit(s);
+}
+
+static void test_vs440fx_required_ide_decode(void)
+{
+    QTestState *s = qtest_init("-M pc-vs440fx -nodefaults "
+        "-drive if=ide,index=0,media=cdrom "
+        "-drive if=ide,index=2,media=cdrom");
+    const uint32_t ide = 0x80003900;
+
+    /* No -global override: a real 82371SB decodes only enabled channels. */
+    g_assert_cmphex(qtest_inb(s, 0x1f7), ==, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0x177), ==, 0xff);
+    qtest_outl(s, 0xcf8, ide | 4);
+    qtest_outw(s, 0xcfc, 1);
+    g_assert_cmphex(qtest_inb(s, 0x1f7), ==, 0xff);
+    qtest_outl(s, 0xcf8, ide | 0x40);
+    qtest_outw(s, 0xcfc, 0x8000);
+    g_assert_cmphex(qtest_inb(s, 0x1f7), !=, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0x177), ==, 0xff);
+    qtest_outw(s, 0xcfe, 0x8000);
+    g_assert_cmphex(qtest_inb(s, 0x177), !=, 0xff);
+    qtest_system_reset(s);
+    g_assert_cmphex(qtest_inb(s, 0x1f7), ==, 0xff);
+    g_assert_cmphex(qtest_inb(s, 0x177), ==, 0xff);
     qtest_quit(s);
 }
 
@@ -623,6 +669,14 @@ int main(int argc, char **argv)
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
     qtest_add_func("/piix/config/pirq-rewrites", test_piix3_pirq_rewrites);
     qtest_add_func("/piix/config/mirq0/secondary", test_piix3_mirq0_secondary);
+    qtest_add_data_func("/piix/config/mirq0/board-irq15", GINT_TO_POINTER(0),
+                        test_piix3_board_mbirq0);
+    qtest_add_data_func("/piix/config/mirq0/board-mirq0", GINT_TO_POINTER(1),
+                        test_piix3_board_mbirq0);
+    qtest_add_data_func("/piix/config/mirq0/board-compat", GINT_TO_POINTER(2),
+                        test_piix3_board_mbirq0);
+    qtest_add_func("/piix/config/vs440fx-required-ide-decode",
+                   test_vs440fx_required_ide_decode);
     qtest_add_data_func("/piix/config/usb-pirqd/standard", GINT_TO_POINTER(0),
                         test_piix3_usb_pirqd);
     qtest_add_data_func("/piix/config/usb-pirqd/vs440fx", GINT_TO_POINTER(1),
