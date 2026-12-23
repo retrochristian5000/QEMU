@@ -441,6 +441,13 @@ jobs:
             echo "ATAPI RESET $profile: selected slave reset and BIOS reads passed"
           done
 
+      - name: Exercise SeaBIOS ACPI S3 wake vectors and APM soft-off
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          python3 roms/seabios/scripts/test-acpi-wake.py \
+            --qemu build-ci/qemu-system-i386 \
+            --bios "$RUNNER_TEMP/whp-pci-firmware/seabios-256k/bios.bin"
+
       - name: Test real-mode TCG optical string I/O boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
