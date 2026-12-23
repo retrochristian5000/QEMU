@@ -91,6 +91,16 @@ jobs:
           test -x "$seed"
           ./seeds/git.sh --check
 
+          # Exercise the same isolated zlib provider as the full QEMU bootstrap.
+          CC_FOR_BUILD="$(./seeds/cc.sh --print-cc)"
+          export CC_FOR_BUILD
+          WHP_GIT_ZLIB_PREFIX="$(WHP_GIT_SEED="$seed" \
+            python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
+              --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
+          export WHP_GIT_ZLIB_PREFIX
+          test -f "$WHP_GIT_ZLIB_PREFIX/lib/libz.a"
+          nm -g "$WHP_GIT_ZLIB_PREFIX/lib/libz.a" | grep -E ' [Tt] _?inflateReset$'
+
           prefix="$(WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-git.py \
               --build-dir "$RUNNER_TEMP/whp-git" --mode force)"
