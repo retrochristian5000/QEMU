@@ -34,13 +34,26 @@ preamble = r"""
 #define TYPE_PIIX3_IDE 3
 #define TYPE_PIIX4_IDE 4
 #define OBJECT(x) (x)
-#define PCI_DEVICE(x) (x)
+#define PCI_DEVICE(x) (&(x)->dev)
 #define DO_UPCAST(type, member, ptr) ((type *)(ptr))
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+typedef unsigned MemTxResult;
 #define MEMTX_OK 0
+#define MEMTX_ERROR 1
+#define MEMTX_DECODE_ERROR 2
+#define PCI_COMMAND 4
+#define PCI_STATUS 6
+#define PCI_COMMAND_MASTER 4
+#define PCI_STATUS_REC_MASTER_ABORT 0x2000
+#define PCI_STATUS_REC_TARGET_ABORT 0x1000
 #define le32_to_cpu(v) (v)
 
-typedef struct { int type; } PCIDevice;
+typedef struct { uint8_t config[256]; } PCIDevice;
+typedef struct {
+    PCIDevice dev;
+    int type;
+    bool piix3_strict_header;
+} PCIIDEState;
 typedef struct { int dummy; } IDEDMA;
 typedef struct {
     uint64_t size;
@@ -58,7 +71,7 @@ typedef struct {
 typedef struct {
     IDEDMA dma;
     IDEBus *bus;
-    PCIDevice *pci_dev;
+    PCIIDEState *pci_dev;
     uint32_t addr, cur_addr, cur_prd_last, cur_prd_addr, cur_prd_len;
     uint8_t status;
 } BMDMAState;
@@ -68,7 +81,7 @@ static struct prd table[8];
 static uint32_t table_base;
 static unsigned reads, fault_at;
 
-static void *object_dynamic_cast(PCIDevice *d, int type)
+static void *object_dynamic_cast(PCIIDEState *d, int type)
 {
     return d->type == type ? d : NULL;
 }
@@ -78,14 +91,15 @@ static void pci_dma_sglist_init(SG *sg, PCIDevice *dev, int count)
     (void)count;
     memset(sg, 0, sizeof(*sg));
 }
-static int pci_dma_read(PCIDevice *dev, uint32_t addr, void *buf, size_t size)
+static MemTxResult pci_dma_read(PCIDevice *dev, uint32_t addr,
+                               void *buf, size_t size)
 {
     unsigned index = (addr - table_base) / sizeof(struct prd);
     (void)dev;
     assert(size == sizeof(struct prd));
     assert(index == reads++);
     if (index == fault_at || index >= 8) {
-        return 1;
+        return MEMTX_DECODE_ERROR;
     }
     memcpy(buf, &table[index], size);
     return MEMTX_OK;
@@ -96,6 +110,15 @@ static void qemu_sglist_add(SG *sg, uint32_t addr, uint64_t len)
     sg->addr[sg->count] = addr;
     sg->len[sg->count++] = len;
     sg->size += len;
+}
+static uint16_t pci_get_word(const uint8_t *p)
+{
+    return p[0] | ((uint16_t)p[1] << 8);
+}
+static void pci_word_test_and_set_mask(uint8_t *p, uint16_t mask)
+{
+    p[0] |= mask & 0xff;
+    p[1] |= mask >> 8;
 }
 static IDEState *bmdma_active_if(BMDMAState *bm)
 {
@@ -110,7 +133,9 @@ static void check(int type, uint32_t offset, uint32_t first,
                   uint32_t second, unsigned fault, int expected,
                   int more, unsigned expected_reads)
 {
-    PCIDevice dev = { type };
+    PCIIDEState dev = { .type = type,
+                        .piix3_strict_header = type == TYPE_PIIX3_IDE };
+    dev.dev.config[PCI_COMMAND] = PCI_COMMAND_MASTER;
     IDEBus bus = { .retry_unit = 1 };
     IDEState *s = &bus.ifs[1];
     BMDMAState bm = { .bus = &bus, .pci_dev = &dev, .addr = offset,
@@ -130,6 +155,9 @@ static void check(int type, uint32_t offset, uint32_t first,
         assert(0);
     }
     assert(!!(bm.status & BM_STATUS_ERROR) == (expected < 0));
+    assert(pci_get_word(dev.dev.config + PCI_STATUS) ==
+           (type == TYPE_PIIX3_IDE && expected < 0
+            ? PCI_STATUS_REC_MASTER_ABORT : 0));
     if (ret >= 0) {
         assert(s->sg.size == (uint64_t)ret);
         assert((s->io_buffer_size > 512) == more);
@@ -145,8 +173,32 @@ static void check(int type, uint32_t offset, uint32_t first,
     assert(bus.ifs[0].sg.size == 0);
 }
 
+static void check_abort_reporting(void)
+{
+    for (int strict = 0; strict <= 1; strict++) {
+        for (int master = 0; master <= 1; master++) {
+            for (unsigned result = MEMTX_ERROR;
+                 result <= (MEMTX_ERROR | MEMTX_DECODE_ERROR); result++) {
+                PCIIDEState dev = { .piix3_strict_header = strict };
+                BMDMAState bm = { .pci_dev = &dev };
+                uint16_t expected = 0x80; /* Preserve existing status. */
+                dev.dev.config[PCI_COMMAND] = master ? PCI_COMMAND_MASTER : 0;
+                dev.dev.config[PCI_STATUS] = expected;
+                if (strict && master) {
+                    expected |= (result & MEMTX_DECODE_ERROR)
+                                ? PCI_STATUS_REC_MASTER_ABORT
+                                : PCI_STATUS_REC_TARGET_ABORT;
+                }
+                bmdma_report_abort(&bm, result);
+                assert(pci_get_word(dev.dev.config + PCI_STATUS) == expected);
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    check_abort_reporting();
     for (int type = 3; type <= 4; type++) {
         /* Drive satisfied before the next descriptor is fetched. */
         check(type, 0, 512, 512 | EOT, 1, 512, 1, 1);
@@ -169,7 +221,7 @@ int main(void)
     /* Preserve the existing generic PCI IDE descriptor scan. */
     check(0, 0, 512, 512 | EOT, 8, 512, 1, 2);
     check(0, 0, 512, 512 | EOT, 1, -1, 0, 2);
-    puts("26 PIIX and generic PCI IDE DMA descriptor cases passed");
+    puts("26 descriptor and 12 PCI abort-reporting cases passed");
 }
 """
 
@@ -177,6 +229,7 @@ with tempfile.TemporaryDirectory() as work:
     c = Path(work) / "test.c"
     exe = Path(work) / "test"
     c.write_text(preamble + "\n" + function(source, "bmdma_prdt_limit")
+                 + "\n" + function(source, "bmdma_report_abort")
                  + "\n" + function(source, "bmdma_prepare_buf") + "\n" + tests)
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     str(c), "-o", str(exe)], check=True)
