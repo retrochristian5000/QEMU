@@ -636,6 +636,234 @@ debug_resume:
     return rom.replace("\nss_fault:", handler + "\nss_fault:", 1)
 
 
+PROTECTED_CDDA_ROM = r"""
+    .code16
+    .text
+    .org 0
+    .globl start
+start:
+    cli
+    cld
+    movw %cs, %ax
+    movw %ax, %ds
+    xorw %ax, %ax
+    movw %ax, %es
+    movw $gdt, %si
+    movw $0x5000, %di
+    movw $48, %cx
+    rep movsb
+    lgdtl %cs:gdtr
+    movl %cr0, %eax
+    orl $1, %eax
+    movl %eax, %cr0
+    ljmpl $8, $(pm + 0xf0000)
+    .code32
+pm:
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movl $0x9000, %esp
+    xorl %eax, %eax
+    movl $0x4000, %edi
+    movl $64, %ecx
+    rep stosl
+    movl $(gp + 0xf0000), %eax
+    movw %ax, 0x4000 + 8*13
+    shrl $16, %eax
+    movw %ax, 0x4000 + 8*13 + 6
+    movw $8, 0x4000 + 8*13 + 2
+    movw $0x8e00, 0x4000 + 8*13 + 4
+    lidt (idtr + 0xf0000)
+    movl $0, 0x600
+
+    /* PCI configuration, secondary IDE master, polled PIO. */
+    movw $0xcf8, %dx
+    movl $0x80000904, %eax
+    outl %eax, %dx
+    movw $0xcfc, %dx
+    movw $1, %ax
+    outw %ax, %dx
+    movw $0xcf8, %dx
+    movl $0x80000940, %eax
+    outl %eax, %dx
+    movw $0xcfe, %dx
+    movw $0x8000, %ax
+    outw %ax, %dx
+    movw $0x376, %dx
+    movb $2, %al
+    outb %al, %dx
+    movw $0x176, %dx
+    movb $0xa0, %al
+    outb %al, %dx
+    movw $0x171, %dx
+    xorb %al, %al
+    outb %al, %dx
+    movw $0x174, %dx
+    movb $16, %al
+    outb %al, %dx
+    incw %dx
+    xorb %al, %al
+    outb %al, %dx
+    movw $0x177, %dx
+    movb $0xa0, %al
+    outb %al, %dx
+    movb $8, %bh
+    call wait_status
+    movw $0x172, %dx
+    inb %dx, %al
+    andb $3, %al
+    cmpb $1, %al
+    jne fail
+
+    /* READ SUB-CHANNEL, SUBQ=1, format=1, allocation length=16.
+     * OUTSW must fault at the end of the cached FS segment before the
+     * packet word is sent, then accept the full CDB. */
+    movl $0x01400042, 0x2fff4
+    movl $0, 0x2fff8
+    movl $0x10, 0x2fffc
+    movw $0x18, %ax
+    movw %ax, %fs
+    movw $0x170, %dx
+    movl $0xffff, %esi
+    movl $6, %ecx
+    movl $(bad_packet + 0xf0000), 0x604
+    movl $(after_packet + 0xf0000), 0x608
+bad_packet:
+    fs rep outsw
+after_packet:
+    cmpl $1, 0x600
+    jne fail
+    cmpl $0xffff, %esi
+    jne fail
+    cmpl $6, %ecx
+    jne fail
+    movl $0xfff4, %esi
+    fs rep outsw
+    cmpl $0, %ecx
+    jne fail
+    cmpl $0x10000, %esi
+    jne fail
+    movb $8, %bh
+    call wait_status
+    movw $0x172, %dx
+    inb %dx, %al
+    andb $3, %al
+    cmpb $2, %al
+    jne fail
+    movw $0x174, %dx
+    inb %dx, %al
+    cmpb $16, %al
+    jne fail
+    incw %dx
+    inb %dx, %al
+    testb %al, %al
+    jne fail
+
+    .macro expect_ins selector, off, site, resume, count
+    movw $\selector, %ax
+    movw %ax, %es
+    movl $\off, %edi
+    movl $8, %ecx
+    movl $(\site + 0xf0000), 0x604
+    movl $(\resume + 0xf0000), 0x608
+\site:
+    rep insw
+\resume:
+    cmpl $\count, 0x600
+    jne fail
+    cmpl $\off, %edi
+    jne fail
+    cmpl $8, %ecx
+    jne fail
+    .endm
+    movw $0x170, %dx
+    /* Read-only, expand-up overrun, and expand-down lower bound. */
+    expect_ins 0x20, 0x1000, bad_ro, after_ro, 2
+    expect_ins 0x18, 0xffff, bad_upper, after_upper, 3
+    expect_ins 0x28, 0xffe0, bad_lower, after_lower, 4
+
+    /* A valid 16-bit expand-down data segment accepts exactly the remaining
+     * response, including its final byte at FFFFh. */
+    movl $0xfff0, %edi
+    rep insw
+    cmpl $0, %ecx
+    jne fail
+    cmpl $0x10000, %edi
+    jne fail
+    cmpl $0x0c000000, 0x2fff0
+    jne fail
+    cmpl $0x01011401, 0x2fff4
+    jne fail
+    cmpl $0, 0x2fff8
+    jne fail
+    cmpl $0, 0x2fffc
+    jne fail
+    xorb %bh, %bh
+    call wait_status
+    movb $0x10, %al
+    jmp finish
+
+wait_status:
+    movw $0x376, %dx
+    movl $1000000, %ebp
+1:
+    inb %dx, %al
+    testb $0x80, %al
+    jnz 2f
+    testb $0x21, %al
+    jnz fail
+    andb $8, %al
+    cmpb %bh, %al
+    je 3f
+2:
+    decl %ebp
+    jnz 1b
+    jmp fail
+3:
+    ret
+
+gp:
+    pushl %eax
+    cmpl $0, 4(%esp)
+    jne fail
+    movl 8(%esp), %eax
+    cmpl 0x604, %eax
+    jne fail
+    movl 0x608, %eax
+    movl %eax, 8(%esp)
+    incl 0x600
+    popl %eax
+    addl $4, %esp
+    iretl
+fail:
+    movb $0x11, %al
+finish:
+    outb %al, $0xf4
+    hlt
+    jmp finish
+
+    .balign 8
+gdt:
+    .quad 0
+    .quad 0x00cf9b000000ffff
+    .quad 0x00cf93000000ffff
+    .quad 0x004093020000ffff
+    .quad 0x004091020000ffff
+    .quad 0x000097020000ffe0
+gdtr:
+    .word 47
+    .long 0x5000
+idtr:
+    .word 255
+    .long 0x4000
+    .code16
+    .org 0xfff0
+    ljmp $0xf000, $start
+    .org 0x10000
+"""
+
+
 def check_fault_helper(work):
     root = Path(__file__).resolve().parents[2]
     helper = (root / 'target/i386/tcg/excp_helper.c').read_text()
@@ -864,6 +1092,96 @@ int main(void)
             assert part.rindex('tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);') > part.rindex('fn(s, ot, dshift);')
 
 
+def check_protected_cd_io(work):
+    root = Path(__file__).resolve().parents[2]
+    helper = (root / 'target/i386/tcg/excp_helper.c').read_text()
+    start = helper.index('void helper_check_protected_io_segment(')
+    helper = helper[start:helper.index('\n}', start) + 2]
+    translator = (root / 'target/i386/tcg/translate-generic.c.inc').read_text()
+    start = translator.index('static void gen_check_protected_io_limit(')
+    body = translator[start:translator.index('\n}', start) + 2]
+    assert 'PE(s) && !VM86(s) && !CODE64(s)' in body
+    assert 'gen_helper_check_protected_io_segment' in body
+    # Exercise the exact fast-path mask expression as well as the helper.
+    start = body.index('uint32_t expected =')
+    masks = body[start:body.index(';', body.index('uint32_t mask =', start)) + 1]
+    stub = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint64_t target_ulong;
+#define DESC_B_MASK (1u << 22)
+#define DESC_P_MASK (1u << 15)
+#define DESC_S_MASK (1u << 12)
+#define DESC_CS_MASK (1u << 11)
+#define DESC_E_MASK (1u << 10)
+#define DESC_R_MASK (1u << 9)
+#define DESC_W_MASK (1u << 9)
+#define EXCP0D_GPF 13
+#define EXCP0C_STACK 12
+#define GETPC() 42
+enum { R_ES, R_CS, R_SS, R_DS, R_FS, R_GS };
+typedef struct { unsigned flags, limit; } SegmentCache;
+typedef struct { SegmentCache segs[6]; int fault; } CPUX86State;
+static void raise_exception_err_ra(CPUX86State *env, int type, int err, int pc)
+{ assert(!err && pc == 42); env->fault = type; }
+static bool fast_accept(unsigned flags, uint32_t limit, uint32_t offset,
+                        unsigned size, bool write)
+{
+"""
+    fast = "\n" + masks + r"""
+    return (flags & mask) == expected && (uint64_t)offset + size - 1 <= limit;
+}
+"""
+    checks = r"""
+int main(void)
+{
+    const unsigned bits[] = {DESC_P_MASK, DESC_S_MASK, DESC_CS_MASK,
+                             DESC_E_MASK, DESC_W_MASK, DESC_B_MASK};
+    const uint32_t limits[] = {0, 0xffe0, 0xffff, UINT32_MAX};
+    const uint32_t offsets[] = {0, 1, 0xffe0, 0xffe1, 0xfffe, 0xffff,
+                                0x10000, UINT32_MAX};
+    unsigned checks = 0;
+    for (unsigned i = 0; i < 64; i++)
+    for (unsigned write = 0; write < 2; write++)
+    for (unsigned l = 0; l < 4; l++)
+    for (unsigned o = 0; o < 8; o++)
+    for (unsigned size = 1; size <= 4; size *= 2)
+    for (int seg = R_ES; seg <= R_GS; seg++) {
+        unsigned flags = 0;
+        for (unsigned b = 0; b < 6; b++)
+            if (i & (1u << b))
+                flags |= bits[b];
+        CPUX86State env = {0};
+        env.segs[seg] = (SegmentCache){flags, limits[l]};
+        helper_check_protected_io_segment(&env, offsets[o], size, seg, write);
+        bool code = i & 4, down = !code && (i & 8);
+        bool rights = (i & 3) == 3 &&
+                      (write ? !code && (i & 16) : !code || (i & 16));
+        uint64_t end = (uint64_t)offsets[o] + size - 1;
+        bool bounds = down ? offsets[o] > limits[l] &&
+                       end <= (i & 32 ? UINT32_MAX : UINT16_MAX) :
+                       end <= limits[l];
+        bool expected = rights && bounds;
+        assert(env.fault == (expected ? 0 :
+                             seg == R_SS ? EXCP0C_STACK : EXCP0D_GPF));
+        assert(!fast_accept(flags, limits[l], offsets[o], size, write) ||
+               expected);
+        checks++;
+    }
+    printf("%u protected-mode string-I/O access-rights and limit cases passed\n",
+           checks);
+    return 0;
+}
+"""
+    program, exe = work / 'protected.c', work / 'protected'
+    program.write_text(stub + fast + helper + checks)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined',
+                    str(program), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--qemu', type=Path, required=True)
@@ -873,6 +1191,7 @@ def main():
         work = Path(tmp)
         check_fault_helper(work)
         check_io_breakpoint(work)
+        check_protected_cd_io(work)
         asm, obj, rom = (work / name for name in ('test.S', 'test.o', 'test.bin'))
         asm.write_text(ROM)
         subprocess.run(['as', '--32', str(asm), '-o', str(obj)], check=True)
@@ -904,8 +1223,16 @@ def main():
                         '--oformat', 'binary', '-e', 'start',
                         str(bp_obj), '-o', str(bp_rom)], check=True)
         assert bp_rom.stat().st_size == 65536
+        cd_asm, cd_obj, cd_rom = (work / name for name in
+                                  ('cdda.S', 'cdda.o', 'cdda.bin'))
+        cd_asm.write_text(PROTECTED_CDDA_ROM)
+        subprocess.run(['as', '--32', str(cd_asm), '-o', str(cd_obj)], check=True)
+        subprocess.run(['ld', '-m', 'elf_i386', '-Ttext', '0',
+                        '--oformat', 'binary', '-e', 'start',
+                        str(cd_obj), '-o', str(cd_rom)], check=True)
+        assert cd_rom.stat().st_size == 65536
         if args.assemble_only:
-            print('Real-mode, VM86 and I/O breakpoint ATAPI ROMs assembled')
+            print('Real-mode, VM86, breakpoint and protected CD-DA ROMs assembled')
             return
         for cpu, extra in (('486', []), ('pentium_mmx', []),
                            ('pentium_mmx', ['-icount', 'shift=0,sleep=off']),
@@ -973,6 +1300,22 @@ def main():
                 raise RuntimeError(f'{cpu} {extra}: I/O breakpoint ATAPI exit={result.returncode}\n'
                                    f'{result.stderr}')
             print(f'{cpu} {extra}: ATAPI REP I/O breakpoints preserved stream')
+
+        for cpu, extra in (('486', []), ('max', []),
+                           ('max', ['-icount', 'shift=0,sleep=off'])):
+            result = subprocess.run([
+                str(args.qemu.resolve()), '-machine', 'pc', '-cpu', cpu,
+                '-accel', 'tcg,thread=single', '-nodefaults',
+                '-display', 'none', '-monitor', 'none', '-serial', 'none',
+                '-no-reboot', '-bios', str(cd_rom),
+                '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x4',
+                '-drive', f'file={cd},if=none,id=optical,media=cdrom,format=raw,readonly=on',
+                '-device', 'ide-cd,drive=optical,bus=ide.1,unit=0', *extra,
+            ], timeout=15, capture_output=True, text=True)
+            if result.returncode != 33:
+                raise RuntimeError(f'{cpu} {extra}: protected CD-DA exit={result.returncode}\n'
+                                   f'{result.stderr}')
+            print(f'{cpu} {extra}: protected CD-DA subchannel transfer passed')
 
 
 if __name__ == '__main__':

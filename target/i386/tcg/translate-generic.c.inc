@@ -1264,11 +1264,50 @@ static void gen_cmps(DisasContext *s, MemOp ot, TCGv dshift)
 #include "translate-io-breakpoint.c.inc"
 
 /*
+ * Legacy protected-mode string I/O checks the cached segment before touching
+ * an ATA/ATAPI port. Handle ordinary expand-up data segments without a helper
+ * call; unusual segment types or invalid bounds use the precise slow path.
+ * 64-bit code ignores these segment limits.
+ */
+static void gen_check_protected_io_limit(DisasContext *s, MemOp ot, int reg,
+                                         int seg, bool write)
+{
+#ifndef CONFIG_USER_ONLY
+    if (PE(s) && !VM86(s) && !CODE64(s)) {
+        TCGv offset = gen_ext_tl(NULL, cpu_regs[reg], s->aflag, false);
+        TCGv_i32 type = tcg_temp_new_i32();
+        TCGv_i64 end = tcg_temp_new_i64();
+        TCGv_i64 limit = tcg_temp_new_i64();
+        TCGLabel *slow = gen_new_label();
+        TCGLabel *valid = gen_new_label();
+        size_t off = offsetof(CPUX86State, segs) + seg * sizeof(SegmentCache);
+        uint32_t expected = DESC_P_MASK | DESC_S_MASK |
+                            (write ? DESC_W_MASK : 0);
+        uint32_t mask = expected | DESC_CS_MASK | DESC_E_MASK;
+
+        tcg_gen_ld_i32(type, tcg_env, off + offsetof(SegmentCache, flags));
+        tcg_gen_andi_i32(type, type, mask);
+        tcg_gen_brcondi_i32(TCG_COND_NE, type, expected, slow);
+        tcg_gen_extu_tl_i64(end, offset);
+        tcg_gen_addi_i64(end, end, (1 << ot) - 1);
+        tcg_gen_ld32u_i64(limit, tcg_env, off + offsetof(SegmentCache, limit));
+        tcg_gen_brcond_i64(TCG_COND_LEU, end, limit, valid);
+        gen_set_label(slow);
+        gen_helper_check_protected_io_segment(tcg_env, offset,
+                                             tcg_constant_i32(1 << ot),
+                                             tcg_constant_i32(seg),
+                                             tcg_constant_i32(write));
+        gen_set_label(valid);
+    }
+#endif
+}
+
+/*
  * Real-address and virtual-8086 INS/OUTS operands must fit in their
  * cached segments (Intel SDM, INS/OUTS). Check before port or memory
  * side effects. Address-size wrapping applies between iterations,
  * not within a word/dword; widen before adding the operand width.
- * Keep native protected mode and the original 16-bit translator unchanged.
+ * Native protected mode uses the separate access-rights check above.
  */
 static void gen_check_real_io_limit(DisasContext *s, MemOp ot,
                                     int reg, int seg)
@@ -1297,6 +1336,7 @@ static void gen_ins(DisasContext *s, MemOp ot, TCGv dshift)
 {
     TCGv_i32 port = tcg_temp_new_i32();
 
+    gen_check_protected_io_limit(s, ot, R_EDI, R_ES, true);
     gen_check_real_io_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_EDI(s);
 #ifndef CONFIG_USER_ONLY
@@ -1319,8 +1359,9 @@ static void gen_outs(DisasContext *s, MemOp ot, TCGv dshift)
     TCGv_i32 port = tcg_temp_new_i32();
     TCGv_i32 value = tcg_temp_new_i32();
 
-    gen_check_real_io_limit(s, ot, R_ESI,
-                            s->override < 0 ? R_DS : s->override);
+    int seg = s->override < 0 ? R_DS : s->override;
+    gen_check_protected_io_limit(s, ot, R_ESI, seg, false);
+    gen_check_real_io_limit(s, ot, R_ESI, seg);
     gen_string_movl_A0_ESI(s);
     gen_op_ld_v(s, ot, s->T0, s->A0);
 

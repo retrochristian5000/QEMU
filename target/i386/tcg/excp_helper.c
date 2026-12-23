@@ -45,6 +45,30 @@ G_NORETURN void helper_raise_real_io_limit(CPUX86State *env, int seg)
     raise_exception_err_ra(env, exception, 0, GETPC());
 }
 
+/* Slow path for legacy protected-mode string I/O. The translator handles
+ * ordinary expand-up data segments inline. Check the cached access rights
+ * and both ends of the operand before any physical port access. */
+void helper_check_protected_io_segment(CPUX86State *env, target_ulong offset,
+                                       uint32_t size, int seg, uint32_t write)
+{
+    SegmentCache *sc = &env->segs[seg];
+    uint32_t flags = sc->flags;
+    uint64_t end = (uint64_t)offset + size - 1;
+    bool code = flags & DESC_CS_MASK;
+    bool expand_down = !code && (flags & DESC_E_MASK);
+    uint64_t upper = flags & DESC_B_MASK ? UINT32_MAX : UINT16_MAX;
+
+    if ((flags & (DESC_P_MASK | DESC_S_MASK)) !=
+                 (DESC_P_MASK | DESC_S_MASK) ||
+        (write ? code || !(flags & DESC_W_MASK) :
+                 code && !(flags & DESC_R_MASK)) ||
+        (expand_down ? offset <= sc->limit || end > upper :
+                       end > sc->limit)) {
+        int exception = seg == R_SS ? EXCP0C_STACK : EXCP0D_GPF;
+        raise_exception_err_ra(env, exception, 0, GETPC());
+    }
+}
+
 /*
  * Check nested exceptions and change to double or triple fault if
  * needed. It should only be called, if this is not an interrupt.
