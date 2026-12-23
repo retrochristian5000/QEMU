@@ -1613,6 +1613,7 @@ static void fdctrl_stop_transfer(FDCtrl *fdctrl, uint8_t status0,
     fdctrl->fifo[5] = cur_drv->sect;
     fdctrl->fifo[6] = FD_SECTOR_SC;
     fdctrl->data_dir = FD_DIR_READ;
+    fdctrl->data_state &= ~FD_STATE_FORMAT;
     if (fdctrl->dma_chann != -1 && !(fdctrl->msr & FD_MSR_NONDMA)) {
         IsaDmaClass *k = ISADMA_GET_CLASS(fdctrl->dma);
         k->release_DREQ(fdctrl->dma, fdctrl->dma_chann);
@@ -1636,7 +1637,6 @@ static void fdctrl_abort_media_transfer(FDrive *drive)
 
     /* Cancel delayed READ ID and discard any unfinished FIFO payload. */
     timer_del(fdctrl->result_timer);
-    fdctrl->data_state &= ~FD_STATE_FORMAT;
     fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0x00);
 }
 
@@ -1777,6 +1777,63 @@ static void fdctrl_start_transfer_del(FDCtrl *fdctrl, int direction)
     fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM | FD_SR0_SEEK, 0x00, 0x00);
 }
 
+/*
+ * Intel 82077AA sections 5.17 and 8.5: FORMAT TRACK receives four
+ * CHRN bytes per sector and fills each data field with the command D byte.
+ * A flat sector image can represent normal geometry and logical sector
+ * contents, but not altered ID fields, sector sizes or physical interleave.
+ */
+static bool fdctrl_format_ids_valid(const FDrive *drv, const uint8_t *ids,
+                                   unsigned len)
+{
+    bool seen[256] = { false };
+
+    if (!drv->last_sect || len != 4u * drv->last_sect ||
+        len >= FD_SECTOR_LEN || drv->track >= drv->max_track ||
+        drv->head >= NUM_SIDES(drv)) {
+        return false;
+    }
+    for (unsigned i = 0; i < len; i += 4) {
+        uint8_t r = ids[i + 2];
+
+        if (ids[i] != drv->track || ids[i + 1] != drv->head ||
+            !r || r > drv->last_sect || seen[r] ||
+            ids[i + 3] != FD_SECTOR_SC) {
+            return false;
+        }
+        seen[r] = true;
+    }
+    return true;
+}
+
+/* The final FIFO byte retains the fill value during the ID transfer. */
+static void fdctrl_finish_format(FDCtrl *fdctrl)
+{
+    FDrive *drv = get_cur_drv(fdctrl);
+    uint8_t fill[FD_SECTOR_LEN];
+
+    if (!drv->blk || !blk_is_inserted(drv->blk) ||
+        !fdctrl_format_ids_valid(drv, fdctrl->fifo, fdctrl->data_len)) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0);
+        return;
+    }
+    if (drv->ro) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_NW, 0);
+        return;
+    }
+
+    memset(fill, fdctrl->fifo[FD_SECTOR_LEN - 1], sizeof(fill));
+    for (unsigned i = 0; i < fdctrl->data_len; i += 4) {
+        drv->sect = fdctrl->fifo[i + 2];
+        if (fdctrl_accounted_sector_io(drv->blk, fd_offset(drv),
+                                      fill, true) < 0) {
+            fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, 0, 0);
+            return;
+        }
+    }
+    fdctrl_stop_transfer(fdctrl, 0, 0, 0);
+}
+
 /* handlers for DMA transfers */
 int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
 {
@@ -1804,6 +1861,22 @@ int fdctrl_transfer_handler(void *opaque, int nchan, int dma_pos, int dma_len)
     if (dma_pos < 0 || dma_pos >= dma_len ||
         fdctrl->data_pos >= fdctrl->data_len) {
         goto dma_error;
+    }
+    if (FD_FORMAT_CMD(fdctrl->data_state)) {
+        /* A short or failed DMA ID list must not change any sectors. */
+        if (fdctrl->data_pos || !fdctrl->data_len ||
+            fdctrl->data_len >= FD_SECTOR_LEN ||
+            (unsigned)(dma_len - dma_pos) < fdctrl->data_len) {
+            goto dma_error;
+        }
+        len = fdctrl->data_len;
+        done = k->read_memory(fdctrl->dma, nchan, fdctrl->fifo, dma_pos, len);
+        if (done != len) {
+            transferred = MAX(0, MIN(done, len));
+            goto dma_error;
+        }
+        fdctrl_finish_format(fdctrl);
+        return dma_pos + len;
     }
     /* DMA positions are relative to the programmed buffer, not the FDC
      * command. A later command may continue a partially consumed buffer. */
@@ -2005,67 +2078,6 @@ static uint32_t fdctrl_read_data(FDCtrl *fdctrl)
     return retval;
 }
 
-static void fdctrl_format_sector(FDCtrl *fdctrl)
-{
-    FDrive *cur_drv;
-    uint8_t kh, kt, ks;
-
-    SET_CUR_DRV(fdctrl, fdctrl->fifo[1] & FD_DOR_SELMASK);
-    cur_drv = get_cur_drv(fdctrl);
-    kt = fdctrl->fifo[6];
-    kh = fdctrl->fifo[7];
-    ks = fdctrl->fifo[8];
-    FLOPPY_DPRINTF("format sector at %d %d %02x %02x (%d)\n",
-                   GET_CUR_DRV(fdctrl), kh, kt, ks,
-                   fd_sector_calc(kh, kt, ks, cur_drv->last_sect,
-                                  NUM_SIDES(cur_drv)));
-    switch (fd_seek(cur_drv, kh, kt, ks, fdctrl->config & FD_CONFIG_EIS)) {
-    case 2:
-        /* sect too big */
-        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, 0x00, 0x00);
-        fdctrl->fifo[3] = kt;
-        fdctrl->fifo[4] = kh;
-        fdctrl->fifo[5] = ks;
-        return;
-    case 3:
-        /* track too big */
-        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_EC, 0x00);
-        fdctrl->fifo[3] = kt;
-        fdctrl->fifo[4] = kh;
-        fdctrl->fifo[5] = ks;
-        return;
-    case 4:
-        /* No seek enabled */
-        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, 0x00, 0x00);
-        fdctrl->fifo[3] = kt;
-        fdctrl->fifo[4] = kh;
-        fdctrl->fifo[5] = ks;
-        return;
-    case 1:
-        fdctrl->status0 |= FD_SR0_SEEK;
-        break;
-    default:
-        break;
-    }
-    memset(fdctrl->fifo, 0, FD_SECTOR_LEN);
-    if (cur_drv->blk == NULL ||
-        fdctrl_accounted_sector_io(cur_drv->blk, fd_offset(cur_drv),
-                                      fdctrl->fifo, true) < 0) {
-        FLOPPY_DPRINTF("error formatting sector %d\n", fd_sector(cur_drv));
-        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM | FD_SR0_SEEK, 0x00, 0x00);
-    } else {
-        if (cur_drv->sect == cur_drv->last_sect) {
-            fdctrl->data_state &= ~FD_STATE_FORMAT;
-            /* Last sector done */
-            fdctrl_stop_transfer(fdctrl, 0x00, 0x00, 0x00);
-        } else {
-            /* More to do */
-            fdctrl->data_pos = 0;
-            fdctrl->data_len = 4;
-        }
-    }
-}
-
 static void fdctrl_handle_lock(FDCtrl *fdctrl, int direction)
 {
     fdctrl->lock = (fdctrl->fifo[0] & 0x80) ? 1 : 0;
@@ -2177,30 +2189,46 @@ static void fdctrl_handle_readid(FDCtrl *fdctrl, int direction)
 
 static void fdctrl_handle_format_track(FDCtrl *fdctrl, int direction)
 {
-    FDrive *cur_drv;
+    FDrive *drv;
+    uint8_t head, count, fill;
 
     SET_CUR_DRV(fdctrl, fdctrl->fifo[1] & FD_DOR_SELMASK);
-    cur_drv = get_cur_drv(fdctrl);
+    drv = get_cur_drv(fdctrl);
+    head = (fdctrl->fifo[1] >> 2) & 1;
+    count = fdctrl->fifo[3];
+    fill = fdctrl->fifo[5];
+
+    /* Do not redefine the backing image's geometry after a format request. */
+    if (!drv->blk || !blk_is_inserted(drv->blk) || !drv->media_validated ||
+        drv->track >= drv->max_track || head >= NUM_SIDES(drv) ||
+        fdctrl->fifo[2] != FD_SECTOR_SC || !count ||
+        count != drv->last_sect || 4u * count >= FD_SECTOR_LEN ||
+        (fdctrl->dsr & FD_DSR_DRATEMASK) != drv->media_rate) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_MA, 0);
+        return;
+    }
+    drv->head = head;
+    if (drv->ro) {
+        fdctrl_stop_transfer(fdctrl, FD_SR0_ABNTERM, FD_SR1_NW, 0);
+        return;
+    }
+
+    fdctrl->data_state &= ~FD_STATE_MULTI;
     fdctrl->data_state |= FD_STATE_FORMAT;
-    if (fdctrl->fifo[0] & 0x80)
-        fdctrl->data_state |= FD_STATE_MULTI;
-    else
-        fdctrl->data_state &= ~FD_STATE_MULTI;
-    cur_drv->bps =
-        fdctrl->fifo[2] > 7 ? 16384 : 128 << fdctrl->fifo[2];
-#if 0
-    cur_drv->last_sect =
-        cur_drv->flags & FDISK_DBL_SIDES ? fdctrl->fifo[3] :
-        fdctrl->fifo[3] / 2;
-#else
-    cur_drv->last_sect = fdctrl->fifo[3];
-#endif
-    /* TODO: implement format using DMA expected by the Bochs BIOS
-     * and Linux fdformat (read 3 bytes per sector via DMA and fill
-     * the sector with the specified fill byte
-     */
-    fdctrl->data_state &= ~FD_STATE_FORMAT;
-    fdctrl_stop_transfer(fdctrl, 0x00, 0x00, 0x00);
+    fdctrl->data_dir = FD_DIR_WRITE;
+    fdctrl->data_pos = 0;
+    fdctrl->data_len = 4u * count;
+    fdctrl->fifo[FD_SECTOR_LEN - 1] = fill;
+    fdctrl->msr &= ~FD_MSR_DIO;
+    if (fdctrl->dor & FD_DOR_DMAEN) {
+        IsaDmaClass *k = ISADMA_GET_CLASS(fdctrl->dma);
+
+        fdctrl->msr &= ~FD_MSR_RQM;
+        k->hold_DREQ(fdctrl->dma, fdctrl->dma_chann);
+        k->schedule(fdctrl->dma);
+    } else {
+        fdctrl->msr |= FD_MSR_RQM | FD_MSR_NONDMA;
+    }
 }
 
 static void fdctrl_handle_specify(FDCtrl *fdctrl, int direction)
@@ -2471,6 +2499,13 @@ static void fdctrl_write_data(FDCtrl *fdctrl, uint32_t value)
          * we would have errored out above. */
         assert(fdctrl->msr & FD_MSR_NONDMA);
 
+        if (FD_FORMAT_CMD(fdctrl->data_state)) {
+            if (fdctrl->data_pos == fdctrl->data_len) {
+                fdctrl_finish_format(fdctrl);
+            }
+            break;
+        }
+
         /* FIFO data write */
         if (pos == FD_SECTOR_LEN - 1 ||
             fdctrl->data_pos == fdctrl->data_len) {
@@ -2512,11 +2547,6 @@ static void fdctrl_write_data(FDCtrl *fdctrl, uint32_t value)
         if (fdctrl->data_pos == fdctrl->data_len) {
             /* We have all parameters now, execute the command */
             fdctrl->phase = FD_PHASE_EXECUTION;
-
-            if (fdctrl->data_state & FD_STATE_FORMAT) {
-                fdctrl_format_sector(fdctrl);
-                break;
-            }
 
             cmd = get_command(fdctrl->fifo[0]);
             FLOPPY_DPRINTF("Calling handler for '%s'\n", cmd->name);

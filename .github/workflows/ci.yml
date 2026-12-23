@@ -491,6 +491,14 @@ jobs:
             --qemu build-ci/qemu-system-i386 \
             --bios "$root/seabios-256k/bios.bin" --rom-path "$root/roms"
 
+      - name: Verify 1.44 MiB floppy format and geometry
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          python3 scripts/tests/test-fdc-format.py
+          ninja -C build-ci tests/qtest/fdc-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/fdc-test -p /i386/fdc/format-1440
+
       - name: Exercise floppy READ ID with inserted media
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |

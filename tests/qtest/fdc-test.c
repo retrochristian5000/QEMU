@@ -1012,6 +1012,108 @@ static void test_piix_dma_completion(void)
     qtest_quit(s);
 }
 
+/*
+ * Format a normal 1.44 MB track using the four-byte sector IDs followed by
+ * actual data verification. Invalid IDs or transfer length must not write.
+ */
+static void test_format_1440(void)
+{
+    for (unsigned pass = 0; pass < 5; pass++) {
+        bool dma = pass != 0;
+        bool invalid = pass == 2;
+        bool short_dma = pass == 3;
+        bool bad_count = pass == 4;
+        bool ok = !invalid && !short_dma && !bad_count;
+        char *image = NULL;
+        uint8_t ids[18 * 4], data[512];
+        unsigned offset = (2 * 18 + 18) * 512; /* C=1, H=1 */
+        int fd = g_file_open_tmp("qtest-format-1440.XXXXXX", &image, NULL);
+        QTestState *s;
+
+        g_assert_cmpint(fd, >=, 0);
+        g_assert_cmpint(ftruncate(fd, TEST_IMAGE_SIZE), ==, 0);
+        close(fd);
+        s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
+                       "-device floppy,id=floppy0");
+        qtest_irq_intercept_in(s, "ioapic");
+        swap_test_insert(s, image);
+        qtest_outb(s, FLOPPY_BASE + reg_dor, dma ? 0x1c : 0x14);
+        qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
+        swap_test_seek(s, 1);
+        /* Permuted IDs still address the same 18 logical sectors. */
+        for (unsigned i = 0; i < 18; i++) {
+            ids[4 * i] = 1;
+            ids[4 * i + 1] = 1;
+            ids[4 * i + 2] = 18 - i;
+            ids[4 * i + 3] = 2;
+        }
+        if (invalid) {
+            ids[sizeof(ids) - 2] = 18; /* duplicate R, missing sector 1 */
+        }
+        if (dma && !bad_count) {
+            uint8_t count = sizeof(ids) - 1 - short_dma;
+
+            qtest_memwrite(s, 0x8000, ids, sizeof(ids));
+            qtest_outb(s, 0xd4, 0);
+            qtest_outb(s, 0x0a, 6);
+            qtest_inb(s, 0x08);
+            qtest_outb(s, 0x0c, 0);
+            qtest_outb(s, 0x04, 0);
+            qtest_outb(s, 0x04, 0x80);
+            qtest_outb(s, 0x0c, 0);
+            qtest_outb(s, 0x05, count);
+            qtest_outb(s, 0x05, 0);
+            qtest_outb(s, 0x81, 0);
+            qtest_outb(s, 0x0b, 0x4a); /* memory to device, channel 2 */
+            qtest_outb(s, 0x0a, 2);
+        }
+
+        const uint8_t cmd[] = { 0x4d, 4, 2, bad_count ? 17 : 18, 0x54, 0xf6 };
+        for (unsigned i = 0; i < ARRAY_SIZE(cmd); i++) {
+            assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), RQM);
+            assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_msr), DIO);
+            qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
+        }
+        if (!dma) {
+            for (unsigned i = 0; i < sizeof(ids); i++) {
+                assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), NONDMA | RQM);
+                assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_msr), DIO);
+                qtest_outb(s, FLOPPY_BASE + reg_fifo, ids[i]);
+            }
+        }
+        for (int i = 0; i < 10 && !qtest_get_irq(s, FLOPPY_IRQ); i++) {
+            qtest_clock_step(s, 1000000);
+        }
+        g_assert_true(qtest_get_irq(s, FLOPPY_IRQ));
+        uint8_t st0 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        uint8_t st1 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        g_assert_cmphex(st0 & 0xc0, ==, ok ? 0 : 0x40);
+        g_assert_cmphex(st1, ==, ok ? 0 : short_dma ? 0x10 : 1);
+        for (int i = 0; i < 5; i++) {
+            qtest_inb(s, FLOPPY_BASE + reg_fifo);
+        }
+        g_assert_false(qtest_get_irq(s, FLOPPY_IRQ));
+        if (dma && ok) {
+            assert_bit_set(qtest_inb(s, 0x08), 4);
+        }
+        qtest_quit(s);
+
+        fd = open(image, O_RDONLY | O_BINARY);
+        g_assert_cmpint(fd, >=, 0);
+        for (unsigned sector = 0; sector < TEST_IMAGE_SIZE / 512; sector++) {
+            bool formatted = sector * 512 >= offset &&
+                             sector * 512 < offset + 18 * 512;
+            g_assert_cmpint(read(fd, data, sizeof(data)), ==, sizeof(data));
+            for (unsigned i = 0; i < sizeof(data); i++) {
+                g_assert_cmphex(data[i], ==, ok && formatted ? 0xf6 : 0);
+            }
+        }
+        close(fd);
+        unlink(image);
+        g_free(image);
+    }
+}
+
 static void test_verify(void)
 {
     uint8_t ret;
@@ -1310,6 +1412,7 @@ int main(int argc, char **argv)
     qtest_add_func("/fdc/relative_seek", test_relative_seek);
     qtest_add_func("/fdc/read_id", test_read_id);
     qtest_add_func("/fdc/verify", test_verify);
+    qtest_add_func("/fdc/format-1440", test_format_1440);
     qtest_add_func("/fdc/read-dma-error", test_read_dma_error);
     qtest_add_func("/fdc/piix-dma-completion", test_piix_dma_completion);
     qtest_add_func("/fdc/media_insert", test_media_insert);
