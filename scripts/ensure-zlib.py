@@ -22,7 +22,7 @@ from bootstrap_env import seed_directory, compiler_target_marker, darwin_target_
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-ZLIB_BOOTSTRAP_SCHEMA = "2"
+ZLIB_BOOTSTRAP_SCHEMA = "3"
 PKG_NAME = "zlib"
 
 
@@ -271,21 +271,46 @@ def system_zlib_usable(cc: str, build_root: pathlib.Path) -> bool:
     flags = shlex.split(run_text([pkgconf, "--cflags", "--libs", PKG_NAME],
                                  env=env))
     sdkroot, arch, deployment = macos_settings()
+    return zlib_link_usable(
+        cc, zlib_cflags(sdkroot, arch, deployment), flags, env=env
+    )
+
+
+def zlib_link_usable(cc: str, cflags: list[str], libraries: list[str],
+                     *, env=None) -> bool:
+    """Check the real stream API, not only zlibVersion()."""
     with tempfile.TemporaryDirectory(prefix="whp-zlib-probe-") as tmp:
         root = pathlib.Path(tmp)
         source = root / "probe.c"
         binary = root / "probe"
         source.write_text(
             "#include <zlib.h>\n"
-            "int main(void) { return zlibVersion() ? 0 : 1; }\n",
+            "int main(void) {\n"
+            "    z_stream stream = {0};\n"
+            "    if (!zlibVersion() || inflateInit(&stream) != Z_OK) return 1;\n"
+            "    int ret = inflateReset(&stream);\n"
+            "    return inflateEnd(&stream) != Z_OK || ret != Z_OK;\n"
+            "}\n",
             encoding="utf-8",
         )
         completed = subprocess.run(
-            [cc, *zlib_cflags(sdkroot, arch, deployment), str(source),
-             *flags, "-o", str(binary)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            [cc, *cflags, str(source), *libraries, "-o", str(binary)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, check=False,
         )
+        if completed.returncode:
+            print(f"WHP zlib link probe failed: {completed.stderr.strip()}",
+                  file=sys.stderr)
         return completed.returncode == 0
+
+
+def managed_zlib_usable(prefix: pathlib.Path, cc: str,
+                        cflags: list[str]) -> bool:
+    # A full archive filename avoids the SDK or another -L provider.
+    return zlib_link_usable(
+        cc, [*cflags, f"-I{prefix / 'include'}"],
+        [str(prefix / "lib" / "libz.a")],
+    )
 
 
 def find_pkgconfig_file(prefix: pathlib.Path) -> pathlib.Path | None:
@@ -371,7 +396,8 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
     shell = shell_argv[0]
 
     sdkroot, arch, deployment = macos_settings()
-    cflags = " ".join(zlib_cflags(sdkroot, arch, deployment))
+    target_flags = zlib_cflags(sdkroot, arch, deployment)
+    cflags = " ".join(target_flags)
     incremental = incremental_build_enabled()
     if role == "bootstrap":
         work_name = "zlib-git-bootstrap"
@@ -389,7 +415,11 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
         "CC", [cc], zlib_cflags(sdkroot, arch, deployment))
     marker = marker_text(revision, workspace_marker)
     if incremental and cache_valid(prefix, marker):
-        return prefix
+        if managed_zlib_usable(prefix, cc, target_flags):
+            return prefix
+        # An incomplete archive or a mismatched ABI is not a usable cache.
+        # Rebuild both the objects and archive, not just the install copy.
+        incremental = False
 
     reused = prepare_workspace(
         work_dir, prefix, workspace_marker, incremental=incremental
@@ -444,6 +474,9 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
             "static zlib bootstrap unexpectedly installed shared libraries: "
             + ", ".join(str(path) for path in shared)
         )
+
+    if not managed_zlib_usable(prefix, cc, target_flags):
+        raise RuntimeError(f"zlib archive lacks a usable inflateReset API: {prefix}")
 
     (work_dir / ".whp-zlib-workspace").write_text(
         workspace_marker, encoding="utf-8"

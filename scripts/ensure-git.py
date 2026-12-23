@@ -31,7 +31,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "5"
+GIT_BOOTSTRAP_SCHEMA = "6"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -391,8 +391,17 @@ def zlib_prefix() -> tuple[str, str]:
     marker = path / ".whp-zlib-bootstrap"
     if not marker.is_file():
         raise RuntimeError(f"WHP_GIT_ZLIB_PREFIX lacks bootstrap marker: {path}")
-    identity = hashlib.sha256(marker.read_bytes()).hexdigest()
-    return str(path), identity
+    # A marker alone cannot prove that the archive has not changed.
+    digest = hashlib.sha256(marker.read_bytes())
+    for filename in ("include/zlib.h", "include/zconf.h", "lib/libz.a"):
+        provider_file = path / filename
+        if not provider_file.is_file():
+            raise RuntimeError(f"WHP_GIT_ZLIB_PREFIX lacks {filename}: {path}")
+        digest.update(filename.encode())
+        with provider_file.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+    return str(path), digest.hexdigest()
 
 
 def git_usable(path: pathlib.Path) -> bool:
@@ -509,6 +518,7 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
 
     if zlib_dir:
         variables.append(f"ZLIB_PATH={zlib_dir}")
+        variables.append(f"ZLIB_LIB={pathlib.Path(zlib_dir) / 'lib' / 'libz.a'}")
 
     print(
         f"WHP Git bootstrap: {revision} -> {prefix} "

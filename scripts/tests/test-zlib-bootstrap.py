@@ -80,8 +80,73 @@ def verify_system_probe_search_path(helper):
             assert helper.system_zlib_usable("cc", root)
             expected = {"PKG_CONFIG_PATH": str(external), "PKG_CONFIG_LIBDIR": ""}
             assert run.call_args_list[0].kwargs["env"] == expected
+            assert run.call_args_list[1].kwargs["env"] == expected
             assert flags.call_args.kwargs["env"] == expected
             assert dict(os.environ) == original
+
+
+def verify_inflate_reset_link_probe(helper):
+    """A version-only or incomplete zlib must not pass the provider probe."""
+    import contextlib
+    import io
+    import shutil
+
+    cc = shutil.which("cc")
+    ar = shutil.which("ar")
+    assert cc and ar
+    with tempfile.TemporaryDirectory(prefix="whp-zlib-symbols-") as temp:
+        prefix = pathlib.Path(temp)
+        include = prefix / "include"
+        lib = prefix / "lib"
+        include.mkdir()
+        lib.mkdir()
+        (include / "zlib.h").write_text(
+            "typedef struct { int value; } z_stream;\n"
+            "#define Z_OK 0\n"
+            "const char *zlibVersion(void);\n"
+            "int inflateInit(z_stream *);\n"
+            "int inflateReset(z_stream *);\n"
+            "int inflateEnd(z_stream *);\n",
+            encoding="utf-8",
+        )
+        source = prefix / "provider.c"
+        obj = prefix / "provider.o"
+        archive = lib / "libz.a"
+        code = (
+            '#include "zlib.h"\n'
+            'const char *zlibVersion(void) { return "test"; }\n'
+            'int inflateInit(z_stream *s) { return s->value; }\n'
+            'int inflateEnd(z_stream *s) { return s->value; }\n'
+        )
+        for complete in (False, True):
+            source.write_text(code + (
+                "int inflateReset(z_stream *s) { return s->value; }\n"
+                if complete else ""), encoding="utf-8")
+            subprocess.run([cc, "-I" + str(include), "-c", str(source),
+                            "-o", str(obj)], check=True)
+            subprocess.run([ar, "rcs", str(archive), str(obj)], check=True)
+            with contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+                assert helper.managed_zlib_usable(prefix, cc, []) == complete
+            if not complete:
+                assert "inflateReset" in diagnostics.getvalue()
+        print("zlib inflateReset link probe rejects incomplete archive")
+
+        git_spec = importlib.util.spec_from_file_location(
+            "whp_git_zlib_identity", ROOT / "scripts/ensure-git.py"
+        )
+        git_helper = importlib.util.module_from_spec(git_spec)
+        git_spec.loader.exec_module(git_helper)
+        (prefix / "include/zconf.h").write_text("/* configured */\n",
+                                               encoding="utf-8")
+        (prefix / ".whp-zlib-bootstrap").write_text("same marker\n",
+                                                    encoding="utf-8")
+        with mock.patch.dict(os.environ, {"WHP_GIT_ZLIB_PREFIX": str(prefix)}):
+            first = git_helper.zlib_prefix()
+            # Same provenance marker, different archive bytes.
+            archive.write_bytes(archive.read_bytes() + b"changed")
+            second = git_helper.zlib_prefix()
+            assert first[0] == second[0] and first[1] != second[1]
+        print("Git zlib identity tracks the actual archive and headers")
 
 
 def main() -> int:
@@ -119,7 +184,7 @@ def main() -> int:
     require(helper_text, '"libz.a"', "static archive verification")
     require(helper_text, '"zlib.pc"', "pkg-config verification")
 
-    if helper.ZLIB_BOOTSTRAP_SCHEMA != "2":
+    if helper.ZLIB_BOOTSTRAP_SCHEMA != "3":
         raise SystemExit("error: unexpected zlib bootstrap schema")
     if not helper.incremental_build_enabled():
         raise SystemExit("error: zlib incremental build must default on")
@@ -135,6 +200,7 @@ def main() -> int:
 
     verify_zlib_provider_routing()
     verify_system_probe_search_path(helper)
+    verify_inflate_reset_link_probe(helper)
     print("WHP zlib bootstrap wiring: verified")
     return 0
 

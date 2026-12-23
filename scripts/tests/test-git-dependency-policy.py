@@ -321,9 +321,10 @@ def main() -> int:
     require(helper, '"DC_SHA1_SUBMODULE=YesPlease"', "collision-detection source")
     require(helper, 'os.environ.get("WHP_GIT_ZLIB_PREFIX", "")', "managed zlib input")
     require(helper, 'variables.append(f"ZLIB_PATH={zlib_dir}")', "Git zlib link path")
+    require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "5"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "6"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
@@ -346,7 +347,11 @@ def main() -> int:
         'whp_git_submodule_prepare "$SOURCE_DIR" "$whp_module" "${GIT:-git}"',
         "promoted Git for submodule ancestry",
     )
-    if prepare.count('"${GIT:-git}" -C "$SOURCE_DIR" submodule sync --') != 3:
+    sync_calls = [line for line in prepare.splitlines() if "submodule sync --" in line]
+    if len(sync_calls) < 4 or any(
+        '"${GIT:-git}" -C "$SOURCE_DIR" submodule sync --' not in line
+        for line in sync_calls
+    ):
         raise SystemExit("error: firmware source sync bypasses promoted Git")
     verify_git_cache_recovery()
     verify_curl_config_preflight()
