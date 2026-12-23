@@ -16,7 +16,8 @@ MACOS = "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ 130000\n"
 ARM64 = MACOS + "#define __aarch64__ 1\n#define __ARM_FEATURE_PAUTH 1\n"
 # Clang 18 for arm64e: the arch macro without the ptrauth ABI.
 ARM64E_NO_PAC = ARM64 + "#define __arm64e__ 1\n"
-ARM64E = ARM64E_NO_PAC + "#define __PTRAUTH__ 1\n"
+ARM64E_INTRINSICS = ARM64E_NO_PAC + "#define __PTRAUTH__ 1\n"
+ARM64E = ARM64E_INTRINSICS + "#define WHP_GETTEXT_PTRAUTH_CALLS 1\n"
 
 
 class TargetMacros(unittest.TestCase):
@@ -27,6 +28,10 @@ class TargetMacros(unittest.TestCase):
     def test_arm64e_without_pointer_authentication(self):
         with self.assertRaisesRegex(RuntimeError, "without pointer authentication"):
             gettext.check_target_macros("arm64e", ARM64E_NO_PAC)
+
+    def test_intrinsics_without_authenticated_calls(self):
+        with self.assertRaisesRegex(RuntimeError, "disables authenticated indirect calls"):
+            gettext.check_target_macros("arm64e", ARM64E_INTRINSICS)
 
     def test_wrong_architecture(self):
         for arch, macros in (("arm64", ARM64E), ("arm64e", ARM64),

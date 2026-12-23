@@ -23,6 +23,7 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import (
     GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
     reconcile_submodule, seed_directory, select_native_sdk,
+    darwin_bootstrap_arch, darwin_target_flags,
 )
 SUBMODULE = Path("toolchains/gettext")
 GNULIB_URL = "https://git.savannah.gnu.org/git/gnulib.git"
@@ -77,13 +78,21 @@ def verify(prefix, cc, flags, arch, env, lipo):
     with tempfile.TemporaryDirectory(prefix="whp-gettext-link-") as tmp:
         source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
         source.write_text(
-            '#include <libintl.h>\n#include <string.h>\n'
-            'int main(void) { return !bindtextdomain("whp-probe", "/") || '
+            '#include <libintl.h>\n#include <string.h>\n#include <stdlib.h>\n'
+            'static int compare(const void *a, const void *b) { '
+            'return *(const int *)a - *(const int *)b; }\n'
+            'int main(void) { int data[] = {2, 1}; '
+            'qsort(data, 2, sizeof(data[0]), compare); '
+            'return data[0] != 1 || data[1] != 2 || '
+            '!bindtextdomain("whp-probe", "/") || '
             'strcmp(dgettext("whp-probe", "ready"), "ready") || '
             'strcmp(dngettext("whp-probe", "one", "many", 2), "many"); }\n',
             encoding="utf-8")
         run([*cc, *flags, "-I" + str(header.parent), source, library,
              "-Wl,-fatal_warnings", "-o", binary], env=env)
+        actual = run([lipo, "-archs", binary], env=env, capture=True).split()
+        if actual != [arch]:
+            raise RuntimeError(f"gettext link probe ABI mismatch: {actual}, expected {arch}")
         run([binary], env=env)
 
 
@@ -99,6 +108,26 @@ def check_target_macros(arch, macros):
     if arch == "arm64e" and "#define __PTRAUTH__ " not in macros:
         raise RuntimeError(
             "gettext compiler targets arm64e without pointer authentication")
+    if arch == "arm64e" and "#define WHP_GETTEXT_PTRAUTH_CALLS 1" not in macros:
+        raise RuntimeError("gettext arm64e compiler disables authenticated indirect calls")
+
+
+TARGET_PROBE = """\
+#ifndef __has_feature
+# define __has_feature(x) 0
+#endif
+#if __has_feature(ptrauth_calls)
+# define WHP_GETTEXT_PTRAUTH_CALLS 1
+#endif
+"""
+
+
+def target_macros(cc, flags, env):
+    with tempfile.TemporaryDirectory(prefix="whp-gettext-target-") as tmp:
+        source = Path(tmp) / "target.c"
+        source.write_text(TARGET_PROBE, encoding="utf-8")
+        return run([*cc, *flags, "-dM", "-E", "-x", "c", source],
+                   env=env, capture=True)
 
 
 def build(build_dir):
@@ -121,18 +150,10 @@ def build(build_dir):
     cc = shlex.split(os.environ.get("CC") or os.environ.get("CC_FOR_BUILD") or "cc")
     cc[0] = executable(shlex.quote(cc[0]))
     sdk = select_native_sdk(ROOT)
-    arch = os.environ.get("WHP_MACOS_ARCH", "auto")
-    if arch == "auto":
-        arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(
-            platform.machine().lower(), platform.machine().lower())
-    if arch not in ("arm64", "arm64e", "x86_64"):
-        raise RuntimeError(f"unsupported gettext native ABI: {arch}")
-    deployment = os.environ.get("MACOSX_DEPLOYMENT_TARGET") or ".".join(
-        platform.mac_ver()[0].split(".")[:2])
+    arch, deployment = darwin_bootstrap_arch()
     if not re.fullmatch(r"\d+(?:\.\d+){0,2}", deployment):
         raise RuntimeError("invalid gettext deployment target")
-    flags = ["-O2", "-arch", arch, "-isysroot", sdk,
-             "-mmacosx-version-min=" + deployment]
+    flags = ["-O2", *darwin_target_flags(sdk, arch, deployment)]
     if any(any(c.isspace() for c in flag) for flag in flags):
         raise RuntimeError("gettext bootstrap requires SDK paths without whitespace")
 
@@ -161,12 +182,11 @@ def build(build_dir):
                 "M4": tools["m4"], "SED": tools["sed"],
                 "LIBTOOLIZE": tools["libtoolize"], "CONFIG_SHELL": config_shell,
                 "SHELL": config_shell, "INTLBISON": tools["bison"]})
-    macros = run([*cc, *flags, "-dM", "-E", "-x", "c", os.devnull],
-                 env=env, capture=True)
+    macros = target_macros(cc, flags, env)
     check_target_macros(arch, macros)
 
     identity = {
-        "schema": 2, "revision": revision, "gnulib": gnulib,
+        "schema": 3, "revision": revision, "gnulib": gnulib,
         "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),
         "tools": {name: tool_identity(path) for name, path in tools.items()},
