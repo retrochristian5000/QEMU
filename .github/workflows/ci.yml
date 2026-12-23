@@ -42,6 +42,9 @@ jobs:
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
+      - name: Verify legacy ATA diagnostic cable broadcast
+        run: python3 scripts/tests/test-ide-diagnostic.py
+
       - name: Verify PIIX DMA descriptor consumption and completion
         run: python3 scripts/tests/test-piix-dma-descriptors.py
 
@@ -341,6 +344,15 @@ jobs:
           for mode in strict compat acpi-only; do
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/piix-config-test -p "/i386/piix/config/sci-atapi/$mode"
+          done
+
+      - name: Exercise IDE cable diagnostic and boot signatures
+        if: matrix.target == 'i386'
+        run: |
+          ninja -C build-ci tests/qtest/ide-test
+          for profile in hd-cd cd-hd master-only; do
+            QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+              build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
 
       - name: Exercise Intel PIC initialization with pending interrupts

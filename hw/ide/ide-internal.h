@@ -446,6 +446,7 @@ void ide_bus_clear_irq(IDEBus *bus);
 void ide_bus_register_restart_cb(IDEBus *bus);
 
 void ide_bus_exec_cmd(IDEBus *bus, uint32_t val);
+void ide_bus_exec_diagnostic(IDEBus *bus);
 
 void ide_transfer_start(IDEState *s, uint8_t *buf, int size,
                         EndTransferFunc *end_transfer_func);

@@ -147,7 +147,11 @@ void ide_ioport_write(void *opaque, uint32_t addr, uint32_t val)
     case ATA_IOPORT_WR_COMMAND:
         ide_clear_hob(bus);
         ide_bus_clear_irq(bus);
-        ide_bus_exec_cmd(bus, val);
+        if (val == WIN_DIAGNOSE) {
+            ide_bus_exec_diagnostic(bus);
+        } else {
+            ide_bus_exec_cmd(bus, val);
+        }
         break;
     }
 }

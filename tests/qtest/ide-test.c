@@ -1655,6 +1655,81 @@ static void test_diagnostic(void)
 }
 
 /*
+ * A DOS-era BIOS can diagnose a cable before probing either drive.
+ * Deliberately dirty the shared taskfile first, and verify the actual
+ * selected drive rather than relying only on the Device register.
+ */
+static void test_diagnostic_pair(gconstpointer opaque)
+{
+    unsigned profile = GPOINTER_TO_UINT(opaque);
+    bool cd_master = profile == 1;
+    bool slave = profile != 2;
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+
+    if (slave) {
+        qts = ide_test_start(
+            "-snapshot -drive file=%s,format=raw,if=ide,index=0,media=%s "
+            "-drive file=%s,format=raw,if=ide,index=1,media=%s",
+            tmp_path[0], cd_master ? "cdrom" : "disk",
+            tmp_path[1], cd_master ? "disk" : "cdrom");
+    } else {
+        qts = ide_test_start("-snapshot -drive file=%s,if=ide,format=raw",
+                             tmp_path[0]);
+    }
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    qtest_irq_intercept_in(qts, "ioapic");
+
+    for (unsigned selected = 0; selected < 2; selected++) {
+        for (unsigned masked = 0; masked < 2; masked++) {
+            qtest_outb(qts, IDE_BASE2, masked ? 2 : 0);
+            qpci_io_writeb(dev, ide_bar, reg_device, 0xa0 | (selected << 4));
+            qpci_io_writeb(dev, ide_bar, reg_nsectors, 0x55);
+            qpci_io_writeb(dev, ide_bar, reg_lba_low, 0x66);
+            qpci_io_writeb(dev, ide_bar, reg_lba_middle, 0x77);
+            qpci_io_writeb(dev, ide_bar, reg_lba_high, 0x88);
+            qpci_io_writeb(dev, ide_bar, reg_command, CMD_DIAGNOSE);
+
+            g_assert_cmpint(qtest_get_irq(qts, IDE_PRIMARY_IRQ), ==, !masked);
+            /* No explicit selection: device 0 owns the completion. */
+            g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_device) & DEV, ==, 0);
+            g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_middle),
+                            ==, cd_master ? 0x14 : 0);
+            g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_high),
+                            ==, cd_master ? 0xeb : 0);
+            assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status),
+                             BSY | DRQ | ERR);
+            g_assert_false(qtest_get_irq(qts, IDE_PRIMARY_IRQ));
+
+            for (unsigned unit = 0; unit < (slave ? 2 : 1); unit++) {
+                bool cd = unit == 0 ? cd_master : !cd_master;
+
+                qpci_io_writeb(dev, ide_bar, reg_device, 0xa0 | (unit << 4));
+                g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_error), ==, 1);
+                g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_nsectors), ==, 1);
+                g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_low), ==, 1);
+                g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_middle),
+                                ==, cd ? 0x14 : 0);
+                g_assert_cmphex(qpci_io_readb(dev, ide_bar, reg_lba_high),
+                                ==, cd ? 0xeb : 0);
+                qpci_io_writeb(dev, ide_bar, reg_command,
+                               cd ? CMD_PACKET_IDENTIFY : CMD_IDENTIFY);
+                assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), DRQ);
+                for (int i = 0; i < 256; i++) {
+                    qpci_io_readw(dev, ide_bar, reg_data);
+                }
+                assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status),
+                                 BSY | DRQ | ERR);
+            }
+        }
+    }
+
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
+/*
  * Write sector 1 with random data to make IDE storage dirty
  * Needed for flush tests so that flushes actually go though the block layer
  */
@@ -4522,6 +4597,12 @@ int main(int argc, char **argv)
                         test_ata_atapi_command_boundary);
 
     qtest_add_func("/ide/diagnostic", test_diagnostic);
+    qtest_add_data_func("/ide/diagnostic-pair/hd-cd", GINT_TO_POINTER(0),
+                        test_diagnostic_pair);
+    qtest_add_data_func("/ide/diagnostic-pair/cd-hd", GINT_TO_POINTER(1),
+                        test_diagnostic_pair);
+    qtest_add_data_func("/ide/diagnostic-pair/master-only", GINT_TO_POINTER(2),
+                        test_diagnostic_pair);
 
     qtest_add_func("/ide/bmdma/simple_rw", test_bmdma_simple_rw);
     qtest_add_func("/ide/bmdma/irq-completion", test_bmdma_irq_completion);

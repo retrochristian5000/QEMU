@@ -1583,7 +1583,35 @@ static void ide_set_diagnostic_status(IDEState *s)
     }
 }
 
-/* EXECUTE DEVICE DIAGNOSTIC */
+/*
+ * ATA/ATAPI-4 sections 8.9 and 9.5: EXECUTE DEVICE DIAGNOSTIC
+ * is broadcast on a legacy IDE cable, independent of DEV.  Device 0
+ * reports completion after both attached devices have set their signatures.
+ * Keep this separate from the single-device AHCI command path.
+ */
+void ide_bus_exec_diagnostic(IDEBus *bus)
+{
+    if (!bus->ifs[0].blk && !bus->ifs[1].blk) {
+        return;
+    }
+
+    for (int i = 0; i < 2; i++) {
+        if (bus->ifs[i].blk &&
+            (bus->ifs[i].status & (BUSY_STAT | DRQ_STAT))) {
+            return;
+        }
+    }
+
+    for (int i = 0; i < 2; i++) {
+        ide_set_diagnostic_status(&bus->ifs[i]);
+    }
+    bus->unit = 0;
+    if (bus->ifs[0].blk) {
+        ide_bus_set_irq(bus);
+    }
+}
+
+/* EXECUTE DEVICE DIAGNOSTIC (single-device command path) */
 static bool cmd_exec_dev_diagnostic(IDEState *s, uint8_t cmd)
 {
     ide_set_diagnostic_status(s);
