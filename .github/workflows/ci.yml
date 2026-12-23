@@ -581,6 +581,16 @@ jobs:
             echo "PIIX3 option ROM MIRQ0=$wiring: nested IRQ14 preserves IRQ15 cascade"
           done
 
+      - name: Boot compact 128 KiB SeaBIOS with floppy I/O
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          make -C roms build-seabios-config-seabios-128k \
+            SEABIOS_CROSS_PREFIX= "SEABIOS_BUILD_ROOT=$root"
+          python3 roms/seabios/scripts/test-floppy-dma.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-128k/bios.bin" \
+            --machine pc,chipset-controllers=on
+
       - name: Exercise Dell 433DE HIMEM memory discovery and A20
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
