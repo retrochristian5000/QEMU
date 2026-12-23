@@ -23,7 +23,8 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_iconv import (provider as shared_iconv_provider,
                              library as iconv_library,
                              links_provider as iconv_link_usable,
-                             links_system_provider, probe_system)
+                             links_system_provider, probe_system, probe_external,
+                             provider_rpath_flags)
 from bootstrap_env import (
     GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
     reconcile_submodule, seed_directory, select_native_sdk,
@@ -76,9 +77,8 @@ def verify(prefix, cc, flags, arch, env, lipo, iconv_dir=""):
     for path in (header, library):
         if not path.is_file() or not path.resolve().is_relative_to(prefix):
             raise RuntimeError(f"invalid managed gettext artifact: {path}")
-    if (not iconv_link_usable(library, iconv_dir) or
-            (not iconv_dir and not links_system_provider(library))):
-        raise RuntimeError(f"gettext did not link selected iconv provider: {iconv_dir or 'system'}")
+    if not iconv_dir and not links_system_provider(library, arch):
+        raise RuntimeError("gettext did not link system iconv")
     actual = run([lipo, "-archs", library], env=env, capture=True).split()
     if actual != [arch]:
         raise RuntimeError(f"gettext ABI mismatch: expected {arch}, found {actual}")
@@ -95,29 +95,17 @@ def verify(prefix, cc, flags, arch, env, lipo, iconv_dir=""):
             'strcmp(dgettext("whp-probe", "ready"), "ready") || '
             'strcmp(dngettext("whp-probe", "one", "many", 2), "many"); }\n',
             encoding="utf-8")
+        rpath_flags = provider_rpath_flags(iconv_dir, arch)
         run([*cc, *flags, "-I" + str(header.parent), source, library,
-             "-Wl,-fatal_warnings", "-o", binary], env=env)
+             *rpath_flags, "-o", binary], env=env)
         actual = run([lipo, "-archs", binary], env=env, capture=True).split()
         if actual != [arch]:
             raise RuntimeError(f"gettext link probe ABI mismatch: {actual}, expected {arch}")
         run([binary], env=env)
         if iconv_dir:
-            source.write_text(
-                '#include <iconv.h>\n'
-                'int main(void) { char input[] = "A", output[4] = {0}; '
-                'char *in = input, *out = output; size_t n = 1, m = 4; '
-                'iconv_t cd = iconv_open("UTF-16LE", "UTF-8"); '
-                'if (cd == (iconv_t)-1) return 1; '
-                'size_t converted = iconv(cd, &in, &n, &out, &m); '
-                'return iconv_close(cd) || converted == (size_t)-1 || '
-                'n != 0 || m != 2 || output[0] != 65 || output[1] != 0; }\n',
-                encoding="utf-8")
-            run([*cc, *flags, "-I" + str(Path(iconv_dir) / "include"),
-                 source, iconv_library(iconv_dir), "-Wl,-fatal_warnings",
-                 "-o", binary], env=env)
-            if not iconv_link_usable(binary, iconv_dir):
-                raise RuntimeError("gettext iconv smoke probe linked wrong provider")
-            run([binary], env=env)
+            if not iconv_link_usable(library, iconv_dir, arch, executable=binary):
+                raise RuntimeError(f"gettext did not link selected iconv provider: {iconv_dir}")
+            probe_external(cc, [*flags, *rpath_flags], env, iconv_dir, arch)
 
 
 def check_target_macros(arch, macros):
@@ -211,14 +199,18 @@ def build(build_dir):
                 "SHELL": config_shell, "INTLBISON": tools["bison"]})
     if iconv_dir:
         env["CPPFLAGS"] = "-I" + str(Path(iconv_dir) / "include")
-        env["LDFLAGS"] = "-L" + str(Path(iconv_dir) / "lib")
+        env["LDFLAGS"] = shlex.join(["-L" + str(Path(iconv_dir) / "lib"),
+                                      *provider_rpath_flags(iconv_dir, arch)])
+        # Even a versioned-only provider is a valid link input. Pass the
+        # exact file to configure instead of requiring a -liconv symlink.
+        env["LIBS"] = shlex.quote(str(iconv_library(iconv_dir)))
     if not iconv_dir:
-        probe_system(cc, flags, env)
+        probe_system(cc, flags, env, arch)
     macros = target_macros(cc, flags, env)
     check_target_macros(arch, macros)
 
     identity = {
-        "schema": 5, "revision": revision, "gnulib": gnulib,
+        "schema": 6, "revision": revision, "gnulib": gnulib,
         "iconv_prefix": iconv_dir, "iconv_identity": iconv_id,
         "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),

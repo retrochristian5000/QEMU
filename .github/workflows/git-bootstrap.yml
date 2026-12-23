@@ -18,6 +18,7 @@ on:
       - 'scripts/whp-config/config.py'
       - 'scripts/tests/test-git-dependency-policy.py'
       - 'scripts/bootstrap_iconv.py'
+      - 'scripts/tests/test-iconv-link-admission.py'
       - 'scripts/ensure-gettext.py'
       - 'scripts/tests/test-ensure-dtc-subproject.py'
       - 'docs/devel/whp-dependency-ledger.rst'
@@ -38,6 +39,7 @@ on:
       - 'scripts/whp-config/config.py'
       - 'scripts/tests/test-git-dependency-policy.py'
       - 'scripts/bootstrap_iconv.py'
+      - 'scripts/tests/test-iconv-link-admission.py'
       - 'scripts/ensure-gettext.py'
       - 'docs/devel/whp-dependency-ledger.rst'
       - 'scripts/bootstrap_env.py'
@@ -86,6 +88,9 @@ jobs:
 
       - name: Verify dependency policy
         run: python3 scripts/tests/test-git-dependency-policy.py
+
+      - name: Verify Mach-O iconv library admission
+        run: python3 scripts/tests/test-iconv-link-admission.py
 
       - name: Build pinned Git with HTTPS transport
         shell: bash

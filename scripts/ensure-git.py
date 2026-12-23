@@ -27,7 +27,8 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_iconv import (provider as shared_iconv_provider,
                              library as iconv_library,
                              links_provider as iconv_link_usable,
-                             links_system_provider, probe_system)
+                             links_system_provider, probe_system, probe_external,
+                             provider_rpath_flags)
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
@@ -37,7 +38,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "10"
+GIT_BOOTSTRAP_SCHEMA = "11"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -454,6 +455,15 @@ def gettext_link_usable(git_path: pathlib.Path, gettext_dir: str) -> bool:
                for line in linked)
 
 
+def gettext_iconv_usable(git_path, gettext_dir, iconv_dir, arch):
+    if not gettext_dir:
+        return True
+    intl = pathlib.Path(gettext_dir) / "lib/libintl.dylib"
+    if iconv_dir:
+        return iconv_link_usable(intl, iconv_dir, arch, executable=git_path)
+    return not arch or links_system_provider(intl, arch)
+
+
 def git_install_name(gettext_dir: str) -> str:
     return "git-gettext" if gettext_dir else "git"
 
@@ -549,9 +559,12 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     # This is the same sanitized environment handed to Git Make. Catch
     # missing Xcode/CLT headers before compilation fans out to many files.
     validate_build_compiler(cc, env, work)
-    if darwin_arch and not iconv_dir:
-        probe_system([cc], shlex.split(bootstrap_cflags) +
-                     shlex.split(bootstrap_ldflags), env)
+    if darwin_arch:
+        iconv_flags = shlex.split(bootstrap_cflags) + shlex.split(bootstrap_ldflags)
+        if iconv_dir:
+            probe_external([cc], iconv_flags, env, iconv_dir, darwin_arch)
+        else:
+            probe_system([cc], iconv_flags, env, darwin_arch)
 
     variables = [
         f"prefix={prefix}", f"CC={cc}",
@@ -629,11 +642,13 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
         git_path = prefix / "bin" / "git"
         if not darwin_binary_matches(git_path, darwin_arch):
             raise RuntimeError(f"built Git does not match requested {darwin_arch}: {git_path}")
-        if (not iconv_link_usable(git_path, iconv_dir) or
-                (darwin_arch and not iconv_dir and not links_system_provider(git_path))):
+        if (not iconv_link_usable(git_path, iconv_dir, darwin_arch) or
+                (darwin_arch and not iconv_dir and not links_system_provider(git_path, darwin_arch))):
             raise RuntimeError(f"Git did not link selected iconv provider: {iconv_dir or 'system'}")
         if not gettext_link_usable(git_path, gettext_dir):
             raise RuntimeError(f"Git did not link selected libintl: {gettext_dir}")
+        if not gettext_iconv_usable(git_path, gettext_dir, iconv_dir, darwin_arch):
+            raise RuntimeError("Git and gettext must use the same iconv provider")
         if not git_usable(git_path) or not smoke_local(git_path):
             raise RuntimeError(f"bootstrapped Git failed local checks: {git_path}")
         if profile == "full" and not has_https_transport(git_path):
@@ -701,13 +716,16 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     make = select_gnu_make()
     curl_dir = curl_prefix()
     iconv_dir, iconv_id = iconv_prefix()
+    if iconv_dir and darwin_arch:
+        bootstrap_ldflags = shlex.join([*shlex.split(bootstrap_ldflags),
+                                         *provider_rpath_flags(iconv_dir, darwin_arch)])
     zlib_dir, zlib_id = zlib_prefix()
     gettext_dir, gettext_id = gettext_prefix()
-    if gettext_dir and (not iconv_link_usable(
-            pathlib.Path(gettext_dir) / "lib/libintl.dylib", iconv_dir) or
-            (darwin_arch and not iconv_dir and not links_system_provider(
-                pathlib.Path(gettext_dir) / "lib/libintl.dylib"))):
-        raise RuntimeError("Git and gettext must use the same iconv provider")
+    # A relocatable libintl dependency can inherit the final executable's
+    # LC_RPATH. Check it with that executable after linking or on cache reuse.
+    if gettext_dir and not iconv_dir and darwin_arch and not links_system_provider(
+            pathlib.Path(gettext_dir) / "lib/libintl.dylib", darwin_arch):
+        raise RuntimeError("Git and gettext must use the same system iconv provider")
     prefix = build_root / "deps" / git_install_name(gettext_dir)
     marker_path = prefix / ".whp-git-bootstrap"
     git_path = prefix / "bin" / "git"
@@ -766,9 +784,10 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
         for profile in profiles:
             if (cached == markers[profile] and
                     darwin_binary_matches(git_path, darwin_arch) and git_usable(git_path)
-                    and iconv_link_usable(git_path, iconv_dir)
-                    and (not darwin_arch or iconv_dir or links_system_provider(git_path))
+                    and iconv_link_usable(git_path, iconv_dir, darwin_arch)
+                    and (not darwin_arch or iconv_dir or links_system_provider(git_path, darwin_arch))
                     and gettext_link_usable(git_path, gettext_dir)
+                    and gettext_iconv_usable(git_path, gettext_dir, iconv_dir, darwin_arch)
                     and smoke_local(git_path) and
                     (profile != "full" or has_https_transport(git_path))):
                 return prefix
