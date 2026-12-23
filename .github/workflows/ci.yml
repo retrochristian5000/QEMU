@@ -403,6 +403,31 @@ jobs:
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
 
+      - name: Exercise SeaBIOS ATA/ATAPI-4 device reset
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          set -eu
+          python3 roms/seabios/scripts/test-atapi-device-reset.py
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          as --32 --fatal-warnings roms/seabios/tests/atapi-device-reset-test.S -o "$fixture/boot.o"
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary "$fixture/boot.o" -o "$fixture/boot.img"
+          truncate -s 16M "$fixture/boot.img"
+          printf CD > "$fixture/cd.iso"
+          truncate -s 1M "$fixture/cd.iso"
+          for profile in ide-cd toshiba-xm-6202b; do
+            result=0
+            timeout 45 build-ci/qemu-system-i386 -M "pc-vs440fx,accel=tcg,ide-cd-model=$profile" -m 32 \
+              -bios "$root/seabios-256k/bios.bin" -boot c \
+              -drive if=ide,index=0,format=raw,file="$fixture/boot.img",snapshot=on \
+              -drive if=ide,index=1,media=cdrom,format=raw,file="$fixture/cd.iso" \
+              -display none -serial none -monitor none -no-reboot \
+              -device isa-debug-exit,iobase=0xf4,iosize=1 || result=$?
+            test "$result" -eq 33 || { echo "ATAPI RESET $profile exit=$result"; exit 1; }
+            echo "ATAPI RESET $profile: selected slave reset and BIOS reads passed"
+          done
+
       - name: Test real-mode TCG optical string I/O boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
