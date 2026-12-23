@@ -223,6 +223,60 @@ static uint32_t chipset_id(QTestState *s, unsigned devfn)
     return qtest_inl(s, 0xcfc);
 }
 
+/*
+ * Integrated PIIX3 USB on device 7 must drive PIRQD, not the connector
+ * swizzle's PIRQB. Trigger a real UHCI host-controller process interrupt.
+ */
+static void test_piix3_usb_pirqd(gconstpointer opaque)
+{
+    bool relocated = GPOINTER_TO_INT(opaque);
+    const unsigned slot = relocated ? 7 : 1;
+    const uint32_t bridge = 0x80000000U | (slot << 11);
+    const uint32_t usb = bridge | (2 << 8);
+    const unsigned base = 0xc000;
+    QTestState *s = qtest_initf("-M %s,usb=on,acpi=off -nodefaults",
+                               relocated ? "pc-vs440fx" : "pc-i440fx");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    g_assert_cmphex(chipset_id(s, (slot << 3) | 2), ==, 0x70208086);
+    qtest_outl(s, 0xcf8, usb | 0x3c);
+    g_assert_cmphex((qtest_inl(s, 0xcfc) >> 8) & 0xff, ==, 4);
+    /* Only B -> IRQ10 and D -> IRQ11 enabled, independent and level. */
+    qtest_outb(s, 0x4d1, 0x0c);
+    qtest_outl(s, 0xcf8, bridge | 0x60);
+    qtest_outl(s, 0xcfc, 0x0b800a80);
+    qtest_outl(s, 0xcf8, usb | 0x20);
+    qtest_outl(s, 0xcfc, base | 1);
+    qtest_outl(s, 0xcf8, usb | 4);
+    qtest_outw(s, 0xcfc, 5); /* I/O decode and bus mastering */
+
+    /* Active descriptor with invalid PID causes HCPERR; no host USB device
+     * or timing-sensitive remote wake is required. All frames use it. */
+    for (unsigned i = 0; i < 1024; i++) {
+        qtest_writel(s, 0x10000 + i * 4, 0x11000);
+    }
+    qtest_writel(s, 0x11000, 1);
+    qtest_writel(s, 0x11004, 1u << 23);
+    qtest_writel(s, 0x11008, 0);
+    qtest_writel(s, 0x1100c, 0);
+    qtest_outl(s, base + 8, 0x10000);
+    qtest_outw(s, base, 1);
+    qtest_clock_step(s, 2000000);
+    g_assert_true(qtest_inw(s, base + 2) & 0x10);
+    g_assert_false(qtest_get_irq(s, 10));
+    g_assert_true(qtest_get_irq(s, 11));
+
+    /* Steering an already asserted PIRQD must move the USB request. */
+    qtest_outl(s, 0xcf8, bridge | 0x60);
+    qtest_outl(s, 0xcfc, 0x0a800b80);
+    g_assert_true(qtest_get_irq(s, 10));
+    g_assert_false(qtest_get_irq(s, 11));
+    qtest_outw(s, base + 2, 0x10);
+    g_assert_false(qtest_get_irq(s, 10));
+    g_assert_false(qtest_get_irq(s, 11));
+    qtest_quit(s);
+}
+
 static void test_440fx_pairing(gconstpointer opaque)
 {
     bool acpi = GPOINTER_TO_INT(opaque);
@@ -501,6 +555,10 @@ int main(int argc, char **argv)
                         test_fx_machine_name);
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
     qtest_add_func("/piix/config/pirq-rewrites", test_piix3_pirq_rewrites);
+    qtest_add_data_func("/piix/config/usb-pirqd/standard", GINT_TO_POINTER(0),
+                        test_piix3_usb_pirqd);
+    qtest_add_data_func("/piix/config/usb-pirqd/vs440fx", GINT_TO_POINTER(1),
+                        test_piix3_usb_pirqd);
     qtest_add_data_func("/piix/config/regs/strict", GINT_TO_POINTER(1),
                         test_piix3_config_regs);
     qtest_add_data_func("/piix/config/regs/compat", GINT_TO_POINTER(0),

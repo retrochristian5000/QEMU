@@ -314,6 +314,16 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Verify integrated PIIX3 USB IRQ wiring
+        if: matrix.target == 'i386'
+        run: |
+          python3 scripts/tests/test-piix3-usb-wiring.py
+          ninja -C build-ci tests/qtest/piix-config-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/usb-pirqd/standard
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/usb-pirqd/vs440fx
+
       - name: Verify aligned and cross-page x86 instruction fetch
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-translator-fetch-alignment.py --qemu build-ci/qemu-system-${{ matrix.target }}

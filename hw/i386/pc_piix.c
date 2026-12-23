@@ -92,7 +92,21 @@ static const size_t pc_piix_compat_defaults_len =
  */
 static int pc_pci_slot_get_pirq(PCIDevice *pci_dev, int pci_intx)
 {
+    Object *parent = OBJECT(pci_dev)->parent;
     int slot_addend;
+
+    /*
+     * Intel 290550-001 section 3.8.3: integrated PIIX3 USB is wired
+     * directly to PIRQD#, rather than through a PCI connector swizzle.
+     * This matters when the board places PIIX3 at device 7 (VS440FX).
+     * Standalone PCI USB controllers and PIIX4 keep their existing routing.
+     */
+    if (pci_intx == 3 && parent &&
+        object_dynamic_cast(parent, TYPE_PIIX3_DEVICE) &&
+        pci_dev == &PIIX_PCI_DEVICE(parent)->uhci.dev) {
+        return 3;
+    }
+
     slot_addend = PCI_SLOT(pci_dev->devfn) - 1;
     return (pci_intx + slot_addend) & 3;
 }
