@@ -135,6 +135,34 @@ def make_disc(root, floppy):
     return path
 
 
+def make_hybrid_disc(root, efi_first):
+    """Outer MBR partitions must not replace the optical boot catalog."""
+    path = make_disc(root, False)
+    image = bytearray(path.read_bytes())
+    # A hybrid disc can expose disk-style partitions in its system area.
+    # Neither partition's first sector should be treated as the PC boot code.
+    image[0] = 0xf4
+    struct.pack_into("<B3sB3sII", image, 446,
+                     0x80, b"\xfe\xff\xff", 0x17, b"\xfe\xff\xff", 64, 80)
+    struct.pack_into("<B3sB3sII", image, 462,
+                     0, b"\xfe\xff\xff", 0xef, b"\xfe\xff\xff", 192, 16)
+    image[510:512] = b"\x55\xaa"
+    if efi_first:
+        catalog = memoryview(image)[20 * BLOCK:21 * BLOCK]
+        pc_entry = bytes(catalog[32:64])
+        catalog[1] = 0xef
+        struct.pack_into("<H", catalog, 28, 0)
+        struct.pack_into("<H", catalog, 28,
+                         (-sum(struct.unpack("<16H", catalog[:32]))) & 0xffff)
+        # EFI default points to the second partition, not the PC image.
+        struct.pack_into("<I", catalog, 40, 48)
+        catalog[64:68] = b"\x91\x00\x01\x00"
+        catalog[96:128] = pc_entry
+        del catalog
+    path.write_bytes(image)
+    return path
+
+
 def make_selection_disc(root):
     """First boot image selects a second, multi-block El Torito image."""
     path = make_disc(root, True)
@@ -227,9 +255,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="eltorito-drive-") as work:
         root = Path(work)
         for mode in ("no-emulation", "floppy-emulation", "second-stage-selection",
-                     "ahci-no-emulation"):
-            path = (make_selection_disc(root) if mode == "second-stage-selection"
-                    else make_disc(root, mode == "floppy-emulation"))
+                     "ahci-no-emulation", "hybrid-default", "hybrid-efi-first"):
+            if mode == "second-stage-selection":
+                path = make_selection_disc(root)
+            elif mode.startswith("hybrid-"):
+                path = make_hybrid_disc(root, mode == "hybrid-efi-first")
+            else:
+                path = make_disc(root, mode == "floppy-emulation")
             ahci = mode == "ahci-no-emulation"
             for profile in (("ide-cd",) if ahci else ("ide-cd", "toshiba-xm-6202b")):
                 command = [str(qemu), "-M", "q35" if ahci else "pc",
@@ -247,7 +279,8 @@ def main():
                                        f"{result.stdout.decode(errors='replace')}")
                 print(f"{profile}: {mode} boot and subsequent INT 13h read passed",
                       flush=True)
-                if mode in ("no-emulation", "ahci-no-emulation"):
+                if mode in ("no-emulation", "ahci-no-emulation",
+                            "hybrid-default", "hybrid-efi-first"):
                     print(f"{profile}: {mode} rejected optical write; data preserved",
                           flush=True)
 
