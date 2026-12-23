@@ -380,6 +380,22 @@ selected package manager and may use the network, but QEMU does not install
 Homebrew, run a remote installer, or change formulae automatically merely
 because a dependency is missing. The build still validates the resulting
 headers, libraries and package metadata before using them.
+
+For deliberate maintenance, ``/bin/sh seeds/brew.sh --upgrade-plan``
+previews outdated formulae using the local Homebrew metadata.
+``/bin/sh seeds/brew.sh --upgrade-formulae`` runs ``brew update`` once,
+then ``brew upgrade --formula``. Optional formula names restrict the
+upgrade request; installed dependents may also be upgraded by Homebrew.
+Pinned formulae are respected, casks are excluded, and automatic cleanup
+of old kegs is disabled during the maintenance operation.
+
+Set ``WHP_BREW_UPGRADE=1 ./build.sh`` to perform this maintenance once
+before the macOS build selects its native seed binaries. Export the
+setting in your shell to apply it to each real build. Source-refresh
+re-entry will not repeat the upgrade. Ordinary builds, menuconfig,
+probes and cleanup commands never upgrade packages automatically.
+The build rechecks its dependency inventory and reconfigures only if
+it changed; a failed inventory is an error rather than an empty cache.
 ``scripts/tests/test-brew-seed.py`` exercises offline admission, prefix
 conflicts, explicit command forwarding and recursion.
 

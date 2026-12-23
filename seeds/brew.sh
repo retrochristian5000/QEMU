@@ -233,7 +233,40 @@ brew_audit_tools()
     brew_audit_one "$selected_brew" "$selected_prefix" ninja ninja ninja ninja
 }
 
+# An explicit maintenance command is separate from seed discovery. Do not
+# touch casks, override pins, or clean old kegs used by other build trees.
+brew_upgrade_formulae()
+{
+    operation=$1
+    shift
+    for formula do
+        case "$formula" in
+            ''|[!A-Za-z0-9]*|*[!A-Za-z0-9@+_.-]*|*..*)
+                printf 'error: invalid Homebrew formula name: %s\n' "$formula" >&2
+                return 2 ;;
+        esac
+    done
+    selected_brew=$(brew_select) || return 1
+    if [ "$operation" = preview ]; then
+        # Use the locally known inventory, without a metadata update.
+        HOMEBREW_NO_AUTO_UPDATE=1 "$selected_brew" upgrade --formula --dry-run "$@"
+        return $?
+    fi
+    printf 'WHP Homebrew maintenance: refreshing metadata using %s\n' "$selected_brew" >&2
+    "$selected_brew" update || return $?
+    # The explicit update above is authoritative. Avoid a second auto-update
+    # and keep old installed kegs available for consumers with cached paths.
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+        "$selected_brew" upgrade --formula "$@"
+}
+
 case "${1:-}" in
+    --upgrade-formulae)
+        shift
+        brew_upgrade_formulae upgrade "$@" ;;
+    --upgrade-plan)
+        shift
+        brew_upgrade_formulae preview "$@" ;;
     --print-seed) brew_select ;;
     --formula-bin)
         shift

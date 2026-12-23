@@ -62,6 +62,10 @@ if [ ! -d "$SEEDS_DIR" ]; then
 fi
 printf 'QEMU seed directory: %s\n' "$SEEDS_DIR" >&2
 printf 'QEMU repository seed directory: %s\n' "$WHP_SEED_DIR" >&2
+if [ "${WHP_BREW_UPGRADE:-0}" != 0 ]; then
+    . "$SOURCE_DIR/scripts/whp-build/brew-upgrade.sh"
+    whp_prepare_homebrew_upgrade "$@" || exit 1
+fi
 . "$SOURCE_DIR/scripts/whp-build/compiler-seed-session.sh"
 # A new launcher (including source-refresh re-exec) always admits anew.
 whp_cc_session_clear

@@ -23,8 +23,10 @@ whp_homebrew_dependency_inventory()
 {
     local brew_cmd="$1"
 
+    local inventory
     [[ -x "$brew_cmd" ]] || return 1
-    "$brew_cmd" list --formula --versions 2>/dev/null | LC_ALL=C sort
+    inventory="$("$brew_cmd" list --formula --versions 2>/dev/null)" || return 1
+    printf '%s\n' "$inventory" | LC_ALL=C sort
 }
 
 whp_homebrew_dependency_signature()
@@ -97,7 +99,10 @@ whp_refresh_macos_dependency_identity()
         homebrew)
             manager="$(whp_homebrew_brew_command)" || return 1
             [[ -n "$manager" && -x "$manager" ]] || return 0
-            inventory="$(whp_homebrew_dependency_inventory "$manager")" || return 0
+            inventory="$(whp_homebrew_dependency_inventory "$manager")" || {
+                printf '%s\n' 'error: unable to list installed Homebrew dependencies' >&2
+                return 1
+            }
             manifest="$BUILD_DIR/.whp-homebrew-deps"
             stale_key=WHP_HOMEBREW_DEPENDENCIES_STALE
             manager_key=BREW

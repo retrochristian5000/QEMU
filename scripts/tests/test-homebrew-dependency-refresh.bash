@@ -12,7 +12,7 @@ cat > "$fake_brew" <<'EOF'
 set -eu
 if [ "$#" -eq 3 ] && [ "$1" = list ] && [ "$2" = --formula ] && [ "$3" = --versions ]; then
     cat "$WHP_TEST_BREW_FORMULAE"
-    exit 0
+    exit "${WHP_TEST_BREW_EXIT:-0}"
 fi
 exit 2
 EOF
@@ -91,7 +91,8 @@ fi
 
 fake_source="$TMP_ROOT/source"
 fake_build="$TMP_ROOT/build"
-mkdir -p "$fake_source" "$fake_build"
+mkdir -p "$fake_source/scripts" "$fake_build"
+cp "$ROOT/scripts/check-c-standard.py" "$fake_source/scripts/check-c-standard.py"
 cat > "$fake_source/configure" <<'EOF'
 #!/bin/sh
 set -eu
@@ -145,6 +146,8 @@ HOMEBREW_PREFIX=/opt/homebrew
 MAKE_CMD=make
 NINJA_CMD=ninja
 PYTHON=python3
+QEMU_C_STANDARD=gnu11
+QEMU_CXX_STANDARD=gnu++23
 QEMU_TARGET_LIST=
 QEMU_HOST_LTO=auto
 BUILD_OPENBIOS=0
@@ -171,6 +174,17 @@ old_signature="$(whp_homebrew_dependency_signature "$fake_brew")"
 whp_refresh_homebrew_dependency_identity
 whp_configure_build
 first_count="$(cat "$BUILD_DIR/configure-count")"
+
+# A failed provider query must not replace the previous inventory or
+# accidentally mark an otherwise healthy build tree stale.
+cp "$BUILD_DIR/.whp-homebrew-deps" "$TMP_ROOT/known-inventory"
+export WHP_TEST_BREW_EXIT=7
+if whp_refresh_homebrew_dependency_identity; then
+    printf 'error: failed brew inventory accepted\n' >&2
+    exit 1
+fi
+cmp "$TMP_ROOT/known-inventory" "$BUILD_DIR/.whp-homebrew-deps"
+unset WHP_TEST_BREW_EXIT
 
 # An unchanged Homebrew inventory must not churn configure.
 whp_refresh_homebrew_dependency_identity

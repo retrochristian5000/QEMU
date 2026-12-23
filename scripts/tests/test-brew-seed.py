@@ -50,6 +50,8 @@ class BrewSeedTest(unittest.TestCase):
             '    exit 2 ;;\n'
             '  list) printf "pkg 1.0\\n" ;;\n'
             '  install) printf "%s\\n" "$*" >> "$WHP_TEST_BREW_LOG" ;;\n'
+            '  update) printf "%s\\n" "$*" >> "$WHP_TEST_BREW_LOG"; exit "${WHP_TEST_UPDATE_EXIT:-0}" ;;\n'
+            '  upgrade) printf "%s auto=%s cleanup=%s\\n" "$*" "${HOMEBREW_NO_AUTO_UPDATE:-}" "${HOMEBREW_NO_INSTALL_CLEANUP:-}" >> "$WHP_TEST_BREW_LOG"; exit "${WHP_TEST_UPGRADE_EXIT:-0}" ;;\n'
             '  *) exit 7 ;;\n'
             'esac\n',
             encoding="utf-8",
@@ -83,6 +85,68 @@ class BrewSeedTest(unittest.TestCase):
         self.assertEqual(self.log.read_text(), "install glib pixman\n")
         result = self.run_seed("nonexistent")
         self.assertEqual(result.returncode, 7)
+
+    def test_explicit_upgrade_refreshes_once_and_skips_casks(self):
+        plan = self.run_seed("--upgrade-plan", "glib")
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertEqual(self.log.read_text(),
+                         "upgrade --formula --dry-run glib auto=1 cleanup=\n")
+        result = self.run_seed("--upgrade-formulae", "glib", "pixman")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(), [
+            "upgrade --formula --dry-run glib auto=1 cleanup=",
+            "update", "upgrade --formula glib pixman auto=1 cleanup=1",
+        ])
+        for formula in ("--cask", "../bad", "bad name"):
+            self.assertEqual(self.run_seed("--upgrade-formulae", formula).returncode, 2)
+        self.assertEqual(len(self.log.read_text().splitlines()), 3)
+
+    def test_failed_update_does_not_upgrade_and_failed_upgrade_surfaces(self):
+        result = self.run_seed("--upgrade-formulae", WHP_TEST_UPDATE_EXIT="6")
+        self.assertEqual(result.returncode, 6)
+        self.assertEqual(self.log.read_text(), "update\n")
+        result = self.run_seed("--upgrade-formulae", WHP_TEST_UPGRADE_EXIT="7")
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(self.log.read_text().splitlines(),
+                         ["update", "update", "upgrade --formula auto=1 cleanup=1"])
+
+    def run_preflight(self, *args, **changes):
+        uname = self.bin / "uname"
+        uname.write_text("#!/bin/sh\nprintf '%s\\n' \"${WHP_TEST_HOST:-Darwin}\"\n",
+                         encoding="utf-8")
+        uname.chmod(0o755)
+        script = ROOT / "scripts/whp-build/brew-upgrade.sh"
+        return subprocess.run(
+            ["/bin/sh", "-c", '. "$1"; shift; whp_prepare_homebrew_upgrade "$@" && '
+             'whp_prepare_homebrew_upgrade "$@"', "test", str(script), *args],
+            env={**self.env, "SEEDS_DIR": str(SEED.parent), **changes},
+            capture_output=True, text=True, timeout=10, check=False
+        )
+
+    def test_preflight_is_opt_in_and_once_per_launcher(self):
+        self.assertEqual(self.run_preflight().returncode, 0)
+        self.assertEqual(self.run_preflight("menuconfig", WHP_BREW_UPGRADE="1").returncode, 0)
+        self.assertEqual(self.run_preflight("clean", WHP_BREW_UPGRADE="1").returncode, 0)
+        for flag in ("WHP_SHELL_PROBE_ONLY", "WHP_BUILD_DIR_PROBE_ONLY",
+                     "WHP_PORTABLE_PROBE_ONLY"):
+            self.assertEqual(self.run_preflight(WHP_BREW_UPGRADE="1",
+                                                **{flag: "1"}).returncode, 0)
+        self.assertFalse(self.log.exists())
+        result = self.run_preflight(WHP_BREW_UPGRADE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log.read_text().splitlines(),
+                         ["update", "upgrade --formula auto=1 cleanup=1"])
+
+    def test_preflight_refuses_incompatible_provider_and_propagates_failure(self):
+        for changes in ({"WHP_MACOS_DEPENDENCY_PROVIDER": "macports"},
+                        {"WHP_MACOS_DEPENDENCY_PROVIDER": "system"},
+                        {"WHP_TEST_HOST": "Linux"}, {"WHP_BREW_UPGRADE": "maybe"}):
+            result = self.run_preflight(**{"WHP_BREW_UPGRADE": "1", **changes})
+            self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
+        result = self.run_preflight(WHP_BREW_UPGRADE="1", WHP_TEST_UPDATE_EXIT="6")
+        self.assertEqual(result.returncode, 6)
+        self.assertEqual(self.log.read_text(), "update\n")
 
     def test_invalid_explicit_never_falls_back(self):
         result = self.run_seed("--print-seed", WHP_BREW_SEED=str(self.root / "missing"))
@@ -205,7 +269,7 @@ class BrewSeedTest(unittest.TestCase):
     def test_provider_integration(self):
         prepare = (ROOT / "scripts/whp-build/prepare-build.bash").read_text()
         refresh = (ROOT / "scripts/whp-build/homebrew-deps.bash").read_text()
-        self.assertIn('seeds/brew.sh" --print-seed', prepare)
+        self.assertIn('$SEEDS_DIR/brew.sh" --print-seed', prepare)
         self.assertIn('WHP_HOMEBREW_BREW="$selected_brew"', prepare)
         self.assertIn('"$selected_brew" --prefix', prepare)
         self.assertIn('export WHP_HOMEBREW_BREW HOMEBREW_PREFIX', prepare)
