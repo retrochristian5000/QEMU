@@ -776,8 +776,41 @@ static bool gen_check_io(DisasContext *s, MemOp ot, TCGv_i32 port,
 #endif
 }
 
+/*
+ * Real-address and virtual-8086 string operands must fit in their
+ * cached segments (Intel SDM, MOVS/INS/OUTS). Check before port or memory
+ * side effects. Address-size wrapping applies between iterations,
+ * not within a word/dword; widen before adding the operand width.
+ * Native protected mode string I/O uses its own access-rights check.
+ */
+static void gen_check_real_string_limit(DisasContext *s, MemOp ot,
+                                        int reg, int seg)
+{
+#ifndef CONFIG_USER_ONLY
+    if (!PE(s) || VM86(s)) {
+        TCGv offset = gen_ext_tl(NULL, cpu_regs[reg], s->aflag, false);
+        TCGv_i64 end = tcg_temp_new_i64();
+        TCGv_i64 limit = tcg_temp_new_i64();
+        TCGLabel *valid = gen_new_label();
+
+        tcg_gen_extu_tl_i64(end, offset);
+        tcg_gen_addi_i64(end, end, (1 << ot) - 1);
+        tcg_gen_ld32u_i64(limit, tcg_env,
+                          offsetof(CPUX86State, segs) +
+                          seg * sizeof(SegmentCache) +
+                          offsetof(SegmentCache, limit));
+        tcg_gen_brcond_i64(TCG_COND_LEU, end, limit, valid);
+        gen_helper_raise_real_segment_limit(tcg_env, tcg_constant_i32(seg));
+        gen_set_label(valid);
+    }
+#endif
+}
+
 static void gen_movs(DisasContext *s, MemOp ot, TCGv dshift)
 {
+    gen_check_real_string_limit(s, ot, R_ESI,
+                                s->override < 0 ? R_DS : s->override);
+    gen_check_real_string_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_ESI(s);
     gen_op_ld_v(s, ot, s->T0, s->A0);
     gen_string_movl_A0_EDI(s);
@@ -1221,6 +1254,7 @@ static inline void gen_jcc(DisasContext *s, int b, TCGLabel *l1)
 
 static void gen_stos(DisasContext *s, MemOp ot, TCGv dshift)
 {
+    gen_check_real_string_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_EDI(s);
     gen_op_st_v(s, ot, s->T0, s->A0);
     gen_op_add_reg(s, s->aflag, R_EDI, dshift);
@@ -1228,6 +1262,8 @@ static void gen_stos(DisasContext *s, MemOp ot, TCGv dshift)
 
 static void gen_lods(DisasContext *s, MemOp ot, TCGv dshift)
 {
+    gen_check_real_string_limit(s, ot, R_ESI,
+                                s->override < 0 ? R_DS : s->override);
     gen_string_movl_A0_ESI(s);
     gen_op_ld_v(s, ot, s->T0, s->A0);
     gen_op_mov_reg_v(s, ot, R_EAX, s->T0);
@@ -1236,6 +1272,7 @@ static void gen_lods(DisasContext *s, MemOp ot, TCGv dshift)
 
 static void gen_scas(DisasContext *s, MemOp ot, TCGv dshift)
 {
+    gen_check_real_string_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_EDI(s);
     gen_op_ld_v(s, ot, s->T1, s->A0);
     tcg_gen_mov_tl(cpu_cc_src, s->T1);
@@ -1248,6 +1285,9 @@ static void gen_scas(DisasContext *s, MemOp ot, TCGv dshift)
 
 static void gen_cmps(DisasContext *s, MemOp ot, TCGv dshift)
 {
+    gen_check_real_string_limit(s, ot, R_ESI,
+                                s->override < 0 ? R_DS : s->override);
+    gen_check_real_string_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_EDI(s);
     gen_op_ld_v(s, ot, s->T1, s->A0);
     gen_string_movl_A0_ESI(s);
@@ -1302,42 +1342,12 @@ static void gen_check_protected_io_limit(DisasContext *s, MemOp ot, int reg,
 #endif
 }
 
-/*
- * Real-address and virtual-8086 INS/OUTS operands must fit in their
- * cached segments (Intel SDM, INS/OUTS). Check before port or memory
- * side effects. Address-size wrapping applies between iterations,
- * not within a word/dword; widen before adding the operand width.
- * Native protected mode uses the separate access-rights check above.
- */
-static void gen_check_real_io_limit(DisasContext *s, MemOp ot,
-                                    int reg, int seg)
-{
-#ifndef CONFIG_USER_ONLY
-    if (!PE(s) || VM86(s)) {
-        TCGv offset = gen_ext_tl(NULL, cpu_regs[reg], s->aflag, false);
-        TCGv_i64 end = tcg_temp_new_i64();
-        TCGv_i64 limit = tcg_temp_new_i64();
-        TCGLabel *valid = gen_new_label();
-
-        tcg_gen_extu_tl_i64(end, offset);
-        tcg_gen_addi_i64(end, end, (1 << ot) - 1);
-        tcg_gen_ld32u_i64(limit, tcg_env,
-                          offsetof(CPUX86State, segs) +
-                          seg * sizeof(SegmentCache) +
-                          offsetof(SegmentCache, limit));
-        tcg_gen_brcond_i64(TCG_COND_LEU, end, limit, valid);
-        gen_helper_raise_real_io_limit(tcg_env, tcg_constant_i32(seg));
-        gen_set_label(valid);
-    }
-#endif
-}
-
 static void gen_ins(DisasContext *s, MemOp ot, TCGv dshift)
 {
     TCGv_i32 port = tcg_temp_new_i32();
 
     gen_check_protected_io_limit(s, ot, R_EDI, R_ES, true);
-    gen_check_real_io_limit(s, ot, R_EDI, R_ES);
+    gen_check_real_string_limit(s, ot, R_EDI, R_ES);
     gen_string_movl_A0_EDI(s);
 #ifndef CONFIG_USER_ONLY
     /* Preserve the pre-I/O fault check without an extra memory store. */
@@ -1361,7 +1371,7 @@ static void gen_outs(DisasContext *s, MemOp ot, TCGv dshift)
 
     int seg = s->override < 0 ? R_DS : s->override;
     gen_check_protected_io_limit(s, ot, R_ESI, seg, false);
-    gen_check_real_io_limit(s, ot, R_ESI, seg);
+    gen_check_real_string_limit(s, ot, R_ESI, seg);
     gen_string_movl_A0_ESI(s);
     gen_op_ld_v(s, ot, s->T0, s->A0);
 

@@ -867,7 +867,7 @@ idtr:
 def check_fault_helper(work):
     root = Path(__file__).resolve().parents[2]
     helper = (root / 'target/i386/tcg/excp_helper.c').read_text()
-    start = helper.index('G_NORETURN void helper_raise_real_io_limit(')
+    start = helper.index('G_NORETURN void helper_raise_real_segment_limit(')
     body = helper[start:helper.index('\n}', start) + 2]
     stub = r"""
 #include <assert.h>
@@ -885,7 +885,7 @@ int main(void)
 {
     for (int seg=R_ES; seg<=R_GS; seg++) {
         CPUX86State env = {0};
-        helper_raise_real_io_limit(&env, seg);
+        helper_raise_real_segment_limit(&env, seg);
         assert(env.exception == (seg == R_SS ? EXCP0C_STACK : EXCP0D_GPF));
     }
 }
@@ -896,9 +896,9 @@ int main(void)
                     str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
     translate = (root / 'target/i386/tcg/translate-generic.c.inc').read_text()
-    assert 'gen_helper_raise_real_io_limit(tcg_env, tcg_constant_i32(seg))' in translate
-    start = translate.index('static void gen_check_real_io_limit(')
-    end = translate.index('\nstatic void gen_ins(', start)
+    assert 'gen_helper_raise_real_segment_limit(tcg_env, tcg_constant_i32(seg))' in translate
+    start = translate.index('static void gen_check_real_string_limit(')
+    end = translate.index('\nstatic void gen_movs(', start)
     policy = r"""
 #include <assert.h>
 #include <stdbool.h>
@@ -937,7 +937,7 @@ static void tcg_gen_brcond_i64(int cond, TCGv_i64 a, TCGv_i64 b,
                               TCGLabel *l)
 { assert(cond == TCG_COND_LEU && l == &label); skipped = *a <= *b; }
 static int tcg_constant_i32(int value) { return value; }
-static void gen_helper_raise_real_io_limit(CPUX86State *p, int seg)
+static void gen_helper_raise_real_segment_limit(CPUX86State *p, int seg)
 { assert(p == &env); if (!skipped) fault = seg + 1; }
 static void gen_set_label(TCGLabel *l) { assert(l == &label); }
 """
@@ -946,23 +946,25 @@ int main(void)
 {
     const uint64_t offsets[] = {0, 0xfffc, 0xfffd, 0xfffe, 0xffff,
                                 0x10000, 0xffffffff};
+    const uint32_t limits[] = {0, 0x7fff, 0xffff, 0x10000, 0xffffffff};
     unsigned checks = 0;
     for (unsigned mode = 0; mode < 3; mode++)
     for (unsigned aflag = 1; aflag <= 2; aflag++)
     for (unsigned ot = 0; ot < 3; ot++)
     for (unsigned seg = 0; seg < 6; seg++)
-    for (unsigned i = 0; i < sizeof(offsets)/sizeof(offsets[0]); i++) {
+    for (unsigned i = 0; i < sizeof(offsets)/sizeof(offsets[0]); i++)
+    for (unsigned j = 0; j < sizeof(limits)/sizeof(limits[0]); j++) {
         DisasContext ctx = {mode != 0, mode == 2, aflag};
-        env.segs[seg].limit = 0xffff;
+        env.segs[seg].limit = limits[j];
         cpu_regs[0] = offsets[i];
         nt = skipped = fault = 0;
-        gen_check_real_io_limit(&ctx, ot, 0, seg);
+        gen_check_real_string_limit(&ctx, ot, 0, seg);
         uint64_t offset = offsets[i] & (aflag == 1 ? 0xffffu : 0xffffffffu);
-        bool bad = mode != 1 && offset + (1u << ot) - 1 > 0xffff;
+        bool bad = mode != 1 && offset + (1u << ot) - 1 > limits[j];
         assert(fault == (bad ? (int)seg + 1 : 0));
         checks++;
     }
-    printf("%u real/protected/VM86 string-I/O limits passed\n", checks);
+    printf("%u real/protected/VM86 cached string limits passed\n", checks);
     return 0;
 }
 """
