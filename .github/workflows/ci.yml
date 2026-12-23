@@ -416,6 +416,7 @@ jobs:
           python3 roms/seabios/scripts/test-floppy-irq-race.py
           python3 roms/seabios/scripts/test-rtc-alarm-race.py
           python3 roms/seabios/scripts/test-int13-packet.py
+          python3 roms/seabios/scripts/test-int13-dispatch.py
           python3 roms/seabios/scripts/test-int13-chs-read.py
           python3 roms/seabios/scripts/test-cdrom-media-change.py
           root="$RUNNER_TEMP/whp-pci-firmware"
@@ -589,7 +590,7 @@ jobs:
           done
 
       - name: Test BIOS interrupts from a flat DOS COM image
-        if: matrix.target == 'i386'
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
           root="$RUNNER_TEMP/whp-pci-firmware"
           python3 roms/seabios/scripts/test-com-bios.py \
