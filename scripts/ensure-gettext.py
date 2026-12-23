@@ -22,7 +22,8 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_iconv import (provider as shared_iconv_provider,
                              library as iconv_library,
-                             links_provider as iconv_link_usable)
+                             links_provider as iconv_link_usable,
+                             links_system_provider, probe_system)
 from bootstrap_env import (
     GIT_REPOSITORY_ENV, clean_host_environment, compiler_target_identity,
     reconcile_submodule, seed_directory, select_native_sdk,
@@ -75,8 +76,9 @@ def verify(prefix, cc, flags, arch, env, lipo, iconv_dir=""):
     for path in (header, library):
         if not path.is_file() or not path.resolve().is_relative_to(prefix):
             raise RuntimeError(f"invalid managed gettext artifact: {path}")
-    if not iconv_link_usable(library, iconv_dir):
-        raise RuntimeError(f"gettext did not link selected GNU libiconv: {iconv_dir}")
+    if (not iconv_link_usable(library, iconv_dir) or
+            (not iconv_dir and not links_system_provider(library))):
+        raise RuntimeError(f"gettext did not link selected iconv provider: {iconv_dir or 'system'}")
     actual = run([lipo, "-archs", library], env=env, capture=True).split()
     if actual != [arch]:
         raise RuntimeError(f"gettext ABI mismatch: expected {arch}, found {actual}")
@@ -210,11 +212,13 @@ def build(build_dir):
     if iconv_dir:
         env["CPPFLAGS"] = "-I" + str(Path(iconv_dir) / "include")
         env["LDFLAGS"] = "-L" + str(Path(iconv_dir) / "lib")
+    if not iconv_dir:
+        probe_system(cc, flags, env)
     macros = target_macros(cc, flags, env)
     check_target_macros(arch, macros)
 
     identity = {
-        "schema": 4, "revision": revision, "gnulib": gnulib,
+        "schema": 5, "revision": revision, "gnulib": gnulib,
         "iconv_prefix": iconv_dir, "iconv_identity": iconv_id,
         "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),
@@ -268,7 +272,8 @@ def build(build_dir):
             run([config_shell, runtime / "configure", "--prefix=" + str(prefix),
                  "--libdir=" + str(prefix / "lib"), "--with-included-gettext",
                  "--enable-shared", "--disable-static", "--disable-libasprintf",
-                 *([] if not iconv_dir else ["--with-libiconv-prefix=" + iconv_dir])],
+                 *(["--without-libiconv-prefix"] if not iconv_dir else
+                   ["--with-libiconv-prefix=" + iconv_dir])],
                 cwd=obj, env=env)
             # GNU Make does not use the environment's SHELL as its recipe shell.
             run([tools["make"], "SHELL=" + config_shell, "-C", "intl", "-j", jobs],

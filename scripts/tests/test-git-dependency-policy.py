@@ -74,6 +74,7 @@ def verify_git_cache_recovery() -> None:
         with (
             mock.patch.object(helper, "copy_source"),
             mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system"),
             mock.patch.object(helper, "run_logged", side_effect=install_fails),
             mock.patch.dict(helper.os.environ, {"JOBS": "1"}),
         ):
@@ -110,6 +111,7 @@ def verify_git_cache_recovery() -> None:
         with (
             mock.patch.object(helper, "copy_source"),
             mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system"),
             mock.patch.object(helper, "run_logged", side_effect=install_replacement),
             mock.patch.object(helper, "git_usable", return_value=True),
             mock.patch.object(helper, "smoke_local", return_value=True),
@@ -294,6 +296,7 @@ def verify_darwin_architecture():
         # Inspect the real Make invocation before starting a full build.
         with (mock.patch.object(helper, "copy_source"),
               mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system"),
               mock.patch.object(helper, "run_logged",
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
@@ -334,6 +337,7 @@ def verify_gettext_late_profile():
             assert helper.gettext_prefix()[1] != digest
         with (mock.patch.object(helper, "copy_source"),
               mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system"),
               mock.patch.object(helper, "run_logged",
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
@@ -407,6 +411,7 @@ def verify_iconv_provider():
             assert not iconv.links_provider(path / "git", str(provider))
         with (mock.patch.object(helper, "copy_source"),
               mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system"),
               mock.patch.object(helper, "run_logged",
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
@@ -422,6 +427,61 @@ def verify_iconv_provider():
             assert f"ICONV_LIB={library}" in argv
             assert "HAS_GOOD_LIBICONV=YesPlease" in argv
     print("Shared GNU libiconv selection, cache digest, exact link and mismatch rejection passed")
+
+
+def verify_optional_system_iconv():
+    import os
+    import bootstrap_iconv as iconv
+    spec = importlib.util.spec_from_file_location(
+        "whp_git_system_iconv_test", ROOT / "scripts/ensure-git.py")
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with (mock.patch.dict(os.environ, {}, clear=True),
+          mock.patch.object(iconv.platform, "system", return_value="Darwin"),
+          mock.patch.object(iconv.Path, "exists", return_value=False)):
+        assert helper.iconv_prefix() == ("", "system")
+    with (mock.patch.dict(os.environ, {"WHP_ICONV_PROVIDER": "system"}, clear=True),
+          mock.patch.object(iconv.platform, "system", return_value="Darwin")):
+        assert helper.iconv_prefix() == ("", "system")
+        with mock.patch.dict(os.environ, {"WHP_ICONV_PREFIX": "/custom"}):
+            try:
+                iconv.provider()
+            except RuntimeError as exc:
+                assert "conflicts" in str(exc)
+            else:
+                raise AssertionError("system provider conflicts were ignored")
+    with (mock.patch.object(iconv.shutil, "which", return_value="/usr/bin/otool"),
+          mock.patch.object(iconv.subprocess, "check_output", side_effect=[
+              "git:\n    /usr/lib/libiconv.2.dylib (compatibility version 1.0.0)\n",
+              "git:\n    /opt/foreign/lib/libiconv.2.dylib (compatibility version 1.0.0)\n",
+              "git:\n    /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n",
+          ])):
+        assert iconv.links_system_provider("git")
+        assert not iconv.links_system_provider("git")
+        assert not iconv.links_system_provider("git")
+    with tempfile.TemporaryDirectory() as temp:
+        with (mock.patch.object(helper, "copy_source"),
+              mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "probe_system") as probe,
+              mock.patch.object(helper, "run_logged",
+                                side_effect=RuntimeError("stop after make")) as run):
+            try:
+                helper.build_profile("seed", "rev", "sha1", "cc", "make",
+                                     pathlib.Path(temp), "core", "", "", "", "/sdk",
+                                     "-arch arm64e", "", "identity", darwin_arch="arm64e")
+            except RuntimeError as exc:
+                assert str(exc) == "stop after make"
+            else:
+                raise AssertionError("missing Make invocation")
+            probe.assert_called_once()
+            args = run.call_args.args[0]
+            assert "NEEDS_LIBICONV=YesPlease" in args
+            assert "NEEDS_GOOD_LIBICONV=YesPlease" in args
+            assert "HAS_GOOD_LIBICONV=" in args
+            assert "USE_HOMEBREW_LIBICONV=" in args
+            assert "ICONV_LIB=" in args and "ICONVDIR=" in args
+            assert not any(x.startswith("NO_ICONV=") for x in args)
+    print("Optional GNU iconv, system provider, restart workaround and exact linkage passed")
 
 
 def main() -> int:
@@ -491,7 +551,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "9"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "10"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
@@ -525,6 +585,7 @@ def main() -> int:
     verify_darwin_architecture()
     verify_gettext_late_profile()
     verify_iconv_provider()
+    verify_optional_system_iconv()
     print("WHP Git dependency policy: verified")
     return 0
 

@@ -26,7 +26,8 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_iconv import (provider as shared_iconv_provider,
                              library as iconv_library,
-                             links_provider as iconv_link_usable)
+                             links_provider as iconv_link_usable,
+                             links_system_provider, probe_system)
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
@@ -36,7 +37,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "9"
+GIT_BOOTSTRAP_SCHEMA = "10"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -387,24 +388,9 @@ def curl_config_inputs(curl_dir: str) -> tuple[str, str, str, str]:
 
 
 def iconv_prefix() -> tuple[str, str]:
-    if platform.system() != "Darwin":
-        return "", ""
-
-    prefix, identity = shared_iconv_provider()
-    if prefix:
-        return prefix, identity
-
-    release = platform.release().split(".", 1)[0]
-    try:
-        darwin_major = int(release)
-    except ValueError:
-        darwin_major = 0
-    if darwin_major >= 24:
-        raise RuntimeError(
-            "Git PRECOMPOSE_UNICODE requires usable iconv on Darwin 24+; "
-            "install GNU libiconv or set WHP_ICONV_PREFIX"
-        )
-    return "", ""
+    # Iconv functionality is required for Darwin PRECOMPOSE_UNICODE.
+    # A separate GNU libiconv package is not: Git has a system workaround.
+    return shared_iconv_provider()
 
 
 def zlib_prefix() -> tuple[str, str]:
@@ -563,6 +549,9 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     # This is the same sanitized environment handed to Git Make. Catch
     # missing Xcode/CLT headers before compilation fans out to many files.
     validate_build_compiler(cc, env, work)
+    if darwin_arch and not iconv_dir:
+        probe_system([cc], shlex.split(bootstrap_cflags) +
+                     shlex.split(bootstrap_ldflags), env)
 
     variables = [
         f"prefix={prefix}", f"CC={cc}",
@@ -607,6 +596,13 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
             f"ICONVDIR={iconv_dir}",
             f"ICONV_LIB={iconv_library(iconv_dir)}",
         ))
+    elif darwin_arch:
+        # Prevent the fork's package-manager auto-discovery from changing
+        # the provider after the SDK probe. Keep the upstream restart fix.
+        variables.extend(("USE_HOMEBREW_LIBICONV=", "HAS_GOOD_LIBICONV=",
+                          "ICONVDIR=", "ICONV_LIB=",
+                          "NO_FINK=YesPlease", "NO_DARWIN_PORTS=YesPlease",
+                          "NEEDS_LIBICONV=YesPlease", "NEEDS_GOOD_LIBICONV=YesPlease"))
 
     if zlib_dir:
         variables.append(f"ZLIB_PATH={zlib_dir}")
@@ -633,8 +629,9 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
         git_path = prefix / "bin" / "git"
         if not darwin_binary_matches(git_path, darwin_arch):
             raise RuntimeError(f"built Git does not match requested {darwin_arch}: {git_path}")
-        if not iconv_link_usable(git_path, iconv_dir):
-            raise RuntimeError(f"Git did not link selected GNU libiconv: {iconv_dir}")
+        if (not iconv_link_usable(git_path, iconv_dir) or
+                (darwin_arch and not iconv_dir and not links_system_provider(git_path))):
+            raise RuntimeError(f"Git did not link selected iconv provider: {iconv_dir or 'system'}")
         if not gettext_link_usable(git_path, gettext_dir):
             raise RuntimeError(f"Git did not link selected libintl: {gettext_dir}")
         if not git_usable(git_path) or not smoke_local(git_path):
@@ -706,9 +703,11 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     iconv_dir, iconv_id = iconv_prefix()
     zlib_dir, zlib_id = zlib_prefix()
     gettext_dir, gettext_id = gettext_prefix()
-    if gettext_dir and not iconv_link_usable(
-            pathlib.Path(gettext_dir) / "lib/libintl.dylib", iconv_dir):
-        raise RuntimeError("Git and gettext must use the same GNU libiconv provider")
+    if gettext_dir and (not iconv_link_usable(
+            pathlib.Path(gettext_dir) / "lib/libintl.dylib", iconv_dir) or
+            (darwin_arch and not iconv_dir and not links_system_provider(
+                pathlib.Path(gettext_dir) / "lib/libintl.dylib"))):
+        raise RuntimeError("Git and gettext must use the same iconv provider")
     prefix = build_root / "deps" / git_install_name(gettext_dir)
     marker_path = prefix / ".whp-git-bootstrap"
     git_path = prefix / "bin" / "git"
@@ -740,7 +739,7 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
             curl_dir if profile == "full" else "",
             iconv_dir, zlib_dir, zlib_id, sdkroot,
         )
-        if iconv_dir:
+        if iconv_id:
             marker += f"ICONV_ID={iconv_id}\n"
         if gettext_dir:
             marker += f"LIBINTL_PATH={gettext_dir}\nLIBINTL_ID={gettext_id}\n"
@@ -768,6 +767,7 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
             if (cached == markers[profile] and
                     darwin_binary_matches(git_path, darwin_arch) and git_usable(git_path)
                     and iconv_link_usable(git_path, iconv_dir)
+                    and (not darwin_arch or iconv_dir or links_system_provider(git_path))
                     and gettext_link_usable(git_path, gettext_dir)
                     and smoke_local(git_path) and
                     (profile != "full" or has_https_transport(git_path))):

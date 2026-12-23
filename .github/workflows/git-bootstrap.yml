@@ -77,9 +77,9 @@ jobs:
       - name: Install Git build prerequisites (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install curl libiconv
+          brew install curl
           echo "WHP_GIT_CURLDIR=$(brew --prefix curl)" >> "$GITHUB_ENV"
-          echo "WHP_ICONV_PREFIX=$(brew --prefix libiconv)" >> "$GITHUB_ENV"
+          echo "WHP_ICONV_PROVIDER=system" >> "$GITHUB_ENV"
 
       - name: Reject corrupt bootstrap variables
         run: python3 scripts/tests/test-bootstrap-env.py
@@ -141,6 +141,21 @@ jobs:
           "$git_path" -C "$repo" commit -q -m probe
           "$git_path" -C "$repo" rev-parse --verify HEAD
 
+          if [ "$RUNNER_OS" = macOS ]; then
+            grep -qx 'ICONV_ID=system' "$prefix/.whp-git-bootstrap"
+            otool -L "$git_path"
+            python3 - "$git_path" "$repo" <<'PY'
+          import pathlib, subprocess, sys
+          git, repo = sys.argv[1:]
+          subprocess.run([git, "-C", repo, "config", "core.precomposeunicode", "true"], check=True)
+          name = "a\u0308.txt"
+          (pathlib.Path(repo) / name).write_text("unicode probe")
+          subprocess.run([git, "-C", repo, "add", "--", name], check=True)
+          index = subprocess.check_output([git, "-C", repo, "ls-files", "-z"])
+          assert "\u00e4.txt".encode() in index.split(b"\0"), index
+          PY
+          fi
+
           "$git_path" ls-remote \
             https://github.com/retrochristian5000/git-tools.git HEAD \
             | grep -Eq '^[0-9a-f]{40}[[:space:]]+HEAD$'
@@ -184,7 +199,7 @@ jobs:
           late="$(python3 scripts/ensure-git.py --build-dir "$root" --mode force)"
           test "$late" = "$root/deps/git-gettext"
           otool -L "$late/bin/git"
-          grep -q "^ICONV_ID=" "$late/.whp-git-bootstrap"
+          grep -qx "ICONV_ID=system" "$late/.whp-git-bootstrap"
           "$late/bin/git" --version
           "$GIT" --version
           "$late/bin/git" ls-remote https://github.com/retrochristian5000/git-tools.git HEAD

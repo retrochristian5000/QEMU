@@ -799,8 +799,9 @@ catalog generation is separate from Git's runtime libintl interface;
 the late managed profile does not require msgfmt. Only an HTTPS-capable
 late Git replaces the earlier network Git. Forced mode rejects a late
 local-only Git; automatic mode retains the verified network Git.
-Both stages share the selected GNU libiconv provider, whose header and
-library contents participate in cache identity.
+Both stages share the selected iconv provider. An external GNU libiconv
+installation is optional; its header and library contents participate in
+cache identity when selected. The SDK provider has a separate cache identity.
 
 Managed GTK and PulseAudio translation catalogs are disabled by default.
 Set ``WHP_TRANSLATION_CATALOGS=1`` to build their translated message catalogs
@@ -3251,8 +3252,15 @@ bootstrap surfaces such as gettext, Perl, Python helpers, Tcl/Tk, gitweb,
 Expat/WebDAV, and direct OpenSSL use. Iconv is intentionally retained because
 Darwin enables ``PRECOMPOSE_UNICODE``; combining that path with
 ``NO_ICONV`` removes ``reencode_string_iconv`` while
-``compat/precompose_utf8.c`` still calls it. On current Darwin releases the
-managed build uses the expected libiconv prefix. In ``auto`` mode a failed
+``compat/precompose_utf8.c`` still calls it. The API is required on Darwin,
+but a separately installed GNU libiconv is optional. With no explicit
+provider or complete Homebrew keg, Git and gettext use the macOS SDK.
+Set ``WHP_ICONV_PROVIDER=system`` to use the SDK even if Homebrew libiconv
+is installed, or ``WHP_ICONV_PREFIX`` to select a specific GNU provider.
+The legacy ``WHP_GIT_ICONVDIR`` alias is accepted but conflicting choices
+are rejected. System mode retains Git's upstream ``ICONV_RESTART_RESET``
+workaround, probes UTF-8-MAC filename conversion and ISO-2022-JP restart,
+and checks the actual Mach-O load command. In ``auto`` mode a failed
 full profile may fall back to a reduced ``NO_CURL`` local profile; that binary is
 exposed for local use but is never promoted over the HTTPS-capable seed.
 
