@@ -163,6 +163,102 @@ def make_hybrid_disc(root, efi_first):
     return path
 
 
+def both32(value):
+    return struct.pack("<I", value) + struct.pack(">I", value)
+
+
+def directory_record(extent, identifier, system_use=b""):
+    # ECMA-119 9.1: System Use follows the identifier and its padding.
+    rec = bytearray(33)
+    rec[2:10] = both32(extent)
+    rec[10:18] = both32(BLOCK)
+    rec[18:25] = bytes((96, 1, 1, 0, 0, 0, 0))
+    rec[25] = 2  # directory
+    rec[28:32] = b"\x01\x00\x00\x01"
+    rec[32] = len(identifier)
+    rec += identifier
+    if len(identifier) % 2 == 0:
+        rec += b"\0"
+    rec += system_use
+    if len(rec) % 2:
+        rec += b"\0"
+    assert len(rec) <= 255
+    rec[0] = len(rec)
+    return rec
+
+
+def make_susp_disc(root, mode):
+    """SUSP is filesystem metadata; BIOS should only see opaque sectors."""
+    path = make_disc(root, False)
+    image = bytearray(path.read_bytes())
+    skip = 14 if mode == "susp-xa-skip" else 0
+    prefix = b"\0" * 6 + b"XA" + b"\0" * 6 if skip else b""
+    sp = b"SP\x07\x01\xbe\xef" + bytes((skip,))
+    unknown = b"ZZ\x08\x01ABCD"
+    ext_id = b"IEEE_P1282"
+    er = b"ER" + bytes((8 + len(ext_id), 1, len(ext_id), 0, 0, 1)) + ext_id
+    st = b"ST\x04\x01"
+    continuation = er + st
+    ce_lba = 0xffffffff if mode == "susp-invalid-ce" else 21
+    ce = b"CE\x1c\x01" + both32(ce_lba) + both32(0) + both32(len(continuation))
+
+    root_lba = 19
+    pvd = 16 * BLOCK
+    image[pvd + 156:pvd + 190] = directory_record(root_lba, b"\0")
+    image[pvd + 120:pvd + 128] = b"\x01\x00\x00\x01" * 2
+    image[pvd + 132:pvd + 140] = both32(10)
+    struct.pack_into("<I", image, pvd + 140, 22)
+    struct.pack_into(">I", image, pvd + 148, 23)
+    image[pvd + 881] = 1
+    for lba, order in ((22, "<"), (23, ">")):
+        image[lba * BLOCK:lba * BLOCK + 10] = struct.pack(
+            order + "BBIHBB", 1, 0, root_lba, 1, 0, 0)
+    if skip:
+        # XA-style system-use prefix, not a raw Mode 2 optical track.
+        image[pvd + 1024:pvd + 1032] = b"CD-XA001"
+    root_dir = (directory_record(root_lba, b"\0", prefix + sp + unknown + ce + st)
+                + directory_record(root_lba, b"\x01", prefix + st))
+    image[root_lba * BLOCK:root_lba * BLOCK + len(root_dir)] = root_dir
+    image[21 * BLOCK:21 * BLOCK + len(continuation)] = continuation
+
+    # Read metadata as bytes. Even an invalid CE must not change BIOS boot
+    # or rewrite what an INT 13h client receives.
+    sp_offset = 34 + skip
+    ce_offset = sp_offset + len(sp) + len(unknown)
+    read = f"""
+    movw $directory_packet, %si
+    movw $0x4200, %ax
+    int $0x13
+    jc fail
+    cmpw $0x5053, {0x8000 + sp_offset}
+    jne fail
+    cmpb ${skip}, {0x8000 + sp_offset + 6}
+    jne fail
+    cmpw $0x4543, {0x8000 + ce_offset}
+    jne fail
+    cmpl ${ce_lba:#x}, {0x8000 + ce_offset + 4}
+    jne fail
+    movw $packet, %si
+    movw $0x4200, %ax
+    int $0x13
+"""
+    dap = f"""
+.balign 4
+directory_packet:
+    .byte 16, 0
+    .word 1, 0x8000, 0
+    .quad {root_lba}
+packet:
+    .byte 16, 0
+    .word 1, 0x8000, 0
+    .quad {DATA_LBA}
+"""
+    start = BOOT_LBA * BLOCK
+    image[start:start + 512] = assemble_sector(root, SOURCE.format(read=read, dap=dap))
+    path.write_bytes(image)
+    return path
+
+
 def make_selection_disc(root):
     """First boot image selects a second, multi-block El Torito image."""
     path = make_disc(root, True)
@@ -255,11 +351,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix="eltorito-drive-") as work:
         root = Path(work)
         for mode in ("no-emulation", "floppy-emulation", "second-stage-selection",
-                     "ahci-no-emulation", "hybrid-default", "hybrid-efi-first"):
+                     "ahci-no-emulation", "hybrid-default", "hybrid-efi-first",
+                     "susp-plain", "susp-xa-skip", "susp-invalid-ce"):
             if mode == "second-stage-selection":
                 path = make_selection_disc(root)
             elif mode.startswith("hybrid-"):
                 path = make_hybrid_disc(root, mode == "hybrid-efi-first")
+            elif mode.startswith("susp-"):
+                path = make_susp_disc(root, mode)
             else:
                 path = make_disc(root, mode == "floppy-emulation")
             ahci = mode == "ahci-no-emulation"
