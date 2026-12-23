@@ -46,3 +46,31 @@ jobs:
           grep -E '^00000013 +R_386_32 +external$' /tmp/opcode-output.reloc
           grep -E '^0000001b +R_386_32 +external$' /tmp/opcode-output.reloc
           test "$(grep -c 'R_386_' /tmp/opcode-output.reloc)" = 3
+      - name: Verify conflicting segment diagnostics and valid prefix bytes
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, tempfile
+          root = pathlib.Path("toolchains/binutils-gdb/gas/testsuite/gas/i386")
+          assembler = "build-gas-x86/gas/as-new"
+          objcopy = "build-gas-x86/binutils/objcopy"
+          with tempfile.TemporaryDirectory() as tmp:
+              out = pathlib.Path(tmp) / "code.o"
+              raw = pathlib.Path(tmp) / "code.bin"
+              for mode, fixture, expected in [
+                  ("--32", "segment-conflict.s", [3,4,5,6,7,9,10,12,13,15,16]),
+                  ("--64", "segment-conflict64.s", [2,3,5,6]),
+              ]:
+                  for opt in ("-O0", "-O2", "-Os"):
+                      r = subprocess.run([assembler, mode, opt, str(root / fixture),
+                                          "-o", str(out)], capture_output=True, text=True)
+                      actual = [int(n) for n in re.findall(
+                          r":(\d+): Error: same type of prefix used twice", r.stderr)]
+                      assert r.returncode != 0 and actual == expected, r.stderr
+              for opt in ("-O0", "-O2", "-Os"):
+                  subprocess.run([assembler, "--32", opt, str(root / "segment-prefix16.s"),
+                                  "-o", str(out)], check=True)
+                  subprocess.run([objcopy, "-O", "binary", "-j", ".text", str(out),
+                                  str(raw)], check=True)
+                  assert raw.read_bytes().hex() == "8b078b4600648b073e8b4600368b460064a5a5"
+          print("45 conflicting segment diagnostics and 7 valid encodings at 3 optimization levels passed")
+          PY
