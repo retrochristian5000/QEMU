@@ -232,6 +232,22 @@ static uint32_t bmdma_prdt_limit(const BMDMAState *bm)
     return BMDMA_PAGE_SIZE;
 }
 
+/*
+ * Intel 290550-001, section 3.5.3: each PIIX3 PRD describes a
+ * word-aligned memory region confined to one 64 KiB window. Do not
+ * extend an invalid descriptor into unrelated guest memory. This is
+ * a controller error, not a PCI master/target abort.
+ */
+static bool bmdma_prd_region_valid(const BMDMAState *bm, uint32_t addr,
+                                  uint32_t len)
+{
+    if (!object_dynamic_cast(OBJECT(bm->pci_dev), TYPE_PIIX3_IDE)) {
+        return true;
+    }
+
+    return !(addr & 1) && len <= 0x10000u - (addr & 0xffffu);
+}
+
 /**
  * Prepare an sglist based on available PRDs.
  * @limit: How many bytes to prepare total.
@@ -299,6 +315,10 @@ static int32_t bmdma_prepare_buf(const IDEDMA *dma, int32_t limit)
             len = prd.size & 0xfffe;
             if (len == 0)
                 len = 0x10000;
+            if (!bmdma_prd_region_valid(bm, prd.addr, len)) {
+                bm->status |= BM_STATUS_ERROR;
+                return -1;
+            }
             bm->cur_prd_len = len;
             bm->cur_prd_addr = prd.addr;
             bm->cur_prd_last = (prd.size & 0x80000000);
@@ -373,11 +393,15 @@ static int bmdma_rw_buf(const IDEDMA *dma, bool is_write)
             len = prd.size & 0xfffe;
             if (len == 0)
                 len = 0x10000;
+            if (!bmdma_prd_region_valid(bm, prd.addr, len)) {
+                bm->status |= BM_STATUS_ERROR;
+                return -1;
+            }
             bm->cur_prd_len = len;
             bm->cur_prd_addr = prd.addr;
             bm->cur_prd_last = (prd.size & 0x80000000);
         }
-        if (l > bm->cur_prd_len)
+        if ((unsigned)l > bm->cur_prd_len)
             l = bm->cur_prd_len;
         if (l > 0) {
             if (is_write) {

@@ -4192,6 +4192,81 @@ static void test_piix3_prdt_boundary(void)
     ide_test_quit(qts);
 }
 
+/* PIIX3 PRD data regions, independently of the PRDT table boundary. */
+static void test_piix3_prd_region(void)
+{
+    static const struct {
+        unsigned offset;
+        uint32_t length;
+        bool split;
+        bool valid;
+    } cases[] = {
+        { 0xfe00, 512, false, true },
+        { 0xff00, 512, false, false },
+        { 0xff00, 256, true, true },
+        { 0x0001, 512, false, false },
+        { 0x0200, 0, false, false },
+    };
+    QTestState *qts = test_bmdma_setup();
+    QPCIBar bm, ide;
+    QPCIDevice *dev = get_pci_device(qts, &bm, &ide);
+    uint64_t allocation = guest_alloc(&guest_malloc, 2 * 65536 + 512);
+    uint64_t base = (allocation + 65535) & ~UINT64_C(65535);
+    uint8_t pattern[512], initial[512], actual[512];
+    PrdtEntry good = { cpu_to_le32(base), cpu_to_le32(512 | PRDT_EOT) };
+
+    memset(pattern, 0x5a, sizeof(pattern));
+    memset(initial, 0xa5, sizeof(initial));
+    qtest_memwrite(qts, base, pattern, sizeof(pattern));
+    g_assert_cmphex(send_dma_request_dev(qts, dev, bm, ide, CMD_WRITE_DMA,
+                       0, 1, &good, 1, NULL), ==, BM_STS_INTR);
+
+    for (unsigned i = 0; i < G_N_ELEMENTS(cases); i++) {
+        uint64_t addr = base + cases[i].offset;
+        PrdtEntry prdt[2] = {
+            { cpu_to_le32(addr),
+              cpu_to_le32(cases[i].length | (cases[i].split ? 0 : PRDT_EOT)) },
+            { cpu_to_le32(addr + 256), cpu_to_le32(256 | PRDT_EOT) },
+        };
+        unsigned entries = cases[i].split ? 2 : 1;
+        uint8_t status;
+
+        /* Invalid memory regions cannot alter the DMA destination. */
+        qpci_io_writeb(dev, bm, bmreg_status, BM_STS_ERROR | BM_STS_INTR);
+        qtest_memwrite(qts, addr, initial, sizeof(initial));
+        status = send_dma_request_dev(qts, dev, bm, ide, CMD_READ_DMA,
+                                     0, 1, prdt, entries, NULL);
+        g_assert_cmphex(status, ==, cases[i].valid ? BM_STS_INTR :
+                        BM_STS_INTR | BM_STS_ERROR);
+        g_assert_cmphex(qpci_io_readb(dev, ide, reg_status) & ERR, ==,
+                        cases[i].valid ? 0 : ERR);
+        qtest_memread(qts, addr, actual, sizeof(actual));
+        g_assert_cmpmem(actual, sizeof(actual),
+                        cases[i].valid ? pattern : initial, sizeof(actual));
+
+        if (!cases[i].valid) {
+            /* The failed WRITE must not touch the disk either. */
+            qpci_io_writeb(dev, bm, bmreg_status, BM_STS_ERROR | BM_STS_INTR);
+            status = send_dma_request_dev(qts, dev, bm, ide, CMD_WRITE_DMA,
+                                         0, 1, prdt, entries, NULL);
+            g_assert_cmphex(status, ==, BM_STS_INTR | BM_STS_ERROR);
+            assert_bit_set(qpci_io_readb(dev, ide, reg_status), ERR);
+            qpci_io_writeb(dev, bm, bmreg_status, BM_STS_ERROR | BM_STS_INTR);
+            g_assert_cmphex(send_dma_request_dev(qts, dev, bm, ide,
+                               CMD_READ_DMA, 0, 1, &good, 1, NULL),
+                            ==, BM_STS_INTR);
+            qtest_memread(qts, base, actual, sizeof(actual));
+            g_assert_cmpmem(actual, sizeof(actual), pattern, sizeof(pattern));
+        }
+        assert_bit_clear(qpci_config_readw(dev, PCI_STATUS),
+                         PCI_STATUS_REC_MASTER_ABORT |
+                         PCI_STATUS_REC_TARGET_ABORT);
+    }
+    guest_free(&guest_malloc, allocation);
+    free_pci_device(dev);
+    test_bmdma_teardown(qts);
+}
+
 static void test_piix4_long_prdt(void)
 {
     enum { ENTRIES = 513, SECTORS = 129, BYTES = SECTORS * 512 };
@@ -4549,6 +4624,7 @@ int main(int argc, char **argv)
                        test_pc_hda_controller_identity);
         qtest_add_func("/ide/piix3/bmiba", test_piix3_bmiba);
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
+        qtest_add_func("/ide/piix3/prd-region", test_piix3_prd_region);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
         qtest_add_func("/ide/piix3/reserved-compat",

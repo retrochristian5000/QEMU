@@ -62,7 +62,8 @@ typedef struct {
 } SG;
 typedef struct {
     SG sg;
-    int nsector, io_buffer_size;
+    int nsector, io_buffer_size, io_buffer_index;
+    uint8_t io_buffer[512];
 } IDEState;
 typedef struct {
     uint8_t retry_unit;
@@ -79,7 +80,7 @@ typedef struct {
 struct prd { uint32_t addr, size; };
 static struct prd table[8];
 static uint32_t table_base;
-static unsigned reads, fault_at;
+static unsigned reads, fault_at, payload_reads, payload_writes;
 
 static void *object_dynamic_cast(PCIIDEState *d, int type)
 {
@@ -96,12 +97,23 @@ static MemTxResult pci_dma_read(PCIDevice *dev, uint32_t addr,
 {
     unsigned index = (addr - table_base) / sizeof(struct prd);
     (void)dev;
-    assert(size == sizeof(struct prd));
+    if (size != sizeof(struct prd)) {
+        memset(buf, 0x5a, size);
+        payload_reads++;
+        return MEMTX_OK;
+    }
     assert(index == reads++);
     if (index == fault_at || index >= 8) {
         return MEMTX_DECODE_ERROR;
     }
     memcpy(buf, &table[index], size);
+    return MEMTX_OK;
+}
+static MemTxResult pci_dma_write(PCIDevice *dev, uint32_t addr,
+                                void *buf, size_t size)
+{
+    (void)dev; (void)addr; (void)buf; (void)size;
+    payload_writes++;
     return MEMTX_OK;
 }
 static void qemu_sglist_add(SG *sg, uint32_t addr, uint64_t len)
@@ -196,9 +208,59 @@ static void check_abort_reporting(void)
     }
 }
 
+static void check_region_limits(void)
+{
+    const unsigned lengths[] = {2, 512, 2048, 65536};
+    for (unsigned offset = 0; offset < 65536; offset++) {
+        for (unsigned i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+            PCIIDEState dev = { .type = TYPE_PIIX3_IDE };
+            BMDMAState bm = { .pci_dev = &dev };
+            bool valid = offset % 2 == 0 && offset + lengths[i] <= 65536;
+            /* Test both low and top-of-32-bit-address-space regions. */
+            assert(bmdma_prd_region_valid(&bm, offset, lengths[i]) == valid);
+            assert(bmdma_prd_region_valid(&bm, 0xffff0000u | offset,
+                                         lengths[i]) == valid);
+            dev.type = TYPE_PIIX4_IDE;
+            assert(bmdma_prd_region_valid(&bm, offset, lengths[i]));
+        }
+    }
+    /* Exercise the actual SG and ATAPI buffered paths, each with both
+     * sides of the boundary and no PCI abort for an invalid descriptor. */
+    const uint32_t addresses[] = {0x1fe00, 0x1ff00, 0x10001, 0x10000};
+    const uint32_t counts[] = {512, 512, 512, 0};
+    for (unsigned i = 0; i < 4; i++) {
+        for (unsigned mode = 0; mode < 3; mode++) {
+            PCIIDEState dev = { .type = TYPE_PIIX3_IDE,
+                                .piix3_strict_header = true };
+            IDEBus bus = { .retry_unit = 1 };
+            IDEState *s = &bus.ifs[1];
+            BMDMAState bm = { .bus = &bus, .pci_dev = &dev };
+            bool valid = i == 0 || i == 3;
+            table_base = 0;
+            reads = payload_reads = payload_writes = 0;
+            fault_at = 8;
+            table[0] = (struct prd){addresses[i], counts[i] | EOT};
+            s->nsector = 1;
+            s->io_buffer_size = 512;
+            int ret = mode == 0 ? bmdma_prepare_buf(&bm.dma, 512) :
+                      bmdma_rw_buf(&bm.dma, mode == 1);
+            assert(ret == (valid ? (mode ? 1 : 512) : -1));
+            assert(reads == 1);
+            assert(payload_reads == (valid && mode == 2));
+            assert(payload_writes == (valid && mode == 1));
+            assert(!!(bm.status & BM_STATUS_ERROR) == !valid);
+            assert(pci_get_word(dev.dev.config + PCI_STATUS) == 0);
+            if (!valid) {
+                assert(s->sg.size == 0 && s->io_buffer_index == 0);
+            }
+        }
+    }
+}
+
 int main(void)
 {
     check_abort_reporting();
+    check_region_limits();
     for (int type = 3; type <= 4; type++) {
         /* Drive satisfied before the next descriptor is fetched. */
         check(type, 0, 512, 512 | EOT, 1, 512, 1, 1);
@@ -221,7 +283,7 @@ int main(void)
     /* Preserve the existing generic PCI IDE descriptor scan. */
     check(0, 0, 512, 512 | EOT, 8, 512, 1, 2);
     check(0, 0, 512, 512 | EOT, 1, -1, 0, 2);
-    puts("26 descriptor and 12 PCI abort-reporting cases passed");
+    puts("26 descriptor, 12 PCI abort and 786444 region checks passed");
 }
 """
 
@@ -229,8 +291,10 @@ with tempfile.TemporaryDirectory() as work:
     c = Path(work) / "test.c"
     exe = Path(work) / "test"
     c.write_text(preamble + "\n" + function(source, "bmdma_prdt_limit")
+                 + "\n" + function(source, "bmdma_prd_region_valid")
                  + "\n" + function(source, "bmdma_report_abort")
-                 + "\n" + function(source, "bmdma_prepare_buf") + "\n" + tests)
+                 + "\n" + function(source, "bmdma_prepare_buf")
+                 + "\n" + function(source, "bmdma_rw_buf") + "\n" + tests)
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     str(c), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

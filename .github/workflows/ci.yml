@@ -461,6 +461,13 @@ jobs:
               build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
 
+      - name: Verify PIIX3 ATA DMA memory region boundaries
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          ninja -C build-ci tests/qtest/ide-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/piix3/prd-region
+
       - name: Verify IBM IRQ9 to legacy IRQ2 redirection
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
