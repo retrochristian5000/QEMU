@@ -355,15 +355,6 @@ jobs:
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-string-memory.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
-      - name: Exercise IDE cable diagnostic and boot signatures
-        if: matrix.target == 'i386'
-        run: |
-          ninja -C build-ci tests/qtest/ide-test
-          for profile in hd-cd cd-hd master-only; do
-            QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
-              build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
-          done
-
       - name: Exercise Intel PIC initialization with pending interrupts
         if: matrix.target == 'i386'
         run: |
@@ -437,6 +428,23 @@ jobs:
           data=build-ci/qemu-bundle/usr/local/share/qemu
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
+
+      - name: Exercise IDE cable diagnostic and boot signatures
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          ninja -C build-ci tests/qtest/ide-test
+          for profile in hd-cd cd-hd master-only; do
+            QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+              build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
+          done
+
+      - name: Boot genuine LILO BIOS diagnostic diskette
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 scripts/tests/test-lilo-bios-diagnostic.py \
+            --qemu build-ci/qemu-system-i386 \
+            --bios "$root/seabios-256k/bios.bin" --rom-path "$root/roms"
 
       - name: Exercise floppy READ ID with inserted media
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
