@@ -134,6 +134,34 @@ static void ide_identify_chs(IDEState *s, uint16_t *p)
     ide_put_le16(p + 58, capacity >> 16);
 }
 
+/*
+ * ATA/ATAPI-5 (T13/1321D r3), word 93: report only this device's
+ * hardware reset result. The emulated parallel cable has successful
+ * diagnostics, and device 0 sees DASP-/PDIAG- only with a peer attached.
+ * The legacy CBLID bit denotes a 40-conductor cable, independent of CSEL.
+ */
+uint16_t ide_identify_reset_word(const IDEState *s)
+{
+    const IDEDevice *dev = s->unit ? s->bus->slave : s->bus->master;
+    unsigned method = 3; /* configured unit, not a physical jumper */
+
+    if (s->bus->max_units != 2) {
+        return 0; /* No parallel device-selection cable on SATA. */
+    }
+    if (dev && dev->jumper) {
+        if (!strcmp(dev->jumper, "master") || !strcmp(dev->jumper, "slave")) {
+            method = 1;
+        } else if (!strcmp(dev->jumper, "cable-select")) {
+            method = 2;
+        }
+    }
+    if (s->unit) {
+        return 0x6900 | (method << 9); /* D1 PDIAG- asserted, bit 8 set */
+    }
+
+    return 0x6009 | (method << 1) | (s->bus->slave ? 0x30 : 0);
+}
+
 void ide_identify(IDEState *s)
 {
     uint16_t *p;
@@ -211,7 +239,6 @@ void ide_identify(IDEState *s)
         ide_put_le16(p + 87, (1 << 14) | 0);
     }
     ide_put_le16(p + 88, 0x3f | (1 << 13)); /* udma5 set and supported */
-    ide_put_le16(p + 93, 1 | (1 << 14) | 0x2000);
     /* *(p + 100) := nb_sectors       -- see ide_identify_size */
     /* *(p + 101) := nb_sectors >> 16 -- see ide_identify_size */
     /* *(p + 102) := nb_sectors >> 32 -- see ide_identify_size */
@@ -246,6 +273,10 @@ fill_buffer:
     /* Word 59 is live state, not a static drive capability. */
     ide_put_le16(p + 59, 0x100 | s->mult_sectors);
     ide_identify_historical(s, p);
+    /* ATA-2 predates this reset-result word. */
+    if (s->ata_revision != IDE_ATA_2) {
+        ide_put_le16(p + 93, ide_identify_reset_word(s));
+    }
     /* SMART enablement is live state, not a cached capability. */
     if (le16_to_cpu(p[82]) & 1) {
         ide_put_le16(p + 85, (le16_to_cpu(p[85]) & ~1) |

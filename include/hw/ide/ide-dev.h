@@ -187,6 +187,7 @@ struct IDEDeviceClass {
 struct IDEDevice {
     DeviceState qdev;
     uint32_t unit;
+    char *jumper; /* PATA master, slave, cable-select, or auto */
     BlockConf conf;
     int chs_trans;
     IDEATARevision ata_revision;

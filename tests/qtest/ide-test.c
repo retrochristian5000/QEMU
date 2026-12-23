@@ -1729,6 +1729,46 @@ static void test_diagnostic_pair(gconstpointer opaque)
     ide_test_quit(qts);
 }
 
+/* Test actual drive selection and the hardware reset result of each drive. */
+static void test_piix3_jumpers(gconstpointer opaque)
+{
+    bool cable = GPOINTER_TO_UINT(opaque);
+    QTestState *qts;
+    QPCIDevice *dev;
+    QPCIBar bmdma_bar, ide_bar;
+
+    /* Realize the slave first: order must not override its jumper. */
+    qts = ide_test_start(
+        "-snapshot -drive if=none,id=hd,format=raw,file=%s "
+        "-device ide-cd,bus=ide.0,%s "
+        "-device ide-hd,bus=ide.0,drive=hd,%s",
+        tmp_path[0], cable ? "jumper=cable-select,unit=1" : "jumper=slave",
+        cable ? "jumper=cable-select,unit=0" : "jumper=master");
+    dev = get_pci_device(qts, &bmdma_bar, &ide_bar);
+    for (unsigned unit = 0; unit < 2; unit++) {
+        uint16_t reset_word = 0;
+
+        qpci_io_writeb(dev, ide_bar, reg_device, 0xa0 | (unit << 4));
+        qpci_io_writeb(dev, ide_bar, reg_command,
+                       unit ? CMD_PACKET_IDENTIFY : CMD_IDENTIFY);
+        assert_bit_set(qpci_io_readb(dev, ide_bar, reg_status), DRQ);
+        for (int i = 0; i < 256; i++) {
+            uint16_t word = qpci_io_readw(dev, ide_bar, reg_data);
+
+            if (i == 93) {
+                reset_word = word;
+            }
+        }
+        assert_bit_clear(qpci_io_readb(dev, ide_bar, reg_status),
+                         BSY | DRQ | ERR);
+        g_assert_cmphex(reset_word, ==,
+                        unit ? (cable ? 0x6d00 : 0x6b00) :
+                               (cable ? 0x603d : 0x603b));
+    }
+    free_pci_device(dev);
+    ide_test_quit(qts);
+}
+
 /*
  * Write sector 1 with random data to make IDE storage dirty
  * Needed for flush tests so that flushes actually go though the block layer
@@ -4625,6 +4665,10 @@ int main(int argc, char **argv)
         qtest_add_func("/ide/piix3/bmiba", test_piix3_bmiba);
         qtest_add_func("/ide/piix3/prdt-boundary", test_piix3_prdt_boundary);
         qtest_add_func("/ide/piix3/prd-region", test_piix3_prd_region);
+        qtest_add_data_func("/ide/piix3/jumpers/manual", GUINT_TO_POINTER(0),
+                            test_piix3_jumpers);
+        qtest_add_data_func("/ide/piix3/jumpers/cable-select",
+                            GUINT_TO_POINTER(1), test_piix3_jumpers);
         qtest_add_func("/ide/piix3/timing-registers",
                        test_piix3_timing_registers);
         qtest_add_func("/ide/piix3/reserved-compat",

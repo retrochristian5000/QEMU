@@ -31,8 +31,50 @@
 
 static const Property ide_props[] = {
     DEFINE_PROP_UINT32("unit", IDEDevice, unit, -1),
+    DEFINE_PROP_STRING("jumper", IDEDevice, jumper),
     DEFINE_PROP_BOOL("win2k-install-hack", IDEDevice, win2k_install_hack, false),
 };
+
+/*
+ * Explicit PATA jumpers override automatic device numbering. For cable
+ * select, unit identifies the cable's CSEL connection: 0 = grounded,
+ * 1 = open. Never silently reinterpret a conflicting explicit unit.
+ */
+static bool ide_resolve_jumper(IDEDevice *dev, IDEBus *bus, Error **errp)
+{
+    uint32_t selected;
+
+    if (!dev->jumper || !strcmp(dev->jumper, "auto")) {
+        return true;
+    }
+    if (bus->max_units != 2) {
+        error_setg(errp, "IDE jumpers require a two-device PATA bus");
+        return false;
+    }
+    if (!strcmp(dev->jumper, "master")) {
+        selected = 0;
+    } else if (!strcmp(dev->jumper, "slave")) {
+        selected = 1;
+    } else if (!strcmp(dev->jumper, "cable-select")) {
+        if (dev->unit > 1) {
+            error_setg(errp, "Cable-select requires unit=0 (CSEL grounded) "
+                       "or unit=1 (CSEL open)");
+            return false;
+        }
+        return true;
+    } else {
+        error_setg(errp, "Unknown IDE jumper '%s'; use auto, master, slave "
+                   "or cable-select", dev->jumper);
+        return false;
+    }
+    if (dev->unit != UINT32_MAX && dev->unit != selected) {
+        error_setg(errp, "IDE jumper '%s' conflicts with unit=%u",
+                   dev->jumper, dev->unit);
+        return false;
+    }
+    dev->unit = selected;
+    return true;
+}
 
 static void ide_qdev_realize(DeviceState *qdev, Error **errp)
 {
@@ -40,6 +82,9 @@ static void ide_qdev_realize(DeviceState *qdev, Error **errp)
     IDEDeviceClass *dc = IDE_DEVICE_GET_CLASS(dev);
     IDEBus *bus = DO_UPCAST(IDEBus, qbus, qdev->parent_bus);
 
+    if (!ide_resolve_jumper(dev, bus, errp)) {
+        return;
+    }
     if (dev->unit == -1) {
         dev->unit = bus->master ? 1 : 0;
     }

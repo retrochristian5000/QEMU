@@ -482,6 +482,7 @@ struct BlockDevOps;
 
 /* hw/ide/ata.c */
 void ide_identify(IDEState *s);
+uint16_t ide_identify_reset_word(const IDEState *s);
 void ide_cfata_identify(IDEState *s);
 bool ide_ata_cmd_smart(IDEState *s, uint8_t cmd);
 extern const struct BlockDevOps ide_hd_block_ops;

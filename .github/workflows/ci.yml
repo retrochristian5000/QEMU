@@ -42,6 +42,9 @@ jobs:
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
+      - name: Verify parallel ATA drive jumper selection
+        run: python3 scripts/tests/test-ide-jumpers.py
+
       - name: Verify i386 executable alias feature policy
         run: python3 scripts/tests/test-i386-alias-mode.py
 
@@ -460,6 +463,15 @@ jobs:
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
+
+      - name: Verify PIIX3 ATA jumper and cable-select IDENTIFY results
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          ninja -C build-ci tests/qtest/ide-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/piix3/jumpers/manual
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/ide-test -p /i386/ide/piix3/jumpers/cable-select
 
       - name: Verify PIIX3 ATA DMA memory region boundaries
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}

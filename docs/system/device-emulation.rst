@@ -50,6 +50,23 @@ the first foo bus (foo.0) at address 1. The foo device which provides
 that bus is itself is attached to the first PCI bus (pci.0).
 
 
+Parallel ATA drive jumpers
+==========================
+
+On two-device parallel ATA buses, the optional ``jumper`` property selects
+the drive's device number. ``jumper=master`` selects device 0 and
+``jumper=slave`` selects device 1, irrespective of attachment order.
+``jumper=cable-select`` requires an explicit ``unit=0`` (CSEL grounded)
+or ``unit=1`` (CSEL open). Conflicting settings are rejected.
+The default ``jumper=auto`` retains ordinary QEMU unit allocation.
+These settings do not apply to single-device SATA ports.
+
+For example, a hard disk and CD-ROM may share the primary IDE cable::
+
+  -drive if=none,id=hd,file=disk.img,format=raw
+  -device ide-hd,drive=hd,bus=ide.0,jumper=master
+  -device ide-cd,bus=ide.0,jumper=slave
+
 Device Back End
 ===============
 

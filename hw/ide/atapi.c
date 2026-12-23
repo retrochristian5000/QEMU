@@ -179,6 +179,8 @@ static void ide_atapi_identify(IDEState *s)
     s->identify_set = 1;
 
 fill_buffer:
+    /* ATA/ATAPI-4 packet devices report the same PATA reset result. */
+    ide_put_le16(p + 93, ide_identify_reset_word(s));
     memcpy(s->io_buffer, p, sizeof(s->identify_data));
 }
 
