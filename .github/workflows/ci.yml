@@ -332,6 +332,18 @@ jobs:
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/piix-config-test -p /i386/piix/config/vs440fx-required-ide-decode
 
+      - name: Exercise nested PIC cascade priorities
+        if: matrix.target == 'i386'
+        run: |
+          python3 scripts/tests/test-i8259-sfnm.py
+          truncate -s 262144 "$RUNNER_TEMP/piix-qtest-bios.bin"
+          export QTEST_QEMU_ARGS="-bios $RUNNER_TEMP/piix-qtest-bios.bin"
+          ninja -C build-ci tests/qtest/i8259-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i8259-test -p /i386/i8259/sfnm/strict
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/i8259-test -p /i386/i8259/sfnm/compat
+
       - name: Verify integrated PIIX3 USB IRQ wiring
         if: matrix.target == 'i386'
         run: |
@@ -418,6 +430,11 @@ jobs:
             -o "$fixture/boot.img"
           truncate -s 16M "$fixture/boot.img"
           truncate -s 1M "$fixture/cd.iso"
+          as --32 --fatal-warnings roms/seabios/tests/nested-ata-irq-test.S \
+            -o "$fixture/nested.o"
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary "$fixture/nested.o" \
+            -o "$fixture/nested.img"
+          truncate -s 16M "$fixture/nested.img"
           for wiring in off on; do
             result=0
             timeout 45 build-ci/qemu-system-i386 -M pc-vs440fx,accel=tcg \
@@ -429,6 +446,16 @@ jobs:
               -device isa-debug-exit,iobase=0xf4,iosize=1 || result=$?
             test "$result" -eq 33 || { echo "PIIX3 option ROM MIRQ0=$wiring exit=$result"; exit 1; }
             echo "PIIX3 option ROM MIRQ0=$wiring: IRQ14 completion and IRQ15 chain preserved"
+            result=0
+            timeout 45 build-ci/qemu-system-i386 -M pc-vs440fx,accel=tcg \
+              -global "PIIX3.mirq0-secondary-ide=$wiring" -m 32 \
+              -bios "$fixture/firmware/out/bios.bin" -option-rom "$root/roms/ide-isa.rom" \
+              -boot c -drive if=ide,index=0,format=raw,file="$fixture/nested.img",snapshot=on \
+              -drive if=ide,index=2,media=cdrom,format=raw,file="$fixture/cd.iso" \
+              -display none -serial none -monitor none -no-reboot \
+              -device isa-debug-exit,iobase=0xf4,iosize=1 || result=$?
+            test "$result" -eq 33 || { echo "Nested PIIX3 IRQ test MIRQ0=$wiring exit=$result"; exit 1; }
+            echo "PIIX3 option ROM MIRQ0=$wiring: nested IRQ14 preserves IRQ15 cascade"
           done
 
       - name: Exercise Dell 433DE HIMEM memory discovery and A20

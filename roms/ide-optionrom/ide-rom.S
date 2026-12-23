@@ -826,6 +826,14 @@ irq14_handler:
     jz 1f
     movb $0x66, %al
     outb %al, $0xa0
+    /* In SFNM, a nested IRQ14 must leave the cascade owned by IRQ15. */
+    movb $0x0b, %al
+    outb %al, $0xa0
+    inb $0xa0, %al
+    testb %al, %al
+    movb $0x0a, %al
+    outb %al, $0xa0
+    jnz 1f
     movb $0x62, %al
     outb %al, $0x20
 1:  popw %gs

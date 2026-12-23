@@ -142,6 +142,57 @@ static void test_cascade_poll(gconstpointer opaque)
     qtest_quit(s);
 }
 
+static void test_sfnm_cascade_priority(gconstpointer opaque)
+{
+    bool strict = GPOINTER_TO_INT(opaque);
+    QTestState *s = qtest_initf("-M pc,hpet=off,pit=off,"
+                               "chipset-controllers=%s -nodefaults",
+                               strict ? "on" : "off");
+    g_autofree char *master = find_pic(s, true, strict);
+    g_autofree char *slave = find_pic(s, false, strict);
+
+    /* ICW4: SFNM on the master, ordinary fully nested slave. */
+    qtest_outb(s, 0x20, 0x11);
+    qtest_outb(s, 0x21, 0x08);
+    qtest_outb(s, 0x21, 4);
+    qtest_outb(s, 0x21, 0x11);
+    qtest_outb(s, 0x21, 0);
+    init_pic(s, 0xa0, false);
+    pulse_irq(s, slave, 7);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, 0x82);
+    g_assert_cmphex(pic_poll(s, 0xa0), ==, 0x87);
+
+    /* IRQ3 is below the active cascade; it must not preempt on Intel. */
+    pulse_irq(s, master, 3);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, strict ? 0 : 0x83);
+    if (!strict) {
+        qtest_outb(s, 0x20, 0x63);
+    }
+    /* IRQ1 is higher priority and can preempt normally. */
+    pulse_irq(s, master, 1);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, 0x81);
+    qtest_outb(s, 0x20, 0x61);
+
+    /* Higher-priority ATA IRQ14 can nest within ATAPI IRQ15. */
+    pulse_irq(s, slave, 6);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, 0x82);
+    g_assert_cmphex(pic_poll(s, 0xa0), ==, 0x86);
+    g_assert_cmphex(pic_isr(s, 0xa0), ==, 0xc0);
+    qtest_outb(s, 0xa0, 0x66);
+    g_assert_cmphex(pic_isr(s, 0xa0), ==, 0x80);
+    g_assert_cmphex(pic_isr(s, 0x20), ==, 4);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, 0);
+    qtest_outb(s, 0xa0, 0x67);
+    qtest_outb(s, 0x20, 0x62);
+    g_assert_cmphex(pic_poll(s, 0x20), ==, strict ? 0x83 : 0);
+    if (strict) {
+        qtest_outb(s, 0x20, 0x63);
+    }
+    g_assert_cmphex(pic_isr(s, 0x20), ==, 0);
+    g_assert_cmphex(pic_isr(s, 0xa0), ==, 0);
+    qtest_quit(s);
+}
+
 static void test_elcr(gconstpointer opaque)
 {
     bool master = GPOINTER_TO_INT(opaque);
@@ -427,5 +478,9 @@ int main(int argc, char **argv)
                         test_cascade_poll);
     qtest_add_data_func("/i8259/cascade-poll/compat", GINT_TO_POINTER(0),
                         test_cascade_poll);
+    qtest_add_data_func("/i8259/sfnm/strict", GINT_TO_POINTER(1),
+                        test_sfnm_cascade_priority);
+    qtest_add_data_func("/i8259/sfnm/compat", GINT_TO_POINTER(0),
+                        test_sfnm_cascade_priority);
     return g_test_run();
 }

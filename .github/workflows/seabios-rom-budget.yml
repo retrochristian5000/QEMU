@@ -143,6 +143,25 @@ jobs:
           test "$result" -eq 33 || { echo "ATAPI IRQ15 chain test exit=$result"; exit 1; }
           echo "Real secondary ATAPI IRQ15 preserved through BIOS interrupt chains"
 
+      - name: Verify nested BIOS ATA IRQ14 preserves ATAPI IRQ15
+        run: |
+          set -eu
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          as --32 --fatal-warnings roms/seabios/tests/nested-ata-irq-test.S -o "$fixture/boot.o"
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary "$fixture/boot.o" -o "$fixture/boot.img"
+          truncate -s 16M "$fixture/boot.img"
+          truncate -s 1M "$fixture/cd.iso"
+          result=0
+          timeout 30 qemu-system-i386 -M pc,accel=tcg -m 32 \
+            -bios "$RUNNER_TEMP/whp-seabios-nasm-irq/seabios-256k/bios.bin" \
+            -boot c -drive if=ide,index=0,format=raw,file="$fixture/boot.img",snapshot=on \
+            -drive if=ide,index=2,media=cdrom,format=raw,file="$fixture/cd.iso" \
+            -device isa-debug-exit,iobase=0xf4,iosize=1 \
+            -display none -serial none -monitor none -no-reboot || result=$?
+          test "$result" -eq 33 || { echo "Nested BIOS IRQ test exit=$result"; exit 1; }
+          echo "Nested ATA IRQ14 preserves the secondary IRQ15 cascade"
+
       - name: Verify SeaBIOS programs both board MBIRQ0 wirings
         run: |
           set -eu

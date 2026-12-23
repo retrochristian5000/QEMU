@@ -95,7 +95,16 @@ static int pic_get_irq(PICCommonState *s)
         mask &= ~s->imr;
     }
     if (s->special_fully_nested_mode && s->master) {
-        mask &= ~(1 << 2);
+        /*
+         * SFNM exempts the cascade in-service bit only for another
+         * cascade request. Other master inputs retain their ordinary
+         * priority against IRQ2 (Intel 8259A, special fully nested mode).
+         * Preserve the generic ISA controller's compatibility behavior.
+         */
+        if (((priority + s->priority_add) & 7) == 2 ||
+            object_get_class(OBJECT(s)) != object_class_by_name(TYPE_I8259A)) {
+            mask &= ~(1 << 2);
+        }
     }
     cur_priority = get_priority(s, mask);
     if (priority < cur_priority) {
