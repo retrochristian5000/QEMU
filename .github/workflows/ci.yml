@@ -461,6 +461,14 @@ jobs:
               build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
 
+      - name: Verify IBM IRQ9 to legacy IRQ2 redirection
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-disk-irq-eoi.py
+          python3 roms/seabios/scripts/test-irq9-compat.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin"
+
       - name: Verify LILO CHS and EDD agreement through final logical cylinder
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
