@@ -42,6 +42,9 @@ jobs:
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
+      - name: Verify shared x86 Long Mode MSR policy
+        run: python3 scripts/tests/test-x86-long-mode-msrs.py
+
       - name: Verify real-mode string memory boundaries
         run: |
           python3 scripts/tests/test-real-mode-string-memory.py
@@ -355,6 +358,10 @@ jobs:
       - name: Test real-mode TCG string RAM boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-string-memory.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Exercise shared Long Mode MSR capability gating
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-x86-long-mode-msrs.py --qemu build-ci/qemu-system-${{ matrix.target }} --target ${{ matrix.target }}
 
       - name: Exercise precise real-mode far-pointer memory faults
         if: matrix.target == 'i386' || matrix.target == 'x86_64'

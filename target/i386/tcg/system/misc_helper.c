@@ -189,6 +189,69 @@ void helper_write_crN(CPUX86State *env, int reg, target_ulong t0)
     }
 }
 
+/* Long Mode is a guest CPU capability, not the host or executable ABI. */
+static bool tcg_has_long_mode(CPUX86State *env)
+{
+#ifdef TARGET_X86_64
+    return (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM) != 0;
+#else
+    (void)env;
+    return false;
+#endif
+}
+
+/*
+ * Intel SDM Vol. 4, architectural MSRs: these six registers require
+ * CPUID.80000001H:EDX.LM. Share the read/write dispatch across i386 and
+ * x86_64, but keep the 64-bit register storage out of 32-bit builds.
+ * They are available before LMA is set on a Long Mode-capable CPU.
+ * STAR and TSC_AUX have separate legacy capabilities.
+ */
+static bool tcg_access_long_mode_msr(CPUX86State *env, uint32_t index,
+                                     bool write, uint64_t *value, uintptr_t ra)
+{
+    uint64_t *reg;
+
+#ifdef TARGET_X86_64
+#define LM_MSR_REG(field) (&env->field)
+#else
+#define LM_MSR_REG(field) NULL
+#endif
+    switch (index) {
+    case MSR_LSTAR:
+        reg = LM_MSR_REG(lstar);
+        break;
+    case MSR_CSTAR:
+        reg = LM_MSR_REG(cstar);
+        break;
+    case MSR_FMASK:
+        reg = LM_MSR_REG(fmask);
+        break;
+    case MSR_FSBASE:
+        reg = LM_MSR_REG(segs[R_FS].base);
+        break;
+    case MSR_GSBASE:
+        reg = LM_MSR_REG(segs[R_GS].base);
+        break;
+    case MSR_KERNELGSBASE:
+        reg = LM_MSR_REG(kernelgsbase);
+        break;
+    default:
+        return false;
+    }
+#undef LM_MSR_REG
+
+    if (!reg || !tcg_has_long_mode(env)) {
+        raise_exception_err_ra(env, EXCP0D_GPF, 0, ra);
+    }
+    if (write) {
+        *reg = *value;
+    } else {
+        *value = *reg;
+    }
+    return true;
+}
+
 void helper_wrmsr(CPUX86State *env)
 {
     uint64_t val;
@@ -199,6 +262,9 @@ void helper_wrmsr(CPUX86State *env)
     val = ((uint32_t)env->regs[R_EAX]) |
         ((uint64_t)((uint32_t)env->regs[R_EDX]) << 32);
 
+    if (tcg_access_long_mode_msr(env, env->regs[R_ECX], true, &val, GETPC())) {
+        return;
+    }
     switch ((uint32_t)env->regs[R_ECX]) {
     case MSR_IA32_TSC:
         if (!(env->features[FEAT_1_EDX] & CPUID_TSC)) {
@@ -261,7 +327,7 @@ void helper_wrmsr(CPUX86State *env)
             if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_SYSCALL) {
                 update_mask |= MSR_EFER_SCE;
             }
-            if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_LM) {
+            if (tcg_has_long_mode(env)) {
                 update_mask |= MSR_EFER_LME;
             }
             if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_FFXSR) {
@@ -272,9 +338,6 @@ void helper_wrmsr(CPUX86State *env)
             }
             if (env->features[FEAT_8000_0001_ECX] & CPUID_EXT3_SVM) {
                 update_mask |= MSR_EFER_SVME;
-            }
-            if (env->features[FEAT_8000_0001_EDX] & CPUID_EXT2_FFXSR) {
-                update_mask |= MSR_EFER_FFXSR;
             }
             cpu_load_efer(env, (env->efer & ~update_mask) |
                           (val & update_mask));
@@ -310,26 +373,6 @@ void helper_wrmsr(CPUX86State *env)
         }
         env->vm_hsave = val;
         break;
-#ifdef TARGET_X86_64
-    case MSR_LSTAR:
-        env->lstar = val;
-        break;
-    case MSR_CSTAR:
-        env->cstar = val;
-        break;
-    case MSR_FMASK:
-        env->fmask = val;
-        break;
-    case MSR_FSBASE:
-        env->segs[R_FS].base = val;
-        break;
-    case MSR_GSBASE:
-        env->segs[R_GS].base = val;
-        break;
-    case MSR_KERNELGSBASE:
-        env->kernelgsbase = val;
-        break;
-#endif
     case MSR_MTRRphysBase(0):
     case MSR_MTRRphysBase(1):
     case MSR_MTRRphysBase(2):
@@ -435,6 +478,9 @@ void helper_rdmsr(CPUX86State *env)
 
     cpu_svm_check_intercept_param(env, SVM_EXIT_MSR, 0, GETPC());
 
+    if (tcg_access_long_mode_msr(env, env->regs[R_ECX], false, &val, GETPC())) {
+        goto complete;
+    }
     switch ((uint32_t)env->regs[R_ECX]) {
     case MSR_IA32_TSC:
         if (!(env->features[FEAT_1_EDX] & CPUID_TSC)) {
@@ -475,26 +521,6 @@ void helper_rdmsr(CPUX86State *env)
         /* CPU multiplier */
         val |= (((uint64_t)4ULL) << 40);
         break;
-#ifdef TARGET_X86_64
-    case MSR_LSTAR:
-        val = env->lstar;
-        break;
-    case MSR_CSTAR:
-        val = env->cstar;
-        break;
-    case MSR_FMASK:
-        val = env->fmask;
-        break;
-    case MSR_FSBASE:
-        val = env->segs[R_FS].base;
-        break;
-    case MSR_GSBASE:
-        val = env->segs[R_GS].base;
-        break;
-    case MSR_KERNELGSBASE:
-        val = env->kernelgsbase;
-        break;
-#endif
     case MSR_TSC_AUX:
         val = env->tsc_aux;
         break;
@@ -610,6 +636,7 @@ void helper_rdmsr(CPUX86State *env)
         val = 0;
         break;
     }
+complete:
     env->regs[R_EAX] = (uint32_t)(val);
     env->regs[R_EDX] = (uint32_t)(val >> 32);
 }
