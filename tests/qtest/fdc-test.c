@@ -1033,13 +1033,26 @@ static void test_format_1440(void)
         g_assert_cmpint(fd, >=, 0);
         g_assert_cmpint(ftruncate(fd, TEST_IMAGE_SIZE), ==, 0);
         close(fd);
-        s = qtest_init("-M pc,chipset-controllers=on -nodefaults "
-                       "-device floppy,id=floppy0");
+        /* QMP medium changes retain the empty backend's read-only mode
+         * unless explicitly overridden. This fixture requires writable media. */
+        s = qtest_initf("-M pc,chipset-controllers=on -nodefaults "
+                        "-drive if=floppy,format=raw,readonly=off,file=%s",
+                        image);
         qtest_irq_intercept_in(s, "ioapic");
-        swap_test_insert(s, image);
         qtest_outb(s, FLOPPY_BASE + reg_dor, dma ? 0x1c : 0x14);
         qtest_outb(s, FLOPPY_BASE + reg_dir, 0);
         swap_test_seek(s, 1);
+        /* Confirm this is a writable, 18-sector medium before formatting. */
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, 0x04); /* SENSE DRIVE STATUS */
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, 4);
+        assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_fifo), 0x40);
+        qtest_outb(s, FLOPPY_BASE + reg_fifo, 0x0e); /* DUMPREG */
+        for (unsigned i = 0; i < 10; i++) {
+            uint8_t reg = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+            if (i == 6) {
+                g_assert_cmpuint(reg, ==, 18);
+            }
+        }
         /* Permuted IDs still address the same 18 logical sectors. */
         for (unsigned i = 0; i < 18; i++) {
             ids[4 * i] = 1;
@@ -1075,6 +1088,16 @@ static void test_format_1440(void)
             qtest_outb(s, FLOPPY_BASE + reg_fifo, cmd[i]);
         }
         if (!dma) {
+            uint8_t msr = qtest_inb(s, FLOPPY_BASE + reg_msr);
+            if (msr & DIO) {
+                uint8_t status0 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+                uint8_t status1 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+                uint8_t status2 = qtest_inb(s, FLOPPY_BASE + reg_fifo);
+
+                g_error("FORMAT TRACK terminated before ID transfer: "
+                        "MSR=%02x ST0=%02x ST1=%02x ST2=%02x",
+                        msr, status0, status1, status2);
+            }
             for (unsigned i = 0; i < sizeof(ids); i++) {
                 assert_bit_set(qtest_inb(s, FLOPPY_BASE + reg_msr), NONDMA | RQM);
                 assert_bit_clear(qtest_inb(s, FLOPPY_BASE + reg_msr), DIO);
