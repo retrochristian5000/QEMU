@@ -165,6 +165,34 @@ jobs:
             echo "BIOS POST MBIRQ0=$value passed"
           done
 
+      - name: Verify mutable ISA PnP option ROM BCV handoff
+        run: |
+          set -eu
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          as --32 --fatal-warnings roms/seabios/tests/pnp-optionrom-bcv.S \
+            -o "$fixture/pnp.o"
+          ld -m elf_i386 -Ttext 0 --oformat binary "$fixture/pnp.o" \
+            -o "$fixture/pnp.rom"
+          python3 - "$fixture/pnp.rom" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          rom = bytearray(p.read_bytes())
+          assert len(rom) == 512 and rom[:3] == b'\x55\xaa\x01'
+          assert rom[32:38] == b'$PnP\x01\x02'
+          rom[41] = -sum(rom[32:64]) & 255
+          rom[-1] = -sum(rom) & 255
+          p.write_bytes(rom)
+          PY
+          result=0
+          timeout 30 qemu-system-i386 -M pc,accel=tcg -m 32 \
+            -bios "$RUNNER_TEMP/whp-seabios-nasm-irq/seabios-256k/bios.bin" \
+            -option-rom "$fixture/pnp.rom" -boot c \
+            -display none -serial none -monitor none -no-reboot \
+            -device isa-debug-exit,iobase=0xf4,iosize=1 || result=$?
+          test "$result" -eq 33 || { echo "PnP BCV test exit=$result"; exit 1; }
+          echo "Mutable PnP ROM accepted and ISA BCV received AX=4"
+
       - name: Verify default IDE option ROM build and checksums
         run: python3 scripts/tests/test-ide-optionrom.py --clang clang-18 --lld ld.lld-18
 
