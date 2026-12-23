@@ -436,6 +436,8 @@ jobs:
           python3 roms/seabios/scripts/test-rtc-alarm-race.py
           python3 roms/seabios/scripts/test-int13-packet.py
           python3 roms/seabios/scripts/test-int13-dispatch.py
+          python3 roms/seabios/scripts/test-int13-geometry.py
+          python3 roms/seabios/scripts/test-fat12-boot.py
           python3 roms/seabios/scripts/test-int13-chs-read.py
           python3 roms/seabios/scripts/test-cdrom-media-change.py
           root="$RUNNER_TEMP/whp-pci-firmware"
@@ -580,6 +582,13 @@ jobs:
             test "$result" -eq 33 || { echo "Nested PIIX3 IRQ test MIRQ0=$wiring exit=$result"; exit 1; }
             echo "PIIX3 option ROM MIRQ0=$wiring: nested IRQ14 preserves IRQ15 cascade"
           done
+
+      - name: Boot FAT12 physical and El Torito floppy volumes
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-fat12-boot.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin"
 
       - name: Boot compact 128 KiB SeaBIOS with floppy I/O
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
