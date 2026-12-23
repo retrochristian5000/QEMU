@@ -1384,12 +1384,41 @@ static bool ide_hd_set_transfer_mode(IDEState *s)
     return true;
 }
 
+/*
+ * SFF-8020i rev 2.6, Tables 23 and 24: a PIO-only CD-ROM implements
+ * transfer mode and reversion controls, not HDD write-cache features.
+ * Reject unsupported requests without altering the backend or IDENTIFY.
+ */
+static bool ide_atapi_strict_features(IDEState *s)
+{
+    switch (s->feature) {
+    case 0x03:
+        return s->nsector <= 1 ||
+               (s->nsector >= 0x08 && s->nsector <= 0x0c);
+    case 0x66:
+        s->reset_reverts = false;
+        return true;
+    case 0xcc:
+        s->reset_reverts = true;
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool cmd_set_features(IDEState *s, uint8_t cmd)
 {
     uint16_t *identify_data;
 
     if (!s->blk) {
         ide_abort_command(s);
+        return true;
+    }
+
+    if (s->drive_kind == IDE_CD && s->atapi_strict_set_features) {
+        if (!ide_atapi_strict_features(s)) {
+            goto abort_cmd;
+        }
         return true;
     }
 
@@ -1969,6 +1998,7 @@ int ide_init_drive(IDEState *s, IDEDevice *dev, IDEDriveKind kind, Error **errp)
     s->atapi_read_speed = dc->atapi_read_speed;
     s->atapi_buffer_kib = dc->atapi_buffer_kib;
     s->atapi_pio_only = dc->atapi_pio_only;
+    s->atapi_strict_set_features = dc->atapi_strict_set_features;
 
     s->win2k_install_hack = dev->win2k_install_hack;
     s->cylinders = dev->conf.cyls;

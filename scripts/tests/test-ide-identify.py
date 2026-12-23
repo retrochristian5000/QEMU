@@ -107,3 +107,46 @@ with tempfile.TemporaryDirectory(prefix="qemu-ide-identify-") as tmp:
                     str(c), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("ATA IDENTIFY sector flags, capacity and resize checks passed")
+
+# Exercise the exact strict ATAPI feature policy independently of the backend.
+core = (Path(__file__).resolve().parents[2] / "hw/ide/core.c").read_text()
+begin = core.index("static bool ide_atapi_strict_features(")
+feature_body = core[begin:core.index("\n}", begin) + 2]
+feature_stub = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef struct {
+    uint8_t feature, nsector;
+    bool reset_reverts;
+} IDEState;
+"""
+feature_checks = r"""
+int main(void)
+{
+    unsigned checks = 0;
+    for (unsigned f = 0; f < 256; f++)
+    for (unsigned n = 0; n < 256; n++)
+    for (unsigned initial = 0; initial < 2; initial++) {
+        IDEState s = {f, n, initial};
+        bool accept = f == 0x66 || f == 0xcc ||
+                      (f == 3 && (n <= 1 || (n >= 8 && n <= 12)));
+        assert(ide_atapi_strict_features(&s) == accept);
+        assert(s.reset_reverts == (f == 0x66 ? false :
+                                   f == 0xcc ? true : !!initial));
+        assert(s.feature == f && s.nsector == n);
+        checks++;
+    }
+    printf("%u strict ATAPI feature/mode cases passed\n", checks);
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory(prefix="qemu-atapi-features-") as tmp:
+    c = Path(tmp) / "test.c"
+    exe = Path(tmp) / "test"
+    c.write_text(feature_stub + feature_body + feature_checks)
+    subprocess.run(shlex.split(os.environ.get("CC", "cc")) +
+                   ["-std=c11", "-Wall", "-Wextra", "-Werror",
+                    str(c), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

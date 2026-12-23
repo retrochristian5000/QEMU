@@ -39,6 +39,9 @@ static void xm6202b_class_init(ObjectClass *klass, const void *data)
     k->atapi_read_speed = 4800;
     k->atapi_buffer_kib = 256;
     k->atapi_pio_only = true;
+    /* The CD-ROM does not implement disk write-cache or other HDD
+     * SET FEATURES subcommands (SFF-8020i rev 2.6, Table 23). */
+    k->atapi_strict_set_features = true;
 }
 
 static const TypeInfo xm6202b_info = {

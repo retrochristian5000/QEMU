@@ -2357,6 +2357,44 @@ static void test_xm6202b_capabilities(void)
     qtest_outb(qts, 0x1f2, 0x22); /* MWDMA mode 2 */
     qtest_outb(qts, 0x1f7, 0xef);
     assert_bit_set(qtest_inb(qts, 0x1f7), ERR);
+    /* SFF-8020i does not support HDD SET FEATURES on this CD-ROM.
+     * Probe all feature bytes with a valid PIO mode and verify ABRT. */
+    for (unsigned f = 0; f < 256; f++) {
+        bool supported = f == 3 || f == 0x66 || f == 0xcc;
+        qtest_outb(qts, 0x1f1, f);
+        qtest_outb(qts, 0x1f2, 0x0c);
+        qtest_outb(qts, 0x1f7, 0xef);
+        uint8_t status = qtest_inb(qts, 0x1f7);
+        assert_bit_clear(status, BSY | DRQ);
+        if (supported) {
+            assert_bit_clear(status, ERR);
+        } else {
+            assert_bit_set(status, ERR);
+            assert_bit_set(qtest_inb(qts, 0x1f1), 0x04); /* ABRT */
+        }
+    }
+
+    for (unsigned m = 0; m < 256; m++) {
+        bool supported = m <= 1 || (m >= 0x08 && m <= 0x0c);
+        qtest_outb(qts, 0x1f1, 3);
+        qtest_outb(qts, 0x1f2, m);
+        qtest_outb(qts, 0x1f7, 0xef);
+        uint8_t status = qtest_inb(qts, 0x1f7);
+        assert_bit_clear(status, BSY | DRQ);
+        if (supported) {
+            assert_bit_clear(status, ERR);
+        } else {
+            assert_bit_set(status, ERR);
+            assert_bit_set(qtest_inb(qts, 0x1f1), 0x04); /* ABRT */
+        }
+    }
+
+    qtest_outb(qts, 0x1f7, CMD_PACKET_IDENTIFY);
+    assert_bit_set(qtest_inb(qts, 0x1f7), DRQ);
+    for (unsigned i = 0; i < ARRAY_SIZE(id); i++) {
+        g_assert_cmphex(qtest_inw(qts, 0x1f0), ==, id[i]);
+    }
+
     qtest_outb(qts, 0x1f1, 1);
     qtest_outb(qts, 0x1f7, CMD_PACKET);
     assert_bit_set(qtest_inb(qts, 0x1f7), ERR);
