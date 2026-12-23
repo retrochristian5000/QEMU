@@ -56,8 +56,13 @@ media-change latches, the El Torito specification packet) lives in 32 bytes
 of permanent conventional memory from PMM, requested during the BCV; without
 PMM the CD drives are not attached.
 
-The BCV also sets the BDA control byte, installs the INT 76h handler and
-unmasks IRQ 14, as the core's ATA setup does.
+Only a BCV that attaches a drive sets the BDA control byte, installs INT 76h
+and unmasks IRQ 14. The handler reports completion through INT 15h/AH=91h
+and specifically acknowledges IRQ14 only if it is in service; chaining it
+during secondary PIIX IDE IRQ15 must not clear that IRQ or the cascade.
+PIIX3 channel decode and board-selected MBIRQ0 routing are initialized by
+the motherboard BIOS PCI setup before the BCV; the legacy-port ROM does
+not reprogram PCI configuration or override another controller's routing.
 
 INT 13h for those drives implements the core's hard-disk set: reset (00h,
 0Dh), status, CHS read/write/verify (02h-04h, up to 128 blocks, buffers may

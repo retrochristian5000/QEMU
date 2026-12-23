@@ -229,16 +229,6 @@ connect:
     cmpb $0x5a, %cs:drive_count
     jne connect_done
     movb $0, %es:drive_count
-    /* The core sets the control byte and IRQ 14 whether or not disks exist. */
-    movb $0xc0, BDA_CONTROL
-    movw $irq14_handler - _start, IVT_INT76
-    movw %cs, IVT_INT76+2
-    inb $0xa1, %al
-    andb $0xbf, %al
-    outb %al, $0xa1
-    inb $0x21, %al
-    andb $0xfb, %al
-    outb %al, $0x21
     movw $drives - _start, %bx
     xorw %si, %si                   /* Controller id: channel * 2 + slave. */
 next_device:
@@ -286,6 +276,16 @@ next_device:
 4:  movb %cs:drive_count, %al
     orb %cs:cd_count, %al
     jz connect_done
+    /* Claim the IRQ vector and PIC mask only after a drive attaches. */
+    movb $0xc0, BDA_CONTROL
+    movw $irq14_handler - _start, IVT_INT76
+    movw %cs, IVT_INT76+2
+    inb $0xa1, %al
+    andb $0xbf, %al
+    outb %al, $0xa1
+    inb $0x21, %al
+    andb $0xfb, %al
+    outb %al, $0x21
     cmpb $0, %cs:drive_count
     je 3f
     movw $drives - _start, %bx
@@ -803,18 +803,36 @@ fdpt_none:
     movl $0, (%si)
     ret
 
-/* Hard disk interrupt: as the core's INT 76h handler. */
+/* Hard disk completion, matching the core INT 76h contract. */
 irq14_handler:
-    pushw %ax
+    pushal
     pushw %ds
+    pushw %es
+    pushw %fs
+    pushw %gs
     xorw %ax, %ax
     movw %ax, %ds
     movb $0xff, BDA_IRQFLAG
-    movb $0x20, %al
+    movw $0x9100, %ax               /* INT 15h device completion hook. */
+    int $0x15
+    /* A chained callback during secondary IDE IRQ15 must not EOI it.
+     * Read the slave ISR, restore IRR selection, acknowledge IRQ14 only. */
+    movb $0x0b, %al
     outb %al, $0xa0
+    inb $0xa0, %al
+    testb $0x40, %al
+    movb $0x0a, %al
+    outb %al, $0xa0
+    jz 1f
+    movb $0x66, %al
+    outb %al, $0xa0
+    movb $0x62, %al
     outb %al, $0x20
+1:  popw %gs
+    popw %fs
+    popw %es
     popw %ds
-    popw %ax
+    popal
     iretw
 
 /*

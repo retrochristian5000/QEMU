@@ -358,23 +358,8 @@ jobs:
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-x87-feature-policy.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
-      - name: Test real-mode TCG optical string I/O boundaries
-        if: matrix.target == 'i386' || matrix.target == 'x86_64'
-        run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
-
-      - name: Test real-mode TCG near transfer faults
-        if: matrix.target == 'i386' || matrix.target == 'x86_64'
-        run: python3 scripts/tests/test-real-mode-near-transfer.py --qemu build-ci/qemu-system-${{ matrix.target }}
-
-      - name: Test legacy IP wrap on max CPU
-        if: matrix.target == 'i386' || matrix.target == 'x86_64'
-        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-${{ matrix.target }}
-
-      - name: Test shared x86 flags and IP wrap on original 16-bit CPUs
-        if: matrix.target == 'x86'
-        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-x86 --original
-
       - name: Build and stage pinned i386 firmware
+        id: i386_firmware
         if: matrix.target == 'i386'
         run: |
           sudo apt-get install -y --no-install-recommends nasm
@@ -395,8 +380,59 @@ jobs:
           test -d "$data"
           install -m 0644 "$root"/roms/* "$data/"
 
+      - name: Test real-mode TCG optical string I/O boundaries
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-real-mode-io-limit.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Test real-mode TCG near transfer faults
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-real-mode-near-transfer.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Test legacy IP wrap on max CPU
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Test shared x86 flags and IP wrap on original 16-bit CPUs
+        if: matrix.target == 'x86'
+        run: python3 scripts/tests/test-x86-legacy-ip-wrap.py --qemu build-ci/qemu-system-x86 --original
+
+      - name: Exercise external IDE option ROM on required PIIX3 wiring
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          # Allow enough ROM space for the experimental external-IDE core:
+          # its separately measured 128 KiB budget is not a prerequisite here.
+          mkdir "$fixture/firmware"
+          git -C roms/seabios archive HEAD | tar -x -C "$fixture/firmware"
+          sed 's/CONFIG_ROM_SIZE=128/CONFIG_ROM_SIZE=256/' \
+            roms/config.seabios-128k-external-ide > "$fixture/firmware/.config"
+          make -C "$fixture/firmware" olddefconfig
+          grep -Fx '# CONFIG_ATA is not set' "$fixture/firmware/.config"
+          make -C "$fixture/firmware" -j2 out/bios.bin
+          as --32 --fatal-warnings roms/ide-optionrom/tests/piix-irq-test.S \
+            -o "$fixture/boot.o"
+          ld -m elf_i386 -Ttext 0x7c00 --oformat binary "$fixture/boot.o" \
+            -o "$fixture/boot.img"
+          truncate -s 16M "$fixture/boot.img"
+          truncate -s 1M "$fixture/cd.iso"
+          for wiring in off on; do
+            result=0
+            timeout 45 build-ci/qemu-system-i386 -M pc-vs440fx,accel=tcg \
+              -global "PIIX3.mirq0-secondary-ide=$wiring" -m 32 \
+              -bios "$fixture/firmware/out/bios.bin" -option-rom "$root/roms/ide-isa.rom" \
+              -boot c -drive if=ide,index=0,format=raw,file="$fixture/boot.img",snapshot=on \
+              -drive if=ide,index=2,media=cdrom,format=raw,file="$fixture/cd.iso" \
+              -display none -serial none -monitor none -no-reboot \
+              -device isa-debug-exit,iobase=0xf4,iosize=1 || result=$?
+            test "$result" -eq 33 || { echo "PIIX3 option ROM MIRQ0=$wiring exit=$result"; exit 1; }
+            echo "PIIX3 option ROM MIRQ0=$wiring: IRQ14 completion and IRQ15 chain preserved"
+          done
+
       - name: Exercise Dell 433DE HIMEM memory discovery and A20
-        if: matrix.target == 'i386'
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
           set -eu
           root="$RUNNER_TEMP/whp-pci-firmware"
