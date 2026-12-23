@@ -439,6 +439,7 @@ jobs:
           python3 roms/seabios/scripts/test-int13-geometry.py
           python3 roms/seabios/scripts/test-fat12-boot.py
           python3 roms/seabios/scripts/test-int13-chs-read.py
+          python3 roms/seabios/scripts/test-boot-handoff.py
           python3 roms/seabios/scripts/test-cdrom-media-change.py
           root="$RUNNER_TEMP/whp-pci-firmware"
           make -C roms -j2 build-seabios-config-seabios-256k vgabios ide-option-rom \
@@ -459,6 +460,13 @@ jobs:
             QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
               build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
+
+      - name: Boot MBR and chainload partition VBR with BIOS drive mapping
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-lilo-chain.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin"
 
       - name: Boot genuine LILO BIOS diagnostic diskette
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
