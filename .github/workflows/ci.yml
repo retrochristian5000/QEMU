@@ -464,6 +464,13 @@ jobs:
               build-ci/tests/qtest/ide-test -p "/i386/ide/diagnostic-pair/$profile"
           done
 
+      - name: Test ISA POSTcard latch, reset and Linux delay-port isolation
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          ninja -C build-ci tests/qtest/isa-postcard-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/isa-postcard-test
+
       - name: Verify PIIX3 ATA jumper and cable-select IDENTIFY results
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
@@ -797,13 +804,6 @@ jobs:
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446a-planar-intensity
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/display-vga-test -p /i386/display/pci/gd5446b-planar-intensity
-
-      - name: Test ISA POSTcard latch and reset
-        if: matrix.target == 'i386'
-        run: |
-          ninja -C build-ci tests/qtest/isa-postcard-test
-          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
-            build-ci/tests/qtest/isa-postcard-test
 
       - name: Test PIIX3 and PIIX4 IDE DMA boundaries
         if: matrix.target == 'i386'

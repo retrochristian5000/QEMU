@@ -34,6 +34,15 @@ void qemu_postcode_record(uint8_t code)
         if (old & POSTCODE_VALID) {
             next |= POSTCODE_PREVIOUS_VALID | ((old & 0xff) << 8);
         }
+        /*
+         * Linux inb_p/outb_p and early boot use port 80h for I/O
+         * delays. Once both display bytes match, a repeated write
+         * cannot change the inspector. The ISA latch still counts
+         * every write and emits its trace event independently.
+         */
+        if (next == old) {
+            return;
+        }
     } while (qatomic_cmpxchg(&snapshot, old, next) != old);
 }
 

@@ -33,7 +33,7 @@ static bool postcard_enabled;
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                   NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
-    [panel setTitle:@"POSTcard — Port 80h"];
+    [panel setTitle:@"POSTcard — Port 80h I/O"];
     [panel setReleasedWhenClosed:NO];
     [panel setHidesOnDeactivate:NO];
     [panel setDelegate:self];
@@ -84,7 +84,7 @@ static bool postcard_enabled;
     lastSnapshot = state;
     if (!(state & POSTCODE_VALID)) {
         [codeLabel setStringValue:@"--"];
-        [previousLabel setStringValue:@"Waiting for POST code"];
+        [previousLabel setStringValue:@"Waiting for port 80h write"];
         return;
     }
     [codeLabel setStringValue:[NSString stringWithFormat:@"%02X",
@@ -93,7 +93,7 @@ static bool postcard_enabled;
         [previousLabel setStringValue:[NSString stringWithFormat:
             @"Previous: %02X  •  Port 80h", (unsigned int)((state >> 8) & 0xff)]];
     } else {
-        [previousLabel setStringValue:@"First captured code"];
+        [previousLabel setStringValue:@"First captured write"];
     }
 }
 

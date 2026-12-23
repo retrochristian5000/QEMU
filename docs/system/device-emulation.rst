@@ -67,6 +67,18 @@ For example, a hard disk and CD-ROM may share the primary IDE cable::
   -device ide-hd,drive=hd,bus=ide.0,jumper=master
   -device ide-cd,bus=ide.0,jumper=slave
 
+ISA POST diagnostic card
+========================
+
+The PC port 80h observer and optional ``-device isa-postcard`` latch
+capture raw byte writes, not just firmware POST codes. For example,
+older x86 Linux uses port 80h as an I/O delay in its pausing I/O
+operations. These writes can replace the last firmware code after
+handoff. Repeated writes remain visible in the ISA card's count;
+the display avoids redundant updates when both observed bytes match.
+No artificial delay is introduced, and reads return the undriven
+value FFh. The neighboring ISA DMA page registers remain independent.
+
 Device Back End
 ===============
 

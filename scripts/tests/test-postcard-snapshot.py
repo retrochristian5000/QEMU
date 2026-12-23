@@ -31,8 +31,10 @@ preamble = r"""
 
 #define qatomic_set(p, value) __atomic_store_n(p, value, __ATOMIC_SEQ_CST)
 #define qatomic_read(p) __atomic_load_n(p, __ATOMIC_SEQ_CST)
+static unsigned atomic_updates;
 static uint32_t qatomic_cmpxchg(uint32_t *p, uint32_t old, uint32_t next)
 {
+    atomic_updates++;
     __atomic_compare_exchange_n(p, &old, next, false,
                                 __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     return old;
@@ -118,6 +120,30 @@ int main(void)
     assert(qemu_postcode_snapshot() == avail);
     postcard_write(&s, 0, 0xff, 1);
     assert(qemu_postcode_snapshot() == (first | 0xff));
+    /* All byte values, including FFh and 00h, can be I/O-delay writes.
+     * The third identical write must not update the host display, but
+     * every write must still update the ISA latch's count. */
+    unsigned checks = 0;
+    for (unsigned old = 0; old < 256; old++) {
+        for (unsigned code = 0; code < 256; code++) {
+            load(&s, old, old, 2, pair | (old << 8) | old);
+            unsigned before = atomic_updates;
+            postcard_write(&s, 0, code, 1);
+            assert(qemu_postcode_snapshot() == (pair | (old << 8) | code));
+            assert(atomic_updates == before + (old != code));
+            postcard_write(&s, 0, code, 1);
+            assert(qemu_postcode_snapshot() == (pair | (code << 8) | code));
+            assert(atomic_updates == before + 2 * (old != code));
+            for (unsigned n = 0; n < 4; n++) {
+                postcard_write(&s, 0, code, 1);
+            }
+            assert(s.count == 8 && s.code == code && s.previous == code);
+            assert(atomic_updates == before + 2 * (old != code));
+            checks++;
+        }
+    }
+    printf("%u exhaustive POSTcard byte-pair, I/O delay and count checks passed\n",
+           checks);
     puts("POSTcard snapshot, saved-state restoration and reset passed");
 }
 """
