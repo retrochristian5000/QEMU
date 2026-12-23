@@ -483,6 +483,13 @@ jobs:
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/fdc-test -p /i386/fdc/read_id
 
+      - name: Exercise mixed-density floppy read and write rates
+        if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
+        run: |
+          root="$RUNNER_TEMP/whp-pci-firmware"
+          python3 roms/seabios/scripts/test-floppy-rate.py \
+            --qemu build-ci/qemu-system-i386 --bios "$root/seabios-256k/bios.bin"
+
       - name: Boot 1.44 MiB floppy and verify BIOS DMA handoff
         if: ${{ !cancelled() && matrix.target == 'i386' && steps.i386_firmware.outcome == 'success' }}
         run: |
