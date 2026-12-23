@@ -667,6 +667,11 @@ static void ich9_rst_cnt_write(void *opaque, hwaddr addr, uint64_t val,
 {
     ICH9LPCState *lpc = opaque;
 
+    /* GEN_PMCON_3: AFTERG3_EN is cleared by writes of 06h or 0Eh. */
+    if ((val & 0xff) == 0x06 || (val & 0xff) == 0x0e) {
+        lpc->d.config[ICH9_LPC_GEN_PMCON_3] &=
+            ~ICH9_LPC_GEN_PMCON_3_AFTERG3_EN;
+    }
     if (val & 4) {
         qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
         return;
@@ -743,6 +748,9 @@ static void ich9_lpc_realize(PCIDevice *d, Error **errp)
     pci_set_byte(d->wmask + ICH9_LPC_PMBASE,
                  ICH9_LPC_ACPI_CTRL_ACPI_EN |
                  ICH9_LPC_ACPI_CTRL_SCI_IRQ_SEL_MASK);
+    /* GEN_PMCON_3.PWR_FLR is R/WC: set by hardware on power failure. */
+    d->wmask[ICH9_LPC_GEN_PMCON_3] &= ~ICH9_LPC_GEN_PMCON_3_PWR_FLR;
+    d->w1cmask[ICH9_LPC_GEN_PMCON_3] |= ICH9_LPC_GEN_PMCON_3_PWR_FLR;
 
     memory_region_init_io(&lpc->rcrb_mem, OBJECT(d), &rcrb_mmio_ops, lpc,
                           "lpc-rcrb-mmio", ICH9_CC_SIZE);

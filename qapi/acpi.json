@@ -260,3 +260,61 @@
 ##
 { 'command': 'query-ac-adapter',
   'returns': 'AcAdapterInfo' }
+
+##
+# @power-cord-set-state:
+#
+# Plug in or pull the PC's mains power cord.
+#
+# Pulling the cord of a machine whose emulated battery is present and
+# charged switches the AC adapter offline and the battery to
+# discharging; the machine keeps running.  Otherwise the machine loses
+# power (ACPI G3): it stops in the shutdown run state and, on an ICH9
+# board, GEN_PMCON_3.PWR_FLR is set.  When the cord is plugged back in
+# after a power loss, the machine boots or stays off as the board
+# decides: on ICH9 by GEN_PMCON_3.AFTERG3_EN (0: boot), on other PC
+# boards by the machine property ac-power-loss-boot.  A machine that
+# stays off is switched on with system_reset followed by cont.
+#
+# @connected: whether the power cord is plugged in
+#
+# Since: 11.1
+#
+# .. qmp-example::
+#
+#     -> { "execute": "power-cord-set-state",
+#          "arguments": { "connected": false } }
+#     <- { "return": {} }
+##
+{ 'command': 'power-cord-set-state',
+  'data': { 'connected': 'bool' } }
+
+##
+# @PowerCordInfo:
+#
+# Mains power cord state
+#
+# @connected: whether the power cord is plugged in
+#
+# @power-lost: whether the machine is without power (ACPI G3)
+#     because the cord was pulled
+#
+# Since: 11.1
+##
+{ 'struct': 'PowerCordInfo',
+  'data': { 'connected': 'bool', 'power-lost': 'bool' } }
+
+##
+# @query-power-cord:
+#
+# Query the mains power cord state
+#
+# Since: 11.1
+#
+# .. qmp-example::
+#
+#     -> { "execute": "query-power-cord" }
+#     <- { "return": { "connected": true, "power-lost": false } }
+##
+{ 'command': 'query-power-cord',
+  'returns': 'PowerCordInfo' }

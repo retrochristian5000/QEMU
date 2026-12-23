@@ -1934,6 +1934,17 @@ static void pc_machine_set_host_battery(Object *obj, bool value, Error **errp)
     PC_MACHINE(obj)->host_battery = value;
 }
 
+static bool pc_machine_get_ac_power_loss_boot(Object *obj, Error **errp)
+{
+    return PC_MACHINE(obj)->ac_power_loss_boot;
+}
+
+static void pc_machine_set_ac_power_loss_boot(Object *obj, bool value,
+                                              Error **errp)
+{
+    PC_MACHINE(obj)->ac_power_loss_boot = value;
+}
+
 static bool pc_machine_get_default_bus_bypass_iommu(Object *obj, Error **errp)
 {
     PCMachineState *pcms = PC_MACHINE(obj);
@@ -2230,6 +2241,12 @@ static void pc_machine_class_init(ObjectClass *oc, const void *data)
         pc_machine_get_host_battery, pc_machine_set_host_battery);
     object_class_property_set_description(oc, "host-battery",
         "Opt-in host battery POST snapshot for SeaBIOS APM");
+
+    object_class_property_add_bool(oc, "ac-power-loss-boot",
+        pc_machine_get_ac_power_loss_boot, pc_machine_set_ac_power_loss_boot);
+    object_class_property_set_description(oc, "ac-power-loss-boot",
+        "Boot when the power cord is plugged back in after a power loss; "
+        "boards without a chipset AFTERG3 bit only (default off)");
 
     object_class_property_add_bool(oc, PC_MACHINE_I8042,
         pc_machine_get_i8042, pc_machine_set_i8042);

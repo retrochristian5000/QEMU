@@ -75,6 +75,7 @@ typedef struct PCMachineState {
     bool default_bus_bypass_iommu;
     bool fd_bootchk;
     bool host_battery;
+    bool ac_power_loss_boot;
     uint64_t max_fw_size;
 
     /* ACPI Memory hotplug IO base address */

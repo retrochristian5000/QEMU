@@ -2,6 +2,7 @@ i386_ss = ss.source_set()
 i386_ss.add(files(
   'fw_cfg.c',
   'host-battery.c',
+  'pc-power-cord.c',
   'e820_memory_layout.c',
   'monitor.c',
   'multiboot.c',

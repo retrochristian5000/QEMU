@@ -164,6 +164,9 @@ struct ICH9LPCState {
 #define ICH9_LPC_GEN_PMCON_1_SMI_LOCK           (1 << 4)
 #define ICH9_LPC_GEN_PMCON_2                    0xa2
 #define ICH9_LPC_GEN_PMCON_3                    0xa4
+/* Intel 316972 (ICH9), 13.8.1.3: RTC-well bits, kept across power loss. */
+#define ICH9_LPC_GEN_PMCON_3_AFTERG3_EN         (1 << 0)
+#define ICH9_LPC_GEN_PMCON_3_PWR_FLR            (1 << 1)
 #define ICH9_LPC_GEN_PMCON_LOCK                 0xa6
 
 #define ICH9_LPC_RCBA                           0xf0
