@@ -168,7 +168,7 @@ jobs:
       - name: Verify default IDE option ROM build and checksums
         run: python3 scripts/tests/test-ide-optionrom.py --clang clang-18 --lld ld.lld-18
 
-      - name: Audit both 128 KiB ROM variants without disabling features
+      - name: Audit both compact 128 KiB ROM variants
         env:
           WHP_ROM_SIZE_REPORT: '1'
         run: |
@@ -197,6 +197,32 @@ jobs:
             fi
           done
           exit "$failed"
+
+      - name: Verify optional Dell POST UI is excluded only from compact ROMs
+        run: |
+          set -eu
+          python3 roms/seabios/scripts/test-boot-menu-f9.py
+          python3 roms/seabios/scripts/test-eisa-memory.py
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import pathlib
+          import sys
+          root = pathlib.Path(sys.argv[1])
+          ui = b"opt/org.seabios/whp-dell-post-ui"
+          prompt = b"WHP Dell-style System Information"
+          board = b"opt/org.seabios/whp-dell-model"
+          for variant in ("seabios-128k", "seabios-microvm"):
+              build = root / "whp-seabios-rom-budget" / variant
+              assert "# CONFIG_WHP_DELL_POST_UI is not set" in (build / ".config").read_text()
+              rom = (build / "bios.bin.raw").read_bytes()
+              assert ui not in rom and prompt not in rom, variant
+              assert board in rom, variant
+              print(f"{variant}: Dell UI omitted; {131072 - len(rom)} bytes free")
+          build = root / "whp-seabios-nasm-irq/seabios-256k"
+          assert "CONFIG_WHP_DELL_POST_UI=y" in (build / ".config").read_text()
+          rom = (build / "bios.bin.raw").read_bytes()
+          assert ui in rom and prompt in rom and board in rom
+          print("256 KiB Dell UI and board metadata retained")
+          PY
 
       - name: Measure GCC string-operation expansion with unchanged features
         if: github.event_name == 'workflow_dispatch'
