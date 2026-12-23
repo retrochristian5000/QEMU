@@ -157,3 +157,29 @@ jobs:
             python3 scripts/ensure-git.py \
               --build-dir "$RUNNER_TEMP/whp-git" --mode force)"
           test "$again" = "$prefix"
+
+      - name: Build late Git with pinned gettext runtime (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install autoconf automake libtool bison m4 gnu-sed
+          export PATH="$(brew --prefix bison)/bin:$(brew --prefix m4)/bin:$PATH"
+          export SED="$(brew --prefix gnu-sed)/bin/gsed"
+          export WHP_GIT_SEED="$(./seeds/git.sh --print-seed)"
+          export CC_FOR_BUILD="$(./seeds/cc.sh --print-cc)"
+          export CC="$CC_FOR_BUILD"
+          root="$RUNNER_TEMP/whp-git"
+          export GIT="$root/deps/git/bin/git"
+          test -x "$GIT"
+          test -f "$root/deps/git-zlib/lib/libz.a"
+          export WHP_GIT_ZLIB_PREFIX="$root/deps/git-zlib"
+          WHP_GIT_GETTEXT_PREFIX="$(python3 scripts/ensure-gettext.py --build-dir "$root")"
+          export WHP_GIT_GETTEXT_PREFIX
+          late="$(python3 scripts/ensure-git.py --build-dir "$root" --mode force)"
+          test "$late" = "$root/deps/git-gettext"
+          "$late/bin/git" --version
+          "$GIT" --version
+          "$late/bin/git" ls-remote https://github.com/retrochristian5000/git-tools.git HEAD
+          again="$(python3 scripts/ensure-git.py --build-dir "$root" --mode force)"
+          test "$again" = "$late"

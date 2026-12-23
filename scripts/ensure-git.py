@@ -33,7 +33,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "7"
+GIT_BOOTSTRAP_SCHEMA = "8"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -437,6 +437,46 @@ def zlib_prefix() -> tuple[str, str]:
     return str(path), digest.hexdigest()
 
 
+def gettext_prefix() -> tuple[str, str]:
+    explicit = os.environ.get("WHP_GIT_GETTEXT_PREFIX", "")
+    if not explicit:
+        return "", ""
+    if platform.system() != "Darwin":
+        raise RuntimeError("managed Git gettext runtime currently requires macOS")
+    prefix = pathlib.Path(explicit).expanduser().resolve()
+    digest = hashlib.sha256()
+    for filename in ("include/libintl.h", "lib/libintl.dylib"):
+        path = prefix / filename
+        if not path.is_file() or not path.resolve().is_relative_to(prefix):
+            raise RuntimeError(f"invalid Git gettext provider {path}")
+        digest.update(filename.encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return str(prefix), digest.hexdigest()
+
+
+def gettext_link_usable(git_path: pathlib.Path, gettext_dir: str) -> bool:
+    if not gettext_dir:
+        return True
+    library = pathlib.Path(gettext_dir) / "lib/libintl.dylib"
+    otool = shutil.which("otool")
+    if not otool:
+        raise RuntimeError("otool is required to verify managed Git libintl")
+    install_name = run_text([otool, "-D", str(library)]).splitlines()[-1].strip()
+    # The pinned provider uses its own absolute install name. A generic
+    # @rpath or system path cannot prove Git loaded this selected library.
+    if (not pathlib.Path(install_name).is_absolute() or
+            not pathlib.Path(install_name).resolve().is_relative_to(
+                pathlib.Path(gettext_dir).resolve())):
+        raise RuntimeError(f"unexpected managed libintl install name: {install_name}")
+    linked = run_text([otool, "-L", str(git_path)]).splitlines()[1:]
+    return any(line.strip().split(" (compatibility version", 1)[0] == install_name
+               for line in linked)
+
+
+def git_install_name(gettext_dir: str) -> str:
+    return "git-gettext" if gettext_dir else "git"
+
+
 def git_usable(path: pathlib.Path) -> bool:
     if not path.is_file() or not os.access(path, os.X_OK):
         return False
@@ -499,9 +539,10 @@ def marker_text(revision, sha1_revision, seed, cc, make, profile, curl_dir, icon
     )
 
 
-def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, curl_dir, iconv_dir, zlib_dir, sdkroot, bootstrap_cflags, bootstrap_ldflags, marker, curl_config="", darwin_arch=""):
-    prefix = build_root / "deps" / "git"
-    work = build_root / "bootstrap" / "git"
+def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, curl_dir, iconv_dir, zlib_dir, sdkroot, bootstrap_cflags, bootstrap_ldflags, marker, curl_config="", darwin_arch="", gettext_dir=""):
+    name = git_install_name(gettext_dir)
+    prefix = build_root / "deps" / name
+    work = build_root / "bootstrap" / name
     source = work / "source"
     # Preserve a working Git prefix until its replacement passes validation.
     shutil.rmtree(work, ignore_errors=True)
@@ -530,11 +571,19 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
 
     variables = [
         f"prefix={prefix}", f"CC={cc}",
-        "NO_GETTEXT=YesPlease", "NO_PERL=YesPlease", "NO_PYTHON=YesPlease",
+        "NO_PERL=YesPlease", "NO_PYTHON=YesPlease",
         "NO_TCLTK=YesPlease", "NO_GITWEB=YesPlease", "NO_EXPAT=YesPlease",
         "NO_OPENSSL=YesPlease",
         "NO_INSTALL_HARDLINKS=YesPlease", "DC_SHA1_SUBMODULE=YesPlease",
     ]
+    if gettext_dir:
+        # Runtime localization is independent of msgfmt/catalog generation.
+        # This late profile leaves the early gettext-free seed intact.
+        variables.extend((f"LIBINTL_PATH={gettext_dir}",
+                          f"LIBINTL_LIB={pathlib.Path(gettext_dir) / 'lib/libintl.dylib'}",
+                          "NO_GETTEXT_CATALOGS=YesPlease"))
+    else:
+        variables.append("NO_GETTEXT=YesPlease")
     # Git's Makefile defines CFLAGS/LDFLAGS itself. Explicit append
     # assignments preserve its defaults and actually reach all recipes.
     if bootstrap_cflags:
@@ -578,7 +627,7 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     )
     # Never discard a usable installation before replacement validation.
     # A leftover recovery directory is a hard stop, not scratch to overwrite.
-    previous = prefix.with_name(".whp-git-previous")
+    previous = prefix.with_name(f".whp-{name}-previous")
     if prefix.is_symlink() or previous.exists() or previous.is_symlink():
         raise RuntimeError(f"Git bootstrap prefix/recovery is not safe: {prefix}")
     if prefix.exists():
@@ -588,6 +637,8 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
         git_path = prefix / "bin" / "git"
         if not darwin_binary_matches(git_path, darwin_arch):
             raise RuntimeError(f"built Git does not match requested {darwin_arch}: {git_path}")
+        if not gettext_link_usable(git_path, gettext_dir):
+            raise RuntimeError(f"Git did not link selected libintl: {gettext_dir}")
         if not git_usable(git_path) or not smoke_local(git_path):
             raise RuntimeError(f"bootstrapped Git failed local checks: {git_path}")
         if profile == "full" and not has_https_transport(git_path):
@@ -656,7 +707,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     curl_dir = curl_prefix()
     iconv_dir = iconv_prefix()
     zlib_dir, zlib_id = zlib_prefix()
-    prefix = build_root / "deps" / "git"
+    gettext_dir, gettext_id = gettext_prefix()
+    prefix = build_root / "deps" / git_install_name(gettext_dir)
     marker_path = prefix / ".whp-git-bootstrap"
     git_path = prefix / "bin" / "git"
 
@@ -687,6 +739,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
             curl_dir if profile == "full" else "",
             iconv_dir, zlib_dir, zlib_id, sdkroot,
         )
+        if gettext_dir:
+            marker += f"LIBINTL_PATH={gettext_dir}\nLIBINTL_ID={gettext_id}\n"
         if darwin_arch:
             marker += f"GIT_DARWIN_ARCH={darwin_arch}\n"
         if bootstrap_cflags:
@@ -710,6 +764,7 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
         for profile in profiles:
             if (cached == markers[profile] and
                     darwin_binary_matches(git_path, darwin_arch) and git_usable(git_path)
+                    and gettext_link_usable(git_path, gettext_dir)
                     and smoke_local(git_path) and
                     (profile != "full" or has_https_transport(git_path))):
                 return prefix
@@ -724,6 +779,7 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
                 marker,
                 curl_config=curl_info[0] if profile == "full" and curl_info else "",
                 darwin_arch=darwin_arch,
+                gettext_dir=gettext_dir,
             )
         except RuntimeError:
             if mode == "force" or profile == profiles[-1]:

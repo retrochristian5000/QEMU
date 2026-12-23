@@ -313,6 +313,52 @@ def verify_darwin_architecture():
     print("Git Darwin ABI selection, Make flags and Mach-O subtype checks passed")
 
 
+def verify_gettext_late_profile():
+    import os
+    spec = importlib.util.spec_from_file_location(
+        "whp_git_gettext_test", ROOT / "scripts/ensure-git.py")
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with tempfile.TemporaryDirectory() as temp:
+        path = pathlib.Path(temp)
+        provider = path / "gettext"
+        (provider / "include").mkdir(parents=True)
+        (provider / "lib").mkdir()
+        (provider / "include/libintl.h").write_text("header")
+        (provider / "lib/libintl.dylib").write_text("library")
+        with (mock.patch.dict(os.environ, {"WHP_GIT_GETTEXT_PREFIX": str(provider)}),
+              mock.patch.object(helper.platform, "system", return_value="Darwin")):
+            prefix, digest = helper.gettext_prefix()
+            assert prefix == str(provider)
+            (provider / "lib/libintl.dylib").write_text("different")
+            assert helper.gettext_prefix()[1] != digest
+        with (mock.patch.object(helper, "copy_source"),
+              mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "run_logged",
+                                side_effect=RuntimeError("stop after make")) as run):
+            try:
+                helper.build_profile("seed", "rev", "sha1", "cc", "make",
+                                     path, "core", "", "", "", "/sdk", "", "",
+                                     "identity", gettext_dir=str(provider))
+            except RuntimeError as exc:
+                assert str(exc) == "stop after make"
+            else:
+                raise AssertionError("missing Make invocation")
+            argv = run.call_args.args[0]
+            assert f"prefix={path / 'deps/git-gettext'}" in argv
+            assert f"LIBINTL_PATH={provider}" in argv
+            assert f"LIBINTL_LIB={provider / 'lib/libintl.dylib'}" in argv
+            assert "NO_GETTEXT_CATALOGS=YesPlease" in argv
+            assert "NO_GETTEXT=YesPlease" not in argv
+        with (mock.patch.object(helper.shutil, "which", return_value="/usr/bin/otool"),
+              mock.patch.object(helper, "run_text", side_effect=[
+                  f"libintl:\n{provider / 'lib/libintl.dylib'}",
+                  f"git:\n    {provider / 'lib/libintl.dylib'} (compatibility version 1.0.0)",
+              ])):
+            assert helper.gettext_link_usable(path / "git", str(provider))
+    print("Git late gettext provider, separate prefix, exact link and identity passed")
+
+
 def main() -> int:
     parser = configparser.ConfigParser()
     parser.read(ROOT / ".gitmodules", encoding="utf-8")
@@ -380,7 +426,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "7"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "8"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
@@ -412,6 +458,7 @@ def main() -> int:
     verify_git_cache_recovery()
     verify_curl_config_preflight()
     verify_darwin_architecture()
+    verify_gettext_late_profile()
     print("WHP Git dependency policy: verified")
     return 0
 

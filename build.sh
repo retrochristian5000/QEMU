@@ -1332,6 +1332,42 @@ case "$BOOTSTRAP_GETTEXT" in
             fi
             export WHP_GLIB_GETTEXT_PREFIX
             printf 'QEMU managed gettext runtime: %s\n' "$WHP_GLIB_GETTEXT_PREFIX" >&2
+
+            # Git originally preceded gettext to break the source bootstrap
+            # cycle. Build the runtime-enabled Git in a separate prefix only
+            # now, when its pinned libintl has passed native verification.
+            if [ "${BOOTSTRAP_GIT:-0}" != 0 ] &&
+               [ -n "${WHP_GIT_PREFIX:-}" ]; then
+                WHP_GIT_LOCALIZED_MODE=auto
+                [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_LOCALIZED_MODE=force
+                if WHP_GIT_LOCALIZED_PREFIX=$(
+                    WHP_GIT_GETTEXT_PREFIX="$WHP_GLIB_GETTEXT_PREFIX" \
+                    "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
+                        --build-dir "$BUILD_DIR" --mode "$WHP_GIT_LOCALIZED_MODE"
+                ); then
+                    WHP_GIT_LOCALIZED="$WHP_GIT_LOCALIZED_PREFIX/bin/git"
+                    WHP_GIT_LOCALIZED_EXEC=$("$WHP_GIT_LOCALIZED" --exec-path) || exit 1
+                    if [ -x "$WHP_GIT_LOCALIZED_EXEC/git-remote-https" ]; then
+                        WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"
+                        WHP_GIT_PREFIX="$WHP_GIT_LOCALIZED_PREFIX"
+                        export WHP_GIT_BOOTSTRAP_PREFIX WHP_GIT_PREFIX
+                        GIT="$WHP_GIT_LOCALIZED"
+                        whp_publish_tool_path "$WHP_GIT_LOCALIZED_PREFIX/bin" managed || exit 1
+                        export GIT PATH
+                    else
+                        WHP_GIT_LOCAL="$WHP_GIT_LOCALIZED"
+                        export WHP_GIT_LOCAL
+                    fi
+                    export WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
+                    printf 'QEMU Git with pinned libintl: %s\n' "$WHP_GIT_LOCALIZED" >&2
+                elif [ "$BOOTSTRAP_GIT" = 1 ]; then
+                    printf '%s\n' 'error: gettext-enabled Git build failed' >&2
+                    exit 1
+                else
+                    printf '%s\n' 'warning: gettext-enabled Git unavailable; retaining early Git' >&2
+                fi
+                unset WHP_GIT_LOCALIZED_MODE WHP_GIT_LOCALIZED_EXEC
+            fi
         fi
         ;;
     *) printf '%s\n' 'error: BOOTSTRAP_GETTEXT must be 0 or 1' >&2; exit 1 ;;

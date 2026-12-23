@@ -721,6 +721,7 @@ if whp_managed_git_requested; then
     WHP_GIT_MODE=auto
     [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_MODE=force
     WHP_GIT_PREFIX=$(
+        WHP_GIT_GETTEXT_PREFIX= \
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
             --build-dir "$BUILD_DIR" --mode "$WHP_GIT_MODE"
     ) || WHP_GIT_PREFIX=
