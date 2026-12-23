@@ -777,24 +777,24 @@ static bool gen_check_io(DisasContext *s, MemOp ot, TCGv_i32 port,
 }
 
 /*
- * Real-address and virtual-8086 string operands must fit in their
- * cached segments (Intel SDM, MOVS/INS/OUTS). Check before port or memory
- * side effects. Address-size wrapping applies between iterations,
- * not within a word/dword; widen before adding the operand width.
- * Native protected mode string I/O uses its own access-rights check.
+ * Real-address and virtual-8086 memory operands must fit in their
+ * cached segments. Truncate the effective address to its address size,
+ * then widen before adding the full operand width. The selector is
+ * part of a far pointer; it is not a separate address-sized access.
+ * Native protected mode uses separate access-rights checks.
  */
-static void gen_check_real_string_limit(DisasContext *s, MemOp ot,
-                                        int reg, int seg)
+static void gen_check_real_memory_limit(DisasContext *s, TCGv ea,
+                                        unsigned size, int seg)
 {
 #ifndef CONFIG_USER_ONLY
     if (!PE(s) || VM86(s)) {
-        TCGv offset = gen_ext_tl(NULL, cpu_regs[reg], s->aflag, false);
+        TCGv offset = gen_ext_tl(NULL, ea, s->aflag, false);
         TCGv_i64 end = tcg_temp_new_i64();
         TCGv_i64 limit = tcg_temp_new_i64();
         TCGLabel *valid = gen_new_label();
 
         tcg_gen_extu_tl_i64(end, offset);
-        tcg_gen_addi_i64(end, end, (1 << ot) - 1);
+        tcg_gen_addi_i64(end, end, size - 1);
         tcg_gen_ld32u_i64(limit, tcg_env,
                           offsetof(CPUX86State, segs) +
                           seg * sizeof(SegmentCache) +
@@ -804,6 +804,13 @@ static void gen_check_real_string_limit(DisasContext *s, MemOp ot,
         gen_set_label(valid);
     }
 #endif
+}
+
+/* Check before any string I/O or memory side effect. */
+static void gen_check_real_string_limit(DisasContext *s, MemOp ot,
+                                        int reg, int seg)
+{
+    gen_check_real_memory_limit(s, cpu_regs[reg], 1 << ot, seg);
 }
 
 static void gen_movs(DisasContext *s, MemOp ot, TCGv dshift)

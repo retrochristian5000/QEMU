@@ -897,7 +897,7 @@ int main(void)
     subprocess.run([str(exe)], check=True)
     translate = (root / 'target/i386/tcg/translate-generic.c.inc').read_text()
     assert 'gen_helper_raise_real_segment_limit(tcg_env, tcg_constant_i32(seg))' in translate
-    start = translate.index('static void gen_check_real_string_limit(')
+    start = translate.index('static void gen_check_real_memory_limit(')
     end = translate.index('\nstatic void gen_movs(', start)
     policy = r"""
 #include <assert.h>
@@ -965,6 +965,23 @@ int main(void)
         checks++;
     }
     printf("%u real/protected/VM86 cached string limits passed\n", checks);
+    checks = 0;
+    for (unsigned mode = 0; mode < 3; mode++)
+    for (unsigned aflag = 1; aflag <= 2; aflag++)
+    for (unsigned size = 4; size <= 6; size += 2)
+    for (unsigned seg = 0; seg < 6; seg++)
+    for (unsigned i = 0; i < sizeof(offsets)/sizeof(offsets[0]); i++)
+    for (unsigned j = 0; j < sizeof(limits)/sizeof(limits[0]); j++) {
+        DisasContext ctx = {mode != 0, mode == 2, aflag};
+        env.segs[seg].limit = limits[j];
+        nt = skipped = fault = 0;
+        gen_check_real_memory_limit(&ctx, offsets[i], size, seg);
+        uint64_t offset = offsets[i] & (aflag == 1 ? 0xffffu : 0xffffffffu);
+        bool bad = mode != 1 && offset + size - 1 > limits[j];
+        assert(fault == (bad ? (int)seg + 1 : 0));
+        checks++;
+    }
+    printf("%u real/protected/VM86 far-pointer spans passed\n", checks);
     return 0;
 }
 """

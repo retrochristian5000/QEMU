@@ -45,6 +45,7 @@ jobs:
       - name: Verify real-mode string memory boundaries
         run: |
           python3 scripts/tests/test-real-mode-string-memory.py
+          python3 scripts/tests/test-real-mode-far-pointer.py
           python3 scripts/tests/test-real-mode-io-limit.py --qemu /bin/false --assemble-only
 
       - name: Verify legacy ATA diagnostic cable broadcast
@@ -354,6 +355,10 @@ jobs:
       - name: Test real-mode TCG string RAM boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-string-memory.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Exercise precise real-mode far-pointer memory faults
+        if: matrix.target == 'i386' || matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-real-mode-far-pointer.py --qemu build-ci/qemu-system-${{ matrix.target }}
 
       - name: Exercise Intel PIC initialization with pending interrupts
         if: matrix.target == 'i386'

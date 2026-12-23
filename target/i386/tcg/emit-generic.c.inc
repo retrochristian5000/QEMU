@@ -83,6 +83,17 @@ static void gen_lea_modrm(DisasContext *s, X86DecodedInsn *decode)
         ea = s->A0;
     }
 
+    /*
+     * LDS/LES/LFS/LGS/LSS preload the offset in gen_load(), and
+     * indirect far CALL/JMP load both parts in their emitters.
+     * Check the whole memory operand before either part can be read.
+     * Immediate far transfers have no effective address.
+     */
+    if (decode->e.s1 == X86_SIZE_p && decode->op[1].has_ea) {
+        int seg = s->override < 0 ? mem->def_seg : s->override;
+        gen_check_real_memory_limit(s, ea, (1 << decode->op[1].ot) + 2,
+                                   seg);
+    }
     gen_lea_v_seg(s, ea, mem->def_seg, s->override);
 }
 
