@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import argparse
 import hashlib
 import os
@@ -22,7 +24,7 @@ from bootstrap_env import seed_directory, compiler_target_marker, darwin_target_
 from bootstrap_env import reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-ZLIB_BOOTSTRAP_SCHEMA = "3"
+ZLIB_BOOTSTRAP_SCHEMA = "4"
 PKG_NAME = "zlib"
 
 
@@ -76,26 +78,31 @@ def git_checkout_available(git: str | None) -> bool:
     return git is not None and (ROOT / ".git").exists()
 
 
+def content_signature(root: pathlib.Path, candidates) -> str:
+    """Hash relative filenames and bytes, independent of stale mtimes."""
+    digest = hashlib.sha256()
+    for path in sorted(candidates):
+        digest.update(str(path.relative_to(root)).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def archive_source_signature() -> str:
-    candidates = (
-        SUBMODULE_DIR / "configure",
-        SUBMODULE_DIR / "zlib.h",
-        SUBMODULE_DIR / "zlib.pc.in",
-    )
-    if not candidates[0].is_file():
+    if not (SUBMODULE_DIR / "configure").is_file():
         raise RuntimeError(
             f"bundled zlib source is unavailable: {SUBMODULE_DIR}; "
             "initialize toolchains/zlib or use a Git checkout"
         )
-    digest = hashlib.sha256()
-    for path in candidates:
-        if not path.is_file():
-            continue
-        digest.update(str(path.relative_to(SUBMODULE_DIR)).encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return f"archive-{digest.hexdigest()}"
+    candidates = {SUBMODULE_DIR / name for name in (
+        "configure", "Makefile.in", "zlib.pc.in", "zlib.3"
+    )}
+    candidates.update(SUBMODULE_DIR.glob("*.[chS]"))
+    candidates.update((SUBMODULE_DIR / "test").glob("*.c"))
+    candidates.update(path for path in
+                      (SUBMODULE_DIR / "contrib/crc32vx").rglob("*")
+                      if path.is_file())
+    return f"archive-{content_signature(SUBMODULE_DIR, candidates)}"
 
 
 def ensure_zlib_source(role: str = "artifact") -> str:
@@ -324,6 +331,22 @@ def find_pkgconfig_file(prefix: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+def archive_tool_marker() -> str:
+    records = []
+    for name, default in (("AR", "ar"), ("RANLIB", "ranlib"),
+                          ("NM", "nm"), ("LIBTOOL", "libtool")):
+        requested = os.environ.get(name, default)
+        argv = shlex.split(requested)
+        path = shutil.which(argv[0]) if argv else None
+        records.append(f"{name}={requested}\n")
+        if path:
+            stat = pathlib.Path(path).stat()
+            records.append(f"{name}_FILE={path}:{stat.st_size}:{stat.st_mtime_ns}\n")
+    for name in ("ARFLAGS", "CPP", "SFLAGS", "LDSHARED"):
+        records.append(f"{name}={os.environ.get(name, '')}\n")
+    return "".join(records)
+
+
 def workspace_marker_text(cc: str, cc_id: str, make: str, make_id: str,
                           shell: str, sdkroot: str, arch: str,
                           deployment: str, cflags: str, role: str) -> str:
@@ -353,38 +376,89 @@ def marker_text(revision: str, workspace_marker: str) -> str:
     return workspace_marker + f"ZLIB_GIT_COMMIT={revision}\n"
 
 
+def installed_marker(prefix: pathlib.Path, marker: str) -> str:
+    pc = find_pkgconfig_file(prefix)
+    if pc is None:
+        raise FileNotFoundError(f"zlib.pc missing at {prefix}")
+    if list((prefix / "lib").glob("libz*.dylib")) or list(
+            (prefix / "lib").glob("libz*.so*")):
+        raise OSError(f"unexpected shared zlib in static prefix {prefix}")
+    files = [prefix / name for name in
+             ("include/zlib.h", "include/zconf.h", "lib/libz.a")]
+    files.append(pc)
+    return marker + f"INSTALLED_SHA256={content_signature(prefix, files)}\n"
+
+
 def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
-    marker_file = prefix / ".whp-zlib-bootstrap"
-    return (
-        marker_file.is_file()
-        and marker_file.read_text(encoding="utf-8", errors="replace") == marker
-        and find_pkgconfig_file(prefix) is not None
-        and (prefix / "include" / "zlib.h").is_file()
-        and (prefix / "include" / "zconf.h").is_file()
-        and (prefix / "lib" / "libz.a").is_file()
-    )
+    try:
+        return (prefix / ".whp-zlib-bootstrap").read_text(
+            encoding="utf-8", errors="replace"
+        ) == installed_marker(prefix, marker)
+    except OSError:
+        return False
+
+
+def workspace_manifest(work_dir: pathlib.Path, marker: str) -> str:
+    files = [work_dir / name for name in
+             ("Makefile", "zconf.h", "zlib.pc", "libz.a")]
+    files.extend(work_dir.glob("*.o"))
+    return marker + f"WORKSPACE_SHA256={content_signature(work_dir, files)}\n"
 
 
 def prepare_workspace(work_dir: pathlib.Path, prefix: pathlib.Path,
                       workspace_marker: str, *, incremental: bool) -> bool:
+    for path in (work_dir, prefix):
+        if path.is_symlink():
+            raise RuntimeError(f"refusing symlinked zlib cache: {path}")
     marker_file = work_dir / ".whp-zlib-workspace"
     reuse = False
-    if incremental and marker_file.is_file():
-        reuse = (
-            marker_file.read_text(encoding="utf-8", errors="replace")
-            == workspace_marker
-        )
-    if reuse:
-        return True
-
-    shutil.rmtree(work_dir, ignore_errors=True)
-    shutil.rmtree(prefix, ignore_errors=True)
+    if incremental:
+        try:
+            reuse = marker_file.read_text(
+                encoding="utf-8", errors="replace"
+            ) == workspace_manifest(work_dir, workspace_marker)
+        except OSError:
+            pass
+    # A valid workspace can reinstall a missing or stale provider without
+    # recompiling. Never mix old install files into the new static prefix.
+    if prefix.exists():
+        shutil.rmtree(prefix)
+    if not reuse and work_dir.exists():
+        shutil.rmtree(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    return False
+    return reuse
+
+
+@contextmanager
+def zlib_bootstrap_lock(build_root: pathlib.Path, role: str):
+    """One writer per isolated zlib provider (Git or artifact)."""
+    import fcntl
+
+    directory = build_root / "deps"
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = directory / f".whp-zlib-{role}.lock"
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0),
+                 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def write_marker(path: pathlib.Path, value: str) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(value, encoding="utf-8")
+    temporary.replace(path)
 
 
 def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
+    with zlib_bootstrap_lock(build_root, role):
+        return bootstrap_locked(build_root, cc, role)
+
+
+def bootstrap_locked(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
     revision = ensure_zlib_source(role)
     make = select_make()
     shell = os.environ.get("CONFIG_SHELL", "") or shutil.which("sh")
@@ -413,7 +487,13 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
     )
     workspace_marker += compiler_target_marker(
         "CC", [cc], zlib_cflags(sdkroot, arch, deployment))
-    marker = marker_text(revision, workspace_marker)
+    workspace_marker += archive_tool_marker()
+    workspace_marker += (f"SOURCE_DIR={SUBMODULE_DIR.resolve()}\n"
+                         f"WORK_DIR={work_dir}\nPREFIX={prefix}\n")
+    workspace_marker = marker_text(revision, workspace_marker)
+    marker = workspace_marker
+    if work_dir.is_symlink() or prefix.is_symlink():
+        raise RuntimeError(f"refusing symlinked zlib cache: {prefix}")
     if incremental and cache_valid(prefix, marker):
         if managed_zlib_usable(prefix, cc, target_flags):
             return prefix
@@ -430,7 +510,10 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
     env = os.environ.copy()
     for key in (
         "CFLAGS", "CPPFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS",
-        "LDFLAGS", "LIBS", "CHOST",
+        "LDFLAGS", "LIBS", "CHOST", "CROSS_PREFIX", "DESTDIR",
+        "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES",
+        "prefix", "exec_prefix", "libdir", "sharedlibdir", "includedir",
+        "mandir", "pkgconfigdir",
     ):
         env.pop(key, None)
     env["CC"] = cc
@@ -442,7 +525,7 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
 
     if reused:
         print(
-            f"WHP zlib incremental rebuild: {revision} -> {prefix}",
+            f"WHP zlib reinstall from verified workspace: {revision} -> {prefix}",
             file=sys.stderr,
         )
     else:
@@ -451,13 +534,14 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
             file=sys.stderr,
         )
 
-    run_logged(
-        [shell, str(SUBMODULE_DIR / "configure"), "--static",
-         f"--prefix={prefix}"],
-        cwd=work_dir, env=env,
-    )
-    jobs = max(1, int(os.environ.get("JOBS", os.cpu_count() or 1)))
-    run_logged([make, "-j", str(jobs)], cwd=work_dir, env=env)
+    if not reused:
+        run_logged(
+            [shell, str(SUBMODULE_DIR / "configure"), "--static",
+             f"--prefix={prefix}"],
+            cwd=work_dir, env=env,
+        )
+        jobs = max(1, int(os.environ.get("JOBS", os.cpu_count() or 1)))
+        run_logged([make, "-j", str(jobs)], cwd=work_dir, env=env)
     run_logged([make, "install"], cwd=work_dir, env=env)
 
     pc_file = find_pkgconfig_file(prefix)
@@ -478,10 +562,10 @@ def bootstrap(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Path:
     if not managed_zlib_usable(prefix, cc, target_flags):
         raise RuntimeError(f"zlib archive lacks a usable inflateReset API: {prefix}")
 
-    (work_dir / ".whp-zlib-workspace").write_text(
-        workspace_marker, encoding="utf-8"
-    )
-    (prefix / ".whp-zlib-bootstrap").write_text(marker, encoding="utf-8")
+    write_marker(work_dir / ".whp-zlib-workspace",
+                 workspace_manifest(work_dir, workspace_marker))
+    write_marker(prefix / ".whp-zlib-bootstrap",
+                 installed_marker(prefix, marker))
     return prefix
 
 

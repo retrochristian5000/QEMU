@@ -101,6 +101,23 @@ jobs:
           test -f "$WHP_GIT_ZLIB_PREFIX/lib/libz.a"
           nm -g "$WHP_GIT_ZLIB_PREFIX/lib/libz.a" | grep -E ' [Tt] _?inflateReset$'
 
+          # A healthy provider and a deleted installation must both reuse the
+          # validated object workspace. This operates only on runner scratch.
+          object="$RUNNER_TEMP/whp-git/bootstrap/zlib-git-bootstrap/inflate.o"
+          before="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).stat().st_mtime_ns)' "$object")"
+          again="$(WHP_GIT_SEED="$seed" \
+            python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
+              --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
+          test "$again" = "$WHP_GIT_ZLIB_PREFIX"
+          rm "$WHP_GIT_ZLIB_PREFIX/lib/libz.a"
+          again="$(WHP_GIT_SEED="$seed" \
+            python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
+              --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
+          test "$again" = "$WHP_GIT_ZLIB_PREFIX"
+          after="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).stat().st_mtime_ns)' "$object")"
+          test "$before" = "$after"
+          nm -g "$WHP_GIT_ZLIB_PREFIX/lib/libz.a" | grep -E ' [Tt] _?inflateReset$'
+
           prefix="$(WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-git.py \
               --build-dir "$RUNNER_TEMP/whp-git" --mode force)"

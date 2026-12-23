@@ -149,6 +149,64 @@ def verify_inflate_reset_link_probe(helper):
         print("Git zlib identity tracks the actual archive and headers")
 
 
+def verify_source_and_cache_content(helper):
+    with tempfile.TemporaryDirectory(prefix="whp-zlib-integrity-") as temp:
+        root = pathlib.Path(temp)
+        source = root / "source"
+        source.mkdir()
+        for name in ("configure", "Makefile.in", "zlib.pc.in", "zlib.3",
+                     "inflate.c", "inflate.h"):
+            (source / name).write_text(name, encoding="utf-8")
+        with mock.patch.object(helper, "SUBMODULE_DIR", source):
+            before = helper.archive_source_signature()
+            path = source / "inflate.c"
+            original = path.stat()
+            path.write_text("changed", encoding="utf-8")
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+            assert helper.archive_source_signature() != before
+
+        prefix = root / "deps/zlib"
+        work = root / "build/zlib"
+        (prefix / "include").mkdir(parents=True)
+        (prefix / "lib/pkgconfig").mkdir(parents=True)
+        work.mkdir(parents=True)
+        for name in ("include/zlib.h", "include/zconf.h", "lib/libz.a",
+                     "lib/pkgconfig/zlib.pc"):
+            (prefix / name).write_text(name, encoding="utf-8")
+        for name in ("Makefile", "zconf.h", "zlib.pc", "libz.a", "inflate.o"):
+            (work / name).write_text(name, encoding="utf-8")
+        rev1 = helper.marker_text("rev1", "toolchain\n")
+        rev2 = helper.marker_text("rev2", "toolchain\n")
+        helper.write_marker(prefix / ".whp-zlib-bootstrap",
+                            helper.installed_marker(prefix, rev1))
+        helper.write_marker(work / ".whp-zlib-workspace",
+                            helper.workspace_manifest(work, rev1))
+        assert helper.cache_valid(prefix, rev1)
+        assert not helper.cache_valid(prefix, rev2)
+        archive = prefix / "lib/libz.a"
+        original = archive.stat()
+        archive.write_text("stale archive", encoding="utf-8")
+        os.utime(archive, ns=(original.st_atime_ns, original.st_mtime_ns))
+        assert not helper.cache_valid(prefix, rev1)
+        # Reinstall from the unchanged workspace rather than compile.
+        assert helper.prepare_workspace(work, prefix, rev1, incremental=True)
+        assert (work / "inflate.o").is_file() and not prefix.exists()
+        # Same filename and timestamps are insufficient for a stale object.
+        obj = work / "inflate.o"
+        original = obj.stat()
+        obj.write_text("stale object", encoding="utf-8")
+        os.utime(obj, ns=(original.st_atime_ns, original.st_mtime_ns))
+        assert not helper.prepare_workspace(work, prefix, rev1, incremental=True)
+        assert not obj.exists()
+        for name in ("Makefile", "zconf.h", "zlib.pc", "libz.a", "inflate.o"):
+            (work / name).write_text(name, encoding="utf-8")
+        helper.write_marker(work / ".whp-zlib-workspace",
+                            helper.workspace_manifest(work, rev1))
+        assert not helper.prepare_workspace(work, prefix, rev2, incremental=True)
+        assert not obj.exists()
+    print("zlib source, installed archive and workspace integrity checks passed")
+
+
 def main() -> int:
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
@@ -184,7 +242,7 @@ def main() -> int:
     require(helper_text, '"libz.a"', "static archive verification")
     require(helper_text, '"zlib.pc"', "pkg-config verification")
 
-    if helper.ZLIB_BOOTSTRAP_SCHEMA != "3":
+    if helper.ZLIB_BOOTSTRAP_SCHEMA != "4":
         raise SystemExit("error: unexpected zlib bootstrap schema")
     if not helper.incremental_build_enabled():
         raise SystemExit("error: zlib incremental build must default on")
@@ -201,6 +259,7 @@ def main() -> int:
     verify_zlib_provider_routing()
     verify_system_probe_search_path(helper)
     verify_inflate_reset_link_probe(helper)
+    verify_source_and_cache_content(helper)
     print("WHP zlib bootstrap wiring: verified")
     return 0
 
