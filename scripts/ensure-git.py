@@ -28,7 +28,8 @@ from bootstrap_iconv import (provider as shared_iconv_provider,
                              library as iconv_library,
                              links_provider as iconv_link_usable,
                              links_system_provider, probe_system, probe_external,
-                             provider_rpath_flags)
+                             provider_rpath_flags, system_iconv_inputs,
+                              system_iconv_identity, iconv_header_directory)
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
@@ -38,7 +39,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "11"
+GIT_BOOTSTRAP_SCHEMA = "12"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -562,9 +563,15 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     if darwin_arch:
         iconv_flags = shlex.split(bootstrap_cflags) + shlex.split(bootstrap_ldflags)
         if iconv_dir:
-            probe_external([cc], iconv_flags, env, iconv_dir, darwin_arch)
+            iconv_header, iconv_link = (pathlib.Path(iconv_dir) / "include/iconv.h",
+                                        iconv_library(iconv_dir))
         else:
-            probe_system([cc], iconv_flags, env, darwin_arch)
+            iconv_header, iconv_link = system_iconv_inputs(sdkroot)
+        iconv_include = iconv_header_directory(iconv_header, work / "iconv-include")
+        if iconv_dir:
+            probe_external([cc], iconv_flags, env, iconv_dir, darwin_arch, iconv_include)
+        else:
+            probe_system([cc], iconv_flags, env, darwin_arch, iconv_include)
 
     variables = [
         f"prefix={prefix}", f"CC={cc}",
@@ -610,12 +617,18 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
             f"ICONV_LIB={iconv_library(iconv_dir)}",
         ))
     elif darwin_arch:
-        # Prevent the fork's package-manager auto-discovery from changing
-        # the provider after the SDK probe. Keep the upstream restart fix.
+        # Bind the exact SDK stub, not -liconv (which can pick a foreign
+        # -L directory). Do not add an SDK runtime rpath.
         variables.extend(("USE_HOMEBREW_LIBICONV=", "HAS_GOOD_LIBICONV=",
-                          "ICONVDIR=", "ICONV_LIB=",
+                          f"ICONVDIR={pathlib.Path(sdkroot) / 'usr'}",
+                          f"ICONV_LIB={iconv_link}", "ICONV_LINK=",
                           "NO_FINK=YesPlease", "NO_DARWIN_PORTS=YesPlease",
                           "NEEDS_LIBICONV=YesPlease", "NEEDS_GOOD_LIBICONV=YesPlease"))
+
+    if darwin_arch:
+        # Git puts CPPFLAGS before CFLAGS and its other include directories.
+        # The isolated header avoids GNU _libiconv vs SDK _iconv mismatches.
+        variables.append("CPPFLAGS=" + shlex.quote("-I" + str(iconv_include)))
 
     if zlib_dir:
         variables.append(f"ZLIB_PATH={zlib_dir}")
@@ -716,6 +729,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     make = select_gnu_make()
     curl_dir = curl_prefix()
     iconv_dir, iconv_id = iconv_prefix()
+    if darwin_arch and not iconv_dir:
+        iconv_id = system_iconv_identity(sdkroot)
     if iconv_dir and darwin_arch:
         bootstrap_ldflags = shlex.join([*shlex.split(bootstrap_ldflags),
                                          *provider_rpath_flags(iconv_dir, darwin_arch)])

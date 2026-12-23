@@ -57,6 +57,46 @@ def library(prefix):
     return versioned if not unversioned.is_file() and versioned.is_file() else unversioned
 
 
+
+def system_iconv_inputs(sdk):
+    """Bind the SDK header and linker stub as one provider, not PATH aliases."""
+    if not sdk or not Path(sdk).is_absolute():
+        raise RuntimeError("system iconv requires an absolute macOS SDK path")
+    usr = Path(sdk) / "usr"
+    header = usr / "include/iconv.h"
+    if not header.is_file():
+        raise RuntimeError(f"macOS SDK iconv header missing: {header}")
+    for name in ("libiconv.tbd", "libiconv.2.tbd",
+                 "libiconv.dylib", "libiconv.2.dylib"):
+        link = usr / "lib" / name
+        if link.is_file():
+            return header, link
+    raise RuntimeError(f"macOS SDK iconv linker input missing: {usr / 'lib'}")
+
+
+def system_iconv_identity(sdk):
+    digest = hashlib.sha256()
+    for path in system_iconv_inputs(sdk):
+        digest.update(str(path.relative_to(sdk)).encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return "system:" + digest.hexdigest()
+
+
+def iconv_header_directory(header, directory):
+    """Put only the selected iconv.h ahead of unrelated -I directories."""
+    header, directory = Path(header), Path(directory)
+    if not header.is_file():
+        raise RuntimeError(f"iconv header missing: {header}")
+    directory.mkdir(parents=True, exist_ok=True)
+    binding = directory / "iconv.h"
+    if binding.is_symlink() and binding.resolve() == header.resolve():
+        return directory
+    if binding.exists() or binding.is_symlink():
+        raise RuntimeError(f"conflicting iconv header binding: {binding}")
+    binding.symlink_to(header.resolve())
+    return directory
+
+
 def _tool_output(tool, arguments):
     executable = shutil.which(tool)
     if not executable:
@@ -224,14 +264,18 @@ int main(void)
 """
 
 
-def probe_system(cc, flags, env, arch=""):
+def probe_system(cc, flags, env, arch="", include_dir=None):
     """Admit system iconv only if Git's required conversion paths work."""
     with tempfile.TemporaryDirectory(prefix="whp-system-iconv-") as tmp:
         source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
         source.write_text(SYSTEM_PROBE, encoding="utf-8")
+        header, link = system_iconv_inputs(env.get("SDKROOT"))
+        include_dir = include_dir or iconv_header_directory(header, Path(tmp) / "include")
         try:
-            subprocess.run([*cc, *flags, str(source), "-liconv", "-o", str(binary)],
+            subprocess.run([*cc, "-I" + str(include_dir), *flags, str(source),
+                            str(link), "-o", str(binary)],
                            env=env, check=True, stdout=sys.stderr, stderr=sys.stderr)
+            _slice(binary, arch)
             if not links_system_provider(binary, arch):
                 raise RuntimeError("system iconv probe linked an external provider")
             subprocess.run([str(binary)], env=env, check=True,
@@ -241,7 +285,7 @@ def probe_system(cc, flags, env, arch=""):
                                "select a working GNU libiconv with WHP_ICONV_PREFIX") from exc
 
 
-def probe_external(cc, flags, env, prefix, arch):
+def probe_external(cc, flags, env, prefix, arch, include_dir=None):
     """Let the native linker and executable validate compatible library slices."""
     with tempfile.TemporaryDirectory(prefix="whp-external-iconv-") as tmp:
         source, binary = Path(tmp) / "probe.c", Path(tmp) / "probe"
@@ -255,8 +299,10 @@ def probe_external(cc, flags, env, prefix, arch):
             'return iconv_close(cd) || converted == (size_t)-1 || '
             'n != 0 || m != 2 || output[0] != 65 || output[1] != 0; }\n',
             encoding="utf-8")
+        include_dir = include_dir or iconv_header_directory(
+            Path(prefix) / "include/iconv.h", Path(tmp) / "include")
         try:
-            subprocess.run([*cc, *flags, "-I" + str(Path(prefix) / "include"),
+            subprocess.run([*cc, "-I" + str(include_dir), *flags,
                             str(source), str(library(prefix)), "-o", str(binary)],
                            env=env, check=True, stdout=sys.stderr, stderr=sys.stderr)
             _slice(binary, arch)

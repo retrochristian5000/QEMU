@@ -93,6 +93,58 @@ with tempfile.TemporaryDirectory(prefix="whp-iconv-slices-") as tmp:
         assert iconv.links_provider(intl, str(prefix), "arm64e", executable=binary)
     print("Versioned-only, universal and arm64e slice, rpath and shadowing checks passed")
 
+    # Real compiler/linker reproduction: GNU's header remaps iconv to
+    # libiconv, while the SDK-style library only exports iconv. A foreign
+    # header before the selected directory causes an undefined symbol.
+    source = path / "symbols.c"
+    source.write_text("#include <iconv.h>\nint main(void) { return iconv() != 42; }\n")
+    for family, other in (("iconv", "libiconv"), ("libiconv", "iconv")):
+        selected_header = path / family / "iconv.h"
+        wrong_header = path / other / "iconv.h"
+        for symbol, header in ((family, selected_header), (other, wrong_header)):
+            header.parent.mkdir(exist_ok=True)
+            header.write_text(f"int {symbol}(void);\n#define iconv {symbol}\n")
+        implementation = path / "implementation.c"
+        implementation.write_text(f"int {family}(void) {{ return 42; }}\n")
+        obj = path / "implementation.o"
+        subprocess.run(["cc", "-c", str(implementation), "-o", str(obj)], check=True)
+        wrong = ["-I" + str(wrong_header.parent), "-I" + str(selected_header.parent)]
+        wrong_obj = path / "wrong.o"
+        subprocess.run(["cc", *wrong, "-c", str(source), "-o", str(wrong_obj)], check=True)
+        undefined = subprocess.check_output(["nm", "-u", str(wrong_obj)], text=True)
+        assert any(line.split()[-1] in (other, "_" + other)
+                   for line in undefined.splitlines() if line.split()), undefined
+        # libc may provide iconv, so the reverse mismatch can silently
+        # link with a different provider. Do not execute the wrong ABI.
+        if platform.system() != "Darwin" and family == "iconv":
+            result = subprocess.run(["cc", *wrong, str(source), str(obj), "-o", str(binary)],
+                                    capture_output=True, text=True)
+            assert result.returncode != 0 and other in result.stderr, result.stderr
+        include = iconv.iconv_header_directory(selected_header, path / (family + "-binding"))
+        assert iconv.iconv_header_directory(selected_header, include) == include
+        subprocess.run(["cc", "-I" + str(include), *wrong, str(source), str(obj),
+                        "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+    sdk = path / "sdk"
+    header = sdk / "usr/include/iconv.h"
+    stub = sdk / "usr/lib/libiconv.2.tbd"
+    header.parent.mkdir(parents=True)
+    stub.parent.mkdir(parents=True)
+    header.touch()
+    stub.touch()
+    assert iconv.system_iconv_inputs(str(sdk)) == (header, stub)
+    original = iconv.system_iconv_identity(str(sdk))
+    stub.write_text("updated SDK exports")
+    assert iconv.system_iconv_identity(str(sdk)) != original
+    stub.unlink()
+    try:
+        iconv.system_iconv_inputs(str(sdk))
+    except RuntimeError as exc:
+        assert "linker input missing" in str(exc)
+    else:
+        raise AssertionError("missing SDK stub accepted")
+    print("Real object symbol mismatches detected; both bound headers link and run")
+
     if platform.system() == "Darwin":
         arch = platform.machine()
         arch = "arm64" if arch == "aarch64" else arch
@@ -121,3 +173,23 @@ with tempfile.TemporaryDirectory(prefix="whp-iconv-slices-") as tmp:
                             "-o", str(binary)], check=True)
             assert iconv.links_provider(binary, str(prefix), "arm64e")
             print("Actual arm64e consumer selected its own universal-library slice (not executed)")
+
+        sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                                      text=True).strip()
+        header, stub = iconv.system_iconv_inputs(sdk)
+        include = iconv.iconv_header_directory(header, path / "native-sdk-include")
+        poison = path / "foreign"
+        poison.mkdir()
+        (poison / "iconv.h").write_text("#error wrong GNU iconv header selected\n")
+        (poison / "libiconv.dylib").write_text("not the SDK stub\n")
+        source.write_text(iconv.SYSTEM_PROBE)
+        for selected_arch in ([arch, "arm64e"] if arch == "arm64" else [arch]):
+            subprocess.run(["cc", "-arch", selected_arch, "-isysroot", sdk,
+                            "-I" + str(include), "-I" + str(poison), str(source),
+                            "-L" + str(poison), str(stub), "-o", str(binary)], check=True)
+            assert iconv._slice(binary, selected_arch) == selected_arch
+            assert iconv.links_system_provider(binary, selected_arch)
+            print(subprocess.check_output(["nm", "-u", str(binary)], text=True))
+            if selected_arch == arch:
+                subprocess.run([str(binary)], check=True)
+            print(f"Actual SDK iconv symbols linked for {selected_arch}; foreign paths excluded")

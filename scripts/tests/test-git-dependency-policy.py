@@ -294,6 +294,11 @@ def verify_darwin_architecture():
                             "-o", str(binary)], check=True)
             assert helper.darwin_binary_matches(binary, "arm64e")
         # Inspect the real Make invocation before starting a full build.
+        sdk = pathlib.Path(temp) / "sdk"
+        for name in ("usr/include/iconv.h", "usr/lib/libiconv.tbd"):
+            fixture = sdk / name
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            fixture.write_text("fixture")
         with (mock.patch.object(helper, "copy_source"),
               mock.patch.object(helper, "validate_build_compiler"),
               mock.patch.object(helper, "probe_system"),
@@ -302,7 +307,7 @@ def verify_darwin_architecture():
             try:
                 helper.build_profile("seed", "rev", "sha1", "cc", "make",
                                      pathlib.Path(temp), "core", "", "", "",
-                                     "/sdk", "-arch arm64e", "-Wl,-dead_strip",
+                                     str(sdk), "-arch arm64e", "-Wl,-dead_strip",
                                      "identity", darwin_arch="arm64e")
             except RuntimeError as exc:
                 assert str(exc) == "stop after make"
@@ -460,6 +465,12 @@ def verify_optional_system_iconv():
         assert not iconv.links_system_provider("git")
         assert not iconv.links_system_provider("git")
     with tempfile.TemporaryDirectory() as temp:
+        sdk = pathlib.Path(temp) / "sdk"
+        header, stub = sdk / "usr/include/iconv.h", sdk / "usr/lib/libiconv.tbd"
+        header.parent.mkdir(parents=True)
+        stub.parent.mkdir(parents=True)
+        header.write_text("SDK header")
+        stub.write_text("SDK stub")
         with (mock.patch.object(helper, "copy_source"),
               mock.patch.object(helper, "validate_build_compiler"),
               mock.patch.object(helper, "probe_system") as probe,
@@ -467,7 +478,7 @@ def verify_optional_system_iconv():
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
                 helper.build_profile("seed", "rev", "sha1", "cc", "make",
-                                     pathlib.Path(temp), "core", "", "", "", "/sdk",
+                                     pathlib.Path(temp), "core", "", "", "", str(sdk),
                                      "-arch arm64e", "", "identity", darwin_arch="arm64e")
             except RuntimeError as exc:
                 assert str(exc) == "stop after make"
@@ -479,7 +490,11 @@ def verify_optional_system_iconv():
             assert "NEEDS_GOOD_LIBICONV=YesPlease" in args
             assert "HAS_GOOD_LIBICONV=" in args
             assert "USE_HOMEBREW_LIBICONV=" in args
-            assert "ICONV_LIB=" in args and "ICONVDIR=" in args
+            assert f"ICONV_LIB={stub}" in args and f"ICONVDIR={sdk / 'usr'}" in args
+            assert "ICONV_LINK=" in args
+            overlay = pathlib.Path(temp) / "bootstrap/git/iconv-include"
+            assert (overlay / "iconv.h").samefile(header)
+            assert f"CPPFLAGS=-I{overlay}" in args
             assert not any(x.startswith("NO_ICONV=") for x in args)
     print("Optional GNU iconv, system provider, restart workaround and exact linkage passed")
 
@@ -551,7 +566,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "11"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "12"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
