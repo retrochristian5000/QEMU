@@ -193,6 +193,50 @@ static void test_sfnm_cascade_priority(gconstpointer opaque)
     qtest_quit(s);
 }
 
+/* Intel 8259A initialization is a command sequence, not ROM loading. */
+static void test_pic_initialization(gconstpointer opaque)
+{
+    unsigned mode = GPOINTER_TO_UINT(opaque);
+    bool strict = mode & 1;
+    bool master = mode & 2;
+    unsigned base = master ? 0x20 : 0xa0;
+    unsigned elcr = master ? 0x4d0 : 0x4d1;
+    QTestState *s = qtest_initf("-M pc,hpet=off,pit=off,"
+                               "chipset-controllers=%s -nodefaults",
+                               strict ? "on" : "off");
+    g_autofree char *path = find_pic(s, master, strict);
+
+    init_pic(s, 0x20, true);
+    init_pic(s, 0xa0, false);
+    qtest_irq_intercept_out(s, path);
+    if (strict) {
+        /* An asserted level must survive ICW1, but not assert INT until
+         * the vector and ordinary/special-nested mode are programmed. */
+        qtest_outb(s, elcr, 1 << 3);
+        qtest_set_irq_in(s, path, NULL, 3, 1);
+        g_assert_true(qtest_get_irq(s, 0));
+    }
+    qtest_outb(s, base, 0x11);
+    if (!strict) {
+        pulse_irq(s, path, 3);
+    }
+    g_assert_cmpint(qtest_get_irq(s, 0), ==, !strict);
+    qtest_outb(s, base + 1, master ? 0x08 : 0x70);
+    g_assert_cmpint(qtest_get_irq(s, 0), ==, !strict);
+    qtest_outb(s, base + 1, master ? 4 : 2);
+    g_assert_cmpint(qtest_get_irq(s, 0), ==, !strict);
+    qtest_outb(s, base + 1, 1);
+    g_assert_true(qtest_get_irq(s, 0));
+    g_assert_cmphex(pic_poll(s, base), ==, 0x83);
+    g_assert_cmphex(pic_isr(s, base), ==, 8);
+    if (strict) {
+        qtest_set_irq_in(s, path, NULL, 3, 0);
+    }
+    qtest_outb(s, base, 0x63);
+    g_assert_false(qtest_get_irq(s, 0));
+    qtest_quit(s);
+}
+
 static void test_elcr(gconstpointer opaque)
 {
     bool master = GPOINTER_TO_INT(opaque);
@@ -463,6 +507,14 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < ARRAY_SIZE(cases); i++) {
         qtest_add_data_func(names[i], &cases[i], test_special_mask_eoi);
     }
+    qtest_add_data_func("/i8259/init/master", GUINT_TO_POINTER(3),
+                        test_pic_initialization);
+    qtest_add_data_func("/i8259/init/slave", GUINT_TO_POINTER(1),
+                        test_pic_initialization);
+    qtest_add_data_func("/i8259/init/compat-master", GUINT_TO_POINTER(2),
+                        test_pic_initialization);
+    qtest_add_data_func("/i8259/init/compat-slave", GUINT_TO_POINTER(0),
+                        test_pic_initialization);
     qtest_add_data_func("/i8259/master/elcr", GINT_TO_POINTER(1), test_elcr);
     qtest_add_data_func("/i8259/slave/elcr", GINT_TO_POINTER(0), test_elcr);
     qtest_add_data_func("/i8259/master/masked-release", GINT_TO_POINTER(1),

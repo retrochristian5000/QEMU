@@ -82,6 +82,16 @@ static int pic_get_irq(PICCommonState *s)
 {
     int mask, cur_priority, priority;
 
+    /*
+     * Intel 231468-003, Figure 6: normal interrupt delivery starts only
+     * after the final initialization command word. Do not present a
+     * request using a partially programmed vector or priority mode.
+     */
+    if (s->init_state &&
+        object_get_class(OBJECT(s)) == object_class_by_name(TYPE_I8259A)) {
+        return -1;
+    }
+
     mask = s->irr & ~s->imr;
     priority = get_priority(s, mask);
     if (priority == 8) {
@@ -292,6 +302,8 @@ static void pic_ioport_write(void *opaque, hwaddr addr64,
                 s->last_irr = inputs;
                 s->irr = inputs & s->elcr;
                 s->ltim = 0;
+                /* Mask output before publishing retained level inputs. */
+                s->init_state = 1;
                 pic_update_irq(s);
             } else {
                 pic_init_reset(s);
@@ -363,6 +375,8 @@ static void pic_ioport_write(void *opaque, hwaddr addr64,
             }
         }
     } else {
+        bool initializing = s->init_state != 0;
+
         switch (s->init_state) {
         case 0:
             /* normal mode */
@@ -385,6 +399,10 @@ static void pic_ioport_write(void *opaque, hwaddr addr64,
             s->auto_eoi = (val >> 1) & 1;
             s->init_state = 0;
             break;
+        }
+        if (initializing && !s->init_state &&
+            object_get_class(OBJECT(s)) == object_class_by_name(TYPE_I8259A)) {
+            pic_update_irq(s);
         }
     }
 }

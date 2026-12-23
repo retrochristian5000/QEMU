@@ -343,6 +343,18 @@ jobs:
               build-ci/tests/qtest/piix-config-test -p "/i386/piix/config/sci-atapi/$mode"
           done
 
+      - name: Exercise Intel PIC initialization with pending interrupts
+        if: matrix.target == 'i386'
+        run: |
+          python3 scripts/tests/test-i8259-cascade.py
+          truncate -s 262144 "$RUNNER_TEMP/piix-qtest-bios.bin"
+          export QTEST_QEMU_ARGS="-bios $RUNNER_TEMP/piix-qtest-bios.bin"
+          ninja -C build-ci tests/qtest/i8259-test
+          for kind in master slave compat-master compat-slave; do
+            QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+              build-ci/tests/qtest/i8259-test -p "/i386/i8259/init/$kind"
+          done
+
       - name: Exercise nested PIC cascade priorities
         if: matrix.target == 'i386'
         run: |
@@ -388,6 +400,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends nasm
           git submodule update --init --depth 1 roms/seabios
           test "$(git rev-parse HEAD:roms/seabios)" = "$(git -C roms/seabios rev-parse HEAD)"
+          python3 roms/seabios/scripts/test-pic-initialization.py
           python3 roms/seabios/scripts/test-rtc-alarm-race.py
           python3 roms/seabios/scripts/test-int13-packet.py
           python3 roms/seabios/scripts/test-int13-chs-read.py

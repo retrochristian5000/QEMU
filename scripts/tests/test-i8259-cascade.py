@@ -30,16 +30,25 @@ typedef struct PICCommonState {
     uint8_t read_reg_select, poll, special_mask, init_state;
     uint8_t auto_eoi, rotate_on_auto_eoi, special_fully_nested_mode;
     uint8_t init4, single_mode, elcr, ltim;
-    uint32_t master;
+    uint32_t master, elcr_addr;
+    bool strict;
     qemu_irq int_out[1];
 } PICCommonState;
 
 static PICCommonState *slave_pic;
+#define TYPE_I8259A "i8259a"
+#define OBJECT(s) (s)
+static int strict_class, compat_class;
+static void *object_get_class(PICCommonState *s)
+{ return s->strict ? &strict_class : &compat_class; }
+static void *object_class_by_name(const char *name)
+{ (void)name; return &strict_class; }
 
 #define trace_pic_update_irq(...) ((void)0)
 #define trace_pic_set_irq(...) ((void)0)
 #define trace_pic_interrupt(...) ((void)0)
 #define trace_pic_ioport_write(...) ((void)0)
+#define trace_pic_ioport_read(...) ((void)0)
 
 static uint8_t ror8(uint8_t v, unsigned int n)
 {
@@ -74,11 +83,6 @@ static void pic_stat_update_irq(int irq, int level)
     (void)level;
 }
 
-static void pic_init_reset(PICCommonState *s)
-{
-    (void)s;
-    assert(!"unexpected PIC initialization");
-}
 """
 
 CASES = r"""
@@ -193,8 +197,47 @@ static void test_master_and_spurious(void)
     assert(!cpu_line.level);
 }
 
+static void test_initialization(void)
+{
+    for (unsigned strict = 0; strict < 2; strict++)
+    for (unsigned bank = 0; bank < 2; bank++)
+    for (unsigned level = 0; level < 2; level++) {
+        reset_pair(false);
+        PICCommonState *s = bank ? &slave : &master;
+        qemu_irq out = s->int_out[0];
+        s->strict = strict;
+        s->elcr_addr = bank ? 0x4d1 : 0x4d0;
+        const int irq = 3;
+        if (level && strict) {
+            s->elcr = 1 << irq;
+            pic_set_irq(s, irq, 1);
+            assert(out->level);
+        }
+        pic_ioport_write(s, 0, 0x11, 1);
+        if (!level || !strict) {
+            pulse(s, irq);
+        }
+        assert(out->level == !strict);
+        pic_ioport_write(s, 1, bank ? 0x28 : 0x20, 1);
+        assert(out->level == !strict);
+        pic_ioport_write(s, 1, bank ? 2 : 4, 1);
+        assert(out->level == !strict);
+        pic_ioport_write(s, 1, 1, 1);
+        assert(out->level && pic_get_irq(s) == irq);
+        assert(s->init_state == 0 && !s->isr);
+        pic_intack(s, irq);
+        assert(!out->level && s->isr == (1 << irq));
+        if (level && strict) {
+            pic_set_irq(s, irq, 0);
+        }
+        eoi(s);
+        assert(!out->level);
+    }
+}
+
 int main(void)
 {
+    test_initialization();
     test_slave_auto_eoi();
     test_normal_eoi();
     test_level_auto_eoi();
@@ -208,11 +251,14 @@ class PICCascadeTests(unittest.TestCase):
     def test_interrupt_acknowledgement(self):
         source = SOURCE.read_text(encoding="utf-8")
         start = source.index("static int get_priority(")
-        end = source.index("\nstatic void pic_init_reset(", start)
+        end = source.index("\nstatic void pic_reset(", start)
         write_start = source.index("static void pic_ioport_write(")
         write_end = source.index("\nstatic uint64_t pic_ioport_read(",
                                  write_start)
-        implementation = source[start:end] + "\n" + source[write_start:write_end]
+        common = (ROOT / "hw/intc/i8259_common.c").read_text()
+        reset = common[common.index("void pic_reset_common("):
+                       common.index("static int pic_dispatch_pre_save(")]
+        implementation = reset + "\n" + source[start:end] + "\n" + source[write_start:write_end]
         cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
         self.assertIsNotNone(cc, "native C compiler required")
         with tempfile.TemporaryDirectory(prefix="qemu-pic-cascade-") as work:

@@ -16,7 +16,7 @@ stub = r"""
 #include <stdbool.h>
 #define TYPE_I8259A "i8259a"
 typedef struct {
-    unsigned irr, imr, isr, priority_add;
+    unsigned irr, imr, isr, priority_add, init_state;
     bool special_mask, special_fully_nested_mode, master, strict;
 } PICCommonState;
 #define OBJECT(s) (s)
