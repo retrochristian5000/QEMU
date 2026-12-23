@@ -463,6 +463,7 @@ def test_parent_fast_forward_and_explicit_error():
         assert original != pinned
         assert (source / 'README').read_text() == 'parent v2\n'
 
+        trace.write_text('')
         unchanged = subprocess.run(updater, cwd=source, env=env, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert unchanged.returncode == 0, unchanged.stderr
@@ -470,6 +471,27 @@ def test_parent_fast_forward_and_explicit_error():
         assert 'WHP source update: QEMU current;' in unchanged.stderr
         assert 'result=current' in unchanged.stderr
         assert 'fast-forwarded ' not in unchanged.stderr
+        unchanged_commands = trace.read_text()
+        assert 'ls-remote' in unchanged_commands
+        assert 'fetch --no-tags' not in unchanged_commands
+        assert 'merge --ff-only' not in unchanged_commands
+
+        # Equal revisions must not bypass Git's active-merge protection.
+        merge_head = Path(git('rev-parse', '--absolute-git-dir',
+                              cwd=source)) / 'MERGE_HEAD'
+        merge_head.write_text(pinned + '\n')
+        trace.write_text('')
+        env['WHP_SOURCE_UPDATE'] = '1'
+        try:
+            merging = subprocess.run(updater, cwd=source, env=env, text=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert merging.returncode != 0, merging.stderr
+            assert 'merge --ff-only' in trace.read_text()
+            assert merge_head.read_text() == pinned + '\n'
+            assert git('rev-parse', 'HEAD', cwd=source) == pinned
+        finally:
+            merge_head.unlink()
+            env['WHP_SOURCE_UPDATE'] = 'auto'
 
         # A local descendant is not the same as an exact upstream revision.
         ahead_source = base / 'ahead-source'
@@ -617,9 +639,20 @@ def test_initialized_submodules_follow_parent_gitlinks():
         assert not (clone / "modules/b/.git").exists()
         assert "refreshed 1 of 1 initialized" in first.stderr
         assert "submodule update --init" in trace.read_text()
+        trace.write_text("")
         again = refresh()
         assert again.returncode == 0, again.stderr
         assert "1 initialized and pinned" in again.stderr
+        pinned_commands = trace.read_text().splitlines()
+        parent_pin = git("rev-parse", "HEAD", cwd=clone)
+        assert any("ls-tree -rdz " + parent_pin in cmd
+                   for cmd in pinned_commands), pinned_commands
+        child_commands = [cmd for cmd in pinned_commands
+                          if str(clone / "modules/a") in cmd]
+        assert len(child_commands) == 1, child_commands
+        assert "rev-parse --show-toplevel --verify HEAD" in child_commands[0]
+        assert not any(str(clone / "modules/b") in cmd
+                       for cmd in pinned_commands)
 
         # An advancing parent gitlink cannot overwrite local submodule edits.
         new_pin = pin_next_version(3)

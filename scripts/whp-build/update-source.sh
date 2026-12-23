@@ -39,8 +39,8 @@ esac
 }
 whp_update_detail "mode=$mode; checkout=$SOURCE_DIR"
 
-# 'retained' remains authoritative until HEAD is checked against upstream
-# after a successful fast-forward (including a no-op merge).
+# 'retained' remains authoritative until HEAD is verified against upstream
+# directly or after an actual fast-forward.
 update_outcome=retained
 
 warn_or_fail()
@@ -139,9 +139,27 @@ else
         fi
 
         if [ -n "$upstream_oid" ]; then
-            before_head=$("$WHP_UPDATE_GIT" -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || true)
-            if [ -z "$before_head" ]; then
+            if ! head_info=$("$WHP_UPDATE_GIT" -C "$SOURCE_DIR" rev-parse --absolute-git-dir HEAD 2>/dev/null); then
+                head_info=
+            fi
+            before_head=${head_info##*'
+'}
+            git_dir=${head_info%'
+'*}
+            if [ -z "$before_head" ] || [ "$git_dir" = "$head_info" ]; then
                 warn_or_fail 'cannot determine local HEAD before fast-forward'
+            elif [ "$before_head" = "$upstream_oid" ] &&
+                 [ ! -e "$git_dir/MERGE_HEAD" ] &&
+                 [ ! -e "$git_dir/CHERRY_PICK_HEAD" ] &&
+                 [ ! -e "$git_dir/REVERT_HEAD" ] &&
+                 [ ! -e "$git_dir/rebase-merge" ] &&
+                 [ ! -e "$git_dir/rebase-apply" ] &&
+                 [ ! -e "$git_dir/sequencer" ]; then
+                # No worktree or index update is needed for an identical
+                # commit. Keep Git's normal merge checks for any active
+                # operation, and retain upstream verification above.
+                update_outcome=current
+                whp_update_detail "HEAD before=$before_head; HEAD after=$before_head; result=current"
             elif "$WHP_UPDATE_GIT" -C "$SOURCE_DIR" merge --ff-only "$upstream_ref" >/dev/null; then
                 after_head=$("$WHP_UPDATE_GIT" -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || true)
                 if [ -z "$after_head" ]; then
@@ -160,7 +178,7 @@ else
                 warn_or_fail "fast-forward update from '$upstream_ref' failed"
             fi
         fi
-        unset upstream_oid
+        unset upstream_oid head_info git_dir
     fi
     unset remote_oid
 fi

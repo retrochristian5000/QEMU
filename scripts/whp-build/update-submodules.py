@@ -55,8 +55,10 @@ def git(directory, *args, check=True):
     return result
 
 
-def pinned_gitlinks(source):
-    result = git(source, "ls-tree", "-rz", "HEAD")
+def pinned_gitlinks(source, revision="HEAD"):
+    # -d includes gitlinks (commit entries) and trees, not ordinary blobs.
+    # Do not send every source-file record through the Python process.
+    result = git(source, "ls-tree", "-rdz", revision)
     for record in result.stdout.split("\0"):
         if not record:
             continue
@@ -276,17 +278,22 @@ def refresh(source):
             file=sys.stderr,
         )
         return True
-    for path, pin in pinned_gitlinks(source):
+    for path, pin in pinned_gitlinks(source, parent):
         target = source / path
         if not (target / ".git").exists():
             continue
         if target.is_symlink():
             raise UpdateError(f"refusing symlinked submodule {path}")
-        top = git(target, "rev-parse", "--show-toplevel").stdout.strip()
+        # One Git process can prove both the worktree boundary and current
+        # commit. Split from the right to retain newline-containing paths.
+        checkout = git(target, "rev-parse", "--show-toplevel",
+                       "--verify", "HEAD").stdout.rstrip("\n").rsplit("\n", 1)
+        if len(checkout) != 2:
+            raise UpdateError(f"cannot inspect submodule worktree and HEAD: {path}")
+        top, current = checkout
         if not Path(top).samefile(target):
             raise UpdateError(f"submodule {path} resolves outside its own checkout")
         initialized += 1
-        current = git(target, "rev-parse", "--verify", "HEAD").stdout.strip()
         if current == pin:
             continue
 
@@ -383,6 +390,8 @@ def refresh(source):
         pending.append((path, pin, target))
 
     if not pending:
+        if git(source, "rev-parse", "HEAD").stdout.strip() != parent:
+            raise UpdateError("parent QEMU HEAD changed during submodule refresh")
         if ahead or protected:
             print(
                 f"WHP submodules: preserved {ahead} ahead of pins and "
