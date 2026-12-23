@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import struct
 import sys
 import tarfile
 import tempfile
@@ -26,12 +27,13 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import seed_directory
 from bootstrap_env import reconcile_submodule
 from bootstrap_env import (clean_host_environment, select_native_cc,
-                           select_bootstrap_cflags, select_bootstrap_ldflags)
+                           select_bootstrap_cflags, select_bootstrap_ldflags,
+                           darwin_bootstrap_arch, darwin_target_flags)
 SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "6"
+GIT_BOOTSTRAP_SCHEMA = "7"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -161,6 +163,34 @@ def select_macos_sdkroot() -> str:
     return sdkroot
 
 
+def native_git_flags(sdkroot: str) -> tuple[str, list[str]]:
+    if not sdkroot:
+        return "", []
+    arch, deployment = darwin_bootstrap_arch()
+    return arch, darwin_target_flags(sdkroot, arch, deployment)
+
+
+def darwin_binary_matches(path: pathlib.Path, arch: str) -> bool:
+    if not arch:
+        return True
+    try:
+        with path.open("rb") as binary:
+            header = binary.read(12)
+        if len(header) != 12:
+            return False
+        magic, cpu, subtype = struct.unpack("<III", header)
+    except OSError:
+        return False
+    if magic != 0xfeedfacf:  # 64-bit little-endian Mach-O
+        return False
+    subtype &= 0x00ffffff  # strip ABI/version capability bits
+    if arch == "arm64e":
+        return cpu == 0x0100000c and subtype == 2
+    if arch == "arm64":
+        return cpu == 0x0100000c and subtype in (0, 1)
+    return arch == "x86_64" and cpu == 0x01000007
+
+
 def validate_build_compiler(
     cc: str, env: dict[str, str], work: pathlib.Path
 ) -> None:
@@ -181,6 +211,9 @@ def validate_build_compiler(
                 str(source), "-o", str(output),
                 *shlex.split(env.get("LDFLAGS", "")),
             ], cwd=directory, env=env)
+            expected_arch = env.get("WHP_GIT_EXPECTED_ARCH", "")
+            if not darwin_binary_matches(output, expected_arch):
+                raise RuntimeError(f"Git compiler did not produce {expected_arch} Mach-O")
             run_text([str(output)], cwd=directory, env=env)
         except RuntimeError as exc:
             raise RuntimeError(
@@ -466,7 +499,7 @@ def marker_text(revision, sha1_revision, seed, cc, make, profile, curl_dir, icon
     )
 
 
-def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, curl_dir, iconv_dir, zlib_dir, sdkroot, bootstrap_cflags, bootstrap_ldflags, marker, curl_config=""):
+def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, curl_dir, iconv_dir, zlib_dir, sdkroot, bootstrap_cflags, bootstrap_ldflags, marker, curl_config="", darwin_arch=""):
     prefix = build_root / "deps" / "git"
     work = build_root / "bootstrap" / "git"
     source = work / "source"
@@ -488,6 +521,8 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     env["GIT_BUILT_FROM_COMMIT"] = revision
     if sdkroot:
         env["SDKROOT"] = sdkroot
+    if darwin_arch:
+        env["WHP_GIT_EXPECTED_ARCH"] = darwin_arch
 
     # This is the same sanitized environment handed to Git Make. Catch
     # missing Xcode/CLT headers before compilation fans out to many files.
@@ -500,6 +535,18 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
         "NO_OPENSSL=YesPlease",
         "NO_INSTALL_HARDLINKS=YesPlease", "DC_SHA1_SUBMODULE=YesPlease",
     ]
+    # Git's Makefile defines CFLAGS/LDFLAGS itself. Explicit append
+    # assignments preserve its defaults and actually reach all recipes.
+    if bootstrap_cflags:
+        variables.append(f"CFLAGS_APPEND={bootstrap_cflags}")
+    if bootstrap_ldflags:
+        variables.append(f"LDFLAGS_APPEND={bootstrap_ldflags}")
+    if darwin_arch:
+        variables.append(f"DARWIN_ARCH={darwin_arch}")
+    if darwin_arch == "arm64e":
+        # Git's C fallback avoids mixing an ordinary Rust host archive
+        # into the pointer-authenticated bootstrap executable.
+        variables.append("NO_RUST=YesPlease")
     if profile == "core":
         variables.append("NO_CURL=YesPlease")
     else:
@@ -539,6 +586,8 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
     try:
         run_logged([make, "-C", str(source), "install", *variables], env=env)
         git_path = prefix / "bin" / "git"
+        if not darwin_binary_matches(git_path, darwin_arch):
+            raise RuntimeError(f"built Git does not match requested {darwin_arch}: {git_path}")
         if not git_usable(git_path) or not smoke_local(git_path):
             raise RuntimeError(f"bootstrapped Git failed local checks: {git_path}")
         if profile == "full" and not has_https_transport(git_path):
@@ -596,7 +645,10 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
         # Resolve once before cc.sh's native probe, then retain for Git make.
         os.environ["SDKROOT"] = sdkroot
     cc = select_cc()
-    bootstrap_cflags = select_bootstrap_cflags("git", cc)
+    darwin_arch, native_flags = native_git_flags(sdkroot)
+    bootstrap_cflags = shlex.join([
+        *native_flags, *shlex.split(select_bootstrap_cflags("git", cc)),
+    ])
     bootstrap_ldflags = select_bootstrap_ldflags(
         "git", cc, cflags=bootstrap_cflags
     )
@@ -635,6 +687,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
             curl_dir if profile == "full" else "",
             iconv_dir, zlib_dir, zlib_id, sdkroot,
         )
+        if darwin_arch:
+            marker += f"GIT_DARWIN_ARCH={darwin_arch}\n"
         if bootstrap_cflags:
             marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"
         if bootstrap_ldflags:
@@ -654,7 +708,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     if marker_path.is_file():
         cached = marker_path.read_text(encoding="utf-8", errors="replace")
         for profile in profiles:
-            if (cached == markers[profile] and git_usable(git_path)
+            if (cached == markers[profile] and
+                    darwin_binary_matches(git_path, darwin_arch) and git_usable(git_path)
                     and smoke_local(git_path) and
                     (profile != "full" or has_https_transport(git_path))):
                 return prefix
@@ -668,6 +723,7 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
                 zlib_dir, sdkroot, bootstrap_cflags, bootstrap_ldflags,
                 marker,
                 curl_config=curl_info[0] if profile == "full" and curl_info else "",
+                darwin_arch=darwin_arch,
             )
         except RuntimeError:
             if mode == "force" or profile == profiles[-1]:

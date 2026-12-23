@@ -257,6 +257,62 @@ def verify_curl_config_preflight() -> None:
         assert chosen == str(good.resolve())
 
 
+def verify_darwin_architecture():
+    import os
+    import struct
+    spec = importlib.util.spec_from_file_location(
+        "whp_git_arm64e_test", ROOT / "scripts/ensure-git.py"
+    )
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with mock.patch.dict(os.environ, {"WHP_MACOS_ARCH": "arm64e",
+                                     "MACOSX_DEPLOYMENT_TARGET": "15.0"}):
+        arch, flags = helper.native_git_flags("/sdk")
+        assert arch == "arm64e"
+        assert flags == ["-arch", "arm64e", "-isysroot", "/sdk",
+                         "-mmacosx-version-min=15.0"]
+    with tempfile.TemporaryDirectory() as temp:
+        binary = pathlib.Path(temp) / "git"
+        for cpu, subtype, expect in ((0x0100000c, 0x80000002, "arm64e"),
+                                     (0x0100000c, 0, "arm64"),
+                                     (0x01000007, 3, "x86_64")):
+            binary.write_bytes(struct.pack("<III", 0xfeedfacf, cpu, subtype))
+            for arch in ("arm64e", "arm64", "x86_64"):
+                assert helper.darwin_binary_matches(binary, arch) == (arch == expect)
+        binary.write_bytes(b"not Mach-O")
+        assert not helper.darwin_binary_matches(binary, "arm64e")
+        # On the Apple CI runner check real compiler output, not just a
+        # synthetic header. Loading arm64e executables is a separate OS policy.
+        if sys.platform == "darwin":
+            import subprocess
+            source = pathlib.Path(temp) / "abi.c"
+            source.write_text("int abi_probe(void) { return 0; }\n",
+                              encoding="utf-8")
+            subprocess.run(["clang", "-arch", "arm64e", "-c", str(source),
+                            "-o", str(binary)], check=True)
+            assert helper.darwin_binary_matches(binary, "arm64e")
+        # Inspect the real Make invocation before starting a full build.
+        with (mock.patch.object(helper, "copy_source"),
+              mock.patch.object(helper, "validate_build_compiler"),
+              mock.patch.object(helper, "run_logged",
+                                side_effect=RuntimeError("stop after make")) as run):
+            try:
+                helper.build_profile("seed", "rev", "sha1", "cc", "make",
+                                     pathlib.Path(temp), "core", "", "", "",
+                                     "/sdk", "-arch arm64e", "-Wl,-dead_strip",
+                                     "identity", darwin_arch="arm64e")
+            except RuntimeError as exc:
+                assert str(exc) == "stop after make"
+            else:
+                raise AssertionError("missing Make invocation")
+            argv = run.call_args.args[0]
+            assert "DARWIN_ARCH=arm64e" in argv
+            assert "CFLAGS_APPEND=-arch arm64e" in argv
+            assert "LDFLAGS_APPEND=-Wl,-dead_strip" in argv
+            assert "NO_RUST=YesPlease" in argv
+    print("Git Darwin ABI selection, Make flags and Mach-O subtype checks passed")
+
+
 def main() -> int:
     parser = configparser.ConfigParser()
     parser.read(ROOT / ".gitmodules", encoding="utf-8")
@@ -324,7 +380,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "6"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "7"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
@@ -355,6 +411,7 @@ def main() -> int:
         raise SystemExit("error: firmware source sync bypasses promoted Git")
     verify_git_cache_recovery()
     verify_curl_config_preflight()
+    verify_darwin_architecture()
     print("WHP Git dependency policy: verified")
     return 0
 

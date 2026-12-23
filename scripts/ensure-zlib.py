@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory, compiler_target_marker, darwin_target_flags
-from bootstrap_env import reconcile_submodule, select_native_sdk
+from bootstrap_env import reconcile_submodule, select_native_sdk, darwin_bootstrap_arch
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 ZLIB_BOOTSTRAP_SCHEMA = "4"
@@ -204,28 +204,7 @@ def macos_settings() -> tuple[str, str, str]:
 
     sdkroot = select_native_sdk(ROOT)
 
-    arch = os.environ.get("WHP_MACOS_ARCH", "auto").strip()
-    if arch == "auto":
-        machine = platform.machine().lower()
-        if machine == "arm64e":
-            arch = "arm64e"
-        elif machine in ("arm64", "aarch64"):
-            arch = "arm64"
-        elif machine in ("x86_64", "amd64"):
-            arch = "x86_64"
-        else:
-            raise RuntimeError(f"unsupported macOS architecture for zlib: {machine}")
-    if arch not in ("arm64", "arm64e", "x86_64"):
-        raise RuntimeError(
-            "WHP_MACOS_ARCH must be auto, arm64, arm64e, or x86_64: "
-            f"{arch}"
-        )
-
-    deployment = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "")
-    if not deployment:
-        version = platform.mac_ver()[0]
-        pieces = version.split(".")
-        deployment = ".".join(pieces[:2]) if version else "11.0"
+    arch, deployment = darwin_bootstrap_arch()
     return sdkroot, arch, deployment
 
 

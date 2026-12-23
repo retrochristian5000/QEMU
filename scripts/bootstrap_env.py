@@ -249,6 +249,22 @@ def native_cmake_environment(source: Mapping[str, str]) -> dict[str, str]:
             if key not in NATIVE_CMAKE_TARGET_ENV}
 
 
+def darwin_bootstrap_arch() -> tuple[str, str]:
+    """Select one explicit macOS ABI for managed C bootstrap providers."""
+    arch = os.environ.get("WHP_MACOS_ARCH", "auto").strip()
+    if arch == "auto":
+        machine = platform.machine().lower()
+        arch = {"arm64e": "arm64e", "arm64": "arm64", "aarch64": "arm64",
+                "x86_64": "x86_64", "amd64": "x86_64"}.get(machine, machine)
+    if arch not in ("arm64", "arm64e", "x86_64"):
+        raise RuntimeError(f"unsupported macOS bootstrap architecture: {arch}")
+    deployment = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "")
+    if not deployment:
+        version = platform.mac_ver()[0]
+        deployment = ".".join(version.split(".")[:2]) if version else "11.0"
+    return arch, deployment
+
+
 def darwin_target_flags(sdkroot: str, arch: str, deployment: str) -> list[str]:
     if not sdkroot:
         return []
