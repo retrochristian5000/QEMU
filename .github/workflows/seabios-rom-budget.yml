@@ -95,7 +95,11 @@ jobs:
 
       - name: Verify SeaBIOS allocator RAM boundaries
         run: |
+          python3 roms/seabios/scripts/test-pmm-e820.py
           python3 roms/seabios/scripts/test-malloc-ranges.py
+          cc -std=gnu11 -Wall -Wextra -Werror -Iroms/seabios/src \
+            -o "$RUNNER_TEMP/whp-legacy-memory-test" roms/seabios/scripts/test-legacy-memory.c
+          "$RUNNER_TEMP/whp-legacy-memory-test"
           python3 roms/seabios/scripts/test-e820-map.py
           python3 roms/seabios/scripts/test-memory-report.py
 
