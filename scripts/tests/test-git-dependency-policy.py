@@ -32,7 +32,7 @@ def verify_git_cache_recovery() -> None:
     spec.loader.exec_module(helper)
 
     with tempfile.TemporaryDirectory(prefix="whp-git-cache-") as temp:
-        build = pathlib.Path(temp)
+        build = pathlib.Path(temp).resolve()
         prefix = build / "deps/git"
         (prefix / "bin").mkdir(parents=True)
         binary = prefix / "bin/git"
@@ -152,7 +152,7 @@ def verify_curl_config_preflight() -> None:
     spec.loader.exec_module(helper)
 
     with tempfile.TemporaryDirectory(prefix="whp-git-curl-") as tmp:
-        prefix = pathlib.Path(tmp) / "curl prefix with spaces"
+        prefix = pathlib.Path(tmp).resolve() / "curl prefix with spaces"
         selected = prefix / "bin" / "curl-config"
         selected.parent.mkdir(parents=True)
         selected.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -209,7 +209,7 @@ def verify_curl_config_preflight() -> None:
             else:
                 raise AssertionError("unconfigured curl producer accepted")
 
-            values["--prefix"] = str(pathlib.Path(tmp) / "other")
+            values["--prefix"] = str(pathlib.Path(tmp).resolve() / "other")
             try:
                 helper.curl_config_inputs(str(prefix))
             except RuntimeError as exc:
@@ -218,7 +218,7 @@ def verify_curl_config_preflight() -> None:
                 raise AssertionError("mismatched curl producer accepted")
 
         # An explicit CURLDIR must not fall back to an unrelated PATH curl.
-        missing = pathlib.Path(tmp) / "missing prefix"
+        missing = pathlib.Path(tmp).resolve() / "missing prefix"
         try:
             helper.curl_config_inputs(str(missing))
         except RuntimeError as exc:
@@ -228,8 +228,8 @@ def verify_curl_config_preflight() -> None:
 
         # With no explicit override, a broken first PATH candidate must not
         # hide a later fully configured curl installation.
-        bad = pathlib.Path(tmp) / "unconfigured"
-        good = pathlib.Path(tmp) / "configured"
+        bad = pathlib.Path(tmp).resolve() / "unconfigured"
+        good = pathlib.Path(tmp).resolve() / "configured"
         for candidate in (bad, good):
             (candidate / "bin").mkdir(parents=True)
             (candidate / "include" / "curl").mkdir(parents=True)
@@ -274,7 +274,7 @@ def verify_darwin_architecture():
         assert flags == ["-arch", "arm64e", "-isysroot", "/sdk",
                          "-mmacosx-version-min=15.0"]
     with tempfile.TemporaryDirectory() as temp:
-        binary = pathlib.Path(temp) / "git"
+        binary = pathlib.Path(temp).resolve() / "git"
         for cpu, subtype, expect in ((0x0100000c, 0x80000002, "arm64e"),
                                      (0x0100000c, 0, "arm64"),
                                      (0x01000007, 3, "x86_64")):
@@ -287,14 +287,14 @@ def verify_darwin_architecture():
         # synthetic header. Loading arm64e executables is a separate OS policy.
         if sys.platform == "darwin":
             import subprocess
-            source = pathlib.Path(temp) / "abi.c"
+            source = pathlib.Path(temp).resolve() / "abi.c"
             source.write_text("int abi_probe(void) { return 0; }\n",
                               encoding="utf-8")
             subprocess.run(["clang", "-arch", "arm64e", "-c", str(source),
                             "-o", str(binary)], check=True)
             assert helper.darwin_binary_matches(binary, "arm64e")
         # Inspect the real Make invocation before starting a full build.
-        sdk = pathlib.Path(temp) / "sdk"
+        sdk = pathlib.Path(temp).resolve() / "sdk"
         for name in ("usr/include/iconv.h", "usr/lib/libiconv.tbd"):
             fixture = sdk / name
             fixture.parent.mkdir(parents=True, exist_ok=True)
@@ -306,7 +306,7 @@ def verify_darwin_architecture():
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
                 helper.build_profile("seed", "rev", "sha1", "cc", "make",
-                                     pathlib.Path(temp), "core", "", "", "",
+                                     pathlib.Path(temp).resolve(), "core", "", "", "",
                                      str(sdk), "-arch arm64e", "-Wl,-dead_strip",
                                      "identity", darwin_arch="arm64e")
             except RuntimeError as exc:
@@ -328,13 +328,17 @@ def verify_gettext_late_profile():
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     with tempfile.TemporaryDirectory() as temp:
-        path = pathlib.Path(temp)
+        path = pathlib.Path(temp).resolve()
         provider = path / "gettext"
         (provider / "include").mkdir(parents=True)
         (provider / "lib").mkdir()
         (provider / "include/libintl.h").write_text("header")
         (provider / "lib/libintl.dylib").write_text("library")
-        with (mock.patch.dict(os.environ, {"WHP_GIT_GETTEXT_PREFIX": str(provider)}),
+        # Darwin TMPDIR commonly uses /var rather than /private/var. The
+        # provider returns canonical identity; exercise an alias explicitly.
+        alias = path / "gettext-alias"
+        alias.symlink_to(provider, target_is_directory=True)
+        with (mock.patch.dict(os.environ, {"WHP_GIT_GETTEXT_PREFIX": str(alias)}),
               mock.patch.object(helper.platform, "system", return_value="Darwin")):
             prefix, digest = helper.gettext_prefix()
             assert prefix == str(provider)
@@ -376,14 +380,16 @@ def verify_iconv_provider():
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     with tempfile.TemporaryDirectory() as temp:
-        path = pathlib.Path(temp)
+        path = pathlib.Path(temp).resolve()
         provider = path / "iconv"
         (provider / "include").mkdir(parents=True)
         (provider / "lib").mkdir()
         (provider / "include/iconv.h").write_text("header")
         library = provider / "lib/libiconv.dylib"
         library.write_text("library")
-        with (mock.patch.dict(os.environ, {"WHP_ICONV_PREFIX": str(provider)}, clear=True),
+        alias = path / "iconv-alias"
+        alias.symlink_to(provider, target_is_directory=True)
+        with (mock.patch.dict(os.environ, {"WHP_ICONV_PREFIX": str(alias)}, clear=True),
               mock.patch.object(iconv.platform, "system", return_value="Darwin")):
             prefix, digest = iconv.provider()
             assert prefix == str(provider)
@@ -465,7 +471,7 @@ def verify_optional_system_iconv():
         assert not iconv.links_system_provider("git")
         assert not iconv.links_system_provider("git")
     with tempfile.TemporaryDirectory() as temp:
-        sdk = pathlib.Path(temp) / "sdk"
+        sdk = pathlib.Path(temp).resolve() / "sdk"
         header, stub = sdk / "usr/include/iconv.h", sdk / "usr/lib/libiconv.tbd"
         header.parent.mkdir(parents=True)
         stub.parent.mkdir(parents=True)
@@ -478,7 +484,7 @@ def verify_optional_system_iconv():
                                 side_effect=RuntimeError("stop after make")) as run):
             try:
                 helper.build_profile("seed", "rev", "sha1", "cc", "make",
-                                     pathlib.Path(temp), "core", "", "", "", str(sdk),
+                                     pathlib.Path(temp).resolve(), "core", "", "", "", str(sdk),
                                      "-arch arm64e", "", "identity", darwin_arch="arm64e")
             except RuntimeError as exc:
                 assert str(exc) == "stop after make"
@@ -492,7 +498,7 @@ def verify_optional_system_iconv():
             assert "USE_HOMEBREW_LIBICONV=" in args
             assert f"ICONV_LIB={stub}" in args and f"ICONVDIR={sdk / 'usr'}" in args
             assert "ICONV_LINK=" in args
-            overlay = pathlib.Path(temp) / "bootstrap/git/iconv-include"
+            overlay = pathlib.Path(temp).resolve() / "bootstrap/git/iconv-include"
             assert (overlay / "iconv.h").samefile(header)
             assert f"CPPFLAGS=-I{overlay}" in args
             assert not any(x.startswith("NO_ICONV=") for x in args)

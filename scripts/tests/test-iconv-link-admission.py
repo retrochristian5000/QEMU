@@ -36,7 +36,7 @@ def fake_tools(lib, binary, available, install_name, paths, deps=None):
 
 
 with tempfile.TemporaryDirectory(prefix="whp-iconv-slices-") as tmp:
-    path = Path(tmp)
+    path = Path(tmp).resolve()
     prefix = path / "selected"
     lib = prefix / "lib/libiconv.2.dylib"
     lib.parent.mkdir(parents=True)
