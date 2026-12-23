@@ -23,10 +23,11 @@ ARM64E = ARM64E_INTRINSICS + "#define WHP_GETTEXT_PTRAUTH_CALLS 1\n"
 class TargetMacros(unittest.TestCase):
     def test_admitted(self):
         gettext.check_target_macros("arm64e", ARM64E)
+        gettext.check_target_macros("arm64e", ARM64E.replace("#define __PTRAUTH__ 1\n", ""))
         gettext.check_target_macros("arm64", ARM64)
 
     def test_arm64e_without_pointer_authentication(self):
-        with self.assertRaisesRegex(RuntimeError, "without pointer authentication"):
+        with self.assertRaisesRegex(RuntimeError, "disables authenticated indirect calls"):
             gettext.check_target_macros("arm64e", ARM64E_NO_PAC)
 
     def test_intrinsics_without_authenticated_calls(self):

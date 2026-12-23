@@ -115,11 +115,9 @@ def check_target_macros(arch, macros):
             (arch == "arm64" and "#define __arm64e__ " in macros) or
             "#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ " not in macros):
         raise RuntimeError(f"gettext compiler does not target macOS {arch}")
-    # __arm64e__ alone is not the pointer-authentication ABI: Clang 18
-    # defines it for an arm64e target without signing any pointer.
-    if arch == "arm64e" and "#define __PTRAUTH__ " not in macros:
-        raise RuntimeError(
-            "gettext compiler targets arm64e without pointer authentication")
+    # __arm64e__ alone is not the pointer-authentication ABI. Require the
+    # authenticated indirect-call feature itself, not the separate intrinsics
+    # macro (older Apple compiler revisions may omit __PTRAUTH__).
     if arch == "arm64e" and "#define WHP_GETTEXT_PTRAUTH_CALLS 1" not in macros:
         raise RuntimeError("gettext arm64e compiler disables authenticated indirect calls")
 
@@ -210,7 +208,7 @@ def build(build_dir):
     check_target_macros(arch, macros)
 
     identity = {
-        "schema": 6, "revision": revision, "gnulib": gnulib,
+        "schema": 7, "revision": revision, "gnulib": gnulib,
         "iconv_prefix": iconv_dir, "iconv_identity": iconv_id,
         "config_shell": tool_identity(config_shell),
         "compiler": compiler_target_identity(cc, flags, env=env),
