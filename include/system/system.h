@@ -10,6 +10,8 @@
 
 extern int only_migratable;
 extern const char *qemu_name;
+/* A qemu-system-i386 invocation of the shared x86_64 system binary. */
+extern bool qemu_system_i386_alias;
 extern QemuUUID qemu_uuid;
 extern bool qemu_uuid_set;
 

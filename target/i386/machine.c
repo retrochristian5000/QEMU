@@ -11,6 +11,7 @@
 #include "system/kvm.h"
 #include "system/kvm_xen.h"
 #include "system/tcg.h"
+#include "system/system.h"
 
 #include "qemu/error-report.h"
 
@@ -316,6 +317,14 @@ static int cpu_post_load(void *opaque, int version_id)
     CPUState *cs = CPU(cpu);
     CPUX86State *env = &cpu->env;
     int i;
+
+    /* A 64-bit saved CPU cannot be resumed through the i386 alias. */
+    if (qemu_system_i386_alias &&
+        ((env->efer & (MSR_EFER_LME | MSR_EFER_LMA)) ||
+         (env->hflags & (HF_LMA_MASK | HF_CS64_MASK)))) {
+        error_report("Long Mode CPU state is incompatible with qemu-system-i386");
+        return -EINVAL;
+    }
 
     if (env->tsc_khz && env->user_tsc_khz &&
         env->tsc_khz != env->user_tsc_khz) {

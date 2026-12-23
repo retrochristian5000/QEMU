@@ -42,6 +42,9 @@ jobs:
       - name: Verify ATA IDENTIFY capacity and sector-size fields
         run: python3 scripts/tests/test-ide-identify.py
 
+      - name: Verify i386 executable alias feature policy
+        run: python3 scripts/tests/test-i386-alias-mode.py
+
       - name: Verify shared x86 Long Mode MSR policy
         run: python3 scripts/tests/test-x86-long-mode-msrs.py
 
@@ -358,6 +361,10 @@ jobs:
       - name: Test real-mode TCG string RAM boundaries
         if: matrix.target == 'i386' || matrix.target == 'x86_64'
         run: python3 scripts/tests/test-real-mode-string-memory.py --qemu build-ci/qemu-system-${{ matrix.target }}
+
+      - name: Boot through the i386 symlink to the x86_64 executable
+        if: matrix.target == 'x86_64'
+        run: python3 scripts/tests/test-i386-alias-mode.py --qemu build-ci/qemu-system-x86_64
 
       - name: Exercise shared Long Mode MSR capability gating
         if: matrix.target == 'i386' || matrix.target == 'x86_64'

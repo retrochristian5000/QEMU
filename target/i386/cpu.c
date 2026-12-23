@@ -44,6 +44,7 @@
 #include "confidential-guest.h"
 #include "monitor/hmp.h"
 #include "system/reset.h"
+#include "system/system.h"
 #include "qapi/qapi-commands-machine.h"
 #include "system/address-spaces.h"
 #include "hw/core/boards.h"
@@ -10004,7 +10005,22 @@ void x86_cpu_expand_features(X86CPU *cpu, Error **errp)
                 ~env->user_features[w] &
                 ~feature_word_info[w].no_autoenable_flags;
         }
+    }
 
+#ifndef CONFIG_USER_ONLY
+    /*
+     * A qemu-system-i386 symlink to the x86_64 executable selects the
+     * 32-bit guest contract for every CPU, including max and any
+     * explicit +lm/lm=on request. Clear LM after model/user expansion
+     * but before assigning the max signature and resolving dependencies.
+     * Do not mutate the compiled target ABI or the user-mode emulators.
+     */
+    if (qemu_system_i386_alias) {
+        env->features[FEAT_8000_0001_EDX] &= ~CPUID_EXT2_LM;
+    }
+#endif
+
+    if (xcc->max_features) {
         /*
          * Select the default signature after expanding LM.  Keep the
          * same identity for QMP expansion and CPU realization.
