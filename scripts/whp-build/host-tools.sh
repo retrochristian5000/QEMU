@@ -717,6 +717,10 @@ fi
 printf 'QEMU sed: %s (%s)\n' "$SED" "$WHP_SED_KIND" >&2
 unset WHP_SED_DIR WHP_SED_KIND
 
+# These are outputs of this build, not caller overrides. A prior late Git
+# prefix must never be mistaken for the independent early bootstrap profile.
+unset WHP_GIT_PREFIX WHP_GIT_BOOTSTRAP_PREFIX WHP_GIT_LOCAL
+unset WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
 if whp_managed_git_requested; then
     WHP_GIT_MODE=auto
     [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_MODE=force
@@ -728,6 +732,8 @@ if whp_managed_git_requested; then
     unset WHP_GIT_MODE
 
     if [ -n "$WHP_GIT_PREFIX" ] && [ -x "$WHP_GIT_PREFIX/bin/git" ]; then
+        WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"
+        export WHP_GIT_BOOTSTRAP_PREFIX
         WHP_MANAGED_GIT="$WHP_GIT_PREFIX/bin/git"
         WHP_GIT_EXEC_PATH=$("$WHP_MANAGED_GIT" --exec-path 2>/dev/null || true)
         if [ -n "$WHP_GIT_EXEC_PATH" ] &&

@@ -787,14 +787,20 @@ ABI, flags and selected tools. The default remains disabled; the earlier
 Make and sed stages retain independent autopoint seeds, and Bash still
 disables NLS. Full gettext translation tools remain separate work.
 
-If managed Git was requested and built during the early phase, the
-gettext-enabled build now follows this runtime stage. It uses the exact
+If managed Git was requested, the gettext-enabled build follows this
+runtime stage even when automatic early Git fell back to the validated
+seed. The early profile always remains independent of gettext. The late
+profile uses promoted native LLVM when selected, without replacing
+CC_FOR_BUILD for other early tools. It uses the exact
 pinned libintl header and dylib, verifies the Mach-O load command, and
 installs in a separate ``deps/git-gettext`` prefix. The earlier
 ``deps/git`` remains the gettext-free source/bootstrap tool. Translation
 catalog generation is separate from Git's runtime libintl interface;
 the late managed profile does not require msgfmt. Only an HTTPS-capable
-late Git replaces the earlier network Git.
+late Git replaces the earlier network Git. Forced mode rejects a late
+local-only Git; automatic mode retains the verified network Git.
+Both stages share the selected GNU libiconv provider, whose header and
+library contents participate in cache identity.
 
 Managed GTK and PulseAudio translation catalogs are disabled by default.
 Set ``WHP_TRANSLATION_CATALOGS=1`` to build their translated message catalogs

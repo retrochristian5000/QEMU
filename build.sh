@@ -1333,27 +1333,38 @@ case "$BOOTSTRAP_GETTEXT" in
             export WHP_GLIB_GETTEXT_PREFIX
             printf 'QEMU managed gettext runtime: %s\n' "$WHP_GLIB_GETTEXT_PREFIX" >&2
 
-            # Git originally preceded gettext to break the source bootstrap
-            # cycle. Build the runtime-enabled Git in a separate prefix only
-            # now, when its pinned libintl has passed native verification.
-            if [ "${BOOTSTRAP_GIT:-0}" != 0 ] &&
-               [ -n "${WHP_GIT_PREFIX:-}" ]; then
+            # The early Git stage is independent of gettext so that source
+            # acquisition cannot depend on the library it needs to acquire.
+            # Retry automatic Git here even if its early build fell back to
+            # the validated system seed. The final compiler and libintl are
+            # now available, and the late installation has its own prefix.
+            if [ "${BOOTSTRAP_GIT:-0}" != 0 ] && whp_managed_git_requested; then
                 WHP_GIT_LOCALIZED_MODE=auto
                 [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_LOCALIZED_MODE=force
+                WHP_GIT_LOCALIZED_CC=${CC_FOR_BUILD:-}
+                if [ "${BOOTSTRAP_NATIVE_LLVM:-0}" = 1 ]; then
+                    WHP_GIT_LOCALIZED_CC=$CC
+                fi
                 if WHP_GIT_LOCALIZED_PREFIX=$(
+                    CC_FOR_BUILD="$WHP_GIT_LOCALIZED_CC" \
                     WHP_GIT_GETTEXT_PREFIX="$WHP_GLIB_GETTEXT_PREFIX" \
                     "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
                         --build-dir "$BUILD_DIR" --mode "$WHP_GIT_LOCALIZED_MODE"
-                ); then
+                ) && [ -n "$WHP_GIT_LOCALIZED_PREFIX" ] &&
+                   [ -x "$WHP_GIT_LOCALIZED_PREFIX/bin/git" ] &&
+                   WHP_GIT_LOCALIZED_EXEC=$(
+                       "$WHP_GIT_LOCALIZED_PREFIX/bin/git" --exec-path
+                   ) && [ -n "$WHP_GIT_LOCALIZED_EXEC" ]; then
                     WHP_GIT_LOCALIZED="$WHP_GIT_LOCALIZED_PREFIX/bin/git"
-                    WHP_GIT_LOCALIZED_EXEC=$("$WHP_GIT_LOCALIZED" --exec-path) || exit 1
                     if [ -x "$WHP_GIT_LOCALIZED_EXEC/git-remote-https" ]; then
-                        WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"
                         WHP_GIT_PREFIX="$WHP_GIT_LOCALIZED_PREFIX"
-                        export WHP_GIT_BOOTSTRAP_PREFIX WHP_GIT_PREFIX
+                        export WHP_GIT_PREFIX
                         GIT="$WHP_GIT_LOCALIZED"
                         whp_publish_tool_path "$WHP_GIT_LOCALIZED_PREFIX/bin" managed || exit 1
                         export GIT PATH
+                    elif [ "$BOOTSTRAP_GIT" = 1 ]; then
+                        printf '%s\n' 'error: gettext-enabled Git lacks HTTPS transport' >&2
+                        exit 1
                     else
                         WHP_GIT_LOCAL="$WHP_GIT_LOCALIZED"
                         export WHP_GIT_LOCAL
@@ -1364,9 +1375,10 @@ case "$BOOTSTRAP_GETTEXT" in
                     printf '%s\n' 'error: gettext-enabled Git build failed' >&2
                     exit 1
                 else
+                    unset WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
                     printf '%s\n' 'warning: gettext-enabled Git unavailable; retaining early Git' >&2
                 fi
-                unset WHP_GIT_LOCALIZED_MODE WHP_GIT_LOCALIZED_EXEC
+                unset WHP_GIT_LOCALIZED_MODE WHP_GIT_LOCALIZED_EXEC WHP_GIT_LOCALIZED_CC
             fi
         fi
         ;;

@@ -407,6 +407,102 @@ with tempfile.TemporaryDirectory(prefix="whp-gettext-order-") as td:
                 (success and called and result.stdout.strip() != str(fixture / "prefix"))):
             raise SystemExit(f"error: gettext ordering fixture {options}: {result}")
 
+# The late Git transaction must follow successful libintl verification, not
+# mere success of the earlier managed Git build. Exercise actual shell flow.
+late_git_hook = build.index("scripts/ensure-git.py", gettext_hook)
+if not host_source < llvm_hook < gettext_hook < late_git_hook < deferred_comment:
+    raise SystemExit("error: expected early Git -> LLVM -> gettext -> late Git")
+require(host_tools, 'WHP_GIT_GETTEXT_PREFIX=', "gettext-free early Git")
+require(host_tools, 'WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"',
+        "preserved early Git identity")
+require(host_tools, "unset WHP_GIT_PREFIX WHP_GIT_BOOTSTRAP_PREFIX WHP_GIT_LOCAL",
+        "clear inherited Git outputs")
+
+with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
+    fixture = pathlib.Path(td)
+    scripts = fixture / "scripts"
+    scripts.mkdir()
+    early = fixture / "deps/git"
+    late = fixture / "deps/git-gettext"
+    provider = fixture / "gettext"
+    (provider / "include").mkdir(parents=True)
+    (provider / "lib").mkdir()
+    (provider / "include/libintl.h").touch()
+    (provider / "lib/libintl.dylib").touch()
+    for prefix in (early, late):
+        (prefix / "bin").mkdir(parents=True)
+        binary = prefix / "bin/git"
+        binary.write_text(
+            '#!/bin/sh\n[ "${FAIL_EXEC:-0}" != 1 ] || exit 1\n'
+            'printf "%s\n" "$(dirname "$0")"\n', encoding="utf-8")
+        binary.chmod(0o700)
+    (scripts / "ensure-gettext.py").write_text(
+        'import os, pathlib, sys\n'
+        'p = pathlib.Path(os.environ["SOURCE_DIR"])\n'
+        'with (p / "events").open("a") as f: f.write("gettext\\n")\n'
+        'if os.environ.get("FAIL_GETTEXT"): sys.exit(1)\n'
+        'print(p / "gettext")\n', encoding="utf-8")
+    (scripts / "ensure-git.py").write_text(
+        'import os, pathlib, sys\n'
+        'p = pathlib.Path(os.environ["SOURCE_DIR"])\n'
+        'assert (p / "events").read_text().splitlines() == ["gettext"]\n'
+        'assert os.environ["WHP_GIT_GETTEXT_PREFIX"] == str(p / "gettext")\n'
+        'with (p / "events").open("a") as f:\n'
+        '    f.write("git:" + os.environ["CC_FOR_BUILD"] + ":" + sys.argv[-1] + "\\n")\n'
+        'if os.environ.get("FAIL_GIT"): sys.exit(1)\n'
+        'print(p / "deps/git-gettext")\n', encoding="utf-8")
+    transport = late / "bin/git-remote-https"
+    for options, early_available, has_https, success, events, promoted in (
+        ({}, True, True, True, ["gettext", "git:final-clang:auto"], True),
+        ({}, False, True, True, ["gettext", "git:final-clang:auto"], True),
+        ({"BOOTSTRAP_NATIVE_LLVM": "0"}, True, True, True,
+         ["gettext", "git:seed-clang:auto"], True),
+        ({"BOOTSTRAP_GIT": "0"}, True, True, True, ["gettext"], False),
+        ({"BOOTSTRAP_GETTEXT": "0"}, True, True, True, [], False),
+        ({"WHP_BUILD_DIR_PROBE_ONLY": "1"}, True, True, True, [], False),
+        ({"FAIL_GETTEXT": "1"}, True, True, False, ["gettext"], False),
+        ({"FAIL_GIT": "1"}, True, True, True,
+         ["gettext", "git:final-clang:auto"], False),
+        ({"FAIL_EXEC": "1"}, True, True, True,
+         ["gettext", "git:final-clang:auto"], False),
+        ({}, True, False, True, ["gettext", "git:final-clang:auto"], False),
+        ({"BOOTSTRAP_GIT": "1"}, True, False, False,
+         ["gettext", "git:final-clang:force"], False),
+        ({"BOOTSTRAP_GIT": "1"}, True, True, True,
+         ["gettext", "git:final-clang:force"], True),
+        ({"BOOTSTRAP_GIT": "1", "FAIL_GIT": "1"}, True, True, False,
+         ["gettext", "git:final-clang:force"], False),
+    ):
+        (fixture / "events").write_text("")
+        transport.unlink(missing_ok=True)
+        if has_https:
+            transport.touch()
+            transport.chmod(0o700)
+        original_git = early / "bin/git" if early_available else pathlib.Path("/seed/git")
+        env = {"PATH": os.environ["PATH"], "SOURCE_DIR": td, "BUILD_DIR": td,
+               "PYTHON": sys.executable, "BOOTSTRAP_GETTEXT": "1",
+               "BOOTSTRAP_GIT": "auto", "BOOTSTRAP_NATIVE_LLVM": "1",
+               "CC_FOR_BUILD": "seed-clang", "CC": "final-clang",
+               "GIT": str(original_git), **options}
+        if early_available:
+            env["WHP_GIT_BOOTSTRAP_PREFIX"] = str(early)
+            env["WHP_GIT_PREFIX"] = str(early)
+        result = subprocess.run(
+            ["/bin/sh", "-c",
+             'set -eu\nwhp_managed_git_requested() { return 0; }\n'
+             'whp_publish_tool_path() { return 0; }\n' + gettext_stage +
+             'printf "%s\n" "$GIT" "${WHP_GIT_BOOTSTRAP_PREFIX:-}" "$CC_FOR_BUILD"'],
+            env=env, capture_output=True, text=True, timeout=10)
+        assert (result.returncode == 0) == success, (options, result)
+        assert (fixture / "events").read_text().splitlines() == events, (options, result)
+        if success:
+            expected_git = late / "bin/git" if promoted else original_git
+            assert result.stdout.splitlines() == [
+                str(expected_git), str(early) if early_available else "", "seed-clang"
+            ], (options, result)
+print("Git/gettext two-stage ordering and promotion: 13 cases passed")
+
+
 sdl = (ROOT / "scripts/ensure-sdl.py").read_text(encoding="utf-8")
 require(sdl, 'for env_name in ("CC", "CC_FOR_BUILD")', "SDL compiler priority")
 
