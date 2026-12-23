@@ -35,6 +35,8 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/ide/piix.h"
 #include "hw/ide/pci.h"
+#include "hw/southbridge/piix.h"
+#include "hw/core/irq.h"
 #include "ide-internal.h"
 #include "trace.h"
 
@@ -153,6 +155,10 @@ static bool pci_piix_init_bus(PCIIDEState *d, unsigned i, Error **errp)
         {0x1f0, 0x3f6, 14},
         {0x170, 0x376, 15},
     };
+    Object *parent = OBJECT(d)->parent;
+    PIIXState *piix = i == 1 && parent &&
+        object_dynamic_cast(parent, TYPE_PIIX3_DEVICE)
+        ? PIIX_PCI_DEVICE(parent) : NULL;
     int ret;
 
     ide_bus_init(&d->bus[i], sizeof(d->bus[i]), DEVICE(d), i, 2);
@@ -163,7 +169,13 @@ static bool pci_piix_init_bus(PCIIDEState *d, unsigned i, Error **errp)
                          object_get_typename(OBJECT(d)), i);
         return false;
     }
-    ide_bus_init_output_irq(&d->bus[i], isa_get_irq(NULL, port_info[i].isairq));
+    if (piix && piix->mirq0_secondary_ide) {
+        ide_bus_init_output_irq(&d->bus[i],
+            qdev_get_gpio_in_named(DEVICE(piix), "mirq0", 0));
+        d->bmdma[i].mirq0_control = &piix->dev.config[PIIX_MBIRQ0];
+    } else {
+        ide_bus_init_output_irq(&d->bus[i], isa_get_irq(NULL, port_info[i].isairq));
+    }
     d->bus[i].latch_irq = true;
 
     bmdma_init(&d->bus[i], &d->bmdma[i], d);

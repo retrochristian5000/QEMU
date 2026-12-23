@@ -314,10 +314,24 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Verify PIIX3 MIRQ0 secondary IDE steering
+        if: matrix.target == 'i386'
+        run: |
+          python3 scripts/tests/test-piix3-mirq0.py
+          truncate -s 262144 "$RUNNER_TEMP/piix-qtest-bios.bin"
+          export QTEST_QEMU_ARGS="-bios $RUNNER_TEMP/piix-qtest-bios.bin"
+          ninja -C build-ci tests/qtest/piix-config-test
+          QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
+            build-ci/tests/qtest/piix-config-test -p /i386/piix/config/mirq0/secondary
+
       - name: Verify integrated PIIX3 USB IRQ wiring
         if: matrix.target == 'i386'
         run: |
           python3 scripts/tests/test-piix3-usb-wiring.py
+          # These qtests drive actual I/O hardware without executing guest
+          # code. Supply a disposable blank ROM mapping before firmware CI.
+          truncate -s 262144 "$RUNNER_TEMP/piix-qtest-bios.bin"
+          export QTEST_QEMU_ARGS="-bios $RUNNER_TEMP/piix-qtest-bios.bin"
           ninja -C build-ci tests/qtest/piix-config-test
           QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build-ci/qemu-system-i386" \
             build-ci/tests/qtest/piix-config-test -p /i386/piix/config/usb-pirqd/standard

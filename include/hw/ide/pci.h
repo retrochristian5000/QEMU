@@ -28,6 +28,8 @@ typedef struct BMDMAState {
     MemoryRegion addr_ioport;
     MemoryRegion extra_io;
     qemu_irq irq;
+    /* Non-NULL only on a PIIX3 secondary channel wired to MIRQ0. */
+    const uint8_t *mirq0_control;
 
     /* Bit 0-2 and 7:   BM status register
      * Bit 3-6:         bus->error_status */

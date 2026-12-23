@@ -252,6 +252,9 @@ static void piix_reset(DeviceState *dev)
 {
     PIIXState *d = PIIX_PCI_DEVICE(dev);
     uint8_t *pci_conf = d->dev.config;
+    uint16_t old_levels = piix_mirq0_irq_levels(d);
+    bool old_irq0 = d->mirq0_secondary_ide && (d->isa_pin_levels & 1) &&
+                    (pci_conf[PIIX_MBIRQ0] & PIIX_MBIRQ0_IRQ0_OUT);
 
     pci_conf[0x04] = 0x07; /* master, memory and I/O */
     pci_conf[0x05] = 0x00;
@@ -299,6 +302,11 @@ static void piix_reset(DeviceState *dev)
     }
 
     d->pic_levels = 0;
+    if (d->mirq0_secondary_ide) {
+        d->mirq0_level = false;
+        d->isa_pin_levels = 0;
+        piix_mirq0_publish(d, old_levels, old_irq0);
+    }
     d->rcr = 0;
     apm_reset(&d->native_apm);
 }
@@ -403,6 +411,25 @@ static const VMStateDescription vmstate_piix3_native_apm = {
     }
 };
 
+static bool piix3_mirq0_needed(void *opaque)
+{
+    PIIXState *s = opaque;
+
+    return s->mirq0_secondary_ide;
+}
+
+static const VMStateDescription vmstate_piix3_mirq0 = {
+    .name = "PIIX3/mirq0",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = piix3_mirq0_needed,
+    .fields = (const VMStateField[]) {
+        VMSTATE_BOOL(mirq0_level, PIIXState),
+        VMSTATE_UINT16(isa_pin_levels, PIIXState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_piix3 = {
     .name = "PIIX3",
     .version_id = 3,
@@ -418,6 +445,7 @@ static const VMStateDescription vmstate_piix3 = {
     .subsections = (const VMStateDescription * const []) {
         &vmstate_piix3_rcr,
         &vmstate_piix3_native_apm,
+        &vmstate_piix3_mirq0,
         NULL
     }
 };
@@ -516,7 +544,11 @@ static void pci_piix_realize(PCIDevice *dev, const char *uhci_type,
         qdev_init_gpio_out_named(DEVICE(dev), &d->cpu_intr, "intr", 1);
     }
 
-    isa_bus_register_input_irqs(isa_bus, d->isa_irqs_in);
+    if (d->mirq0_secondary_ide) {
+        piix_mirq0_init(d, isa_bus);
+    } else {
+        isa_bus_register_input_irqs(isa_bus, d->isa_irqs_in);
+    }
 
     /* PIT */
     if (d->has_pit) {
@@ -581,11 +613,15 @@ static void pci_piix_realize(PCIDevice *dev, const char *uhci_type,
         if (!qdev_realize(DEVICE(&d->pm), BUS(pci_bus), errp)) {
             return;
         }
-        qdev_connect_gpio_out(DEVICE(&d->pm), 0, d->isa_irqs_in[9]);
+        qdev_connect_gpio_out(DEVICE(&d->pm), 0,
+                              isa_bus_get_irq(isa_bus, 9));
     }
 
     /* PIRQRC[6:4] are reserved on PIIX3 and PIIX4. */
     memset(dev->wmask + PIIX_PIRQCA, 0x8f, PIIX_NUM_PIRQS);
+    if (d->mirq0_secondary_ide) {
+        dev->wmask[PIIX_MBIRQ0] = 0xef;
+    }
 
     pci_bus_irqs(pci_bus, piix_set_pci_irq, d, PIIX_NUM_PIRQS);
     pci_bus_set_route_irq_fn(pci_bus, piix_route_intx_pin_to_irq);
@@ -817,12 +853,18 @@ static void piix3_init(Object *obj)
     object_initialize_child(obj, "ide", &d->ide, TYPE_PIIX3_IDE);
 }
 
+static const Property piix3_pin_props[] = {
+    DEFINE_PROP_BOOL("mirq0-secondary-ide", PIIXState,
+                     mirq0_secondary_ide, false),
+};
+
 static void piix3_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
 
     k->realize = piix3_realize;
+    device_class_set_props(dc, piix3_pin_props);
     /* 82371SB PIIX3 PCI-to-ISA bridge (Step A1) */
     k->device_id = PCI_DEVICE_ID_INTEL_82371SB_0;
     dc->desc = "Intel 82371SB PIIX3 PCI-to-ISA bridge";

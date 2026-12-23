@@ -277,6 +277,73 @@ static void test_piix3_usb_pirqd(gconstpointer opaque)
     qtest_quit(s);
 }
 
+/* Actual ATAPI secondary INTRQ on a board wired to MIRQ0. */
+static void test_piix3_mirq0_secondary(void)
+{
+    const unsigned bm = 0xc100;
+    const unsigned status = 0x177;
+    QTestState *s = qtest_init("-M pc-i440fx,acpi=off,usb=off -nodefaults "
+        "-global PIIX3.mirq0-secondary-ide=on "
+        "-drive if=ide,index=2,media=cdrom");
+
+    qtest_irq_intercept_in(s, "ioapic");
+    ide_config_write(s, 0x20, bm | 1);
+    ide_config_write(s, 4, 5);
+    qtest_outb(s, 0x4d1, 0x88); /* IRQ11 and IRQ15 level-sensitive */
+    g_assert_cmphex(config_read(s, 0x70) & 0xff, ==, 0x80);
+
+    qtest_outb(s, 0x176, 0xa0);
+    qtest_outb(s, 0x376, 0);
+    qtest_inb(s, status);
+    qtest_outb(s, bm + 10, 4);
+    qtest_outb(s, status, 0xa1); /* IDENTIFY PACKET DEVICE */
+    g_assert_cmphex(qtest_inb(s, 0x376) & 0x88, ==, 8);
+    g_assert_false(qtest_get_irq(s, 15));
+    g_assert_true(qtest_inb(s, bm + 10) & 4);
+
+    /* Enabling and re-steering a held MIRQ0 moves the same interrupt. */
+    config_write(s, 0x70, 0x0f);
+    g_assert_true(qtest_get_irq(s, 15));
+    config_write(s, 0x70, 0x0b);
+    g_assert_false(qtest_get_irq(s, 15));
+    g_assert_true(qtest_get_irq(s, 11));
+    qtest_outb(s, bm + 10, 4);
+    g_assert_false(qtest_inb(s, bm + 10) & 4);
+    config_write(s, 0x70, 0x2b); /* MIRQ0 now an IRQ0 output */
+    g_assert_false(qtest_get_irq(s, 11));
+    g_assert_false(qtest_inb(s, bm + 10) & 4);
+    qtest_inb(s, status);
+    for (unsigned i = 0; i < 256; i++) {
+        qtest_inw(s, 0x170);
+    }
+
+    /* In output mode an IDE wired to MIRQ0 cannot deliver via IRQ15,
+     * nor latch a secondary busmaster interrupt. */
+    qtest_outb(s, status, 0xa1);
+    g_assert_cmphex(qtest_inb(s, 0x376) & 0x88, ==, 8);
+    g_assert_false(qtest_get_irq(s, 11));
+    g_assert_false(qtest_get_irq(s, 15));
+    g_assert_false(qtest_inb(s, bm + 10) & 4);
+    qtest_inb(s, status);
+    for (unsigned i = 0; i < 256; i++) {
+        qtest_inw(s, 0x170);
+    }
+
+    config_write(s, 0x70, 0x0b);
+    qtest_outb(s, status, 0xa1);
+    g_assert_true(qtest_get_irq(s, 11));
+    g_assert_true(qtest_inb(s, bm + 10) & 4);
+    qtest_inb(s, status);
+    g_assert_false(qtest_get_irq(s, 11));
+    for (unsigned i = 0; i < 256; i++) {
+        qtest_inw(s, 0x170);
+    }
+    qtest_system_reset(s);
+    g_assert_cmphex(config_read(s, 0x70) & 0xff, ==, 0x80);
+    g_assert_false(qtest_get_irq(s, 11));
+    qtest_quit(s);
+}
+
 static void test_440fx_pairing(gconstpointer opaque)
 {
     bool acpi = GPOINTER_TO_INT(opaque);
@@ -555,6 +622,7 @@ int main(int argc, char **argv)
                         test_fx_machine_name);
     qtest_add_func("/piix/config/piix3-header", test_piix3_header);
     qtest_add_func("/piix/config/pirq-rewrites", test_piix3_pirq_rewrites);
+    qtest_add_func("/piix/config/mirq0/secondary", test_piix3_mirq0_secondary);
     qtest_add_data_func("/piix/config/usb-pirqd/standard", GINT_TO_POINTER(0),
                         test_piix3_usb_pirqd);
     qtest_add_data_func("/piix/config/usb-pirqd/vs440fx", GINT_TO_POINTER(1),

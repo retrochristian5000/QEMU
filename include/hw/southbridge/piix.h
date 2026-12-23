@@ -26,6 +26,10 @@
 #define PIIX_PIRQCB 0x61
 #define PIIX_PIRQCC 0x62
 #define PIIX_PIRQCD 0x63
+#define PIIX_MBIRQ0 0x70
+#define PIIX_MBIRQ0_IRQ0_OUT 0x20
+#define PIIX_MBIRQ0_SHARE 0x40
+#define PIIX_MBIRQ0_DISABLE 0x80
 
 /*
  * Reset Control Register: PCI-accessible ISA-Compatible Register at address
@@ -54,6 +58,13 @@ struct PIIXState {
 
     qemu_irq cpu_intr;
     qemu_irq isa_irqs_in[ISA_NUM_IRQS];
+
+    /* Optional board wiring: secondary IDE INTRQ is on MIRQ0, not IRQ15. */
+    bool mirq0_secondary_ide;
+    bool mirq0_level;
+    uint16_t isa_pin_levels;
+    qemu_irq isa_pin_irqs[ISA_NUM_IRQS];
+    qemu_irq mirq0_irq0_out;
 
     IRQState i8259_irq;
 

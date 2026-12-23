@@ -48,6 +48,123 @@ static bool piix_get_irq_pic_level(uint64_t levels, int pic_irq)
                (pic_irq * PIIX_NUM_PIRQS)));
 }
 
+/*
+ * Intel 290550-001 sections 2.2.10 and 2.2.13. A steered PIRQ
+ * masks the corresponding external ISA pin; MIRQ0 masks it unless sharing
+ * is explicitly enabled. Both steered sources remain independent.
+ * Board opt-in confines this mux to machines wired for MIRQ0.
+ */
+static int piix_mirq0_route(PIIXState *s)
+{
+    uint8_t route = s->dev.config[PIIX_MBIRQ0];
+
+    if (route & PIIX_MBIRQ0_IRQ0_OUT) {
+        return -1;
+    }
+    return piix_decode_pirq(route);
+}
+
+static bool piix_pirq_claims_pin(PIIXState *s, int irq)
+{
+    for (int i = 0; i < PIIX_NUM_PIRQS; i++) {
+        if (piix_decode_pirq(s->dev.config[PIIX_PIRQCA + i]) == irq) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool piix_mirq0_pic_level(PIIXState *s, int irq)
+{
+    bool mirq = piix_mirq0_route(s) == irq;
+    bool isa = s->isa_pin_levels & (1U << irq);
+
+    if (piix_pirq_claims_pin(s, irq) ||
+        (mirq && !(s->dev.config[PIIX_MBIRQ0] & PIIX_MBIRQ0_SHARE))) {
+        isa = false;
+    }
+
+    return isa || (mirq && s->mirq0_level) ||
+           piix_get_irq_pic_level(s->pic_levels, irq);
+}
+
+uint16_t piix_mirq0_irq_levels(PIIXState *s)
+{
+    uint16_t levels = 0;
+
+    if (s->mirq0_secondary_ide) {
+        for (int irq = 0; irq < ISA_NUM_IRQS; irq++) {
+            levels |= piix_mirq0_pic_level(s, irq) << irq;
+        }
+    }
+    return levels;
+}
+
+static bool piix_mirq0_irq0_level(PIIXState *s)
+{
+    return (s->dev.config[PIIX_MBIRQ0] & PIIX_MBIRQ0_IRQ0_OUT) &&
+           (s->isa_pin_levels & 1);
+}
+
+void piix_mirq0_publish(PIIXState *s, uint16_t old_levels, bool old_irq0)
+{
+    uint16_t levels = piix_mirq0_irq_levels(s);
+    bool irq0 = piix_mirq0_irq0_level(s);
+
+    for (int irq = 0; irq < ISA_NUM_IRQS; irq++) {
+        if ((old_levels ^ levels) & (1U << irq)) {
+            qemu_set_irq(s->isa_irqs_in[irq], !!(levels & (1U << irq)));
+        }
+    }
+    if (old_irq0 != irq0) {
+        qemu_set_irq(s->mirq0_irq0_out, irq0);
+    }
+}
+
+static void piix_isa_pin(void *opaque, int irq, int level)
+{
+    PIIXState *s = opaque;
+    bool old = piix_mirq0_pic_level(s, irq);
+    bool old_irq0 = piix_mirq0_irq0_level(s);
+    uint16_t mask = 1U << irq;
+    bool now;
+
+    s->isa_pin_levels = (s->isa_pin_levels & ~mask) | (level ? mask : 0);
+    now = piix_mirq0_pic_level(s, irq);
+
+    if (old != now) {
+        qemu_set_irq(s->isa_irqs_in[irq], now);
+    }
+    if (irq == 0 && old_irq0 != piix_mirq0_irq0_level(s)) {
+        qemu_set_irq(s->mirq0_irq0_out, piix_mirq0_irq0_level(s));
+    }
+}
+
+static void piix_mirq0_pin(void *opaque, int n, int level)
+{
+    PIIXState *s = opaque;
+    int irq = piix_mirq0_route(s);
+    bool old = irq >= 0 && piix_mirq0_pic_level(s, irq);
+
+    s->mirq0_level = !!level;
+    if (irq >= 0 && old != piix_mirq0_pic_level(s, irq)) {
+        qemu_set_irq(s->isa_irqs_in[irq], piix_mirq0_pic_level(s, irq));
+    }
+}
+
+void piix_mirq0_init(PIIXState *s, ISABus *bus)
+{
+    DeviceState *dev = DEVICE(s);
+
+    qdev_init_gpio_in_named(dev, piix_isa_pin, "isa-pin", ISA_NUM_IRQS);
+    qdev_init_gpio_in_named(dev, piix_mirq0_pin, "mirq0", 1);
+    qdev_init_gpio_out_named(dev, &s->mirq0_irq0_out, "mirq0-irq0", 1);
+    for (int irq = 0; irq < ISA_NUM_IRQS; irq++) {
+        s->isa_pin_irqs[irq] = qdev_get_gpio_in_named(dev, "isa-pin", irq);
+    }
+    isa_bus_register_input_irqs(bus, s->isa_pin_irqs);
+}
+
 static void piix_set_pci_irq_level_internal(PIIXState *s, int pic_irq,
                                             int pirq, int level)
 {
@@ -68,9 +185,13 @@ static void piix_set_pci_irq_level(PIIXState *s, int pirq, int level)
         return;
     }
 
-    old_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);
+    old_level = s->mirq0_secondary_ide
+        ? piix_mirq0_pic_level(s, pic_irq)
+        : piix_get_irq_pic_level(s->pic_levels, pic_irq);
     piix_set_pci_irq_level_internal(s, pic_irq, pirq, level);
-    new_level = piix_get_irq_pic_level(s->pic_levels, pic_irq);
+    new_level = s->mirq0_secondary_ide
+        ? piix_mirq0_pic_level(s, pic_irq)
+        : piix_get_irq_pic_level(s->pic_levels, pic_irq);
 
     if (old_level != new_level) {
         qemu_set_irq(s->isa_irqs_in[pic_irq], new_level);
@@ -119,16 +240,35 @@ void piix_rebuild_irq_levels(PIIXState *s)
 void piix_write_config(PCIDevice *dev, uint32_t address, uint32_t val,
                               int len)
 {
+    PIIXState *s = PIIX_PCI_DEVICE(dev);
     uint8_t old_routes[PIIX_NUM_PIRQS];
     bool routing_write = ranges_overlap(address, len, PIIX_PIRQCA,
                                         PIIX_NUM_PIRQS);
+
+    if (s->mirq0_secondary_ide &&
+        (routing_write || ranges_overlap(address, len, PIIX_MBIRQ0, 1))) {
+        uint16_t old_levels = piix_mirq0_irq_levels(s);
+        bool old_irq0 = piix_mirq0_irq0_level(s);
+
+        memcpy(old_routes, dev->config + PIIX_PIRQCA, sizeof(old_routes));
+        pci_default_write_config(dev, address, val, len);
+        for (int i = 0; i < PIIX_NUM_PIRQS; i++) {
+            if (piix_decode_pirq(old_routes[i]) !=
+                piix_decode_pirq(dev->config[PIIX_PIRQCA + i])) {
+                pci_bus_fire_intx_routing_notifier(pci_get_bus(dev));
+                break;
+            }
+        }
+        piix_rebuild_irq_levels(s);
+        piix_mirq0_publish(s, old_levels, old_irq0);
+        return;
+    }
 
     if (routing_write) {
         memcpy(old_routes, dev->config + PIIX_PIRQCA, sizeof(old_routes));
     }
     pci_default_write_config(dev, address, val, len);
     if (routing_write) {
-        PIIXState *s = PIIX_PCI_DEVICE(dev);
         uint64_t old_levels = s->pic_levels;
         bool changed = false;
         int pic_irq;

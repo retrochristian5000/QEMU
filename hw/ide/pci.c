@@ -25,6 +25,7 @@
 
 #include "qemu/osdep.h"
 #include "hw/core/irq.h"
+#include "hw/southbridge/piix.h"
 #include "hw/pci/pci.h"
 #include "migration/vmstate.h"
 #include "system/dma.h"
@@ -445,7 +446,12 @@ static void bmdma_irq(void *opaque, int n, int level)
 {
     BMDMAState *bm = opaque;
 
-    if (level) {
+    /* On boards wired to MIRQ0, MBIRQ0[5] makes that pin an IRQ0
+     * output. The secondary IDE interrupt latch then samples IRQ15,
+     * not the unconnected MIRQ0 input (Intel section 2.7.2).
+     */
+    if (level && (!bm->mirq0_control ||
+                   !(*bm->mirq0_control & PIIX_MBIRQ0_IRQ0_OUT))) {
         bm->status |= BM_STATUS_INT;
     }
 
