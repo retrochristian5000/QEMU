@@ -293,7 +293,7 @@ void helper_set_dr(CPUX86State *env, int reg, target_ulong t0)
 
 /* Check if Port I/O is trapped by a breakpoint.  */
 void helper_bpt_io(CPUX86State *env, uint32_t port,
-                   uint32_t size, target_ulong next_eip)
+                   uint32_t size, target_ulong next_eip, uint32_t restart)
 {
     target_ulong dr7 = env->dr[7];
     int i, hit = 0;
@@ -312,6 +312,12 @@ void helper_bpt_io(CPUX86State *env, uint32_t port,
     if (hit) {
         env->dr[6] = (env->dr[6] & ~0xf) | hit;
         env->eip = next_eip;
+        /* RF is saved set only when another iteration remains. */
+        if (restart) {
+            env->eflags |= RF_MASK;
+        } else {
+            env->eflags &= ~RF_MASK;
+        }
         raise_exception(env, EXCP01_DB);
     }
 }

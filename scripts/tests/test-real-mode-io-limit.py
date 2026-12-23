@@ -518,6 +518,124 @@ def vm86_atapi_rom():
     return VM86_PREFIX + body[:data] + VM86_DATA_FAULT + body[data:] + VM86_SUFFIX
 
 
+def breakpoint_atapi_rom():
+    """An I/O breakpoint must trap after the first successful REP iteration."""
+    rom = ATAPI_ROM.replace(
+        "    movw $0, 0x600",
+        """    movw $0, 0x600
+    movw $0, 0x608
+    movw $io_debug, 0x4
+    movw $0xf000, 0x6
+    movl %cr4, %eax
+    orl $8, %eax
+    movl %eax, %cr4
+    movl $0x170, %eax
+    movl %eax, %dr0""", 1)
+    rom = rom.replace(
+        """    movw $0xfff4, %si
+    .byte 0x36, 0xf3, 0x6f
+    cmpl""",
+        """    movw $0xfff4, %si
+    movw $1, 0x606
+    movl $0x60401, %eax
+    movl %eax, %dr7
+packet_debug_site:
+    .byte 0x36, 0xf3, 0x6f
+    cmpw $1, 0x608
+    jne fail
+    cmpl""", 1)
+    rom = rom.replace(
+        """    movl $0xabcd0400, %ecx
+    rep insw
+    cmpl""",
+        """    movl $0xabcd0400, %ecx
+    movw $2, 0x606
+    movl $0x60401, %eax
+    movl %eax, %dr7
+data_debug_site:
+    rep insw
+    cmpw $2, 0x608
+    jne fail
+    cmpl""", 1)
+    rom = rom.replace(
+        """    movb $0x10, %al
+    jmp finish
+
+wait_status:""",
+        """    /* The last iteration has no remaining count: next IP, not REP. */
+    movl $0x80, %eax
+    movl %eax, %dr0
+    movw $0x80, %dx
+    movl $0x12340000, %edi
+    movl $0xabcd0001, %ecx
+    movw $3, 0x606
+    movl $0x60401, %eax
+    movl %eax, %dr7
+    rep insw
+last_debug_next:
+    cmpw $3, 0x608
+    jne fail
+    cmpl $0xabcd0000, %ecx
+    jne fail
+    cmpl $0x12340002, %edi
+    jne fail
+    movb $0x10, %al
+    jmp finish
+
+wait_status:""", 1)
+    handler = r"""
+io_debug:
+    pushw %bp
+    movw %sp, %bp
+    pushl %eax
+    movl %dr6, %eax
+    testl $1, %eax
+    jz fail
+    movl $0xffff0ff0, %eax
+    movl %eax, %dr6
+    movl $0x400, %eax
+    movl %eax, %dr7
+    cmpw $0xf000, 4(%bp)
+    jne fail
+    cmpw $1, 0x606
+    jne check_data_debug
+    cmpw $packet_debug_site, 2(%bp)
+    jne fail
+    cmpl $0xaaaafff6, %esi
+    jne fail
+    cmpl $0xbbbb0005, %ecx
+    jne fail
+    jmp debug_resume
+check_data_debug:
+    cmpw $2, 0x606
+    jne check_last_debug
+    cmpw $data_debug_site, 2(%bp)
+    jne fail
+    cmpl $0x1234fc02, %edi
+    jne fail
+    cmpl $0xabcd03ff, %ecx
+    jne fail
+    jmp debug_resume
+check_last_debug:
+    cmpw $3, 0x606
+    jne fail
+    cmpw $last_debug_next, 2(%bp)
+    jne fail
+    cmpl $0xabcd0000, %ecx
+    jne fail
+    cmpl $0x12340002, %edi
+    jne fail
+debug_resume:
+    incw 0x608
+    popl %eax
+    popw %bp
+    iretw
+"""
+    assert "packet_debug_site:" in rom and "data_debug_site:" in rom
+    assert "last_debug_next:" in rom
+    return rom.replace("\nss_fault:", handler + "\nss_fault:", 1)
+
+
 def check_fault_helper(work):
     root = Path(__file__).resolve().parents[2]
     helper = (root / 'target/i386/tcg/excp_helper.c').read_text()
@@ -628,6 +746,124 @@ int main(void)
     print('Real-mode I/O fault vector: six segment cases passed')
 
 
+def check_io_breakpoint(work):
+    root = Path(__file__).resolve().parents[2]
+    path = root / 'target/i386/tcg'
+    helper = (path / 'system/bpt_helper.c').read_text()
+    a = helper.index('static inline bool hw_local_breakpoint_enabled')
+    b = helper.index('static int hw_breakpoint_insert', a)
+    c = helper.index('void helper_bpt_io(')
+    helper = helper[a:b] + helper[c:helper.index('\n}', c) + 2]
+    stub = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint64_t target_ulong;
+typedef struct {
+    target_ulong dr[8], eip, eflags;
+    unsigned exception;
+} CPUX86State;
+#define DR7_MAX_BP 4
+#define DR7_TYPE_SHIFT 16
+#define DR7_LEN_SHIFT 18
+#define DR7_TYPE_IO_RW 2
+#define EXCP01_DB 1
+#define RF_MASK (1u << 16)
+static void raise_exception(CPUX86State *p, int n) { p->exception = n; }
+"""
+    ir = r"""
+typedef uint64_t *TCGv;
+typedef uint32_t *TCGv_i32;
+typedef unsigned MemOp;
+typedef struct { unsigned flags; } DisasContext;
+#define HF_IOBPT_MASK 1
+#define TCG_COND_NE 1
+enum { R_EDX };
+static CPUX86State env, *tcg_env = &env;
+static uint64_t regs[1], temps[32];
+static uint32_t temps32[32];
+static TCGv cpu_regs[] = { &regs[R_EDX] };
+static unsigned n, n32, calls;
+static TCGv tcg_temp_new(void) { assert(n < 32); return &temps[n++]; }
+static TCGv_i32 tcg_temp_new_i32(void) { assert(n32 < 32); return &temps32[n32++]; }
+static TCGv tcg_constant_tl(uint64_t v) { TCGv t = tcg_temp_new(); *t = v; return t; }
+static TCGv_i32 tcg_constant_i32(uint32_t v) { TCGv_i32 t = tcg_temp_new_i32(); *t = v; return t; }
+static TCGv eip_cur_tl(DisasContext *s) { (void)s; return tcg_constant_tl(0x1234); }
+static TCGv eip_next_tl(DisasContext *s) { (void)s; return tcg_constant_tl(0x1236); }
+static void tcg_gen_trunc_tl_i32(TCGv_i32 d, TCGv v) { *d = *v; }
+static void tcg_gen_andi_i32(TCGv_i32 d, TCGv_i32 v, uint32_t mask) { *d = *v & mask; }
+static void tcg_gen_andi_tl(TCGv d, TCGv v, uint64_t mask) { *d = *v & mask; }
+static void tcg_gen_setcondi_tl(int cond, TCGv d, TCGv v, uint64_t imm)
+{ assert(cond == TCG_COND_NE); *d = *v != imm; }
+static void tcg_gen_movcond_tl(int cond, TCGv d, TCGv a, TCGv b, TCGv yes, TCGv no)
+{ assert(cond == TCG_COND_NE); *d = *a != *b ? *yes : *no; }
+static void gen_helper_bpt_io(CPUX86State *p, TCGv_i32 port, TCGv_i32 size,
+                              TCGv next, TCGv_i32 restart)
+{
+    calls++;
+    helper_bpt_io(p, *port, *size, *next, *restart);
+}
+"""
+    checks = r"""
+int main(void)
+{
+    const uint64_t masks[] = {0xffff, 0xffffffff, UINT64_MAX};
+    const uint64_t counts[] = {0, 1, 0x10000, 0x10001, 0x100000000,
+                               0x100000001, UINT64_MAX};
+    unsigned checks = 0;
+    for (unsigned i = 0; i < 3; i++)
+    for (unsigned j = 0; j < sizeof(counts)/sizeof(counts[0]); j++)
+    for (unsigned ot = 0; ot < 3; ot++)
+    for (unsigned flags = 0; flags < 2; flags++)
+    for (unsigned hit = 0; hit < 2; hit++)
+    for (unsigned rf = 0; rf < 2; rf++) {
+        DisasContext ctx = {flags};
+        n = n32 = calls = 0;
+        env = (CPUX86State){ .dr = {hit ? 0x170 : 0x180, 0, 0, 0, 0, 0,
+                                   0xffff0ff0, 0x60401},
+                             .eflags = rf ? RF_MASK : 0, .eip = 0x5678 };
+        regs[R_EDX] = 0xaaaa0170;
+        TCGv count = tcg_constant_tl(counts[j]);
+        gen_rep_bpt_io(&ctx, ot, count, masks[i]);
+        assert(calls == flags);
+        bool trapped = flags && hit;
+        bool partial = (masks[i] & counts[j]) != 0;
+        assert(env.exception == (trapped ? EXCP01_DB : 0));
+        assert(env.eip == (trapped ? (partial ? 0x1234 : 0x1236) : 0x5678));
+        assert(!!(env.eflags & RF_MASK) == (trapped ? partial : !!rf));
+        assert(!!(env.dr[6] & 1) == trapped);
+        checks++;
+    }
+    n = n32 = 0;
+    DisasContext ctx = {HF_IOBPT_MASK};
+    env = (CPUX86State){ .dr = {0x170, 0, 0, 0, 0, 0, 0, 0x60401},
+                         .eflags = RF_MASK };
+    gen_bpt_io(&ctx, tcg_constant_i32(0x170), 1);
+    assert(env.eip == 0x1236 && !(env.eflags & RF_MASK));
+    checks++;
+    printf("%u I/O breakpoint resume and RF cases passed\n", checks);
+    return 0;
+}
+"""
+    program = work / 'bpt-check.c'
+    exe = work / 'bpt-check'
+    program.write_text(stub + helper + ir +
+                       (path / 'translate-io-breakpoint.c.inc').read_text() +
+                       checks)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', str(program),
+                    '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+    for name in ('translate-generic.c.inc', 'translate-original-x86.c.inc'):
+        source = (path / name).read_text()
+        rep = source[source.index('static void do_gen_rep('):
+                     source.index('static void do_gen_string(')]
+        assert rep.count('gen_rep_bpt_io(s, ot, cx_next, cx_mask);') == 2
+        for part in rep.split('gen_rep_bpt_io(s, ot, cx_next, cx_mask);')[:-1]:
+            assert part.rindex('tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);') > part.rindex('fn(s, ot, dshift);')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--qemu', type=Path, required=True)
@@ -636,6 +872,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='qemu-real-io-') as tmp:
         work = Path(tmp)
         check_fault_helper(work)
+        check_io_breakpoint(work)
         asm, obj, rom = (work / name for name in ('test.S', 'test.o', 'test.bin'))
         asm.write_text(ROM)
         subprocess.run(['as', '--32', str(asm), '-o', str(obj)], check=True)
@@ -659,8 +896,16 @@ def main():
                         '--oformat', 'binary', '-e', 'start',
                         str(vm_obj), '-o', str(vm_rom)], check=True)
         assert vm_rom.stat().st_size == 65536
+        bp_asm, bp_obj, bp_rom = (work / name for name in
+                                  ('bpt.S', 'bpt.o', 'bpt.bin'))
+        bp_asm.write_text(breakpoint_atapi_rom())
+        subprocess.run(['as', '--32', str(bp_asm), '-o', str(bp_obj)], check=True)
+        subprocess.run(['ld', '-m', 'elf_i386', '-Ttext', '0',
+                        '--oformat', 'binary', '-e', 'start',
+                        str(bp_obj), '-o', str(bp_rom)], check=True)
+        assert bp_rom.stat().st_size == 65536
         if args.assemble_only:
-            print('Real-mode and VM86 I/O / ATAPI ROMs assembled')
+            print('Real-mode, VM86 and I/O breakpoint ATAPI ROMs assembled')
             return
         for cpu, extra in (('486', []), ('pentium_mmx', []),
                            ('pentium_mmx', ['-icount', 'shift=0,sleep=off']),
@@ -712,6 +957,22 @@ def main():
                 raise RuntimeError(f'{cpu} {extra}: VM86 ATAPI exit={result.returncode}\n'
                                    f'{result.stderr}')
             print(f'{cpu} {extra}: VM86 ATAPI packet and data faults preserved stream')
+
+        for cpu, extra in (('pentium_mmx', []), ('max', []),
+                           ('max', ['-icount', 'shift=0,sleep=off'])):
+            result = subprocess.run([
+                str(args.qemu.resolve()), '-machine', 'pc', '-cpu', cpu,
+                '-accel', 'tcg,thread=single', '-nodefaults',
+                '-display', 'none', '-monitor', 'none', '-serial', 'none',
+                '-no-reboot', '-bios', str(bp_rom),
+                '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x4',
+                '-drive', f'file={cd},if=none,id=optical,media=cdrom,format=raw,readonly=on',
+                '-device', 'ide-cd,drive=optical,bus=ide.1,unit=0', *extra,
+            ], timeout=15, capture_output=True, text=True)
+            if result.returncode != 33:
+                raise RuntimeError(f'{cpu} {extra}: I/O breakpoint ATAPI exit={result.returncode}\n'
+                                   f'{result.stderr}')
+            print(f'{cpu} {extra}: ATAPI REP I/O breakpoints preserved stream')
 
 
 if __name__ == '__main__':

@@ -1261,19 +1261,7 @@ static void gen_cmps(DisasContext *s, MemOp ot, TCGv dshift)
     gen_op_add_reg(s, s->aflag, R_EDI, dshift);
 }
 
-static void gen_bpt_io(DisasContext *s, TCGv_i32 t_port, int ot)
-{
-    if (s->flags & HF_IOBPT_MASK) {
-#ifdef CONFIG_USER_ONLY
-        /* user-mode cpu should not be in IOBPT mode */
-        g_assert_not_reached();
-#else
-        TCGv_i32 t_size = tcg_constant_i32(1 << ot);
-        TCGv t_next = eip_next_tl(s);
-        gen_helper_bpt_io(tcg_env, t_port, t_size, t_next);
-#endif /* CONFIG_USER_ONLY */
-    }
-}
+#include "translate-io-breakpoint.c.inc"
 
 /*
  * Real-address and virtual-8086 INS/OUTS operands must fit in their
@@ -1321,7 +1309,9 @@ static void gen_ins(DisasContext *s, MemOp ot, TCGv dshift)
     gen_helper_in_func(ot, s->T0, port);
     gen_op_st_v(s, ot, s->T0, s->A0);
     gen_op_add_reg(s, s->aflag, R_EDI, dshift);
-    gen_bpt_io(s, port, ot);
+    if (!(s->prefix & (PREFIX_REPZ | PREFIX_REPNZ))) {
+        gen_bpt_io(s, port, ot);
+    }
 }
 
 static void gen_outs(DisasContext *s, MemOp ot, TCGv dshift)
@@ -1339,7 +1329,9 @@ static void gen_outs(DisasContext *s, MemOp ot, TCGv dshift)
     tcg_gen_trunc_tl_i32(value, s->T0);
     gen_helper_out_func(ot, port, value);
     gen_op_add_reg(s, s->aflag, R_ESI, dshift);
-    gen_bpt_io(s, port, ot);
+    if (!(s->prefix & (PREFIX_REPZ | PREFIX_REPNZ))) {
+        gen_bpt_io(s, port, ot);
+    }
 }
 
 #define REP_MAX 65535
@@ -1365,7 +1357,8 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
         (!(tb_cflags(s->base.tb) & (CF_USE_ICOUNT | CF_SINGLE_STEP))
 	 && !(s->flags & (HF_TF_MASK | HF_INHIBIT_IRQ_MASK)));
     bool had_rf = s->flags & HF_RF_MASK;
-    bool poll_io_exit = can_loop && (fn == gen_ins || fn == gen_outs) &&
+    bool string_io = fn == gen_ins || fn == gen_outs;
+    bool poll_io_exit = can_loop && string_io &&
                         !(tb_cflags(s->base.tb) & CF_NOIRQ);
     TCGLabel *restart = poll_io_exit ? gen_new_label() : NULL;
 
@@ -1416,6 +1409,9 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
     fn(s, ot, dshift);
     tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
     gen_update_cc_op(s);
+    if (string_io) {
+        gen_rep_bpt_io(s, ot, cx_next, cx_mask);
+    }
 
     /* Leave if REP condition fails.  */
     if (is_repz_nz) {
@@ -1471,6 +1467,9 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
         fn(s, ot, dshift);
         tcg_gen_mov_tl(cpu_regs[R_ECX], cx_next);
         gen_update_cc_op(s);
+        if (string_io) {
+            gen_rep_bpt_io(s, ot, cx_next, cx_mask);
+        }
     }
 
     /* CX/ECX/RCX is zero, or REPZ/REPNZ broke the repetition.  */
