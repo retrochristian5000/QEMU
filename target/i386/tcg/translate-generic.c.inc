@@ -1276,17 +1276,17 @@ static void gen_bpt_io(DisasContext *s, TCGv_i32 t_port, int ot)
 }
 
 /*
- * A real-address INS/OUTS operand must fit in its cached segment
- * (80386 PRM, INS and OUTS). Check before any port or memory side
- * effect. Address-size wrapping applies between iterations, not
- * within a word/dword; widen before adding the operand width.
- * Keep protected/VM86 and the original 16-bit translator unchanged.
+ * Real-address and virtual-8086 INS/OUTS operands must fit in their
+ * cached segments (Intel SDM, INS/OUTS). Check before port or memory
+ * side effects. Address-size wrapping applies between iterations,
+ * not within a word/dword; widen before adding the operand width.
+ * Keep native protected mode and the original 16-bit translator unchanged.
  */
 static void gen_check_real_io_limit(DisasContext *s, MemOp ot,
                                     int reg, int seg)
 {
 #ifndef CONFIG_USER_ONLY
-    if (!PE(s)) {
+    if (!PE(s) || VM86(s)) {
         TCGv offset = gen_ext_tl(NULL, cpu_regs[reg], s->aflag, false);
         TCGv_i64 end = tcg_temp_new_i64();
         TCGv_i64 limit = tcg_temp_new_i64();

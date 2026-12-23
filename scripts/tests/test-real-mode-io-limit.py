@@ -338,6 +338,186 @@ finish:
     .org 0x10000
 """
 
+VM86_PREFIX = r"""
+    .code16
+    .text
+    .org 0
+    .globl start
+start:
+    cli
+    cld
+    /* Descriptor accessed/busy bits must be writable, not in the ROM. */
+    movw %cs, %ax
+    movw %ax, %ds
+    xorw %ax, %ax
+    movw %ax, %es
+    movw $gdt, %si
+    movw $0x5000, %di
+    movw $32, %cx
+    rep movsb
+    lgdtl %cs:gdtr
+    movl %cr0, %eax
+    orl $1, %eax
+    movl %eax, %cr0
+    ljmpl $8, $(pm + 0xf0000)
+    .code32
+pm:
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    movl $0x9000, %esp
+
+    /* Ring-zero TSS and all-clear I/O bitmap: the VM86 instructions
+     * are permitted to access ATA, so only the segment fault can fire. */
+    xorl %eax, %eax
+    movl $0x1000, %edi
+    movl $0x81b, %ecx
+    rep stosl
+    movl $0x9000, 0x1004
+    movw $0x10, 0x1008
+    movw $104, 0x1066
+    movb $0xff, 0x3068
+    movw $0x18, %ax
+    ltr %ax
+
+    movl $0x4000, %edi
+    xorl %eax, %eax
+    movl $64, %ecx
+    rep stosl
+    .macro gate vec, handler
+    movl $(\handler + 0xf0000), %eax
+    movw %ax, 0x4000 + 8 * \vec
+    shrl $16, %eax
+    movw %ax, 0x4000 + 8 * \vec + 6
+    movw $8, 0x4000 + 8 * \vec + 2
+    movw $0x8e00, 0x4000 + 8 * \vec + 4
+    .endm
+    gate 12, vm_ss
+    gate 13, vm_gp
+    lidt (idtr + 0xf0000)
+
+    movl $(vm_blob + 0xf0000), %esi
+    movl $0x7000, %edi
+    movl $(vm_end - vm_blob), %ecx
+    rep movsb
+    pushl $0
+    pushl $0
+    pushl $0
+    pushl $0
+    pushl $0
+    pushl $0x6000
+    pushl $0x23002 /* VM, IOPL=3, IF=0; bitmap permits port I/O */
+    pushl $0x700
+    pushl $0
+    iretl
+
+vm_ss:
+    pushl %eax
+    movw $0x10, %ax
+    movw %ax, %ds
+    cmpl $(fault_packet - vm_blob), 8(%esp)
+    jne pm_fail
+    cmpw $0, 0x600
+    jne pm_fail
+    movl $(after_fault - vm_blob), 8(%esp)
+    jmp vm_recover
+vm_gp:
+    pushl %eax
+    movw $0x10, %ax
+    movw %ax, %ds
+    cmpl $(fault_data - vm_blob), 8(%esp)
+    jne pm_fail
+    cmpw $1, 0x600
+    jne pm_fail
+    movl $(after_data_fault - vm_blob), 8(%esp)
+vm_recover:
+    cmpl $0, 4(%esp)
+    jne pm_fail
+    cmpl $0x700, 12(%esp)
+    jne pm_fail
+    testl $0x20000, 16(%esp)
+    jz pm_fail
+    incw 0x600
+    popl %eax
+    addl $4, %esp
+    iretl
+pm_fail:
+    movb $0x11, %al
+    outb %al, $0xf4
+    hlt
+    jmp pm_fail
+
+    .balign 8
+gdt:
+    .quad 0
+    .quad 0x00cf9b000000ffff
+    .quad 0x00cf93000000ffff
+    .quad 0x0000890010002068
+gdtr:
+    .word 31
+    .long 0x5000
+idtr:
+    .word 255
+    .long 0x4000
+    .code16
+vm_blob:
+    cld
+    xorw %ax, %ax
+    movw %ax, %ds
+    movw $0, 0x600
+"""
+
+VM86_DATA_FAULT = r"""
+    /* Fault before the first data word: INS must not consume a word
+     * from the CD or modify the destination, count, or index. */
+    movw $0x2000, %ax
+    movw %ax, %es
+    movb $0x5a, %es:0xffff
+    movw $0x3000, %ax
+    movw %ax, %fs
+    movb $0xa5, %fs:0
+    movw $0x170, %dx
+    movl $0x1234ffff, %edi
+    movl $0xabcd0002, %ecx
+fault_data:
+    rep insw
+after_data_fault:
+    cmpw $2, 0x600
+    jne fail
+    cmpl $0x1234ffff, %edi
+    jne fail
+    cmpl $0xabcd0002, %ecx
+    jne fail
+    cmpb $0x5a, %es:0xffff
+    jne fail
+    cmpb $0xa5, %fs:0
+    jne fail
+"""
+
+VM86_SUFFIX = r"""
+fail:
+    movb $0x11, %al
+finish:
+    outb %al, $0xf4
+    hlt
+    jmp finish
+vm_end:
+    .org 0xfff0
+    ljmp $0xf000, $start
+    .org 0x10000
+"""
+
+
+def vm86_atapi_rom():
+    # Reuse the same ATA command, packet, polling and data checks as
+    # real mode, but enter VM86 through a TSS with an allowed I/O bitmap.
+    body = ATAPI_ROM[ATAPI_ROM.index("    /* A ROM bypasses"):
+                     ATAPI_ROM.index("\nss_fault:")]
+    data = body.index("    /* The 16-bit index wraps")
+    return VM86_PREFIX + body[:data] + VM86_DATA_FAULT + body[data:] + VM86_SUFFIX
+
+
 def check_fault_helper(work):
     root = Path(__file__).resolve().parents[2]
     helper = (root / 'target/i386/tcg/excp_helper.c').read_text()
@@ -371,6 +551,80 @@ int main(void)
     subprocess.run([str(exe)], check=True)
     translate = (root / 'target/i386/tcg/translate-generic.c.inc').read_text()
     assert 'gen_helper_raise_real_io_limit(tcg_env, tcg_constant_i32(seg))' in translate
+    start = translate.index('static void gen_check_real_io_limit(')
+    end = translate.index('\nstatic void gen_ins(', start)
+    policy = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+typedef uint64_t TCGv;
+typedef uint64_t *TCGv_i64;
+typedef unsigned MemOp;
+typedef int TCGLabel;
+typedef struct { unsigned limit; } SegmentCache;
+typedef struct { SegmentCache segs[6]; } CPUX86State;
+typedef struct { int pe, vm86; unsigned aflag; } DisasContext;
+enum { R_ES, R_CS, R_SS, R_DS, R_FS, R_GS };
+#define PE(s) ((s)->pe)
+#define VM86(s) ((s)->vm86)
+#define TCG_COND_LEU 1
+static CPUX86State env, *tcg_env = &env;
+static TCGv cpu_regs[8];
+static uint64_t temps[2];
+static int nt, skipped, fault;
+static TCGLabel label;
+static TCGv gen_ext_tl(void *unused, TCGv v, MemOp aflag, bool sign)
+{
+    assert(!unused && !sign);
+    return v & (aflag == 1 ? 0xffffu : 0xffffffffu);
+}
+static TCGv_i64 tcg_temp_new_i64(void) { return &temps[nt++]; }
+static TCGLabel *gen_new_label(void) { return &label; }
+static void tcg_gen_extu_tl_i64(TCGv_i64 dst, TCGv src) { *dst = src; }
+static void tcg_gen_addi_i64(TCGv_i64 dst, TCGv_i64 src, unsigned v)
+{ *dst = *src + v; }
+static void tcg_gen_ld32u_i64(TCGv_i64 dst, CPUX86State *p, size_t off)
+{ *dst = *(unsigned *)((char *)p + off); }
+static void tcg_gen_brcond_i64(int cond, TCGv_i64 a, TCGv_i64 b,
+                              TCGLabel *l)
+{ assert(cond == TCG_COND_LEU && l == &label); skipped = *a <= *b; }
+static int tcg_constant_i32(int value) { return value; }
+static void gen_helper_raise_real_io_limit(CPUX86State *p, int seg)
+{ assert(p == &env); if (!skipped) fault = seg + 1; }
+static void gen_set_label(TCGLabel *l) { assert(l == &label); }
+"""
+    checks = r"""
+int main(void)
+{
+    const uint64_t offsets[] = {0, 0xfffc, 0xfffd, 0xfffe, 0xffff,
+                                0x10000, 0xffffffff};
+    unsigned checks = 0;
+    for (unsigned mode = 0; mode < 3; mode++)
+    for (unsigned aflag = 1; aflag <= 2; aflag++)
+    for (unsigned ot = 0; ot < 3; ot++)
+    for (unsigned seg = 0; seg < 6; seg++)
+    for (unsigned i = 0; i < sizeof(offsets)/sizeof(offsets[0]); i++) {
+        DisasContext ctx = {mode != 0, mode == 2, aflag};
+        env.segs[seg].limit = 0xffff;
+        cpu_regs[0] = offsets[i];
+        nt = skipped = fault = 0;
+        gen_check_real_io_limit(&ctx, ot, 0, seg);
+        uint64_t offset = offsets[i] & (aflag == 1 ? 0xffffu : 0xffffffffu);
+        bool bad = mode != 1 && offset + (1u << ot) - 1 > 0xffff;
+        assert(fault == (bad ? (int)seg + 1 : 0));
+        checks++;
+    }
+    printf("%u real/protected/VM86 string-I/O limits passed\n", checks);
+    return 0;
+}
+"""
+    c, exe = work / 'policy.c', work / 'policy'
+    c.write_text(policy + translate[start:end] + checks)
+    subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', str(c), '-o',
+                    str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
     print('Real-mode I/O fault vector: six segment cases passed')
 
 
@@ -397,8 +651,16 @@ def main():
                         '--oformat', 'binary', '-e', 'start',
                         str(atapi_obj), '-o', str(atapi_rom)], check=True)
         assert atapi_rom.stat().st_size == 65536
+        vm_asm, vm_obj, vm_rom = (work / name for name in
+                                  ('vm86.S', 'vm86.o', 'vm86.bin'))
+        vm_asm.write_text(vm86_atapi_rom())
+        subprocess.run(['as', '--32', str(vm_asm), '-o', str(vm_obj)], check=True)
+        subprocess.run(['ld', '-m', 'elf_i386', '-Ttext', '0',
+                        '--oformat', 'binary', '-e', 'start',
+                        str(vm_obj), '-o', str(vm_rom)], check=True)
+        assert vm_rom.stat().st_size == 65536
         if args.assemble_only:
-            print('Real-mode I/O and ATAPI ROMs assembled')
+            print('Real-mode and VM86 I/O / ATAPI ROMs assembled')
             return
         for cpu, extra in (('486', []), ('pentium_mmx', []),
                            ('pentium_mmx', ['-icount', 'shift=0,sleep=off']),
@@ -434,6 +696,22 @@ def main():
                 raise RuntimeError(f'{cpu} {extra}: ATAPI exit={result.returncode}\n'
                                    f'{result.stderr}')
             print(f'{cpu} {extra}: real-mode ATAPI packet and sector data passed')
+
+        for cpu, extra in (('486', []), ('max', []),
+                           ('max', ['-icount', 'shift=0,sleep=off'])):
+            result = subprocess.run([
+                str(args.qemu.resolve()), '-machine', 'pc', '-cpu', cpu,
+                '-accel', 'tcg,thread=single', '-nodefaults',
+                '-display', 'none', '-monitor', 'none', '-serial', 'none',
+                '-no-reboot', '-bios', str(vm_rom),
+                '-device', 'isa-debug-exit,iobase=0xf4,iosize=0x4',
+                '-drive', f'file={cd},if=none,id=optical,media=cdrom,format=raw,readonly=on',
+                '-device', 'ide-cd,drive=optical,bus=ide.1,unit=0', *extra,
+            ], timeout=15, capture_output=True, text=True)
+            if result.returncode != 33:
+                raise RuntimeError(f'{cpu} {extra}: VM86 ATAPI exit={result.returncode}\n'
+                                   f'{result.stderr}')
+            print(f'{cpu} {extra}: VM86 ATAPI packet and data faults preserved stream')
 
 
 if __name__ == '__main__':
