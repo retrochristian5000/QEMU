@@ -26,6 +26,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verify PowerMac3,1 OpenBIOS identity ABI
         run: python3 scripts/tests/test-powermac3_1-open-firmware.py
+      - name: Fetch pinned OpenBIOS and verify USB discovery
+        run: |
+          git submodule update --init --depth 1 roms/openbios
+          test "$(git -C roms/openbios rev-parse HEAD)" = "$(git ls-tree HEAD roms/openbios | awk '{print $3}')"
+          python3 roms/openbios/tests/test-ppc-sawtooth-usb.py
