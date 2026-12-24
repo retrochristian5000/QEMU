@@ -12,6 +12,11 @@ config="$build_root/.whp-openbios-meson.env"
 temporary="$config.new.$$"
 source_mode="${POWERPC_TOOLCHAIN_SOURCE_MODE:-fork}"
 compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"
+openbios_tune="${OPENBIOS_PPC_TUNE:-generic}"
+case "$openbios_tune" in
+    generic|604|750|7400|7450|970) ;;
+    *) printf 'error: unknown OpenBIOS PPC tune: %s\n' "$openbios_tune" >&2; exit 1 ;;
+esac
 if [[ "${POWERPC_TOOLCHAIN_COMPILER:-gcc}" == clang ]]; then
     POWERPC_TOOLCHAIN_TARGET="${POWERPC_TOOLCHAIN_TARGET:-powerpc-elf}"
 else
@@ -88,6 +93,7 @@ umask 077
     printf 'OPENBIOS_READELF=%q\n' "${OPENBIOS_READELF:-}"
     printf 'OPENBIOS_TOKE=%q\n' "${OPENBIOS_TOKE:-}"
     printf 'OPENBIOS_CROSS_COMPILE=%q\n' "${OPENBIOS_CROSS_COMPILE:-}"
+    printf 'OPENBIOS_PPC_TUNE=%q\n' "$openbios_tune"
     printf 'OPENBIOS_FORCE_RECONFIGURE=%q\n' "${OPENBIOS_FORCE_RECONFIGURE:-0}"
     printf 'BOOTSTRAP_POWERPC_TOOLCHAIN=%q\n' "${BOOTSTRAP_POWERPC_TOOLCHAIN:-1}"
     printf 'POWERPC_TOOLCHAIN_FORCE_REBUILD=%q\n' "${POWERPC_TOOLCHAIN_FORCE_REBUILD:-0}"

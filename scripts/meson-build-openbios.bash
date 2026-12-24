@@ -34,6 +34,11 @@ esac
 # printf %q and is owned by the current QEMU build directory.
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
+OPENBIOS_PPC_TUNE="${OPENBIOS_PPC_TUNE:-generic}"
+case "$OPENBIOS_PPC_TUNE" in
+    generic|604|750|7400|7450|970) ;;
+    *) printf 'error: unknown OpenBIOS PPC tune: %s\n' "$OPENBIOS_PPC_TUNE" >&2; exit 1 ;;
+esac
 
 # The configured JOBS value predates the outer executor invocation. Ninja
 # cannot account for nested Make/CMake workers inside this single edge.
@@ -62,6 +67,9 @@ esac
 # Sibling trees keep generated headers, objects and output caches isolated.
 if [[ "$profile" == ppc32-be ]]; then
     OPENBIOS_BUILD_DIR="${OPENBIOS_BUILD_DIR%/}-ppc32-be"
+fi
+if [[ "$OPENBIOS_PPC_TUNE" != generic ]]; then
+    OPENBIOS_BUILD_DIR="${OPENBIOS_BUILD_DIR%/}-tuned-$OPENBIOS_PPC_TUNE"
 fi
 : "${OPENBIOS_TOOLS_DIR:?OPENBIOS_TOOLS_DIR is required}"
 : "${OPENBIOS_HOSTCC:?OPENBIOS_HOSTCC is required}"
@@ -272,6 +280,7 @@ fi
 openbios_cache_signature="$({
     printf 'OPENBIOS_SOURCE=%s\n' "$openbios_source_signature"
     printf 'OPENBIOS_PPC_PROFILE=%s\n' "$profile"
+    printf 'OPENBIOS_PPC_TUNE=%s\n' "$OPENBIOS_PPC_TUNE"
     printf 'OPENBIOS_ENVIRONMENT_POLICY=%s\n' "$OPENBIOS_ENVIRONMENT_POLICY"
     printf 'OPENBIOS_HOSTCC=%s\n' "$OPENBIOS_HOSTCC"
     printf 'OPENBIOS_HOSTCXX=%s\n' "$OPENBIOS_HOSTCXX"
@@ -400,6 +409,7 @@ done
     OPENBIOS_BUILD_DIR="$OPENBIOS_BUILD_DIR" \
     OPENBIOS_OUTPUT="$OUTPUT" \
     OPENBIOS_PPC_PROFILE="$profile" \
+    OPENBIOS_PPC_TUNE="$OPENBIOS_PPC_TUNE" \
     OPENBIOS_TOOLS_DIR="$OPENBIOS_TOOLS_DIR" \
     OPENBIOS_HOSTCC="$OPENBIOS_HOSTCC" \
     OPENBIOS_HOSTCXX="$OPENBIOS_HOSTCXX" \

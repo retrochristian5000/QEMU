@@ -66,4 +66,52 @@ if whp_openbios_cache_is_fresh "$state" "$output" "$sig1" 0; then
     exit 1
 fi
 
-printf 'OpenBIOS incremental cache guards: verified\n'
+# The generated Meson environment must retain a tune independently of
+# invocation-time compiler flags, and both cache layers must include it.
+configure="$ROOT/scripts/whp-build/configure-openbios.bash"
+driver="$ROOT/scripts/build-openbios.bash"
+for tune in generic 750 7400 7450; do
+    BUILD_DIR="$tmp/build" OPENBIOS_PPC_TUNE="$tune" bash "$configure"
+    grep -Fxq "OPENBIOS_PPC_TUNE=$tune" "$tmp/build/.whp-openbios-meson.env"
+    signature=$(cksum "$tmp/build/.whp-openbios-meson.env")
+    if [[ "$tune" != generic ]]; then
+        [[ "$signature" != "$previous" ]]
+    fi
+    previous="$signature"
+done
+cp "$tmp/build/.whp-openbios-meson.env" "$tmp/saved.env"
+if BUILD_DIR="$tmp/build" OPENBIOS_PPC_TUNE='7400 -mcpu=970' bash "$configure"; then
+    echo 'error: invalid OpenBIOS tune accepted' >&2
+    exit 1
+fi
+cmp "$tmp/saved.env" "$tmp/build/.whp-openbios-meson.env"
+grep -Fq 'OPENBIOS_PPC_TUNE=%s' "$meson_openbios"
+grep -Fq 'OPENBIOS_PPC_TUNE=%s' "$driver"
+grep -Fq 'OPENBIOS_PPC_TUNE="$OPENBIOS_PPC_TUNE"' "$meson_openbios"
+grep -Fq 'OPENBIOS_PPC_TUNE="$OPENBIOS_PPC_TUNE"' "$driver"
+
+# Execute the standalone driver's path selection without bootstrapping tools.
+selection=$(sed -n '/^OPENBIOS_PPC_PROFILE=/,/^OPENBIOS_TOOLS_DIR=/p' "$driver")
+for tune in generic 750 7400 7450; do
+    for profile in pan ppc32-be; do
+        (
+            unset OPENBIOS_OUTPUT OPENBIOS_BUILD_DIR
+            SOURCE_DIR="$tmp"
+            OPENBIOS_PPC_PROFILE="$profile"
+            OPENBIOS_PPC_TUNE="$tune"
+            eval "$selection"
+            case "$profile" in
+                pan) expected_rom=openbios-ppc; expected_tree=openbios ;;
+                *) expected_rom=openbios-ppc32-be; expected_tree=openbios-ppc32-be ;;
+            esac
+            if [[ "$tune" != generic ]]; then
+                expected_rom+="-tuned-$tune"
+                expected_tree+="-tuned-$tune"
+            fi
+            [[ "$OPENBIOS_OUTPUT" == "$tmp/build/pc-bios/$expected_rom" ]]
+            [[ "$OPENBIOS_BUILD_DIR" == "$tmp/build/$expected_tree" ]]
+        )
+    done
+done
+
+printf 'OpenBIOS incremental cache and CPU tune guards: verified\n'

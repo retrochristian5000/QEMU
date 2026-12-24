@@ -7,21 +7,30 @@ SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
 OPENBIOS_DIR="${OPENBIOS_DIR:-$SOURCE_DIR/roms/openbios}"
 OPENBIOS_PPC_PROFILE="${OPENBIOS_PPC_PROFILE:-pan}"
+OPENBIOS_PPC_TUNE="${OPENBIOS_PPC_TUNE:-generic}"
+case "$OPENBIOS_PPC_TUNE" in
+    generic) tune_suffix="" ;;
+    604|750|7400|7450|970) tune_suffix="-tuned-$OPENBIOS_PPC_TUNE" ;;
+    *)
+        printf 'error: unknown OpenBIOS PPC tune: %s\n' "$OPENBIOS_PPC_TUNE" >&2
+        exit 1
+        ;;
+esac
 case "$OPENBIOS_PPC_PROFILE" in
     pan)
         profile_suffix=""
-        OPENBIOS_OUTPUT="${OPENBIOS_OUTPUT:-$SOURCE_DIR/build/pc-bios/openbios-ppc}"
+        OPENBIOS_OUTPUT="${OPENBIOS_OUTPUT:-$SOURCE_DIR/build/pc-bios/openbios-ppc$tune_suffix}"
         ;;
     ppc32-be)
         profile_suffix="-ppc32-be"
-        OPENBIOS_OUTPUT="${OPENBIOS_OUTPUT:-$SOURCE_DIR/build/pc-bios/openbios-ppc32-be}"
+        OPENBIOS_OUTPUT="${OPENBIOS_OUTPUT:-$SOURCE_DIR/build/pc-bios/openbios-ppc32-be$tune_suffix}"
         ;;
     *)
         printf 'error: unknown OpenBIOS PPC profile: %s\n' "$OPENBIOS_PPC_PROFILE" >&2
         exit 1
         ;;
 esac
-OPENBIOS_BUILD_DIR="${OPENBIOS_BUILD_DIR:-$SOURCE_DIR/build/openbios$profile_suffix}"
+OPENBIOS_BUILD_DIR="${OPENBIOS_BUILD_DIR:-$SOURCE_DIR/build/openbios$profile_suffix$tune_suffix}"
 OPENBIOS_TOOLS_DIR="${OPENBIOS_TOOLS_DIR:-$SOURCE_DIR/build/firmware-tools}"
 OPENBIOS_CROSS_COMPILE="${OPENBIOS_CROSS_COMPILE:-}"
 OPENBIOS_HOSTCC="${OPENBIOS_HOSTCC:-${CC_FOR_BUILD:-cc}}"
@@ -379,6 +388,7 @@ config_candidate="${OPENBIOS_BUILD_DIR}.config.new.$$"
 {
     printf 'OPENBIOS_REVISION=%s\n' "$openbios_revision"
     printf 'OPENBIOS_PPC_PROFILE=%s\n' "$OPENBIOS_PPC_PROFILE"
+    printf 'OPENBIOS_PPC_TUNE=%s\n' "$OPENBIOS_PPC_TUNE"
     printf 'OPENBIOS_SOURCE_DIR=%s\n' "$OPENBIOS_DIR"
     printf 'OPENBIOS_BUILD_DIR=%s\n' "$OPENBIOS_BUILD_DIR"
     printf 'OPENBIOS_CROSS_COMPILE=%s\n' "$OPENBIOS_CROSS_COMPILE"
@@ -415,6 +425,7 @@ if [[ "$OPENBIOS_FORCE_RECONFIGURE" == "1" ]] ||
         PATH="$(dirname "$OPENBIOS_TOKE"):$PATH" \
         CROSS_COMPILE="$OPENBIOS_CROSS_COMPILE" \
         OPENBIOS_PPC_PROFILE="$OPENBIOS_PPC_PROFILE" \
+        OPENBIOS_PPC_TUNE="$OPENBIOS_PPC_TUNE" \
             "$OPENBIOS_DIR/config/scripts/switch-arch" qemu-ppc
     )
     if [[ ! -f "$OPENBIOS_BUILD_DIR/config-host.mak" ||
@@ -433,6 +444,18 @@ else
 fi
 
 # Check the generated configuration even on a configuration-cache hit.
+tune_config="$OPENBIOS_BUILD_DIR/obj-ppc/config.mak"
+if [[ "$OPENBIOS_PPC_TUNE" == generic ]]; then
+    if grep -E '^override OPENBIOS_CONFIG_CFLAGS :=' "$tune_config" | grep -q -- '-mtune='; then
+        printf 'error: generic OpenBIOS configuration contains a CPU tune\n' >&2
+        exit 1
+    fi
+elif ! grep -E '^override OPENBIOS_CONFIG_CFLAGS :=' "$tune_config" |
+         grep -Eq -- "(^|[[:space:]])-mtune=$OPENBIOS_PPC_TUNE([[:space:]]|$)"; then
+    printf 'error: OpenBIOS configuration did not apply -mtune=%s\n' \
+        "$OPENBIOS_PPC_TUNE" >&2
+    exit 1
+fi
 profile_header="$OPENBIOS_BUILD_DIR/obj-ppc/target/include/autoconf.h"
 if [[ "$OPENBIOS_PPC_PROFILE" == ppc32-be ]]; then
     if ! grep -Eq '^#define[[:space:]]+CONFIG_PPC32_BE[[:space:]]+1$' "$profile_header" ||
