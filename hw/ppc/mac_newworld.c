@@ -93,7 +93,6 @@
 
 #define NDRV_VGA_FILENAME "qemu_vga.ndrv"
 
-#define PROM_FILENAME "openbios-ppc"
 #define PROM_BASE 0xfff00000
 #define PROM_SIZE (1 * MiB)
 #define PROM_DEFAULT_ENTRY (PROM_BASE + 0x100)
@@ -205,7 +204,7 @@ static void ppc_core99_init(MachineState *machine)
     int i, j, k, ppc_boot_device, machine_arch;
     ssize_t bios_size = -1;
     ssize_t elf_size = ELF_LOAD_FAILED;
-    const char *bios_name = machine->firmware ?: PROM_FILENAME;
+    const char *bios_name;
     MemoryRegion *bios = g_new(MemoryRegion, 1);
     hwaddr kernel_base = 0, initrd_base = 0, cmdline_base = 0;
     long kernel_size = 0, initrd_size = 0;
@@ -257,7 +256,8 @@ static void ppc_core99_init(MachineState *machine)
                            &error_fatal);
     memory_region_add_subregion(get_system_memory(), PROM_BASE, bios);
 
-    filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, bios_name);
+    filename = ppc_find_openbios(POWERPC_CPU_GET_CLASS(cpu)->pvr,
+                                 machine->firmware, &bios_name);
     if (filename) {
         /* Load ELF segments without treating the ELF entry as a reset entry. */
         elf_size = load_elf(filename, NULL, NULL, NULL, NULL,

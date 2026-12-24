@@ -3,6 +3,9 @@
 
 #include "target/ppc/cpu.h"
 
+/* Returned firmware path is owned by the caller; bios_name is borrowed. */
+char *ppc_find_openbios(uint32_t pvr, const char *firmware,
+                       const char **bios_name);
 void ppc_set_irq(PowerPCCPU *cpu, int n_IRQ, int level);
 PowerPCCPU *ppc_get_vcpu_by_pir(int pir);
 int ppc_cpu_pir(PowerPCCPU *cpu);

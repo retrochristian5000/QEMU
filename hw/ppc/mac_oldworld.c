@@ -59,7 +59,6 @@
 
 #define NDRV_VGA_FILENAME "qemu_vga.ndrv"
 
-#define PROM_FILENAME "openbios-ppc"
 #define PROM_BASE 0xffc00000
 #define PROM_SIZE (4 * MiB)
 
@@ -89,7 +88,7 @@ static void ppc_heathrow_reset(void *opaque)
 
 static void ppc_heathrow_init(MachineState *machine)
 {
-    const char *bios_name = machine->firmware ?: PROM_FILENAME;
+    const char *bios_name;
     MachineClass *mc = MACHINE_GET_CLASS(machine);
     PowerPCCPU *cpu = NULL;
     CPUPPCState *env = NULL;
@@ -136,7 +135,8 @@ static void ppc_heathrow_init(MachineState *machine)
                            &error_fatal);
     memory_region_add_subregion(get_system_memory(), PROM_BASE, bios);
 
-    filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, bios_name);
+    filename = ppc_find_openbios(POWERPC_CPU_GET_CLASS(cpu)->pvr,
+                                 machine->firmware, &bios_name);
     if (!filename) {
         error_report("Could not find PowerPC BIOS '%s' (check -L or -bios)",
                      bios_name);

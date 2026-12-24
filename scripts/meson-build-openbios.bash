@@ -16,7 +16,7 @@ esac
 OPENBIOS_ENVIRONMENT_POLICY=8.5
 
 if [[ -z "$CONFIG_FILE" || -z "$OUTPUT" ]]; then
-    printf 'usage: %s CONFIG_FILE OUTPUT [pan|ppc32-be]\n' "$0" >&2
+    printf 'usage: %s CONFIG_FILE OUTPUT [pan|ppc32-be] [CPU_TUNE]\n' "$0" >&2
     exit 2
 fi
 if [[ ! -f "$CONFIG_FILE" ]]; then
@@ -34,7 +34,7 @@ esac
 # printf %q and is owned by the current QEMU build directory.
 # shellcheck disable=SC1090
 source "$CONFIG_FILE"
-OPENBIOS_PPC_TUNE="${OPENBIOS_PPC_TUNE:-generic}"
+OPENBIOS_PPC_TUNE="${4:-${OPENBIOS_PPC_TUNE:-generic}}"
 case "$OPENBIOS_PPC_TUNE" in
     generic|604|750|7400|7450|970) ;;
     *) printf 'error: unknown OpenBIOS PPC tune: %s\n' "$OPENBIOS_PPC_TUNE" >&2; exit 1 ;;

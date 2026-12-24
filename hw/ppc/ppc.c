@@ -23,6 +23,8 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/datadir.h"
+#include "target/ppc/cpu-models.h"
 #include "hw/core/irq.h"
 #include "hw/ppc/ppc.h"
 #include "hw/ppc/ppc_e500.h"
@@ -38,6 +40,64 @@
 #include "kvm_ppc.h"
 #include "migration/vmstate.h"
 #include "trace.h"
+
+/*
+ * OpenBIOS tuned variants retain the same PPC32 ELF and instruction
+ * baseline as openbios-ppc. Select by CPU family, not the spelling of
+ * a -cpu alias or the host CPU. The low PVR bits are silicon revisions.
+ */
+static const char *ppc_openbios_tuned_name(uint32_t pvr)
+{
+    switch (pvr >> 16) {
+    case CPU_POWERPC_7x0_v10 >> 16:
+    case CPU_POWERPC_7x0P >> 16:
+    case CPU_POWERPC_750FX_v10 >> 16:
+    case CPU_POWERPC_750GX_v10 >> 16:
+        return "openbios-ppc-tuned-750";
+    case CPU_POWERPC_7400_v10 >> 16:
+    case CPU_POWERPC_7410_v10 >> 16:
+        return "openbios-ppc-tuned-7400";
+    case CPU_POWERPC_7450_v10 >> 16:
+    case CPU_POWERPC_74x5_v10 >> 16:
+    case CPU_POWERPC_74x7_v10 >> 16:
+    case CPU_POWERPC_74x7A_v10 >> 16:
+    case CPU_POWERPC_7448_v10 >> 16:
+        return "openbios-ppc-tuned-7450";
+#ifdef TARGET_PPC64
+    case CPU_POWERPC_970_v22 >> 16:
+    case CPU_POWERPC_970FX_v20 >> 16:
+    case CPU_POWERPC_970MP_v10 >> 16:
+        return "openbios-ppc-tuned-970";
+#endif
+    default:
+        return NULL;
+    }
+}
+
+char *ppc_find_openbios(uint32_t pvr, const char *firmware,
+                       const char **bios_name)
+{
+    const char *tuned;
+    char *filename;
+
+    if (firmware) {
+        *bios_name = firmware;
+        return qemu_find_file(QEMU_FILE_TYPE_BIOS, firmware);
+    }
+
+    tuned = ppc_openbios_tuned_name(pvr);
+    if (tuned) {
+        filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, tuned);
+        if (filename) {
+            *bios_name = tuned;
+            return filename;
+        }
+        warn_report("CPU-tuned OpenBIOS '%s' not found; using generic "
+                    "openbios-ppc", tuned);
+    }
+    *bios_name = "openbios-ppc";
+    return qemu_find_file(QEMU_FILE_TYPE_BIOS, *bios_name);
+}
 
 static void cpu_ppc_tb_stop (CPUPPCState *env);
 static void cpu_ppc_tb_start (CPUPPCState *env);

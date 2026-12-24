@@ -231,7 +231,7 @@ static int prep_set_cmos_checksum(DeviceState *dev, void *opaque)
 
 static void ibm_40p_init(MachineState *machine)
 {
-    const char *bios_name = machine->firmware ?: "openbios-ppc";
+    const char *bios_name;
     MachineClass *mc = MACHINE_GET_CLASS(machine);
     CPUPPCState *env = NULL;
     uint16_t cmos_checksum;
@@ -271,7 +271,8 @@ static void ibm_40p_init(MachineState *machine)
     qemu_register_reset(ppc_prep_reset, cpu);
 
     /* allocate and load firmware */
-    filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, bios_name);
+    filename = ppc_find_openbios(POWERPC_CPU_GET_CLASS(cpu)->pvr,
+                                 machine->firmware, &bios_name);
     if (!filename) {
         error_report("Could not find bios image '%s'", bios_name);
         exit(1);

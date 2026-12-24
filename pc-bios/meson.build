@@ -109,7 +109,7 @@ if whp_openbios_enabled
   whp_openbios_ppc = custom_target('whp-openbios-ppc-output',
     output: 'openbios-ppc',
     command: whp_openbios_entry_env + [whp_openbios_bash, whp_openbios_script,
-              whp_openbios_config, '@OUTPUT@'],
+              whp_openbios_config, '@OUTPUT@', 'pan', 'generic'],
     build_by_default: whp_powerpc_system,
     build_always_stale: true,
     console: true,
@@ -120,16 +120,39 @@ if whp_openbios_enabled
   whp_openbios_ppc32_be = custom_target('whp-openbios-ppc32-be-output',
     output: 'openbios-ppc32-be',
     command: whp_openbios_entry_env + [whp_openbios_bash, whp_openbios_script,
-              whp_openbios_config, '@OUTPUT@', 'ppc32-be'],
+              whp_openbios_config, '@OUTPUT@', 'ppc32-be', 'generic'],
     depends: whp_openbios_ppc,
     build_by_default: whp_powerpc_system,
     build_always_stale: true,
     console: true,
     install: get_option('install_blobs'),
     install_dir: qemu_datadir)
-  alias_target('whp-openbios-ppc', whp_openbios_ppc, whp_openbios_ppc32_be)
+  # Always retain the untuned, baseline ROMs. Build each CPU-tuned
+  # pan image under a distinct filename and serialize shared tool setup.
+  whp_openbios_roms = [whp_openbios_ppc, whp_openbios_ppc32_be]
+  whp_openbios_previous = whp_openbios_ppc32_be
+  whp_openbios_tunes = ['750', '7400', '7450']
+  if 'ppc64-softmmu' in target_dirs
+    whp_openbios_tunes += ['970']
+  endif
+  foreach tune : whp_openbios_tunes
+    tuned_name = 'openbios-ppc-tuned-' + tune
+    tuned_rom = custom_target('whp-' + tuned_name + '-output',
+      output: tuned_name,
+      command: whp_openbios_entry_env + [whp_openbios_bash, whp_openbios_script,
+                whp_openbios_config, '@OUTPUT@', 'pan', tune],
+      depends: whp_openbios_previous,
+      build_by_default: whp_powerpc_system,
+      build_always_stale: true,
+      console: true,
+      install: get_option('install_blobs'),
+      install_dir: qemu_datadir)
+    whp_openbios_roms += [tuned_rom]
+    whp_openbios_previous = tuned_rom
+  endforeach
+  alias_target('whp-openbios-ppc', whp_openbios_roms)
   alias_target('whp-openbios-ppc32-be', whp_openbios_ppc32_be)
-  roms += [whp_openbios_ppc, whp_openbios_ppc32_be]
+  roms += whp_openbios_roms
 elif whp_powerpc_system
   warning('No PowerPC OpenBIOS will be installed. Use BUILD_OPENBIOS=1 ./build.sh ' +
           'or supply an external openbios-ppc at runtime.')
