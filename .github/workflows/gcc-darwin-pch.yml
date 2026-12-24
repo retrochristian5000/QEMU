@@ -1,0 +1,49 @@
+name: GCC Darwin host PCH mappings
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'toolchains/gcc'
+      - '.github/workflows/gcc-darwin-pch.yml'
+  pull_request:
+    paths:
+      - 'toolchains/gcc'
+      - '.github/workflows/gcc-darwin-pch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mapping:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch the pinned GCC host hook and regression only
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin="$(git ls-tree HEAD toolchains/gcc | awk '{print $3}')"
+          url="$(git config -f .gitmodules --get submodule.toolchains/gcc.url)"
+          git init -q "$RUNNER_TEMP/gcc-host"
+          git -C "$RUNNER_TEMP/gcc-host" remote add origin "$url"
+          git -C "$RUNNER_TEMP/gcc-host" config remote.origin.promisor true
+          git -C "$RUNNER_TEMP/gcc-host" config remote.origin.partialclonefilter blob:none
+          git -C "$RUNNER_TEMP/gcc-host" sparse-checkout set --no-cone \
+            /gcc/config/host-darwin.cc /contrib/test-darwin-pch-mapping.sh
+          git -C "$RUNNER_TEMP/gcc-host" fetch --depth=1 --filter=blob:none origin "$pin"
+          git -C "$RUNNER_TEMP/gcc-host" checkout --detach -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/gcc-host" rev-parse HEAD)" = "$pin"
+      - name: Run real mapping collision regression
+        run: sh "$RUNNER_TEMP/gcc-host/contrib/test-darwin-pch-mapping.sh"
+      - name: Link the same host hooks with arm64e ABI
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          CXX=clang++ CXXFLAGS="-arch arm64e" \
+            sh "$RUNNER_TEMP/gcc-host/contrib/test-darwin-pch-mapping.sh" --arm64e-link-only
