@@ -1,0 +1,39 @@
+name: Historical IA32 EFI with SeaBIOS CSM
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'roms/edk2-csm'
+      - 'roms/seabios'
+      - 'scripts/build-efi-csm.bash'
+      - 'scripts/tests/test-efi-csm.py'
+      - '.github/workflows/efi-csm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ia32-csm:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install source build and guest test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential uuid-dev acpica-tools nasm python3 libncurses-dev pkg-config clang lld mtools qemu-system-x86
+      - name: Fetch only pinned compatibility firmware
+        run: |
+          git submodule update --init --depth 1 roms/edk2-csm roms/seabios
+          git -C roms/edk2-csm submodule update --init --depth 1 --recursive
+      - name: Build IA32 EFI with pinned SeaBIOS CSM
+        run: bash scripts/build-efi-csm.bash "$RUNNER_TEMP/efi-csm"
+      - name: Test native EFI and legacy MBR independently
+        run: python3 scripts/tests/test-efi-csm.py --firmware "$RUNNER_TEMP/efi-csm"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ia32-efi-seabios-csm
+          path: ${{ runner.temp }}/efi-csm/
+          if-no-files-found: error

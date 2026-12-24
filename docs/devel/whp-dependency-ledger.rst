@@ -583,6 +583,11 @@ by the WHP account.
      - qemu-project edk2
      - no
      - UEFI firmware source; some selected builds also require ``iasl`` and bzip2.
+   * - ``roms/edk2-csm``
+     - TianoCore edk2-stable202311
+     - no
+     - Historical IA32 EFI + CSM compatibility build, isolated from modern
+       EDK2. Not a security-maintained default for general-purpose guests.
    * - ``roms/opensbi``
      - qemu-project opensbi
      - no

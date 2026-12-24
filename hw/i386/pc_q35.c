@@ -384,3 +384,19 @@ static void pc_q35_machine_options(MachineClass *m)
 
 DEFINE_PC_MACHINE(q35, "pc-q35", pc_q35_init,
                   pc_q35_machine_options);
+
+/*
+ * EFI-first compatibility firmware is deliberately a separate machine
+ * profile. Existing Q35 and 440FX launch configurations retain SeaBIOS.
+ * The IA32 image contains CSM16 built from the pinned SeaBIOS source.
+ */
+static void pc_q35_efi_csm_machine_options(MachineClass *m)
+{
+    pc_q35_machine_options(m);
+    m->alias = "q35-efi-csm";
+    m->desc = "Standard PC (Q35 + ICH9, IA32 EFI with legacy CSM)";
+    m->default_machine_opts = "firmware=edk2-ia32-csm.fd";
+}
+
+DEFINE_PC_MACHINE(q35_efi_csm, "pc-q35-efi-csm", pc_q35_init,
+                  pc_q35_efi_csm_machine_options);
