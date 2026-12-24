@@ -1,6 +1,7 @@
 name: WHP Git bootstrap
 
 on:
+  workflow_dispatch:
   push:
     branches: [master]
     paths:
@@ -69,6 +70,10 @@ jobs:
           /bin/sh -n scripts/whp-build/shell-functions.sh
           python3 scripts/tests/test-submodule-ancestor-status.py -v
 
+      # The SDK ABI probe needs only the runner compiler, not Homebrew.
+      - name: Verify Mach-O iconv library admission
+        run: python3 scripts/tests/test-iconv-link-admission.py
+
       - name: Install Git build prerequisites (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -88,9 +93,6 @@ jobs:
 
       - name: Verify dependency policy
         run: python3 scripts/tests/test-git-dependency-policy.py
-
-      - name: Verify Mach-O iconv library admission
-        run: python3 scripts/tests/test-iconv-link-admission.py
 
       - name: Build pinned Git with HTTPS transport
         shell: bash
@@ -148,6 +150,7 @@ jobs:
 
           if [ "$RUNNER_OS" = macOS ]; then
             grep -qx 'ICONV_ID=system' "$prefix/.whp-git-bootstrap"
+            lipo -archs "$git_path"
             otool -L "$git_path"
             python3 - "$git_path" "$repo" <<'PY'
           import pathlib, subprocess, sys
@@ -203,6 +206,7 @@ jobs:
           otool -L "$WHP_GIT_GETTEXT_PREFIX/lib/libintl.dylib"
           late="$(python3 scripts/ensure-git.py --build-dir "$root" --mode force)"
           test "$late" = "$root/deps/git-gettext"
+          lipo -archs "$late/bin/git"
           otool -L "$late/bin/git"
           grep -qx "ICONV_ID=system" "$late/.whp-git-bootstrap"
           "$late/bin/git" --version
