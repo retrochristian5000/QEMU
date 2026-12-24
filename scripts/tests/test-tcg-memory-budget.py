@@ -32,10 +32,9 @@ assert auto_cache_mib(8192, 8192) == 1024
 assert auto_cache_mib(2048, 8192) == 256
 assert auto_cache_mib(0, 256) == 64
 
-# alloc_code_gen_buffer_anon returns a protection mask on success and -1 on
-# failure. !return_value is incorrect: !-1 is false, so a failed mmap would
-# continue to mach_vm_remap with an invalid source mapping.
+# Darwin must reject a failed allocation before calling Mach VM. The shared
+# mmap helper returns a pointer, not a protection mask.
 assert "if (!alloc_code_gen_buffer_anon" not in region
-assert "if (alloc_code_gen_buffer_anon(size, PROT_READ | PROT_WRITE," in region
-assert "MAP_PRIVATE | MAP_ANONYMOUS, errp) < 0) {\n        return -1;" in region
+assert "rw = map_code_gen_buffer_anon(size, PROT_READ | PROT_WRITE," in region
+assert "if (rw == MAP_FAILED) {\n        return -1;" in region
 print("TCG memory-budget and Darwin JIT allocation source checks passed")

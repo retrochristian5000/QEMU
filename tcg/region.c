@@ -560,7 +560,7 @@ static int alloc_code_gen_buffer(size_t size, int splitwx, Error **errp)
     return PROT_READ | PROT_WRITE | PROT_EXEC;
 }
 #else
-static int alloc_code_gen_buffer_anon(size_t size, int prot,
+static void *map_code_gen_buffer_anon(size_t size, int prot,
                                       int flags, Error **errp)
 {
     void *buf;
@@ -569,9 +569,18 @@ static int alloc_code_gen_buffer_anon(size_t size, int prot,
     if (buf == MAP_FAILED) {
         error_setg_errno(errp, errno,
                          "allocate %zu bytes for jit buffer", size);
+    }
+    return buf;
+}
+
+static int alloc_code_gen_buffer_anon(size_t size, int prot,
+                                      int flags, Error **errp)
+{
+    void *buf = map_code_gen_buffer_anon(size, prot, flags, errp);
+
+    if (buf == MAP_FAILED) {
         return -1;
     }
-
     region.start_aligned = buf;
     region.total_size = size;
     return prot;
@@ -618,8 +627,14 @@ static int alloc_code_gen_buffer_splitwx_memfd(size_t size, Error **errp)
 #endif /* CONFIG_POSIX */
 
 #ifdef CONFIG_DARWIN
+#include <TargetConditionals.h>
 #include <mach/mach.h>
-
+#include <mach/mach_error.h>
+#if TARGET_OS_OSX
+/* Use the macOS SDK declaration, including its availability annotations. */
+#include <mach/mach_vm.h>
+#else
+/* Preserve the existing declaration for non-macOS Darwin SDKs. */
 extern kern_return_t mach_vm_remap(vm_map_t target_task,
                                    mach_vm_address_t *target_address,
                                    mach_vm_size_t size,
@@ -631,20 +646,23 @@ extern kern_return_t mach_vm_remap(vm_map_t target_task,
                                    vm_prot_t *cur_protection,
                                    vm_prot_t *max_protection,
                                    vm_inherit_t inheritance);
+#endif
 
 static int alloc_code_gen_buffer_splitwx_vmremap(size_t size, Error **errp)
 {
     kern_return_t ret;
     mach_vm_address_t buf_rw, buf_rx;
     vm_prot_t cur_prot, max_prot;
+    void *rw;
 
-    /* Map the read-write portion via normal anon memory. */
-    if (alloc_code_gen_buffer_anon(size, PROT_READ | PROT_WRITE,
-                                   MAP_PRIVATE | MAP_ANONYMOUS, errp) < 0) {
+    /* Do not publish the region until both aliases are usable. */
+    rw = map_code_gen_buffer_anon(size, PROT_READ | PROT_WRITE,
+                                 MAP_PRIVATE | MAP_ANONYMOUS, errp);
+    if (rw == MAP_FAILED) {
         return -1;
     }
 
-    buf_rw = (mach_vm_address_t)region.start_aligned;
+    buf_rw = (mach_vm_address_t)rw;
     buf_rx = 0;
     ret = mach_vm_remap(mach_task_self(),
                         &buf_rx,
@@ -658,19 +676,21 @@ static int alloc_code_gen_buffer_splitwx_vmremap(size_t size, Error **errp)
                         &max_prot,
                         VM_INHERIT_NONE);
     if (ret != KERN_SUCCESS) {
-        /* TODO: Convert "ret" to a human readable error message. */
-        error_setg(errp, "vm_remap for jit splitwx failed");
-        munmap((void *)buf_rw, size);
+        error_setg(errp, "mach_vm_remap for jit splitwx (%zu bytes): %s (%d)",
+                   size, mach_error_string(ret), ret);
+        munmap(rw, size);
         return -1;
     }
 
     if (mprotect((void *)buf_rx, size, host_prot_read_exec()) != 0) {
         error_setg_errno(errp, errno, "mprotect for jit splitwx");
         munmap((void *)buf_rx, size);
-        munmap((void *)buf_rw, size);
+        munmap(rw, size);
         return -1;
     }
 
+    region.start_aligned = rw;
+    region.total_size = size;
     tcg_splitwx_diff = buf_rx - buf_rw;
     return PROT_READ | PROT_WRITE;
 }
