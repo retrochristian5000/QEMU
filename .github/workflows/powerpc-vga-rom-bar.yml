@@ -29,6 +29,7 @@ on:
       - 'scripts/tests/test-powermac3_1-rage128-2d.py'
       - 'scripts/tests/test-powermac3_1-gmac-phy.py'
       - 'scripts/tests/test-powermac3_1-defaults.py'
+      - 'scripts/tests/test-powermac3_1-usb-profile.py'
       - 'scripts/tests/test-powermac3_1-firewire.py'
       - 'scripts/tests/test-powermac3_1-multi-display.py'
       - 'scripts/tests/test-dec21154-power-management.py'
@@ -60,6 +61,7 @@ on:
       - 'scripts/tests/test-powermac3_1-rage128-2d.py'
       - 'scripts/tests/test-powermac3_1-gmac-phy.py'
       - 'scripts/tests/test-powermac3_1-defaults.py'
+      - 'scripts/tests/test-powermac3_1-usb-profile.py'
       - 'scripts/tests/test-powermac3_1-firewire.py'
       - 'scripts/tests/test-powermac3_1-multi-display.py'
       - 'scripts/tests/test-dec21154-power-management.py'
@@ -79,6 +81,8 @@ jobs:
         run: python3 scripts/tests/test-powerpc-vga-rom-bar.py
       - name: Verify Sawtooth retail defaults
         run: python3 scripts/tests/test-powermac3_1-defaults.py
+      - name: Verify Sawtooth onboard OHCI profile isolation
+        run: python3 scripts/tests/test-powermac3_1-usb-profile.py
       - name: Verify Sawtooth Rage128 DDC contract
         run: python3 scripts/tests/test-powermac3_1-rage128-ddc.py
       - name: Guard separate ATI GPU identities

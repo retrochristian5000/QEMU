@@ -45,32 +45,26 @@ if '{ "mpc7400", "7400_v2.9" },' not in cpu_models:
 # Sawtooth configuration instead of inheriting generic mac99's 900 MHz
 # firmware value.
 required_profile = (
-    '#define POWERMAC3_1_DEFAULT_CLOCK_FREQUENCY (450UL * 1000UL * 1000UL)',
-    '#define POWERMAC3_1_DEFAULT_BUS_FREQUENCY (100UL * 1000UL * 1000UL)',
     'POWERPC_CPU_TYPE_NAME("7400_v2.9")',
     'mc->default_ram_size = 128 * MiB;',
     'object_property_set_str(obj, "via", "pmu", &error_abort);',
-    'fw_cfg_modify_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ,',
-    'POWERMAC3_1_DEFAULT_CLOCK_FREQUENCY);',
-    'fw_cfg_modify_i32(fw_cfg, FW_CFG_PPC_BUSFREQ,',
-    'POWERMAC3_1_DEFAULT_BUS_FREQUENCY);',
 )
 for needle in required_profile:
     if needle not in power_mac:
         errors.append(f"PowerMac3,1 retail default missing: {needle}")
 
-parent_init = power_mac.find("powermac3_1_parent_init(machine);")
-clock_override = power_mac.find("fw_cfg_modify_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ")
-agp_resolve = power_mac.find("TYPE_UNI_NORTH_AGP_HOST_BRIDGE")
-if not (0 <= parent_init < clock_override < agp_resolve):
-    errors.append("Sawtooth firmware frequency override must follow mac99 init and precede AGP display setup")
-
-# The generic compatibility machine must retain its own known-good frequency;
-# this historical correction belongs to powermac3_1 only.
-if '#define CLOCKFREQ (900UL * 1000UL * 1000UL)' not in mac_newworld:
-    errors.append("generic mac99 clock-frequency default changed unexpectedly")
-if 'fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_CLOCKFREQ, CLOCKFREQ);' not in mac_newworld:
-    errors.append("generic mac99 no longer publishes its own clock-frequency")
+# Clock straps and firmware frequency now share the parent initializer.
+required_clocks = (
+    '#define SAWTOOTH_CLOCKFREQ (450UL * 1000UL * 1000UL)',
+    '#define BUSFREQ (100UL * 1000UL * 1000UL)',
+    '#define CLOCKFREQ (900UL * 1000UL * 1000UL)',
+    'sawtooth_topology ? SAWTOOTH_CLOCKFREQ : CLOCKFREQ',
+    'fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_BUSFREQ, BUSFREQ);',
+    'cpu->env.spr[SPR_HID1] = SAWTOOTH_HID1;',
+)
+for needle in required_clocks:
+    if needle not in mac_newworld:
+        errors.append(f"Core99/Sawtooth clock contract missing: {needle}")
 
 # The factory display substitute is QEMU's Rage128-family model with the same
 # 16 MiB VRAM size as the launch card, installed at Sawtooth's AGP slot 0x10.
@@ -118,13 +112,16 @@ for needle in required_ohci_aperture:
         errors.append(f"pci-ohci BAR aperture contract missing: {needle}")
 
 required_usb_profile = (
-    '{ "pci-ohci", "num-ports", "2" },',
-    '{ "pci-ohci", "device-id", "0x0019" },',
-    '{ "pci-ohci", "bar-size", "4096" },',
+    'qdev_prop_set_uint32(DEVICE(dev), "num-ports", 2);',
+    'qdev_prop_set_uint16(DEVICE(dev), "device-id", 0x0019);',
+    'qdev_prop_set_uint32(DEVICE(dev), "bar-size", 4096);',
+    'core99_create_ohci(south_pci_bus, PCI_DEVFN(9, 0), true);',
 )
 for needle in required_usb_profile:
-    if needle not in power_mac:
+    if needle not in mac_newworld:
         errors.append(f"PowerMac3,1 KeyLargo USB profile missing: {needle}")
+if "sawtooth_compat" in power_mac:
+    errors.append("Sawtooth must not globally rewrite expansion OHCI devices")
 
 # Since the machine creates ati-rage128p by default, the NewWorld build
 # must guarantee that model is present rather than merely hoping Kconfig chose it.

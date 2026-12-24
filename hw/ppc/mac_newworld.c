@@ -190,6 +190,24 @@ static void ppc_core99_reset(void *opaque)
     cpu->env.nip = reset_data->firmware_entry;
 }
 
+/*
+ * KeyLargo's two onboard OHCI functions have a different PCI identity and
+ * aperture from generic PCI expansion controllers. Set only their properties;
+ * never apply the board identity to every pci-ohci device on the machine.
+ */
+static void core99_create_ohci(PCIBus *bus, int devfn, bool keylargo)
+{
+    PCIDevice *dev = pci_new(devfn, "pci-ohci");
+
+    if (keylargo) {
+        qdev_prop_set_uint32(DEVICE(dev), "num-ports", 2);
+        qdev_prop_set_uint16(DEVICE(dev), "device-id", 0x0019);
+        qdev_prop_set_uint32(DEVICE(dev), "bar-size", 4096);
+    }
+
+    pci_realize_and_unref(dev, bus, &error_fatal);
+}
+
 /* PowerPC Mac99 hardware initialisation */
 static void ppc_core99_init(MachineState *machine)
 {
@@ -598,9 +616,9 @@ static void ppc_core99_init(MachineState *machine)
     }
 
     if (machine->usb) {
-        pci_create_simple(south_pci_bus,
-                          sawtooth_topology ? PCI_DEVFN(8, 0) : -1,
-                          "pci-ohci");
+        core99_create_ohci(south_pci_bus,
+                           sawtooth_topology ? PCI_DEVFN(8, 0) : -1,
+                           sawtooth_topology);
 
         /* U3 needs to use USB for input because Linux doesn't support via-cuda
         on PPC64 */
@@ -614,7 +632,7 @@ static void ppc_core99_init(MachineState *machine)
         }
 
         if (sawtooth_topology) {
-            pci_create_simple(south_pci_bus, PCI_DEVFN(9, 0), "pci-ohci");
+            core99_create_ohci(south_pci_bus, PCI_DEVFN(9, 0), true);
         }
     }
 

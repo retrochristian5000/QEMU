@@ -335,6 +335,14 @@ jobs:
             "${binary}" -cpu help | grep -E '(6809|6809e)'
           fi
 
+      - name: Verify Sawtooth onboard and expansion USB profiles
+        if: matrix.target == 'ppc'
+        run: python3 scripts/tests/test-powermac3_1-usb-profile.py --qemu build-ci/qemu-system-ppc
+
+      - name: Verify the selected OpenBIOS ROM is loaded into guest PROM
+        if: matrix.target == 'ppc'
+        run: python3 scripts/tests/test-openbios-cpu-rom.py --qemu build-ci/qemu-system-ppc
+
       - name: Verify PIIX3 MIRQ0 secondary IDE steering
         if: matrix.target == 'i386'
         run: |
@@ -869,10 +877,6 @@ jobs:
           set -eux
           ninja -C build-ci tests/unit/test-bufferiszero
           build-ci/tests/unit/test-bufferiszero --tap -k
-
-      - name: Verify the selected OpenBIOS ROM is loaded into guest PROM
-        if: matrix.target == 'ppc'
-        run: python3 scripts/tests/test-openbios-cpu-rom.py --qemu build-ci/qemu-system-ppc
 
       - name: Reproduce 40p boot serial test
         if: matrix.target == 'ppc'
