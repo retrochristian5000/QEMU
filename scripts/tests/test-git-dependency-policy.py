@@ -500,7 +500,7 @@ def verify_optional_system_iconv():
             assert "ICONV_LINK=" in args
             overlay = pathlib.Path(temp).resolve() / "bootstrap/git/iconv-include"
             assert (overlay / "iconv.h").samefile(header)
-            assert f"CPPFLAGS=-I{overlay}" in args
+            assert f"ICONV_INCLUDEDIR={overlay}" in args
             assert not any(x.startswith("NO_ICONV=") for x in args)
     print("Optional GNU iconv, system provider, restart workaround and exact linkage passed")
 

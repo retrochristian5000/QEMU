@@ -626,9 +626,9 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
                           "NEEDS_LIBICONV=YesPlease", "NEEDS_GOOD_LIBICONV=YesPlease"))
 
     if darwin_arch:
-        # Git puts CPPFLAGS before CFLAGS and its other include directories.
-        # The isolated header avoids GNU _libiconv vs SDK _iconv mismatches.
-        variables.append("CPPFLAGS=" + shlex.quote("-I" + str(iconv_include)))
+        # The pinned Git Makefile promotes the exact provider's isolated
+        # iconv.h before gettext and generic include paths.
+        variables.append(f"ICONV_INCLUDEDIR={iconv_include}")
 
     if zlib_dir:
         variables.append(f"ZLIB_PATH={zlib_dir}")
