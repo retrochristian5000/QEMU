@@ -1424,13 +1424,19 @@ llvm_default_target_triple="$llvm_host_triple"
 # The WHP LLVM fork is already a QEMU submodule and is the single source for
 # firmware, legacy-target, and native compiler profiles. Keep the native lane
 # on that gitlink rather than cloning or pinning a second LLVM lineage.
-whp_git_submodule_prepare "$SOURCE_DIR" "$LLVM_SUBMODULE_PATH"
+# Only source reconciliation needs Git; an independent host seed is enough.
+llvm_source_git="${GIT:-${WHP_GIT_SEED:-git}}"
+whp_git_submodule_prepare "$SOURCE_DIR" "$LLVM_SUBMODULE_PATH" "$llvm_source_git"
 [[ -f "$LLVM_SOURCE_DIR/llvm/CMakeLists.txt" &&
    -f "$LLVM_SOURCE_DIR/clang/CMakeLists.txt" ]] || {
     printf 'error: WHP LLVM submodule is incomplete: %s\n' "$LLVM_SOURCE_DIR" >&2
     exit 1
 }
-llvm_revision="$(git -C "$LLVM_SOURCE_DIR" rev-parse HEAD)"
+llvm_revision="$(
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_NAMESPACE
+    "$llvm_source_git" -C "$LLVM_SOURCE_DIR" rev-parse HEAD
+)"
 bootstrap_cc_version="$("$bootstrap_cc" --version 2>&1 | sed -n '1p')"
 bootstrap_cxx_version="$("$bootstrap_cxx" --version 2>&1 | sed -n '1p')"
 # This affects the native LLVM Release graph, not target runtime code.
@@ -1577,6 +1583,9 @@ marker="$TOOLCHAIN_DIR/.whp-native-llvm"
 expected_marker="$(cat <<EOF
 BOOTSTRAP_SCHEMA=15
 LLVM_GIT_COMMIT=$llvm_revision
+LLVM_APPEND_VC_REV=OFF
+LLVM_FORCE_VC_REVISION=
+LLVM_FORCE_VC_REPOSITORY=
 HOST=$host_id
 HOST_OS=$host_os
 HOST_KERNEL=$host_kernel
@@ -2353,6 +2362,8 @@ cmake_args=(
     "-DCLANG_LINK_CLANG_DYLIB=$clang_link_shared"
     -DLLVM_DYLIB_COMPONENTS=all
     -DLLVM_APPEND_VC_REV=OFF
+    -DLLVM_FORCE_VC_REVISION=
+    -DLLVM_FORCE_VC_REPOSITORY=
     "-DLLVM_PARALLEL_COMPILE_JOBS=$LLVM_COMPILE_JOBS"
     "-DLLVM_PARALLEL_LINK_JOBS=$LLVM_LINK_JOBS"
     "-DLLVM_PARALLEL_TABLEGEN_JOBS=$LLVM_TABLEGEN_JOBS"
@@ -2511,6 +2522,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_WHP_LEAN_TOOLS " \
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
+                "LLVM_APPEND_VC_REV LLVM_FORCE_VC_REVISION LLVM_FORCE_VC_REPOSITORY " \
                 "LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
                 "LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \

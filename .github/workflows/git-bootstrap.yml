@@ -149,7 +149,7 @@ jobs:
           "$git_path" -C "$repo" rev-parse --verify HEAD
 
           if [ "$RUNNER_OS" = macOS ]; then
-            grep -qx 'ICONV_ID=system' "$prefix/.whp-git-bootstrap"
+            grep -Exq 'ICONV_ID=system:[0-9a-f]{64}' "$prefix/.whp-git-bootstrap"
             lipo -archs "$git_path"
             otool -L "$git_path"
             python3 - "$git_path" "$repo" <<'PY'
@@ -208,7 +208,7 @@ jobs:
           test "$late" = "$root/deps/git-gettext"
           lipo -archs "$late/bin/git"
           otool -L "$late/bin/git"
-          grep -qx "ICONV_ID=system" "$late/.whp-git-bootstrap"
+          grep -Exq 'ICONV_ID=system:[0-9a-f]{64}' "$late/.whp-git-bootstrap"
           "$late/bin/git" --version
           "$GIT" --version
           "$late/bin/git" ls-remote https://github.com/retrochristian5000/git-tools.git HEAD
