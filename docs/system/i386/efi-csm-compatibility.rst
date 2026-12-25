@@ -10,8 +10,16 @@ appropriate as a security-maintained general purpose default.
 Build the compatibility firmware from its pinned sources::
 
     git submodule update --init roms/edk2-csm roms/seabios
-    git -C roms/edk2-csm submodule update --init --recursive
+    git -C roms/edk2-csm submodule update --init -- \
+        BaseTools/Source/C/BrotliCompress/brotli \
+        MdeModulePkg/Library/BrotliCustomDecompressLib/brotli \
+        CryptoPkg/Library/OpensslLib/openssl \
+        MdePkg/Library/BaseFdtLib/libfdt \
+        MdePkg/Library/MipiSysTLib/mipisyst
     bash scripts/build-efi-csm.bash build/efi-csm
+
+These are the pinned IA32 OVMF and BaseTools dependencies; unrelated
+historical unit-test repositories are not needed by this build.
 
 The script compiles SeaBIOS as CSM16, not as a standalone BIOS, and
 embeds it into IA32 OVMF. No firmware binary is committed. Native EFI
