@@ -27,7 +27,14 @@ jobs:
       - name: Fetch only pinned compatibility firmware
         run: |
           git submodule update --init --depth 1 roms/edk2-csm roms/seabios
-          git -C roms/edk2-csm submodule update --init --depth 1 --recursive
+          # The historical unit-test Subhook repository is unavailable.
+          # Fetch the pinned IA32 OVMF/BaseTools dependencies, not unit tests.
+          git -C roms/edk2-csm submodule update --init --depth 1 -- \
+            BaseTools/Source/C/BrotliCompress/brotli \
+            MdeModulePkg/Library/BrotliCustomDecompressLib/brotli \
+            CryptoPkg/Library/OpensslLib/openssl \
+            MdePkg/Library/BaseFdtLib/libfdt \
+            MdePkg/Library/MipiSysTLib/mipisyst
       - name: Build IA32 EFI with pinned SeaBIOS CSM
         run: bash scripts/build-efi-csm.bash "$RUNNER_TEMP/efi-csm"
       - name: Test native EFI and legacy MBR independently
