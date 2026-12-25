@@ -438,17 +438,6 @@ printf 'WHP native LLVM pools: compile=%s, link=%s, tablegen=%s\n' \
 host_id="$host_tag-$host_platform"
 source "$SCRIPT_DIR/whp-build/llvm-host-allocator.bash"
 whp_select_llvm_host_allocator "$host_os" || exit 1
-llvm_profile_id="$host_id$llvm_allocator_suffix"
-# Preserve explicit install/work overrides and isolate native ABI profiles.
-llvm_component_dir=
-if [[ -z "${NATIVE_LLVM_DIR:-}" || -z "${NATIVE_LLVM_WORK_DIR:-}" ]]; then
-    llvm_component_dir=$(WHP_HOST_KERNEL="$host_kernel" WHP_HOST_ARCH="$host_arch" \
-        "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/portable-build.py" \
-        --print-component-dir llvm) || exit 1
-fi
-TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$llvm_component_dir/$llvm_profile_id/install}"
-TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$llvm_component_dir/$llvm_profile_id/work}"
-LLVM_BUILD_DIR="${NATIVE_LLVM_BUILD_DIR:-$TOOLCHAIN_WORK_DIR/llvm-build}"
 
 cleanup()
 {
@@ -1026,6 +1015,54 @@ if ! compiler_supports_cxx_standard "$LLVM_CXX_STANDARD"; then
     exit 1
 fi
 printf 'WHP native LLVM C++ standard: C++%s\n' "$LLVM_CXX_STANDARD" >&2
+
+# WHP_NATIVE_LLVM_PROFILE_DIR_BEGIN
+# The CPU-family host ID is not the selected Mach-O ABI. New Apple
+# Silicon profiles have distinct paths, while a verified legacy profile
+# can keep its absolute CMake/Ninja paths and avoid recompiling LLVM.
+native_llvm_legacy_profile_matches()
+{
+    local profile="$1" arch="$2" cache marker evidence=0
+    cache="$profile/work/llvm-build/CMakeCache.txt"
+    marker="$profile/install/.whp-native-llvm"
+    if [[ -f "$cache" ]]; then
+        [[ "$(grep -E '^CMAKE_OSX_ARCHITECTURES:[^=]+=' "$cache")" =~ ^CMAKE_OSX_ARCHITECTURES:[^=]+="$arch"$ ]] || return 1
+        evidence=1
+    fi
+    if [[ -f "$marker" ]]; then
+        [[ "$(grep '^MACOS_BOOTSTRAP_ARCH=' "$marker")" == "MACOS_BOOTSTRAP_ARCH=$arch" ]] || return 1
+        evidence=1
+    fi
+    [[ "$evidence" == 1 ]]
+}
+
+llvm_profile_id="$host_id$llvm_allocator_suffix"
+llvm_component_dir=
+if [[ -z "${NATIVE_LLVM_DIR:-}" || -z "${NATIVE_LLVM_WORK_DIR:-}" ]]; then
+    llvm_component_dir=$(WHP_HOST_KERNEL="$host_kernel" WHP_HOST_ARCH="$host_arch" \
+        "${PYTHON:-python3}" "$SOURCE_DIR/scripts/whp-build/portable-build.py" \
+        --print-component-dir llvm) || exit 1
+fi
+if [[ "$host_os" == macos && "$host_tag" == aarch64 ]]; then
+    legacy_profile_id="$llvm_profile_id"
+    llvm_profile_id="$darwin_cmake_arch-$host_platform$llvm_allocator_suffix"
+    # Do not move a CMake build tree: its cached paths are absolute.
+    # Use only an exact, unambiguous legacy ABI and only when neither
+    # directory is explicitly overridden or a new profile already exists.
+    if [[ -z "${NATIVE_LLVM_DIR:-}" && -z "${NATIVE_LLVM_WORK_DIR:-}" &&
+          -z "${NATIVE_LLVM_BUILD_DIR:-}" &&
+          ! -e "$llvm_component_dir/$llvm_profile_id" &&
+          ! -L "$llvm_component_dir/$llvm_profile_id" ]] &&
+       native_llvm_legacy_profile_matches "$llvm_component_dir/$legacy_profile_id" "$darwin_cmake_arch"; then
+        llvm_profile_id="$legacy_profile_id"
+        printf 'WHP native LLVM: preserving verified %s incremental directory %s\n' \
+            "$darwin_cmake_arch" "$llvm_component_dir/$llvm_profile_id" >&2
+    fi
+fi
+TOOLCHAIN_DIR="${NATIVE_LLVM_DIR:-$llvm_component_dir/$llvm_profile_id/install}"
+TOOLCHAIN_WORK_DIR="${NATIVE_LLVM_WORK_DIR:-$llvm_component_dir/$llvm_profile_id/work}"
+LLVM_BUILD_DIR="${NATIVE_LLVM_BUILD_DIR:-$TOOLCHAIN_WORK_DIR/llvm-build}"
+# WHP_NATIVE_LLVM_PROFILE_DIR_END
 
 # The pinned Mach-O LLD now implements arm64e authenticated relocations.
 # Reuse it only after proving the actual installed binary can emit an
@@ -1873,7 +1910,9 @@ native_llvm_macos_binary_matches()
         native_llvm_validation_error ABI "cannot inspect Mach-O architecture: $binary"
         return 1
     }
-    [[ "$archs" == "$darwin_cmake_arch" ]] || {
+    # llvm-lipo emits whitespace around the architecture list. Require
+    # precisely one token, not byte-for-byte formatting or mere membership.
+    [[ "$archs" =~ ^[[:space:]]*"$darwin_cmake_arch"[[:space:]]*$ ]] || {
         native_llvm_validation_error ABI "$binary has $archs, expected single $darwin_cmake_arch slice"
         return 1
     }

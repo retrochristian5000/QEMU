@@ -265,11 +265,21 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
         assert "-framework Cocoa" in calls, (arch, calls)
         assert f"-arch {arch}" in calls, (arch, calls)
 
+    # llvm-lipo -archs prints a trailing space even for a thin Mach-O.
+    # Whitespace is formatting, not an additional ABI slice.
+    for formatted in ("arm64e ", " arm64e", "\tarm64e \t", "arm64e\n "):
+        result, _ = run_probe("arm64e", tool_archs=formatted,
+                              object_arch=formatted)
+        assert result.returncode == 0, (formatted, result.stderr)
+
     # A correct target banner is not evidence of a correct host executable or
     # the unqualified compiler output. Keep runtime FAT slices separate.
     for kwargs, diagnostic in (
         ({"tool_archs": "arm64"}, "expected single arm64e slice"),
         ({"tool_archs": "arm64 arm64e"}, "expected single arm64e slice"),
+        ({"tool_archs": "arm64e arm64e"}, "expected single arm64e slice"),
+        ({"tool_archs": "arm64e.x1"}, "expected single arm64e slice"),
+        ({"tool_archs": "  "}, "expected single arm64e slice"),
         ({"object_arch": "arm64"}, "default object does not match arm64e"),
         ({"config_target": "arm64-apple-macosx15.0"}, "llvm-config host target"),
     ):

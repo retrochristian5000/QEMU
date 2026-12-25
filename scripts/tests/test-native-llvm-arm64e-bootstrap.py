@@ -80,6 +80,94 @@ assert '-DLLVM_JEMALLOC_LIBRARY=$llvm_jemalloc_library' in text
 assert 'llvm_profile_id="$host_id$llvm_allocator_suffix"' in text
 assert 'LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY' in text
 
+# The actual profile resolver uses the selected ABI, not the uname CPU
+# family. Exercise fresh profiles, interrupted builds, cached installs,
+# mismatched/duplicate metadata, allocator variants and explicit overrides.
+profile_block = text.split(
+    '# WHP_NATIVE_LLVM_PROFILE_DIR_BEGIN\n', 1
+)[1].split('# WHP_NATIVE_LLVM_PROFILE_DIR_END', 1)[0]
+with tempfile.TemporaryDirectory(prefix='whp-llvm-profile-') as scratch:
+    root = Path(scratch)
+    fake_python = root / 'python'
+    fake_python.write_text('#!/bin/sh\nprintf "%s\\n" "$WHP_TEST_COMPONENT"\n')
+    fake_python.chmod(0o755)
+    from shutil import rmtree
+
+    def resolve_profile(arch, cache=None, marker=None, suffix='', new=False,
+                        overrides=None, host='macos'):
+        component = root / 'component'
+        if component.exists():
+            rmtree(component)
+        tag = 'aarch64'
+        platform = 'apple-darwin' if host == 'macos' else 'linux'
+        legacy = component / f'{tag}-{platform}{suffix}'
+        named = component / f'{arch}-{platform}{suffix}'
+        if cache is not None:
+            cache_file = legacy / 'work/llvm-build/CMakeCache.txt'
+            cache_file.parent.mkdir(parents=True)
+            cache_file.write_text(cache)
+        if marker is not None:
+            marker_file = legacy / 'install/.whp-native-llvm'
+            marker_file.parent.mkdir(parents=True)
+            marker_file.write_text(marker)
+        if new:
+            named.mkdir(parents=True)
+        env = dict(os.environ)
+        for var in ('NATIVE_LLVM_DIR', 'NATIVE_LLVM_WORK_DIR',
+                    'NATIVE_LLVM_BUILD_DIR'):
+            env.pop(var, None)
+        env.update({
+            'PYTHON': str(fake_python), 'WHP_TEST_COMPONENT': str(component),
+            'SOURCE_DIR': str(root), 'host_kernel': 'Darwin',
+            'host_arch': 'arm64', 'host_tag': tag, 'host_platform': platform,
+            'host_id': f'{tag}-{platform}', 'host_os': host,
+            'darwin_cmake_arch': arch, 'llvm_allocator_suffix': suffix,
+        })
+        env.update(overrides or {})
+        result = subprocess.run(
+            ['bash', '-euc', profile_block +
+             '\nprintf "%s\\n" "$TOOLCHAIN_DIR" "$TOOLCHAIN_WORK_DIR" "$LLVM_BUILD_DIR"'],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        return tuple(Path(line) for line in result.stdout.splitlines()), legacy, named
+
+    for arch in ('arm64', 'arm64e'):
+        same_cache = f'CMAKE_OSX_ARCHITECTURES:STRING={arch}\n'
+        same_marker = f'MACOS_BOOTSTRAP_ARCH={arch}\n'
+        other = 'arm64e' if arch == 'arm64' else 'arm64'
+        other_cache = f'CMAKE_OSX_ARCHITECTURES:STRING={other}\n'
+        other_marker = f'MACOS_BOOTSTRAP_ARCH={other}\n'
+        for cache, marker, new, reuse in (
+            (None, None, False, False),
+            (same_cache, None, False, True),
+            (None, same_marker, False, True),
+            (same_cache, same_marker, False, True),
+            (other_cache, None, False, False),
+            (None, other_marker, False, False),
+            (same_cache, other_marker, False, False),
+            (same_cache + same_cache, None, False, False),
+            (None, same_marker + same_marker, False, False),
+            (same_cache.replace(arch, 'arm64;arm64e'), None, False, False),
+            (same_cache, same_marker, True, False),
+        ):
+            for suffix in ('', '-jemalloc'):
+                paths, legacy, named = resolve_profile(
+                    arch, cache, marker, suffix, new)
+                selected = legacy if reuse else named
+                assert paths == (selected / 'install', selected / 'work',
+                                 selected / 'work/llvm-build'), paths
+    paths, legacy, named = resolve_profile('arm64e',
+        'CMAKE_OSX_ARCHITECTURES:STRING=arm64e\n',
+        overrides={'NATIVE_LLVM_DIR': '/explicit/install',
+                   'NATIVE_LLVM_WORK_DIR': '/explicit/work',
+                   'NATIVE_LLVM_BUILD_DIR': '/explicit/build'})
+    assert paths == (Path('/explicit/install'), Path('/explicit/work'),
+                     Path('/explicit/build')), paths
+    paths, legacy, named = resolve_profile('arm64', host='linux')
+    assert paths == (legacy / 'install', legacy / 'work',
+                     legacy / 'work/llvm-build'), paths
+
+
 # CMake's parent graph and compiler-rt ExternalProjects must consume the same
 # selected architecture; otherwise clang could be arm64e while its runtimes are
 # silently built for a different ABI.
