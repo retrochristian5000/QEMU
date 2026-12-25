@@ -929,7 +929,7 @@ if [[ "$host_os" == macos ]]; then
     # Darwin configuration. Neither should discover the iPhoneOS SDK while
     # building the native macOS host toolchain.
     darwin_external_cmake_args="-DCMAKE_OSX_SYSROOT=$sdkroot;-DCMAKE_OSX_ARCHITECTURES=$darwin_cmake_arch;-DCMAKE_OSX_DEPLOYMENT_TARGET=$deployment_target;-DCMAKE_C_COMPILER_LAUNCHER=$compiler_cache_cmd;-DCMAKE_CXX_COMPILER_LAUNCHER=$compiler_cache_cmd;-DCOMPILER_RT_DARWIN_NATIVE_ARCH_ONLY=ON;-DCOMPILER_RT_ENABLE_IOS=OFF"
-    darwin_runtimes_cmake_args="$darwin_external_cmake_args;-DCOMPILER_RT_TSAN_LIBFFI=$llvm_tsan_libffi;-DCOMPILER_RT_TSAN_OBJCXX=$llvm_tsan_objcxx;-DCOMPILER_RT_TSAN_OBJC=$llvm_tsan_objc"
+    darwin_runtimes_cmake_args="$darwin_external_cmake_args;-DLLVM_MACOS_EXPLICIT_DEFAULT_TRIPLE=ON;-DCOMPILER_RT_TSAN_LIBFFI=$llvm_tsan_libffi;-DCOMPILER_RT_TSAN_OBJCXX=$llvm_tsan_objcxx;-DCOMPILER_RT_TSAN_OBJC=$llvm_tsan_objc"
     for compiler_rt_option in \
         -DCOMPILER_RT_ENABLE_MACCATALYST=OFF \
         -DCOMPILER_RT_ENABLE_WATCHOS=OFF \
@@ -1864,6 +1864,65 @@ native_neon_headers_usable()
     # The A18 Pro BF16 model has a separate macOS CI capability probe.
 }
 
+# A compiler's reported default target does not prove the ABI of the
+# executable containing it. Inspect the actual installed Mach-O slices.
+native_llvm_macos_binary_matches()
+{
+    local prefix="$1" binary="$2" archs
+    archs="$("$prefix/bin/llvm-lipo" -archs "$binary" 2>/dev/null)" || {
+        native_llvm_validation_error ABI "cannot inspect Mach-O architecture: $binary"
+        return 1
+    }
+    [[ "$archs" == "$darwin_cmake_arch" ]] || {
+        native_llvm_validation_error ABI "$binary has $archs, expected single $darwin_cmake_arch slice"
+        return 1
+    }
+}
+
+native_llvm_macos_executables_usable()
+{
+    local prefix="$1" binary target expected
+    for binary in clang clang++ ld64.lld llvm-lipo llvm-config llvm-tblgen; do
+        native_llvm_macos_binary_matches "$prefix" "$prefix/bin/$binary" || return 1
+    done
+    if [[ "$NATIVE_LLVM_ENABLE_LLDB" == 1 ]]; then
+        native_llvm_macos_binary_matches "$prefix" "$prefix/bin/lldb" || return 1
+    fi
+    native_llvm_macos_binary_matches "$prefix" "$prefix/lib/libLTO.dylib" || return 1
+    if [[ "$NATIVE_LLVM_SHARED_TOOLCHAIN" == 1 ]]; then
+        for binary in "$prefix"/lib/libLLVM*.dylib "$prefix"/lib/libclang-cpp*.dylib; do
+            [[ -f "$binary" ]] || continue
+            native_llvm_macos_binary_matches "$prefix" "$binary" || return 1
+        done
+    fi
+    target="$("$prefix/bin/llvm-config" --host-target 2>/dev/null)" || return 1
+    expected="$(native_target_abi_key "$llvm_host_triple")" || return 1
+    if ! native_installed_target_matches_host "$target" ||
+       [[ "$(native_target_abi_key "$target")" != "$expected" ]]; then
+        native_llvm_validation_error ABI "llvm-config host target $target differs from $llvm_host_triple"
+        return 1
+    fi
+}
+
+# Probe the unqualified driver (no -arch or --target), then check the actual
+# resulting object. Explicit-arch tests alone can mask a wrong default ABI.
+native_llvm_macos_default_objects_usable()
+(
+    local prefix="$1" work driver language
+    work="$(mktemp -d "${TMPDIR:-/tmp}/whp-llvm-default-abi.XXXXXX")" || return 1
+    trap 'rm -rf -- "$work"' EXIT
+    for driver in clang clang++; do
+        language=c
+        [[ "$driver" != clang++ ]] || language=c++
+        if ! printf 'int whp_native_default(void) { return 0; }\n' |
+            "$prefix/bin/$driver" -x "$language" -c - -o "$work/$driver.o" ||
+           ! native_llvm_macos_binary_matches "$prefix" "$work/$driver.o"; then
+            native_llvm_validation_error ABI "$driver default object does not match $darwin_cmake_arch"
+            return 1
+        fi
+    done
+)
+
 usable()
 {
     local prefix="$1"
@@ -1948,6 +2007,7 @@ usable()
             native_llvm_validation_error runtime 'missing libLTO.dylib for Darwin linking'
             return 1
         }
+        native_llvm_macos_executables_usable "$prefix" || return 1
         # LLVM's driver accepts -fsanitize=undefined even if compiler-rt
         # did not install a runtime for the chosen Mach-O ABI. Inspect the
         # *installed Clang's* resource tree rather than using an unrelated
@@ -2080,6 +2140,9 @@ usable()
         native_llvm_validation_error ABI "Clang++ target ${target:-<unknown>} (ABI ${target_abi:-<invalid>}) differs from expected $llvm_default_target_triple (ABI $expected_target_abi)"
         return 1
     }
+    if [[ "$host_os" == macos ]]; then
+        native_llvm_macos_default_objects_usable "$prefix" || return 1
+    fi
     native_neon_headers_usable "$prefix" || return 1
     printf 'int whp_native_llvm_usable(void) { return 0; }\n' |
         "$prefix/bin/clang" -x c -c - -o /dev/null >/dev/null 2>&1 || {

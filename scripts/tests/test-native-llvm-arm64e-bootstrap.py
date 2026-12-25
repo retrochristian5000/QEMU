@@ -366,3 +366,61 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-abi-stage-') as td:
     assert 'unsupported native LLVM macOS ABI probe architecture' in failed.stderr
 
 print('native LLVM C/C++ ABI-stage failure diagnostics: verified')
+
+
+# Exercise the actual installed-toolchain ABI gates without a macOS runner.
+# These fake executables emulate llvm-lipo and the compiler object writer;
+# native CI runs the same gates against genuine Mach-O files.
+assert "native_llvm_macos_executables_usable \"$prefix\"" in text
+assert "native_llvm_macos_default_objects_usable \"$prefix\"" in text
+assert 'darwin_runtimes_cmake_args="$darwin_external_cmake_args;-DLLVM_MACOS_EXPLICIT_DEFAULT_TRIPLE=ON' in text
+abi_functions = text.split("\nnative_llvm_macos_binary_matches()\n", 1)[1].split(
+    "\nusable()\n", 1)[0]
+abi_functions = "native_llvm_macos_binary_matches()\n" + abi_functions
+with tempfile.TemporaryDirectory(prefix="whp-llvm-installed-abi-") as td:
+    root = Path(td)
+    prefix = root / "toolchain"
+    (prefix / "bin").mkdir(parents=True)
+    (prefix / "lib").mkdir()
+    lipo = prefix / "bin/llvm-lipo"
+    lipo.write_text('#!/bin/sh\ncase "$2" in */llvm-lipo) echo "$FAKE_EXEC_ARCH";; */*.o) cat "$2";; *) echo "$FAKE_EXEC_ARCH";; esac\n')
+    lipo.chmod(0o700)
+    config = prefix / "bin/llvm-config"
+    config.write_text('#!/bin/sh\necho "$FAKE_HOST_TRIPLE"\n')
+    config.chmod(0o700)
+    for name in ("clang", "clang++"):
+        driver = prefix / "bin" / name
+        driver.write_text(
+            '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do\n'
+            '  case "$1" in -arch|--target*) exit 99;; -o) shift; out=$1;; esac\n'
+            '  shift\ndone\ncat >/dev/null\nprintf "%s\\n" "$FAKE_OBJECT_ARCH" > "$out"\n'
+        )
+        driver.chmod(0o700)
+    for expected, executable_arch, default_arch, host_triple, status in (
+        ("arm64e", "arm64e", "arm64e", "arm64e-apple-macosx26.0", True),
+        ("arm64e", "arm64", "arm64e", "arm64e-apple-macosx26.0", False),
+        ("arm64e", "arm64 arm64e", "arm64e", "arm64e-apple-macosx26.0", False),
+        ("arm64e", "arm64e", "arm64", "arm64e-apple-macosx26.0", False),
+        ("arm64e", "arm64e", "arm64e", "arm64-apple-macosx26.0", False),
+        ("arm64", "arm64", "arm64", "arm64-apple-macosx26.0", True),
+        ("arm64", "arm64e", "arm64", "arm64-apple-macosx26.0", False),
+    ):
+        env = dict(os.environ, TMPDIR=str(root), FAKE_EXEC_ARCH=executable_arch,
+                   FAKE_OBJECT_ARCH=default_arch, FAKE_HOST_TRIPLE=host_triple,
+                   darwin_cmake_arch=expected, NATIVE_LLVM_ENABLE_LLDB="0",
+                   NATIVE_LLVM_SHARED_TOOLCHAIN="0",
+                   llvm_host_triple=f"{expected}-apple-macosx26.0")
+        shell = (
+            'set -eu\n'
+            'native_llvm_validation_error() { printf "%s\\n" "$*" >&2; }\n'
+            'native_target_abi_key() { printf "%s\\n" "$1"; }\n'
+            'native_installed_target_matches_host() { return 0; }\n'
+            + abi_functions
+            + '\nnative_llvm_macos_executables_usable "$1" && native_llvm_macos_default_objects_usable "$1"'
+        )
+        result = subprocess.run(["bash", "-c", shell, "abi", str(prefix)], env=env,
+                                capture_output=True, text=True)
+        assert (result.returncode == 0) == status, (expected, executable_arch, default_arch, result)
+        assert not list(root.glob("whp-llvm-default-abi.*"))
+
+print("Native LLVM installed executable/default-object ABI: 7 cases passed")
