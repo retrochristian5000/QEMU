@@ -68,6 +68,14 @@ done
 if [ "$1" = -print-resource-dir ]; then
     printf '%s\n' "$WHP_TEST_RESOURCE_DIR"
 fi
+# Model the produced object independently of the compiler executable.
+previous=
+for arg in "$@"; do
+    if [ "$previous" = -o ]; then
+        case "$arg" in *.o) printf '%s\n' "$WHP_TEST_OBJECT_ARCH" > "$arg";; esac
+    fi
+    previous=$arg
+done
 if [ "$1" = --print-targets ]; then
     printf '  aarch64    - AArch64\n  x86        - X86\n'
     if [ "$WHP_TEST_MISSING_BACKEND" != 1 ]; then
@@ -94,6 +102,7 @@ probe = (
     '  arm64e) llvm_default_target_triple="arm64e-apple-macosx$deployment_target" ;;\n'
     '  *) llvm_default_target_triple="aarch64-apple-macosx$deployment_target" ;;\n'
     'esac\n'
+    'llvm_host_triple="$llvm_default_target_triple"\n'
     "LLVM_WINDOWS_MANIFEST=0\n"
     "NATIVE_LLVM_ENABLE_LLDB=0\n"
     "NATIVE_LLVM_SHARED_TOOLCHAIN=0\n"
@@ -186,13 +195,25 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
     # dylib alone must never satisfy an explicit arm64e ABI request.
     (bin_dir / "llvm-lipo").unlink()
     lipo = bin_dir / "llvm-lipo"
-    lipo.write_text(
+    lipo_script = (
         '#!/bin/sh\n'
         'test "$1" = "-archs" || exit 1\n'
-        'printf "%s\\n" "$WHP_TEST_RUNTIME_ARCHS"\n',
-        encoding="utf-8",
+        'case "$2" in\n'
+        '  */lib/darwin/*) printf "%s\\n" "$WHP_TEST_RUNTIME_ARCHS";;\n'
+        '  */*.o) cat "$2";;\n'
+        '  *) printf "%s\\n" "$WHP_TEST_TOOL_ARCHS";;\n'
+        'esac\n'
     )
+    lipo.write_text(lipo_script, encoding="utf-8")
     lipo.chmod(0o755)
+    # llvm-config's configured host is a different fact from its Mach-O
+    # representation or the Clang driver's default compilation target.
+    config = bin_dir / "llvm-config"
+    config.unlink()
+    config.write_text('#!/bin/sh\ntest "$1" = --host-target || exit 1\n'
+                      'printf "%s\\n" "$WHP_TEST_CONFIG_TARGET"\n',
+                      encoding="utf-8")
+    config.chmod(0o755)
     # Fail with the actual fixture defect before extracting usable(). A
     # dangling symlink would otherwise be attributed to missing native LLVM.
     assert fixture_tool.is_file() and os.access(fixture_tool, os.X_OK)
@@ -202,7 +223,8 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
     def run_probe(arch, fail_ubsan=False, missing_backend=False,
                   target=None, cxx_target=None,
                   deployment="15.0", runtime_archs="arm64 arm64e",
-                  crash_backtraces=None):
+                  crash_backtraces=None, tool_archs=None, object_arch=None,
+                  config_target=None):
         if target is None:
             target_arch = 'arm64e' if arch == 'arm64e' else 'aarch64'
             target = f'{target_arch}-apple-macosx{deployment}'
@@ -216,6 +238,11 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
             "WHP_TEST_SOURCE_DIR": str(ROOT),
             "WHP_TEST_RESOURCE_DIR": str(resource),
             "WHP_TEST_RUNTIME_ARCHS": runtime_archs,
+            "WHP_TEST_TOOL_ARCHS": arch if tool_archs is None else tool_archs,
+            "WHP_TEST_OBJECT_ARCH": arch if object_arch is None else object_arch,
+            "WHP_TEST_CONFIG_TARGET": config_target if config_target is not None else (
+                f"{'arm64e' if arch == 'arm64e' else 'aarch64'}-apple-macosx{deployment}"
+            ),
             "WHP_TEST_ARCH": arch,
             "WHP_FAIL_UBSAN": "1" if fail_ubsan else "0",
             "WHP_TEST_MISSING_BACKEND": "1" if missing_backend else "0",
@@ -237,6 +264,17 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
         assert "-print-resource-dir" in calls, (arch, calls)
         assert "-framework Cocoa" in calls, (arch, calls)
         assert f"-arch {arch}" in calls, (arch, calls)
+
+    # A correct target banner is not evidence of a correct host executable or
+    # the unqualified compiler output. Keep runtime FAT slices separate.
+    for kwargs, diagnostic in (
+        ({"tool_archs": "arm64"}, "expected single arm64e slice"),
+        ({"tool_archs": "arm64 arm64e"}, "expected single arm64e slice"),
+        ({"object_arch": "arm64"}, "default object does not match arm64e"),
+        ({"config_target": "arm64-apple-macosx15.0"}, "llvm-config host target"),
+    ):
+        result, _ = run_probe("arm64e", **kwargs)
+        assert result.returncode != 0 and diagnostic in result.stderr, result.stderr
 
     # The managed macOS default requires a usable symbolizer. Explicitly
     # disabling crash backtraces still permits the lean installation.
@@ -360,12 +398,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
     assert "missing required tool: llvm-lipo" in result.stderr, result.stderr
     # Restore the slice-reporting mock, not the success-only stub; otherwise
     # later ABI mismatch tests are intercepted by an empty lipo result.
-    lipo.write_text(
-        '#!/bin/sh\n'
-        'test "$1" = "-archs" || exit 1\n'
-        'printf "%s\\n" "$WHP_TEST_RUNTIME_ARCHS"\n',
-        encoding="utf-8",
-    )
+    lipo.write_text(lipo_script, encoding="utf-8")
     lipo.chmod(0o755)
 
     # A previously built llvm-libtool-darwin that was omitted from the

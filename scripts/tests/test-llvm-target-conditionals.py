@@ -47,7 +47,15 @@ with tempfile.TemporaryDirectory(prefix="whp-target-conditionals-") as tmp:
                       macos + "#define TARGET_OS_" + flag + " 1\n", False))
     for language in ("c", "c++"):
         for target, contents, success in cases:
-            header.write_text(contents, encoding="utf-8")
+            # Some Clang versions predefine TARGET_OS_* on Apple targets.
+            # The synthetic SDK must decide these values, including the
+            # missing-definition case, rather than inheriting the driver.
+            reset = "#undef TARGET_OS_OSX\n" + "".join(
+                f"#undef TARGET_OS_{name}\n"
+                for name in ("IPHONE", "IOS", "MACCATALYST", "SIMULATOR",
+                             "DRIVERKIT", "WATCH", "TV", "VISION")
+            )
+            header.write_text(reset + contents, encoding="utf-8")
             result = subprocess.run(
                 [clang, "-target", target, "-x", language, "-fsyntax-only",
                  "-nostdinc", "-I", str(directory), str(source)],
