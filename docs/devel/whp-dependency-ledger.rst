@@ -793,13 +793,15 @@ Make and sed stages retain independent autopoint seeds, and Bash still
 disables NLS. Full gettext translation tools remain separate work.
 
 If managed Git was requested, the gettext-enabled build follows this
-runtime stage even when automatic early Git fell back to the validated
-seed. The early profile always remains independent of gettext. The late
-profile uses promoted native LLVM when selected, without replacing
-CC_FOR_BUILD for other early tools. It uses the exact
+runtime stage. With native LLVM enabled, the validated host Git seed
+acquires compiler sources and managed Git is built only once, after LLVM
+and optional gettext; there is no early managed Git/zlib gate. Without
+native LLVM, the early profile remains independent of gettext. The late
+profile uses the selected native compiler and, on macOS, its exact linker
+without replacing CC_FOR_BUILD for other early tools. It uses the exact
 pinned libintl header and dylib, verifies the Mach-O load command, and
-installs in a separate ``deps/git-gettext`` prefix. The earlier
-``deps/git`` remains the gettext-free source/bootstrap tool. Translation
+installs in a separate ``deps/git-gettext`` prefix. An existing
+``deps/git`` remains separate from the localized tool. Translation
 catalog generation is separate from Git's runtime libintl interface;
 the late managed profile does not require msgfmt. Only an HTTPS-capable
 late Git replaces the earlier network Git. Forced mode rejects a late
@@ -2889,13 +2891,15 @@ native-build job in ``.github/workflows/managed-gawk.yml``.
 The host bootstrap is split into phases rather than one flat dependency list.
 
 **Seed/tool phase:** ``seeds/cc.sh``, ``seeds/cpp.sh``, and ``seeds/cxx.sh``, seed GNU Make, seed AWK,
-seed sed, seed Git, and Python form the bootstrap roots. The low-dependency order is
+seed sed, seed Git, and Python form the bootstrap roots. Without native LLVM, the low-dependency order is
 ``seed Git -> bootstrap-zlib -> managed Perl -> Automake -> managed Gawk ->
 Autoconf -> managed Make -> managed sed -> managed Git -> Ninja ->
 Bash``. The root Perl seed is selected before managed Perl and remains
 available for rebuilding it. With ``BOOTSTRAP_GIT=0``, the Git-only zlib
-stage is skipped; QEMU still resolves artifact zlib after native LLVM, when
-enabled. Independent small sources
+stage is skipped. With native LLVM enabled, seed Git is used for all initial
+source reconciliation and sccache, Ninja and Bash acquisition. Managed Git
+and its private zlib are deferred until native LLVM and optional gettext
+are ready. QEMU still resolves its separate artifact zlib after native LLVM. Independent small sources
 are prepared before larger trees when their own prerequisites are satisfied;
 size never overrides required dependency edges. These generators and host
 tools are resolved before the optional native LLVM compiler build.
@@ -2918,9 +2922,9 @@ contracts require it; changing the label does not pretend an unverified
 non-GNU implementation will build those trees. Validated AWK and sed seeds are
 available before Python and Automake; AWK also precedes the shell menu and
 parent source-refresh steps. The seed Git boundary materializes
-the pinned zlib source and Git fork. Bootstrap zlib uses the **seed** GNU
-Make and ``CC_FOR_BUILD``, so it does not need to wait for the heavier
-Automake/Autoconf/managed Make chain. If host zlib is insufficient or the
+the pinned zlib source and Git fork. In the non-LLVM lane bootstrap zlib
+uses seed GNU Make and ``CC_FOR_BUILD``. In the native LLVM lane, the
+same isolated zlib role uses the newly admitted compiler after LLVM. If host zlib is insufficient or the
 WHP fork is forced, its isolated ``deps/git-zlib`` prefix is later used
 by managed Git. Git's ``ZLIB_PATH`` thus remains independent of both
 the managed Git being built and the subsequent QEMU artifact zlib.
@@ -3244,7 +3248,7 @@ rather than being misreported as missing gitlinks.
 
 After that seed boundary, the bootstrap-zlib phase materializes the pinned
 ``toolchains/zlib`` gitlink with the seed Git. When a managed fallback is
-needed, it is built under ``deps/git-zlib`` with ``CC_FOR_BUILD`` and
+needed, it is built under ``deps/git-zlib`` with the chosen Git compiler and
 published only as ``WHP_GIT_ZLIB_PREFIX``. ``scripts/ensure-git.py`` passes
 that prefix through Git's supported ``ZLIB_PATH`` Make variable and records
 the zlib bootstrap marker hash in Git's cache identity. This breaks the
@@ -3885,8 +3889,8 @@ Libtool, sccache, Automake and mold are not common build-machine roots:
   ``ensure-libtool.py`` resolves source and tool identities before evaluating
   its marker; those identities are inputs to cache correctness, not evidence
   that every QEMU build requires the Libtool maintainer tools.
-* **sccache/sccacher:** Placed after final Git promotion, bootstrap-zlib
-  preparation and initialized submodule reconciliation, but before native
+* **sccache/sccacher:** Placed after verified Git selection (the seed when LLVM is requested)
+  and initialized submodule reconciliation, but before native
   Ninja/Bash source builds and native LLVM. QEMU artifact zlib, SDL, and JACK
   remain compiler-selected, later libraries, not inputs to the sccache seed.
   Opt-in compiler caching is separate from C/C++,

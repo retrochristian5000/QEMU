@@ -847,9 +847,8 @@ export BOOTSTRAP_SCCACHE
 if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
     whp_select_seed_git || exit 1
 fi
-# Run immediately after host-tools.sh has finalized Git, before its Ninja
-# and Bash source builds. Do not move this earlier than bootstrap zlib / Git,
-# or later than optional native LLVM. Source reconciliation is still performed
+# Run once after selecting a verified Git, before Ninja and Bash. In the
+# native LLVM lane this is the seed, not the deferred managed Git. Source reconciliation is still performed
 # once, at this same boundary, without repeating the selected Git seed.
 whp_prepare_git_dependent_cache()
 {
@@ -863,8 +862,8 @@ whp_prepare_git_dependent_cache()
         "$PYTHON" "$SOURCE_DIR/scripts/whp-build/update-submodules.py" \
             --source "$SOURCE_DIR" || exit 1
     fi
-    # Cargo and its native C dependencies must not run ahead of the managed
-    # Git/zlib bootstrap or QEMU submodule reconciliation. Keep the cache ready
+    # Cargo and its native C dependencies need the verified Git seed and
+    # QEMU submodule reconciliation, not the deferred managed Git. Keep the cache ready
     # before the native LLVM configure/build starts.
     if [ "$BOOTSTRAP_SCCACHE" = 1 ] &&
        [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
@@ -1333,58 +1332,77 @@ case "$BOOTSTRAP_GETTEXT" in
             export WHP_GLIB_GETTEXT_PREFIX
             printf 'QEMU managed gettext runtime: %s\n' "$WHP_GLIB_GETTEXT_PREFIX" >&2
 
-            # The early Git stage is independent of gettext so that source
-            # acquisition cannot depend on the library it needs to acquire.
-            # Retry automatic Git here even if its early build fell back to
-            # the validated system seed. The final compiler and libintl are
-            # now available, and the late installation has its own prefix.
-            if [ "${BOOTSTRAP_GIT:-0}" != 0 ] && whp_managed_git_requested; then
-                WHP_GIT_LOCALIZED_MODE=auto
-                [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_LOCALIZED_MODE=force
-                WHP_GIT_LOCALIZED_CC=${CC_FOR_BUILD:-}
-                if [ "${BOOTSTRAP_NATIVE_LLVM:-0}" = 1 ]; then
-                    WHP_GIT_LOCALIZED_CC=$CC
-                fi
-                if WHP_GIT_LOCALIZED_PREFIX=$(
-                    CC_FOR_BUILD="$WHP_GIT_LOCALIZED_CC" \
-                    WHP_GIT_GETTEXT_PREFIX="$WHP_GLIB_GETTEXT_PREFIX" \
-                    "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
-                        --build-dir "$BUILD_DIR" --mode "$WHP_GIT_LOCALIZED_MODE"
-                ) && [ -n "$WHP_GIT_LOCALIZED_PREFIX" ] &&
-                   [ -x "$WHP_GIT_LOCALIZED_PREFIX/bin/git" ] &&
-                   WHP_GIT_LOCALIZED_EXEC=$(
-                       "$WHP_GIT_LOCALIZED_PREFIX/bin/git" --exec-path
-                   ) && [ -n "$WHP_GIT_LOCALIZED_EXEC" ]; then
-                    WHP_GIT_LOCALIZED="$WHP_GIT_LOCALIZED_PREFIX/bin/git"
-                    if [ -x "$WHP_GIT_LOCALIZED_EXEC/git-remote-https" ]; then
-                        WHP_GIT_PREFIX="$WHP_GIT_LOCALIZED_PREFIX"
-                        export WHP_GIT_PREFIX
-                        GIT="$WHP_GIT_LOCALIZED"
-                        whp_publish_tool_path "$WHP_GIT_LOCALIZED_PREFIX/bin" managed || exit 1
-                        export GIT PATH
-                    elif [ "$BOOTSTRAP_GIT" = 1 ]; then
-                        printf '%s\n' 'error: gettext-enabled Git lacks HTTPS transport' >&2
-                        exit 1
-                    else
-                        WHP_GIT_LOCAL="$WHP_GIT_LOCALIZED"
-                        export WHP_GIT_LOCAL
-                    fi
-                    export WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
-                    printf 'QEMU Git with pinned libintl: %s\n' "$WHP_GIT_LOCALIZED" >&2
-                elif [ "$BOOTSTRAP_GIT" = 1 ]; then
-                    printf '%s\n' 'error: gettext-enabled Git build failed' >&2
-                    exit 1
-                else
-                    unset WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
-                    printf '%s\n' 'warning: gettext-enabled Git unavailable; retaining early Git' >&2
-                fi
-                unset WHP_GIT_LOCALIZED_MODE WHP_GIT_LOCALIZED_EXEC WHP_GIT_LOCALIZED_CC
-            fi
         fi
         ;;
     *) printf '%s\n' 'error: BOOTSTRAP_GETTEXT must be 0 or 1' >&2; exit 1 ;;
 esac
 export BOOTSTRAP_GETTEXT
+
+# With native LLVM enabled, the seed has already acquired all compiler inputs.
+# Build managed Git once, using the new toolchain and (if selected) libintl.
+# Without native LLVM, retain the independent early Git and optional late
+# localized profile. A failed automatic build keeps a validated previous Git.
+if [ "${BOOTSTRAP_GIT:-0}" != 0 ] && whp_managed_git_requested &&
+   { [ "${WHP_GIT_DEFERRED:-0}" = 1 ] || [ "$BOOTSTRAP_GETTEXT" = 1 ]; } &&
+   [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ]; then
+    WHP_LATE_GIT_MODE=auto
+    [ "$BOOTSTRAP_GIT" != 1 ] || WHP_LATE_GIT_MODE=force
+    WHP_LATE_GIT_CC=${CC_FOR_BUILD:-}
+    WHP_LATE_GIT_LINKER=
+    if [ "${BOOTSTRAP_NATIVE_LLVM:-0}" = 1 ]; then
+        WHP_LATE_GIT_CC=$CC
+        if [ "${WHP_HOST_OS:-}" = macos ]; then
+            WHP_LATE_GIT_LINKER=$LD
+        fi
+    fi
+    if [ "${WHP_GIT_DEFERRED:-0}" = 1 ]; then
+        whp_prepare_bootstrap_zlib "$WHP_LATE_GIT_CC"
+    fi
+    WHP_LATE_GIT_GETTEXT=
+    [ "$BOOTSTRAP_GETTEXT" != 1 ] || WHP_LATE_GIT_GETTEXT=$WHP_GLIB_GETTEXT_PREFIX
+    if WHP_LATE_GIT_PREFIX=$(
+        CC_FOR_BUILD="$WHP_LATE_GIT_CC" \
+        WHP_GIT_NATIVE_LINKER="$WHP_LATE_GIT_LINKER" \
+        WHP_GIT_GETTEXT_PREFIX="$WHP_LATE_GIT_GETTEXT" \
+        "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
+            --build-dir "$BUILD_DIR" --mode "$WHP_LATE_GIT_MODE"
+    ) && [ -n "$WHP_LATE_GIT_PREFIX" ] &&
+       [ -x "$WHP_LATE_GIT_PREFIX/bin/git" ] &&
+       WHP_LATE_GIT_EXEC=$("$WHP_LATE_GIT_PREFIX/bin/git" --exec-path) &&
+       [ -n "$WHP_LATE_GIT_EXEC" ]; then
+        WHP_LATE_GIT="$WHP_LATE_GIT_PREFIX/bin/git"
+        if [ -x "$WHP_LATE_GIT_EXEC/git-remote-https" ]; then
+            WHP_GIT_PREFIX="$WHP_LATE_GIT_PREFIX"
+            GIT="$WHP_LATE_GIT"
+            whp_publish_tool_path "$WHP_GIT_PREFIX/bin" managed || exit 1
+            export GIT WHP_GIT_PREFIX PATH
+        elif [ "$BOOTSTRAP_GIT" = 1 ]; then
+            printf '%s\n' 'error: managed Git lacks HTTPS transport' >&2
+            exit 1
+        else
+            WHP_GIT_LOCAL="$WHP_LATE_GIT"
+            export WHP_GIT_LOCAL
+        fi
+        if [ -n "$WHP_LATE_GIT_GETTEXT" ]; then
+            WHP_GIT_LOCALIZED_PREFIX="$WHP_LATE_GIT_PREFIX"
+            WHP_GIT_LOCALIZED="$WHP_LATE_GIT"
+            export WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
+        else
+            WHP_GIT_BOOTSTRAP_PREFIX="$WHP_LATE_GIT_PREFIX"
+            export WHP_GIT_BOOTSTRAP_PREFIX
+        fi
+        printf 'QEMU managed Git after LLVM/gettext: %s\n' "$WHP_LATE_GIT" >&2
+    elif [ "$BOOTSTRAP_GIT" = 1 ]; then
+        printf '%s\n' 'error: managed Git build failed' >&2
+        exit 1
+    else
+        printf '%s\n' 'warning: managed Git unavailable; retaining validated Git' >&2
+    fi
+    unset WHP_LATE_GIT_MODE WHP_LATE_GIT_CC WHP_LATE_GIT_LINKER \
+        WHP_LATE_GIT_GETTEXT WHP_LATE_GIT_PREFIX WHP_LATE_GIT_EXEC WHP_LATE_GIT
+fi
+unset WHP_GIT_DEFERRED
+
 
 if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     # These libraries are linked into QEMU itself. Stage them only after

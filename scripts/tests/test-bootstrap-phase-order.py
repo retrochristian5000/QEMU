@@ -226,26 +226,28 @@ if host_tools.count("scripts/ensure-ninja.py") != 2:
 # build command. A disabled Git lane must not let that failure block LLVM
 # or pass an inherited bootstrap prefix to the later QEMU artifact phase.
 early_zlib = host_tools[
-    host_tools.index("# Git needs zlib before native LLVM"):
+    host_tools.index("# Git source acquisition only needs the validated seed."):
     host_tools.index("# Build managed Perl before")
 ]
 early_zlib_script = (
     'set -eu\n. "$1"\n. "$2"\n'
     'seed_python() { printf "%s\\n" "$*" >&2; return 1; }\n'
     'PYTHON=seed_python\n' + early_zlib
-    + '\nprintf "prefix=%s\\n" "${WHP_GIT_ZLIB_PREFIX-unset}"\n'
+    + '\nprintf "prefix=%s deferred=%s\\n" "${WHP_GIT_ZLIB_PREFIX-unset}" "$WHP_GIT_DEFERRED"\n'
 )
-for git, os_name, shell_probe, portable_probe, needs_zlib in (
-    ("0", "macos", "0", "0", False),
-    ("n", "linux", "0", "0", False),
-    ("1", "windows", "0", "0", False),
-    ("1", "macos", "1", "0", False),
-    ("1", "linux", "0", "1", False),
-    ("auto", "macos", "0", "0", True),
-    ("1", "linux", "0", "0", True),
+for git, os_name, shell_probe, portable_probe, llvm, needs_zlib in (
+    ("0", "macos", "0", "0", "0", False),
+    ("n", "linux", "0", "0", "0", False),
+    ("1", "windows", "0", "0", "0", False),
+    ("1", "macos", "1", "0", "0", False),
+    ("1", "linux", "0", "1", "0", False),
+    ("auto", "macos", "0", "0", "0", True),
+    ("1", "linux", "0", "0", "0", True),
+    ("auto", "macos", "0", "0", "1", False),
+    ("1", "linux", "0", "0", "1", False),
 ):
     env = dict(os.environ, BOOTSTRAP_GIT=git, BOOTSTRAP_ZLIB="1",
-               WHP_HOST_OS=os_name, WHP_SHELL_PROBE_ONLY=shell_probe,
+               BOOTSTRAP_NATIVE_LLVM=llvm, WHP_HOST_OS=os_name, WHP_SHELL_PROBE_ONLY=shell_probe,
                WHP_PORTABLE_PROBE_ONLY=portable_probe,
                WHP_GIT_ZLIB_PREFIX="/stale", SOURCE_DIR=str(ROOT),
                BUILD_DIR="/build", CC_FOR_BUILD="/seed/cc")
@@ -261,18 +263,18 @@ for git, os_name, shell_probe, portable_probe, needs_zlib in (
         if needs_zlib else ""
     )
     if (result.returncode, result.stdout, result.stderr) != (
-        (1, "", expected_error) if needs_zlib else (0, "prefix=unset\n", "")
+        (1, "", expected_error) if needs_zlib else (0, f"prefix=unset deferred={llvm}\n", "")
     ):
         raise SystemExit(
             f"error: unexpected Git/zlib result for {git}/{os_name}/"
             f"{shell_probe}/{portable_probe}: {result}"
         )
 
-# Early zlib must stay on the seed GNU Make/C toolchain; the two roles are
-# separate so native LLVM does not retroactively change Git's zlib ABI.
+# Git zlib remains isolated from artifact zlib; the Git compiler is
+# explicitly selected for its early or post-LLVM role.
 require(
     host_libraries,
-    '--role bootstrap --cc "$CC_FOR_BUILD"',
+    '--role bootstrap --cc "${2:-$CC_FOR_BUILD}"',
     "zlib build-machine compiler admission before managed Make",
 )
 require(
@@ -411,7 +413,7 @@ with tempfile.TemporaryDirectory(prefix="whp-gettext-order-") as td:
 # mere success of the earlier managed Git build. Exercise actual shell flow.
 late_git_hook = build.index("scripts/ensure-git.py", gettext_hook)
 if not host_source < llvm_hook < gettext_hook < late_git_hook < deferred_comment:
-    raise SystemExit("error: expected early Git -> LLVM -> gettext -> late Git")
+    raise SystemExit("error: expected host Git seed -> LLVM -> gettext -> late Git")
 require(host_tools, 'WHP_GIT_GETTEXT_PREFIX=', "gettext-free early Git")
 require(host_tools, 'WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"',
         "preserved early Git identity")
@@ -445,16 +447,19 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
     (scripts / "ensure-git.py").write_text(
         'import os, pathlib, sys\n'
         'p = pathlib.Path(os.environ["SOURCE_DIR"])\n'
-        'assert (p / "events").read_text().splitlines() == ["gettext"]\n'
-        'assert os.environ["WHP_GIT_GETTEXT_PREFIX"] == str(p / "gettext")\n'
+        'assert (p / "events").read_text().splitlines() == ((["gettext"] if os.environ.get("BOOTSTRAP_GETTEXT") == "1" else []) + (["zlib:final-clang"] if os.environ.get("WHP_GIT_DEFERRED") == "1" else []))\n'
+        'assert os.environ["WHP_GIT_GETTEXT_PREFIX"] == (str(p / "gettext") if os.environ.get("BOOTSTRAP_GETTEXT") == "1" else "")\n'
+        'assert os.environ["WHP_GIT_NATIVE_LINKER"] == ("/final/ld64.lld" if os.environ.get("BOOTSTRAP_NATIVE_LLVM") == "1" else "")\n'
         'with (p / "events").open("a") as f:\n'
         '    f.write("git:" + os.environ["CC_FOR_BUILD"] + ":" + sys.argv[-1] + "\\n")\n'
         'if os.environ.get("FAIL_GIT"): sys.exit(1)\n'
-        'print(p / "deps/git-gettext")\n', encoding="utf-8")
-    transport = late / "bin/git-remote-https"
+        'print(p / ("deps/git-gettext" if os.environ.get("BOOTSTRAP_GETTEXT") == "1" else "deps/git"))\n', encoding="utf-8")
     for options, early_available, has_https, success, events, promoted in (
         ({}, True, True, True, ["gettext", "git:final-clang:auto"], True),
-        ({}, False, True, True, ["gettext", "git:final-clang:auto"], True),
+        ({"WHP_GIT_DEFERRED": "1"}, False, True, True,
+         ["gettext", "zlib:final-clang", "git:final-clang:auto"], True),
+        ({"WHP_GIT_DEFERRED": "1", "BOOTSTRAP_GETTEXT": "0"}, False, True, True,
+         ["zlib:final-clang", "git:final-clang:auto"], True),
         ({"BOOTSTRAP_NATIVE_LLVM": "0"}, True, True, True,
          ["gettext", "git:seed-clang:auto"], True),
         ({"BOOTSTRAP_GIT": "0"}, True, True, True, ["gettext"], False),
@@ -474,6 +479,8 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
          ["gettext", "git:final-clang:force"], False),
     ):
         (fixture / "events").write_text("")
+        selected = early if options.get("BOOTSTRAP_GETTEXT") == "0" else late
+        transport = selected / "bin/git-remote-https"
         transport.unlink(missing_ok=True)
         if has_https:
             transport.touch()
@@ -483,6 +490,7 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
                "PYTHON": sys.executable, "BOOTSTRAP_GETTEXT": "1",
                "BOOTSTRAP_GIT": "auto", "BOOTSTRAP_NATIVE_LLVM": "1",
                "CC_FOR_BUILD": "seed-clang", "CC": "final-clang",
+               "WHP_HOST_OS": "macos", "LD": "/final/ld64.lld",
                "GIT": str(original_git), **options}
         if early_available:
             env["WHP_GIT_BOOTSTRAP_PREFIX"] = str(early)
@@ -490,17 +498,19 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
         result = subprocess.run(
             ["/bin/sh", "-c",
              'set -eu\nwhp_managed_git_requested() { return 0; }\n'
-             'whp_publish_tool_path() { return 0; }\n' + gettext_stage +
+             'whp_publish_tool_path() { return 0; }\n'
+             'whp_prepare_bootstrap_zlib() { test "$1" = final-clang; printf "zlib:%s\\n" "$1" >> "$SOURCE_DIR/events"; }\n' + gettext_stage +
              'printf "%s\n" "$GIT" "${WHP_GIT_BOOTSTRAP_PREFIX:-}" "$CC_FOR_BUILD"'],
             env=env, capture_output=True, text=True, timeout=10)
         assert (result.returncode == 0) == success, (options, result)
         assert (fixture / "events").read_text().splitlines() == events, (options, result)
         if success:
-            expected_git = late / "bin/git" if promoted else original_git
+            expected_git = selected / "bin/git" if promoted else original_git
+            expected_bootstrap = str(early) if early_available or (promoted and selected == early) else ""
             assert result.stdout.splitlines() == [
-                str(expected_git), str(early) if early_available else "", "seed-clang"
+                str(expected_git), expected_bootstrap, "seed-clang"
             ], (options, result)
-print("Git/gettext two-stage ordering and promotion: 13 cases passed")
+print("Git/LLVM/gettext ordering and promotion: 14 cases passed")
 
 
 sdl = (ROOT / "scripts/ensure-sdl.py").read_text(encoding="utf-8")

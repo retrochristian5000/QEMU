@@ -39,7 +39,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/git")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SHA1_REL = pathlib.Path("sha1collisiondetection")
 GIT_ADAPTER = seed_directory(ROOT) / "git.sh"
-GIT_BOOTSTRAP_SCHEMA = "12"
+GIT_BOOTSTRAP_SCHEMA = "13"
 
 
 def run_text(command: List[str], *, cwd=None, env=None) -> str:
@@ -513,6 +513,23 @@ def smoke_local(git_path: pathlib.Path) -> bool:
     return True
 
 
+def select_native_linker(darwin_arch: str) -> str:
+    """Use the launcher's exact selected linker, never a stale PATH lookup."""
+    path = os.environ.get("WHP_GIT_NATIVE_LINKER", "")
+    if path:
+        if not darwin_arch:
+            raise RuntimeError("WHP_GIT_NATIVE_LINKER is only supported on macOS")
+        if not pathlib.Path(path).is_absolute() or not executable(path):
+            raise RuntimeError("WHP_GIT_NATIVE_LINKER must name an absolute executable")
+    return path
+
+
+def executable_identity(path: str) -> str:
+    """Detect an in-place compiler/linker replacement with the same banner."""
+    stat = pathlib.Path(path).stat()
+    return f"{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}"
+
+
 def marker_text(revision, sha1_revision, seed, cc, make, profile, curl_dir, iconv_dir, zlib_dir, zlib_id, sdkroot) -> str:
     return (
         f"GIT_BOOTSTRAP_SCHEMA={GIT_BOOTSTRAP_SCHEMA}\n"
@@ -520,6 +537,7 @@ def marker_text(revision, sha1_revision, seed, cc, make, profile, curl_dir, icon
         f"SHA1COLLISION_GIT_COMMIT={sha1_revision}\n"
         f"SEED_GIT={seed}: {run_text([seed, '--version']).splitlines()[0]}\n"
         f"CC={cc}: {run_text([cc, '--version']).splitlines()[0]}\n"
+        f"CC_ID={executable_identity(cc)}\n"
         f"MAKE={make}: {run_text([make, '--version']).splitlines()[0]}\n"
         f"PROFILE={profile}\n"
         f"CURLDIR={curl_dir}\n"
@@ -723,9 +741,17 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
     bootstrap_cflags = shlex.join([
         *native_flags, *shlex.split(select_bootstrap_cflags("git", cc)),
     ])
+    managed_linker = select_native_linker(darwin_arch)
+    linker_flags = [f"--ld-path={managed_linker}"] if managed_linker else []
     bootstrap_ldflags = select_bootstrap_ldflags(
-        "git", cc, cflags=bootstrap_cflags
+        "git", cc, cflags=shlex.join([
+            *shlex.split(bootstrap_cflags), *linker_flags,
+        ])
     )
+    if managed_linker:
+        bootstrap_ldflags = shlex.join([
+            *shlex.split(bootstrap_ldflags), *linker_flags,
+        ])
     make = select_gnu_make()
     curl_dir = curl_prefix()
     iconv_dir, iconv_id = iconv_prefix()
@@ -782,6 +808,8 @@ def _bootstrap_locked(build_root: pathlib.Path, mode: str) -> pathlib.Path:
             marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"
         if bootstrap_ldflags:
             marker += f"BOOTSTRAP_LDFLAGS={bootstrap_ldflags}\n"
+        if managed_linker:
+            marker += f"LINKER_ID={executable_identity(managed_linker)}\n"
         if profile == "full" and curl_info is not None:
             curl_path, curl_cflags, curl_libs, curl_vernum = curl_info
             marker += (

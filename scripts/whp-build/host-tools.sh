@@ -16,9 +16,9 @@ if [ "${WHP_GIT_SEED_SELECTED:-0}" != 1 ] ||
     exit 1
 fi
 
-# Git needs zlib before native LLVM, but QEMU's zlib must not inherit that
-# build-machine compiler. Only prepare the isolated bootstrap role if managed
-# Git will consume it. The artifact role still runs with the QEMU compiler.
+# Git source acquisition only needs the validated seed. When building native
+# LLVM, defer managed Git and its private zlib until the new compiler is
+# available. The non-LLVM lane still builds Git with its independent seed.
 BOOTSTRAP_GIT=$(whp_normalize_auto_switch BOOTSTRAP_GIT "${BOOTSTRAP_GIT:-auto}") || exit 1
 export BOOTSTRAP_GIT
 
@@ -27,12 +27,18 @@ whp_managed_git_requested()
     [ "$BOOTSTRAP_GIT" != 0 ] &&
     [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
     [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+    [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ] &&
     [ "$WHP_HOST_OS" != windows ]
 }
 
 unset WHP_GIT_ZLIB_PREFIX
+WHP_GIT_DEFERRED=0
 if whp_managed_git_requested; then
-    whp_prepare_bootstrap_zlib
+    if [ "${BOOTSTRAP_NATIVE_LLVM:-0}" = 1 ]; then
+        WHP_GIT_DEFERRED=1
+    else
+        whp_prepare_bootstrap_zlib
+    fi
 fi
 
 # Build managed Perl before the Autotools source generators. Perl's own
@@ -721,11 +727,11 @@ unset WHP_SED_DIR WHP_SED_KIND
 # prefix must never be mistaken for the independent early bootstrap profile.
 unset WHP_GIT_PREFIX WHP_GIT_BOOTSTRAP_PREFIX WHP_GIT_LOCAL
 unset WHP_GIT_LOCALIZED_PREFIX WHP_GIT_LOCALIZED
-if whp_managed_git_requested; then
+if whp_managed_git_requested && [ "$WHP_GIT_DEFERRED" = 0 ]; then
     WHP_GIT_MODE=auto
     [ "$BOOTSTRAP_GIT" != 1 ] || WHP_GIT_MODE=force
     WHP_GIT_PREFIX=$(
-        WHP_GIT_GETTEXT_PREFIX= \
+        WHP_GIT_GETTEXT_PREFIX= WHP_GIT_NATIVE_LINKER= \
         "$PYTHON" "$SOURCE_DIR/scripts/ensure-git.py" \
             --build-dir "$BUILD_DIR" --mode "$WHP_GIT_MODE"
     ) || WHP_GIT_PREFIX=
@@ -772,8 +778,8 @@ if [ -z "${GIT:-}" ]; then
         "$GIT" "$("$GIT" --version 2>/dev/null || printf unknown)" >&2
 fi
 
-# The public launcher defers its Git-dependent cache stage until the
-# finalized Git executable is available. This reconciles initialized source
+# The public launcher defers its Git-dependent cache stage until a
+# validated Git executable (the seed in the LLVM lane) is available. This reconciles initialized source
 # once and builds optional sccache before Ninja/Bash source compilation.
 # Standalone host-tool fixtures without this callback remain usable.
 if command -v whp_prepare_git_dependent_cache >/dev/null 2>&1; then

@@ -223,7 +223,7 @@ def main() -> int:
     require(host, "whp_prepare_bootstrap_zlib()", "bootstrap zlib phase")
     require(host, 'BOOTSTRAP_ZLIB=${BOOTSTRAP_ZLIB:-auto}', "zlib host-library switch")
     require(host, "scripts/ensure-zlib.py", "zlib bootstrap handoff")
-    require(host, '--role bootstrap --cc "$CC_FOR_BUILD"', "Git zlib compiler boundary")
+    require(host, '--role bootstrap --cc "${2:-$CC_FOR_BUILD}"', "Git zlib compiler boundary")
     require(host, "--role artifact", "artifact zlib role")
     require(host, "WHP_GIT_ZLIB_PREFIX", "Git-only zlib prefix")
     require(host, "WHP_ZLIB_PREFIX", "zlib downstream prefix")

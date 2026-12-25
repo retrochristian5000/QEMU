@@ -129,6 +129,9 @@ jobs:
           test "$before" = "$after"
           nm -g "$WHP_GIT_ZLIB_PREFIX/lib/libz.a" | grep -E ' [Tt] _?inflateReset$'
 
+          if [ "$RUNNER_OS" = macOS ]; then
+            export WHP_GIT_NATIVE_LINKER="$(xcrun --find ld)"
+          fi
           prefix="$(WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-git.py \
               --build-dir "$RUNNER_TEMP/whp-git" --mode force)"
@@ -150,6 +153,8 @@ jobs:
 
           if [ "$RUNNER_OS" = macOS ]; then
             grep -Exq 'ICONV_ID=system:[0-9a-f]{64}' "$prefix/.whp-git-bootstrap"
+            grep -Fq -- "--ld-path=$WHP_GIT_NATIVE_LINKER" "$prefix/.whp-git-bootstrap"
+            grep -q '^LINKER_ID=' "$prefix/.whp-git-bootstrap"
             lipo -archs "$git_path"
             otool -L "$git_path"
             python3 - "$git_path" "$repo" <<'PY'

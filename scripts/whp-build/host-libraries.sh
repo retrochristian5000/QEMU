@@ -27,7 +27,7 @@ whp_prepare_zlib_phase()
             WHP_ZLIB_PHASE_PREFIX=$(
                 "$PYTHON" "$SOURCE_DIR/scripts/ensure-zlib.py" \
                     --build-dir "$BUILD_DIR" --mode "$ZLIB_BOOTSTRAP_MODE" \
-                    --role bootstrap --cc "$CC_FOR_BUILD"
+                    --role bootstrap --cc "${2:-$CC_FOR_BUILD}"
             ) || exit 1
         else
             WHP_ZLIB_PHASE_PREFIX=$(
@@ -69,7 +69,7 @@ whp_prepare_zlib_phase()
 
 whp_prepare_bootstrap_zlib()
 {
-    whp_prepare_zlib_phase bootstrap
+    whp_prepare_zlib_phase bootstrap "$@"
 }
 
 # Only suppress automatic acquisition; Meson still discovers installed backends.

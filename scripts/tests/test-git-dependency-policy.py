@@ -31,6 +31,35 @@ def verify_git_cache_recovery() -> None:
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
 
+    # Distinguish a replaced compiler/linker even if its path and version
+    # string have not changed. The exact absolute linker may contain spaces.
+    with tempfile.TemporaryDirectory(prefix="whp-git-linker-") as temp:
+        linker = pathlib.Path(temp) / "new ld64.lld"
+        linker.write_text("#!/bin/sh\nexit 0\n")
+        linker.chmod(0o700)
+        before = helper.executable_identity(str(linker))
+        with mock.patch.dict(helper.os.environ, {"WHP_GIT_NATIVE_LINKER": str(linker)}):
+            assert helper.select_native_linker("arm64e") == str(linker)
+            try:
+                helper.select_native_linker("")
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Darwin linker was accepted on a non-Darwin lane")
+        replacement = linker.with_suffix(".replacement")
+        replacement.write_bytes(linker.read_bytes())
+        replacement.chmod(0o700)
+        replacement.replace(linker)
+        assert before != helper.executable_identity(str(linker))
+        with mock.patch.dict(helper.os.environ, {"WHP_GIT_NATIVE_LINKER": "ld64.lld"}):
+            try:
+                helper.select_native_linker("arm64e")
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("relative linker path was accepted")
+    print("Git linker selection and replaced-tool cache identity passed")
+
     with tempfile.TemporaryDirectory(prefix="whp-git-cache-") as temp:
         build = pathlib.Path(temp).resolve()
         prefix = build / "deps/git"
@@ -572,7 +601,7 @@ def main() -> int:
     require(helper, 'variables.append(f"ZLIB_LIB=', "exact static Git zlib archive")
     require(helper, 'f"ZLIB_ID={zlib_id}\\n"', "Git zlib cache identity")
     require(helper, "has_https_transport", "managed transport probe")
-    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "12"', "Git native environment cache invalidation")
+    require(helper, 'GIT_BOOTSTRAP_SCHEMA = "13"', "Git native environment cache invalidation")
     require(helper, 'sdkroot = select_macos_sdkroot()', "Git native SDK resolution")
     require(helper, 'os.environ["SDKROOT"] = sdkroot', "CC seed SDK handoff")
     require(helper, 'env["SDKROOT"] = sdkroot', "Git Make SDK handoff")
