@@ -91,7 +91,7 @@ probe = (
     "host_tag=aarch64\n"
     "host_id=aarch64-apple-darwin\n"
     'darwin_cmake_arch="$WHP_TEST_ARCH"\n'
-    "llvm_build_sanitizers=ON\n"
+    'llvm_build_sanitizers="$WHP_TEST_SANITIZERS"\n'
     "darwin_arm64e_compat_builtins=OFF\n"
     'if [[ "$darwin_cmake_arch" == arm64e ]]; then\n'
     "  darwin_arm64e_compat_builtins=ON\n"
@@ -178,6 +178,8 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
 
     ubsan_dylib = darwin_runtime / "libclang_rt.ubsan_osx_dynamic.dylib"
     ubsan_dylib.write_bytes(b"mock Mach-O UBSan runtime")
+    asan_dylib = darwin_runtime / "libclang_rt.asan_osx_dynamic.dylib"
+    asan_dylib.write_bytes(b"mock Mach-O ASan runtime")
     clang = bin_dir / "clang"
     clang.write_text(driver, encoding="utf-8")
     clang.chmod(0o755)
@@ -199,6 +201,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
         '#!/bin/sh\n'
         'test "$1" = "-archs" || exit 1\n'
         'case "$2" in\n'
+        '  */lib/darwin/libclang_rt.asan_osx_dynamic.dylib) printf "%s\\n" "$WHP_TEST_ASAN_ARCHS";;\n'
         '  */lib/darwin/*) printf "%s\\n" "$WHP_TEST_RUNTIME_ARCHS";;\n'
         '  */*.o) cat "$2";;\n'
         '  *) printf "%s\\n" "$WHP_TEST_TOOL_ARCHS";;\n'
@@ -224,7 +227,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
                   target=None, cxx_target=None,
                   deployment="15.0", runtime_archs="arm64 arm64e",
                   crash_backtraces=None, tool_archs=None, object_arch=None,
-                  config_target=None):
+                  config_target=None, asan_archs=None, sanitizers=True):
         if target is None:
             target_arch = 'arm64e' if arch == 'arm64e' else 'aarch64'
             target = f'{target_arch}-apple-macosx{deployment}'
@@ -238,6 +241,8 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
             "WHP_TEST_SOURCE_DIR": str(ROOT),
             "WHP_TEST_RESOURCE_DIR": str(resource),
             "WHP_TEST_RUNTIME_ARCHS": runtime_archs,
+            "WHP_TEST_ASAN_ARCHS": runtime_archs if asan_archs is None else asan_archs,
+            "WHP_TEST_SANITIZERS": "ON" if sanitizers else "OFF",
             "WHP_TEST_TOOL_ARCHS": arch if tool_archs is None else tool_archs,
             "WHP_TEST_OBJECT_ARCH": arch if object_arch is None else object_arch,
             "WHP_TEST_CONFIG_TARGET": config_target if config_target is not None else (
@@ -384,6 +389,21 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-usable-") as scratch:
     assert "[ABI]" in result.stderr
     assert "lacks arm64e slice" in result.stderr
     assert "-fsanitize=undefined" not in calls, calls
+
+    # A sanitized installation is incomplete without its own ASan dylib.
+    # Optional runtime execution is not required for checking file/ABI
+    # completeness; a non-sanitized install continues to be valid.
+    asan_dylib.unlink()
+    result, _ = run_probe("arm64e")
+    assert result.returncode != 0 and "missing installed compiler-rt ASan dylib" in result.stderr, result.stderr
+    result, _ = run_probe("arm64e", sanitizers=False)
+    assert result.returncode == 0, result.stderr
+    asan_dylib.write_bytes(b"mock Mach-O ASan runtime")
+    for asan_archs in ("arm64", "arm64e.x1", " "):
+        result, _ = run_probe("arm64e", asan_archs=asan_archs)
+        assert result.returncode != 0 and "ASan runtime lacks arm64e slice" in result.stderr, result.stderr
+    result, _ = run_probe("arm64e", asan_archs="arm64e ")
+    assert result.returncode == 0, result.stderr
 
     # A failed sanitizer link still fails closed: only the unrelated
     # requirement that it use LLVM's Mach-O linker is removed.

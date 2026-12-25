@@ -238,7 +238,7 @@ class NativeASanGlobalsTests(unittest.TestCase):
         self.assertIn("1:*|y:*)", build)
         self.assertIn("*:arm64e)", build)
         self.assertIn('WHP_ARM64E_USE_LLD', build)
-        self.assertIn("LD=$(xcrun --find ld) || exit 1", build)
+        self.assertIn("LD=$(whp_apple_find_tool ld system) || exit 1", build)
         self.assertIn("NATIVE_LLVM_LDFLAG=", build)
         self.assertIn('LD="$NATIVE_LLVM_DIR/bin/ld64.lld"', build)
         self.assertIn("NATIVE_LLVM_LDFLAG=-fuse-ld=lld", build)
@@ -252,38 +252,46 @@ class NativeASanGlobalsTests(unittest.TestCase):
         self.assertIn('ARM64e ASan runtime admission requires Apple ld', macos)
 
     def test_native_linker_selection_honors_asan_and_arm64e(self):
-        # Run the POSIX shell decision from build.sh against a fake xcrun.
-        # This detects misplaced branches that source-text assertions miss.
+        # Exercise the actual POSIX linker decision with a fixture for the
+        # pinned Apple developer-tool resolver and installed LLD executable.
         build = (ROOT / "build.sh").read_text(encoding="utf-8")
         start = build.index("    # Keep Clang, compiler-rt, and Mach-O linker selection coherent.")
         start = build.index('    if [ "$WHP_HOST_OS" = macos ]; then', start)
         end_text = "        export LD LIPO NATIVE_LLVM_LDFLAG LDFLAGS WHP_ARM64E_USE_LLD\n    fi"
         end = build.index(end_text, start) + len(end_text)
-        shell_code = build[start:end] + (
+        shell_code = (
+            'whp_apple_find_tool() { test "$1:$2" = ld:system || return 1; '
+            'printf "%s\\n" "$WHP_TEST_APPLE_LD"; }\n'
+            + build[start:end]
+        ) + (
             '\nprintf "%s|%s|%s\\n" "$LD" "$NATIVE_LLVM_LDFLAG" "$LDFLAGS"\n'
         )
         with tempfile.TemporaryDirectory() as temp:
-            bin_dir = pathlib.Path(temp)
-            xcrun = bin_dir / "xcrun"
-            xcrun.write_text(
-                '#!/bin/sh\n'
-                '[ "$1" = "--find" ] && [ "$2" = "ld" ] || exit 1\n'
-                'printf "/mock/Apple/ld\\n"\n',
-                encoding="utf-8",
-            )
-            xcrun.chmod(0o755)
+            root = pathlib.Path(temp)
+            llvm = root / "llvm"
+            lld = llvm / "bin/ld64.lld"
+            apple_ld = root / "Apple/ld"
+            for tool in (lld, apple_ld):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+                tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                tool.chmod(0o755)
+            lld_result = f"{lld}|-fuse-ld=lld|-fuse-ld=lld --ld-path={lld}"
+            apple_result = f"{apple_ld}||"
             env = os.environ.copy()
             env.update({
-                "PATH": str(bin_dir) + os.pathsep + env.get("PATH", ""),
                 "WHP_HOST_OS": "macos",
-                "NATIVE_LLVM_DIR": "/mock/llvm",
+                "NATIVE_LLVM_DIR": str(llvm),
+                "WHP_TEST_APPLE_LD": str(apple_ld),
+                "QEMU_HOST_LINKER": "auto",
+                **dict.fromkeys(("CC", "CXX", "OBJC", "CFLAGS", "CXXFLAGS",
+                                 "OBJCFLAGS", "CPPFLAGS", "LDFLAGS"), ""),
             })
             for asan, arch, expected in (
-                ("n", "arm64", "/mock/llvm/bin/ld64.lld|-fuse-ld=lld|-fuse-ld=lld"),
-                ("y", "arm64", "/mock/Apple/ld||"),
-                ("1", "arm64", "/mock/Apple/ld||"),
-                ("n", "arm64e", "/mock/Apple/ld||"),
-                ("n", "x86_64", "/mock/llvm/bin/ld64.lld|-fuse-ld=lld|-fuse-ld=lld"),
+                ("n", "arm64", lld_result),
+                ("y", "arm64", apple_result),
+                ("1", "arm64", apple_result),
+                ("n", "arm64e", apple_result),
+                ("n", "x86_64", lld_result),
             ):
                 with self.subTest(asan=asan, arch=arch):
                     local = dict(env, QEMU_ASAN=asan, WHP_MACOS_ARCH=arch,
@@ -306,7 +314,7 @@ class NativeASanGlobalsTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(
                 proc.stdout.splitlines()[-1],
-                "/mock/llvm/bin/ld64.lld|-fuse-ld=lld|-fuse-ld=lld",
+                lld_result,
             )
 
             local = dict(env, QEMU_ASAN="y", WHP_MACOS_ARCH="arm64",

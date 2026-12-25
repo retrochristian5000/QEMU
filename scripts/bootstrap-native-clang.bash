@@ -1972,7 +1972,7 @@ usable()
     local ubsan_log=''
     local ubsan_resource_dir=''
     local ubsan_runtime=''
-    local ubsan_runtime_archs=''
+    local sanitizer_name='' sanitizer_runtime='' sanitizer_archs=''
     local objc_exe=''
     local objc_log=''
     # Native macOS usability uses Apple ld for mandatory host/runtime smoke.
@@ -2084,20 +2084,29 @@ usable()
             rm -rf -- "$compat_dir"
         fi
         if [[ "$llvm_build_sanitizers" == ON ]]; then
-            ubsan_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
-            if [[ ! -f "$ubsan_runtime" ]]; then
-                native_llvm_validation_error runtime "missing installed compiler-rt UBSan dylib: $ubsan_runtime (LLVM runtimes distribution)"
-                return 1
-            fi
-            ubsan_runtime_archs="$("$prefix/bin/llvm-lipo" -archs "$ubsan_runtime" 2>/dev/null)" || {
-                native_llvm_validation_error ABI "cannot inspect compiler-rt UBSan Mach-O architectures: $ubsan_runtime"
-                return 1
-            }
-            if ! printf '%s\n' "$ubsan_runtime_archs" | tr '[:space:]' '\n' |
-                grep -Fxq "$darwin_cmake_arch"; then
-                native_llvm_validation_error ABI "compiler-rt UBSan runtime lacks $darwin_cmake_arch slice (available: $ubsan_runtime_archs): $ubsan_runtime"
-                return 1
-            fi
+            # Building sanitizer runtimes is separate from executing ASan
+            # probes. A missing ASan dylib must not pass cached installation
+            # admission just because UBSan linked successfully.
+            for sanitizer_name in UBSan ASan; do
+                case "$sanitizer_name" in
+                    UBSan) sanitizer_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
+                           ubsan_runtime="$sanitizer_runtime" ;;
+                    ASan) sanitizer_runtime="$ubsan_resource_dir/lib/darwin/libclang_rt.asan_osx_dynamic.dylib" ;;
+                esac
+                if [[ ! -f "$sanitizer_runtime" ]]; then
+                    native_llvm_validation_error runtime "missing installed compiler-rt $sanitizer_name dylib: $sanitizer_runtime (LLVM runtimes distribution)"
+                    return 1
+                fi
+                sanitizer_archs="$("$prefix/bin/llvm-lipo" -archs "$sanitizer_runtime" 2>/dev/null)" || {
+                    native_llvm_validation_error ABI "cannot inspect compiler-rt $sanitizer_name Mach-O architectures: $sanitizer_runtime"
+                    return 1
+                }
+                if ! printf '%s\n' "$sanitizer_archs" | tr '[:space:]' '\n' |
+                    grep -Fxq "$darwin_cmake_arch"; then
+                    native_llvm_validation_error ABI "compiler-rt $sanitizer_name runtime lacks $darwin_cmake_arch slice (available: $sanitizer_archs): $sanitizer_runtime"
+                    return 1
+                fi
+            done
             ubsan_exe="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan.XXXXXX")" ||
                 { native_llvm_validation_error runtime 'cannot create UBSan smoke executable'; return 1; }
             ubsan_log="$(mktemp "${TMPDIR:-/tmp}/whp-native-llvm-ubsan-log.XXXXXX")" || {
