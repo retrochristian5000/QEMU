@@ -8,6 +8,7 @@ pinned LLVM Mach-O decoder dependency; it is not a substitute for that link.
 """
 
 from pathlib import Path
+import os
 import re
 import subprocess
 
@@ -71,6 +72,29 @@ assert 'grep -Fq \'DYLD_CHAINED_PTR_ARM64E_USERLAND24\'' in probe
 assert "ARM64e LLD imported branch lost authenticated BRAA stub" in probe
 assert "--section=__TEXT,__auth_stubs" in probe
 assert "braa[[:space:]]+x16," in probe
+
+# Both binary and SDK text-stub providers with ordinary ARM64 exports
+# must traverse the same authenticated bind checks as an ARM64e provider.
+assert ' -arch arm64 -isysroot "$sdkroot"' in probe
+assert '"$probe_dir/provider-arm64.o" -o "$probe_dir/libwhp_auth_plain.dylib"' in probe
+assert 'targets:         [ arm64-macos ]' in probe
+assert 'symbols:         [ _whp_auth_external ]' in probe
+assert 'for provider in "$probe_dir/libwhp_auth_plain.dylib" "$probe_dir/libwhp_auth_plain.tbd"; do' in probe
+assert '"$probe_dir/consumer.o" "$provider"' in probe
+assert 'python3 "$auth_decoder" "$mixed"' in probe
+assert 'ARM64e LLD lost authenticated stub for ARM64 import' in probe
+
+# ld64.lld treats presence of the environment variable as strict mode,
+# including a value of "0". Explain this before attempting compilation.
+for value in ("", "0", "1"):
+    env = dict(os.environ, LD_DYLIB_CPU_SUBTYPES_MUST_MATCH=value)
+    strict_result = subprocess.run(
+        ["bash", str(ROOT / "scripts/whp-build/arm64e-lld-probe.bash"),
+         "/bin/false", str(ROOT), "/bin/false", "/bin/false", "/bin/false"],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert strict_result.returncode == 1, strict_result
+    assert "unset it to admit compatible ARM64 dylib imports" in strict_result.stderr
 
 # Every LLD selection path must still call the shared probe. On a failing
 # imported bind, don't promote arm64e to the native Mach-O linker.

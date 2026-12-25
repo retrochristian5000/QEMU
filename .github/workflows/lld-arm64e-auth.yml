@@ -300,6 +300,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          NATIVE_LLVM_SUBMODULE_PATH=llvm-project \
           bash scripts/whp-build/arm64e-lld-probe.bash \
             "$(xcrun --find clang)" \
             "$(xcrun --sdk macosx --show-sdk-path)" \

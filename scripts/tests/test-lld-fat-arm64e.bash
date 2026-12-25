@@ -72,7 +72,7 @@ PY
     -u _only_a "$work/both-$fat.a" -o "$work/from-fat-$fat-arm64.dylib"
 
   # Default ARM64 output must take the exact slice, even if a compatible
-  # ARM64e one is present. Never reverse-fallback to an ARM64e-only image.
+  # ARM64e one is present. Only dylib imports may use a compatible slice.
   "$ld" -arch arm64 -platform_version macos 13.0 13.0 -dylib \
     -u _only_a "$work/both-$fat.dylib" -o "$work/default-$fat.dylib"
   python3 - "$work/default-$fat.dylib" "$work/from-fat-$fat-arm64.dylib" <<'PY'
@@ -86,17 +86,28 @@ for filename in sys.argv[1:]:
         0xfeedfacf, 0x0100000c, 0
     ), f"ordinary ARM64 output changed ABI: {filename}"
 PY
-  for suffix in a dylib; do
-    input_file="$work/arm64e-$fat.$suffix"
-    if "$ld" -arch arm64 -platform_version macos 13.0 13.0 -dylib \
-        -u _only_e "$input_file" -o "$work/reverse-$fat-$suffix.dylib" \
-        >"$work/reverse.log" 2>&1; then
-      echo "ARM64 output improperly accepted ARM64e-only universal $suffix" >&2
-      exit 1
-    fi
-    grep -Fq 'ignoring file because it is universal (arm64e) but does not contain the arm64 architecture' \
-      "$work/reverse.log" || { cat "$work/reverse.log" >&2; exit 1; }
-  done
+  # A reverse-compatible dylib import is valid, but the corresponding
+  # archive contains relocatable ARM64e code and must remain incompatible.
+  "$ld" -arch arm64 -platform_version macos 13.0 13.0 -dylib \
+    -u _only_e "$work/arm64e-$fat.dylib" -o "$work/reverse-$fat.dylib"
+  if "$ld" -arch arm64 -platform_version macos 13.0 13.0 -dylib \
+      -u _only_e "$work/arm64e-$fat.a" -o "$work/reverse-$fat-a.dylib" \
+      >"$work/reverse.log" 2>&1; then
+    echo "ARM64 output improperly accepted ARM64e-only universal archive" >&2
+    exit 1
+  fi
+  grep -Fq 'ignoring file because it is universal (arm64e) but does not contain the arm64 architecture' \
+    "$work/reverse.log" || { cat "$work/reverse.log" >&2; exit 1; }
+  # Respect an explicitly requested exact-subtype policy.
+  if LD_DYLIB_CPU_SUBTYPES_MUST_MATCH=1 "$ld" -arch arm64e \
+      -platform_version macos 13.0 13.0 -dylib -fixup_chains \
+      "$work/client-a.o" "$work/arm64-$fat.dylib" \
+      -o "$work/strict-$fat.dylib" >"$work/strict.log" 2>&1; then
+    echo "Explicit exact-subtype mode accepted an ARM64-only universal dylib" >&2
+    exit 1
+  fi
+  grep -Fq 'ignoring file because it is universal (arm64) but does not contain the arm64e architecture' \
+    "$work/strict.log" || { cat "$work/strict.log" >&2; exit 1; }
 
   # Missing ARM64e archive slices must not fall back to plain ARM64 object
   # code, unlike the dynamic-library-only compatibility exception.

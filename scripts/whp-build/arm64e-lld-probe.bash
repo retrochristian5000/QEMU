@@ -21,6 +21,11 @@ compiler_command=()
 read -r -a compiler_command <<< "$compiler"
 [[ -n "${compiler_command[0]:-}" ]] || exit 1
 
+if [[ ${LD_DYLIB_CPU_SUBTYPES_MUST_MATCH+x} ]]; then
+    printf '%s\n' 'error: LD_DYLIB_CPU_SUBTYPES_MUST_MATCH is set; unset it to admit compatible ARM64 dylib imports' >&2
+    exit 1
+fi
+
 probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-lld-arm64e.XXXXXX")"
 trap 'rm -rf "$probe_dir"' EXIT
 
@@ -218,6 +223,62 @@ if ! grep -Eq '[[:space:]]braa[[:space:]]+x16,[[:space:]]*x17' \
     printf 'error: ARM64e LLD imported branch lost authenticated BRAA stub\n' >&2
     exit 1
 fi
+
+# Third-party shared libraries may supply ordinary ARM64 exports. Their
+# code is not copied into the consumer (unlike .o/.a inputs), so verify
+# symbol binding with the same authenticated consumer and metadata decoder.
+# This is link-only: dyld's runtime ABI restrictions are separate.
+if ! "${compiler_command[@]}" -arch arm64 -isysroot "$sdkroot" \
+        "-mmacosx-version-min=$deployment_target" -x assembler -c \
+        "$probe_dir/provider.s" -o "$probe_dir/provider-arm64.o" \
+        >"$probe_dir/provider-arm64-compile.log" 2>&1; then
+    printf 'error: ARM64 LLD compatible provider assembly failed\n' >&2
+    cat "$probe_dir/provider-arm64-compile.log" >&2
+    exit 1
+fi
+if ! "$linker" -arch arm64 \
+        -platform_version macos "$deployment_target" "$deployment_target" \
+        -dylib -install_name @rpath/libwhp_auth_plain.dylib \
+        "$probe_dir/provider-arm64.o" -o "$probe_dir/libwhp_auth_plain.dylib" \
+        >"$probe_dir/provider-arm64-link.log" 2>&1; then
+    printf 'error: ARM64 LLD compatible provider dylib link failed\n' >&2
+    cat "$probe_dir/provider-arm64-link.log" >&2
+    exit 1
+fi
+
+# SDK-style text stubs must admit the same symbols as binary dylibs.
+cat > "$probe_dir/libwhp_auth_plain.tbd" <<'TBD'
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '@rpath/libwhp_auth_plain.dylib'
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _whp_auth_external ]
+...
+TBD
+for provider in "$probe_dir/libwhp_auth_plain.dylib" "$probe_dir/libwhp_auth_plain.tbd"; do
+    mixed="$probe_dir/mixed-${provider##*.}.dylib"
+    if ! "$linker" -arch arm64e \
+            -platform_version macos "$deployment_target" "$deployment_target" \
+            -dylib -fixup_chains "$probe_dir/consumer.o" "$provider" \
+            -o "$mixed" >"$probe_dir/mixed-link.log" 2>&1; then
+        printf 'error: ARM64e LLD rejected compatible ARM64 imports from %s\n' "$provider" >&2
+        cat "$probe_dir/mixed-link.log" >&2
+        exit 1
+    fi
+    if ! python3 "$auth_decoder" "$mixed"; then
+        printf 'error: ARM64e LLD lost PAC metadata for compatible ARM64 imports\n' >&2
+        exit 1
+    fi
+    "$objdump" --macho -d --no-show-raw-insn \
+        --section=__TEXT,__auth_stubs "$mixed" >"$probe_dir/mixed-stubs.txt"
+    if ! grep -Eq '[[:space:]]braa[[:space:]]+x16,[[:space:]]*x17' \
+            "$probe_dir/mixed-stubs.txt"; then
+        printf 'error: ARM64e LLD lost authenticated stub for ARM64 import\n' >&2
+        exit 1
+    fi
+done
 
 # A successful link is not enough: the compiler must emit authenticated
 # indirect calls under the arm64e C ABI instead of plain BLR.
