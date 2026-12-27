@@ -151,16 +151,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The previous packaging check already checked out the pinned CMake
+          # source. Test those exact bytes, without a second network fetch.
           revision="$(git ls-tree HEAD toolchains/cmake | awk '{print $3}')"
           test -n "$revision"
-          modules="$RUNNER_TEMP/whp-cmake-fortran"
-          mkdir -p "$modules"
-          for name in CMakeDetermineFortranCompiler.cmake CMakeDetermineCompilerId.cmake; do
-            curl --fail --location --silent --show-error \
-              "https://raw.githubusercontent.com/retrochristian5000/CMake/$revision/Modules/$name" \
-              -o "$modules/$name"
-          done
-          WHP_CMAKE_FORTRAN_MODULES="$modules" python3 scripts/tests/test-cmake-fortran-policy.py
+          test "$(git -C toolchains/cmake rev-parse HEAD)" = "$revision"
+          WHP_CMAKE_FORTRAN_MODULES="$PWD/toolchains/cmake/Modules" python3 scripts/tests/test-cmake-fortran-policy.py
 
       - name: Check public and host-tool shell syntax
         run: |

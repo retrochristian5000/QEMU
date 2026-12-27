@@ -1128,7 +1128,9 @@ gcc_host_math_build_identity()
             printf '%s=%s\n' "$library" "$digest" || return 1
         done
         for site in ${site_files[@]+"${site_files[@]}"}; do
-            case "$site" in /*) ;; *) site="$gcc_build/$site" ;; esac
+            if [[ "$site" != /* ]]; then
+                site="$gcc_build/$site"
+            fi
             if [[ -f "$site" ]]; then
                 "${hash_cmd[@]}" "$site" || return 1
             fi
@@ -1164,7 +1166,9 @@ gcc_incremental_identity()
             fi
         done
         for site in ${site_files[@]+"${site_files[@]}"}; do
-            case "$site" in /*) ;; *) site="$gcc_build/$site" ;; esac
+            if [[ "$site" != /* ]]; then
+                site="$gcc_build/$site"
+            fi
             if [[ -f "$site" ]]; then
                 "${hash_cmd[@]}" "$site" || return 1
             fi
@@ -1392,7 +1396,9 @@ binutils_config_identity="$(
             read -r -a site_files <<< "$CONFIG_SITE"
         fi
         for site in ${site_files[@]+"${site_files[@]}"}; do
-            case "$site" in /*) ;; *) site="$binutils_build/$site" ;; esac
+            if [[ "$site" != /* ]]; then
+                site="$binutils_build/$site"
+            fi
             if [[ -f "$site" ]]; then
                 "${hash_cmd[@]}" "$site" || exit 1
             fi

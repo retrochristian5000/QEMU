@@ -742,6 +742,9 @@ gcc_src="$root/src"
 TOOLCHAIN_DIR="$root/prefix"
 gcc_math_kind=fork
 gcc_math_identity=math-sources-v1
+# Model the production marker, including a changing GCC source pin.
+# The host math identity deliberately excludes that pin, not the host ABI.
+expected_marker="$(printf 'HOST_ABI=fixture-host\nGCC_SOURCE_PIN=%s\nBINUTILS_SOURCE_PIN=fixture-binutils\n' "$3")"
 binutils_config_identity=host-tools-v1
 MAKE_CMD=make
 hash_cmd=(cksum)
