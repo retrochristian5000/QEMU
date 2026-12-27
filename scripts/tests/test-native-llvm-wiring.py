@@ -592,13 +592,15 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
     build_root = fixture / 'build'
     calls = fixture / 'calls'
     def check_reconfigure(args='-DTEST=1', *, force=False, fail=False,
-                          poison=False, prefix='', expected_calls=1,
+                          poison=False, prefix='', linker='fixture-linker', known=True, expected_calls=1,
                           expected_ok=True):
         env = os.environ.copy()
         env['PATH'] = str(fake_bin) + os.pathsep + env.get('PATH', '')
         env['LLVM_BUILD_DIR'] = str(build_root)
         env['WHP_CMAKE_TEST_LOG'] = str(calls)
         env['PKG_CONFIG_PATH'] = prefix
+        env['WHP_TEST_LINKER_ID'] = linker
+        env['WHP_TEST_LINKER_KNOWN'] = '1' if known else '0'
         env['TOOLCHAIN_FORCE_REBUILD'] = '1' if force else '0'
         env['WHP_CMAKE_TEST_FAIL'] = '1' if fail else '0'
         env['WHP_CMAKE_TEST_POISON'] = '1' if poison else '0'
@@ -608,6 +610,8 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
             'cmake_args=(-S test -B "$LLVM_BUILD_DIR" ' + args + ')\n'
             'bootstrap_cc_version="clang test"\n'
             'bootstrap_cxx_version="clang++ test"\n'
+            'bootstrap_linker_identity="$WHP_TEST_LINKER_ID"\n'
+            'bootstrap_linker_cache_ok="$WHP_TEST_LINKER_KNOWN"\n'
             'llvm_revision="fixture-revision"\n'
             'LLVM_SOURCE_DIR="/fixture/llvm"\n'
             + '# Reuse the generated Ninja graph when the invocation is unchanged.\n'
@@ -655,6 +659,14 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
     assert not (build_root / '.whp-native-llvm-cmake-config').exists()
     check_reconfigure(macos_args, prefix='/changed/prefix',
                       expected_calls=11)
+    check_reconfigure(macos_args, prefix='/changed/prefix', linker='new-linker',
+                      expected_calls=12)
+    check_reconfigure(macos_args, prefix='/changed/prefix', linker='new-linker',
+                      expected_calls=12)
+    check_reconfigure(macos_args, prefix='/changed/prefix', linker='unresolved',
+                      known=False, expected_calls=13)
+    check_reconfigure(macos_args, prefix='/changed/prefix', linker='unresolved',
+                      known=False, expected_calls=14)
 
 # WHP Ninja reuses recorded compile/link durations to prioritize the critical
 # path on subsequent LLVM builds. It is a scheduling-only switch, not an ABI
@@ -844,11 +856,12 @@ identity_body = bootstrap.split('cmake_config_identity="$(', 1)[1].split(
 )[0]
 
 
-def native_cmake_identity(revision: str, source_dir: str) -> str:
+def native_cmake_identity(revision: str, source_dir: str, linker: str = "seed-linker") -> str:
     script = (
         'set -euo pipefail\n'
         'llvm_revision="$1"\n'
         'LLVM_SOURCE_DIR="$2"\n'
+        'bootstrap_linker_identity="$3"\n'
         'bootstrap_cc_version=seed-cc\n'
         'bootstrap_cxx_version=seed-cxx\n'
         'cmake_cmd=cmake\n'
@@ -857,7 +870,7 @@ def native_cmake_identity(revision: str, source_dir: str) -> str:
         'printf "%s\n" "$cmake_config_identity"\n'
     )
     return subprocess.run(
-        ['bash', '-c', script, 'native-llvm-cmake-test', revision, source_dir],
+        ['bash', '-c', script, 'native-llvm-cmake-test', revision, source_dir, linker],
         text=True, capture_output=True, check=True,
     ).stdout
 
@@ -869,6 +882,9 @@ assert baseline_identity != native_cmake_identity(
 assert baseline_identity != native_cmake_identity(
     'a' * 40, '/different/llvm-project'
 ), 'LLVM source path drift reused the native CMake graph'
+assert baseline_identity != native_cmake_identity(
+    'a' * 40, '/checkout/llvm-project', 'upgraded-seed-linker'
+), 'Linker identity drift reused the native CMake graph'
 
 # Run the exact host CMake environment filter with adversarial toolchain and
 # generator settings. Host library discovery prefixes must remain unchanged.

@@ -2515,6 +2515,77 @@ cmake_args=(
     "${cmake_darwin_runtime_args[@]}"
     "${cmake_host_args[@]}"
 )
+
+# The linker name and path are not enough for an incremental configure:
+# a new SDK or LLVM may replace the executable at the same pathname.
+# Ask both Darwin seed drivers which program they would actually invoke.
+# This is a dry run, and its digest is only needed on the build/cache-miss path.
+native_llvm_bootstrap_linker_identity()
+{
+    if [[ "$host_os" != macos ]]; then
+        printf '%s\n' host-default
+        return 0
+    fi
+    "$llvm_python" - "$bootstrap_cc" "$bootstrap_cxx" "$darwin_cmake_arch" \
+        "$sdkroot" "$deployment_target" "$bootstrap_linker_name" <<'PY'
+import hashlib
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+cc, cxx, arch, sdk, deployment, selected = sys.argv[1:]
+digests = {}
+for compiler, language in ((cc, "c"), (cxx, "c++")):
+    args = [compiler, "-###", "-arch", arch, "-isysroot", sdk,
+            "-mmacosx-version-min=" + deployment]
+    if selected != "system":
+        args += ["-fuse-ld=lld", "--ld-path=" + selected]
+    args += ["-x", language, os.devnull, "-o", os.devnull]
+    try:
+        trace = subprocess.run(args, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True,
+                               check=True, timeout=20).stdout
+        matches = []
+        for line in trace.splitlines():
+            try:
+                words = shlex.split(line)
+            except ValueError:
+                continue
+            if not words:
+                continue
+            if any(words[i:i+2] == ["-o", os.devnull]
+                   for i in range(1, len(words)-1)):
+                path = shutil.which(words[0])
+                if path:
+                    matches.append(os.path.realpath(path))
+        if len(matches) != 1:
+            raise ValueError("could not identify one linker in driver trace")
+        path = matches[0]
+        if selected != "system" and path != os.path.realpath(selected):
+            raise ValueError("driver resolved a different managed linker")
+        if path not in digests:
+            with open(path, "rb") as stream:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            digests[path] = digest.hexdigest()
+        print(f"{language}|{arch}|{path}|{digests[path]}")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit(f"native LLVM linker identity ({language}): {exc}")
+PY
+}
+
+bootstrap_linker_cache_ok=1
+if ! bootstrap_linker_identity="$(native_llvm_bootstrap_linker_identity)"; then
+    # Older seed drivers may not expose a parseable dry run. Do not prevent
+    # LLVM from building, but never admit a cached configure on that evidence.
+    bootstrap_linker_identity=unresolved
+    bootstrap_linker_cache_ok=0
+    printf 'warning: native linker identity unresolved; reconfiguring LLVM\n' >&2
+fi
+
 # Reuse the generated Ninja graph when the invocation is unchanged.
 # Ninja's RERUN_CMAKE rule still regenerates that graph if tracked CMake
 # inputs have changed, including CMakeLists.txt updates in the LLVM submodule.
@@ -2532,6 +2603,7 @@ cmake_config_identity="$(
     "$cmake_cmd" --version | sed -n '1p'
     printf 'CC_VERSION=%q\n' "$bootstrap_cc_version"
     printf 'CXX_VERSION=%q\n' "$bootstrap_cxx_version"
+    printf 'BOOTSTRAP_LINKER_IDENTITY=%q\n' "$bootstrap_linker_identity"
     for env_name in PATH AR RANLIB PKG_CONFIG \
                     CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH \
                     CMAKE_TOOLCHAIN_FILE CMAKE_FIND_ROOT_PATH \
@@ -2685,6 +2757,7 @@ native_llvm_cmake_cache_clean()
 # WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_END
 
 if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 &&
+      "$bootstrap_linker_cache_ok" == 1 &&
       -f "$LLVM_BUILD_DIR/CMakeCache.txt" &&
       -f "$LLVM_BUILD_DIR/build.ninja" &&
       -f "$cmake_config_marker" &&

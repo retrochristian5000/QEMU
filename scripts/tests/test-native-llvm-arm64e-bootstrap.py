@@ -582,3 +582,54 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-linker-cache-") as td:
             assert (result.returncode == 0) == good, (host, cache_mode, result.stderr)
 
 print("Native LLVM linker selection/cache policy: 12 cases passed")
+
+
+# The native linker cache distinguishes the actual driver-selected executable,
+# not merely -fuse-ld or a basename, and detects same-path replacement.
+import sys
+linker_identity_fn = text.split("\nnative_llvm_bootstrap_linker_identity()\n", 1)[1].split(
+    "\nbootstrap_linker_cache_ok=1", 1)[0]
+linker_identity_fn = "native_llvm_bootstrap_linker_identity()\n" + linker_identity_fn
+with tempfile.TemporaryDirectory(prefix="whp-llvm-linker-identity-") as td:
+    root = Path(td)
+    system = root / "system tools" / "ld64.lld"
+    managed = root / "bootstrap tools" / "ld64.lld"
+    for path in (system, managed):
+        path.parent.mkdir()
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(0o700)
+    fake = root / "seed-clang"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "clang version fixture" >&2\n'
+        'printf \' "%s" "-o" "/dev/null"\\n\' "$WHP_FAKE_LINKER" >&2\n'
+    )
+    fake.chmod(0o700)
+
+    def identify(path, selection="system", host="macos", arch="arm64e"):
+        env = dict(os.environ, host_os=host, llvm_python=sys.executable,
+                   bootstrap_cc=str(fake), bootstrap_cxx=str(fake),
+                   darwin_cmake_arch=arch, sdkroot="/fake/MacOSX.sdk",
+                   deployment_target="26.0", bootstrap_linker_name=str(selection),
+                   WHP_FAKE_LINKER=str(path))
+        return subprocess.run(
+            ["bash", "-euc", linker_identity_fn
+             + "\nnative_llvm_bootstrap_linker_identity"],
+            env=env, text=True, capture_output=True, timeout=25,
+        )
+
+    baseline = identify(system)
+    assert baseline.returncode == 0, baseline.stderr
+    assert len(baseline.stdout.splitlines()) == 2
+    assert str(system) in baseline.stdout
+    same_bytes_different_path = identify(managed, managed)
+    assert same_bytes_different_path.returncode == 0, same_bytes_different_path.stderr
+    assert baseline.stdout != same_bytes_different_path.stdout
+    assert identify(managed, managed).stdout == same_bytes_different_path.stdout
+    managed.write_text("#!/bin/sh\nexit 1\n")
+    assert identify(managed, managed).stdout != same_bytes_different_path.stdout
+    assert identify(system, arch="arm64").stdout != baseline.stdout
+    assert identify(system, managed).returncode != 0
+    assert identify(root / "missing").returncode != 0
+    assert identify(root / "missing", host="linux").stdout == "host-default\n"
+print("Native LLVM selected linker identity: 8 checks passed")
