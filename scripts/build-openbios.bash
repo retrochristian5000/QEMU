@@ -494,6 +494,14 @@ if [[ ! -s "$symbols" ]]; then
     printf 'error: OpenBIOS build did not produce %s\n' "$symbols" >&2
     exit 1
 fi
+# The ROM embeds this tokenized driver, so a damaged image would only show up
+# when the guest probes its display.
+vga_fcode="$OPENBIOS_BUILD_DIR/obj-ppc/QEMU,VGA.bin"
+if [[ ! -s "$vga_fcode" ]]; then
+    printf 'error: OpenBIOS build did not produce %s\n' "$vga_fcode" >&2
+    exit 1
+fi
+"${PYTHON:-python3}" "$SOURCE_DIR/scripts/validate-openbios-fcode.py" "$vga_fcode"
 
 # The dedicated reset-vector marker must agree with the selected profile.
 if [[ "$OPENBIOS_PPC_PROFILE" == ppc32-be ]]; then

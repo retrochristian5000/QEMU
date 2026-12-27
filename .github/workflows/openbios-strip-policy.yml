@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Validate llvm-strip migration policy
         shell: bash
@@ -31,18 +31,18 @@ jobs:
             scripts/meson-build-openbios.sh
 
           grep -Fq 'OPENBIOS_ENVIRONMENT_POLICY=8' \
-            scripts/meson-build-openbios.sh
+            scripts/meson-build-openbios.bash
           grep -Fq 'bootstrap-powerpc-llvm-strip.sh' \
-            scripts/meson-build-openbios.sh
+            scripts/meson-build-openbios.bash
           grep -Fq 'STRIP_SCHEMA=2' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash
           grep -Fq '.whp-powerpc-strip' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash
           grep -Fq 'llvm/bin/llvm-strip' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash
           grep -Fq 'strip.bfd' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash
           grep -Fq '"$llvm_strip" "$smoke_dir/unstripped.elf" -o "$smoke_dir/stripped.elf"' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash
           grep -Fq 'llvm-strip changed the OpenBIOS LOAD segment layout' \
-            scripts/bootstrap-powerpc-llvm-strip.sh
+            scripts/bootstrap-powerpc-llvm-strip.bash

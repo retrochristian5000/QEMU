@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 base="$ROOT/scripts/bootstrap-powerpc-clang-base.bash"
 core="$ROOT/scripts/bootstrap-powerpc-clang-core.bash"
+driver="$ROOT/scripts/whp-build/powerpc-clang-driver.bash"
 mc_stage="$ROOT/scripts/bootstrap-powerpc-llvm-mc.bash"
 nm_stage="$ROOT/scripts/bootstrap-powerpc-llvm-nm.bash"
 strip_stage="$ROOT/scripts/bootstrap-powerpc-llvm-strip.bash"
@@ -53,11 +54,13 @@ for binutils_token in BINUTILS_VERSION BINUTILS_URL BINUTILS_SHA256 \
         exit 1
     fi
 done
-if grep -Fq -- '-fno-integrated-as' "$base"; then
+# The base installs this shared driver as the compiler entry point.
+grep -Fq 'whp-build/powerpc-clang-driver.bash' "$base"
+if grep -Fq -- '-fno-integrated-as' "$base" "$driver"; then
     printf 'error: PowerPC Clang wrapper still disables the integrated assembler\n' >&2
     exit 1
 fi
-grep -Fq -- '-fintegrated-as' "$base"
+grep -Fq -- '-fintegrated-as' "$driver"
 if grep -Fq 'ln -sf "../../bin/${TOOLCHAIN_TARGET}-as" "$shim_dir/as"' "$base"; then
     printf 'error: base bootstrap still wires a private GNU assembler shim\n' >&2
     exit 1
@@ -91,7 +94,7 @@ grep -Fq 'rm -f "$TOOLCHAIN_DIR/bin/${TOOLCHAIN_TARGET}-as"' "$orchestrator"
 grep -Fq 'rm -f "$TOOLCHAIN_DIR/$TOOLCHAIN_TARGET/bin/as"' "$orchestrator"
 
 grep -Fq 'CC     := $(TARGET)gcc' "$openbios_target"
-grep -Fq '$(CC) $$EXTRACFLAGS $(CFLAGS) $(INCLUDES) $(DEPFLAGS) -c -o $@ $&lt;' \
+grep -Fq '$(CC) $$EXTRACFLAGS $(TARGET_OBJECT_FLAGS) $(INCLUDES) $(DEPFLAGS) -c -o $@ $&lt;' \
     "$openbios_rules"
 grep -Fq "document('rules.xml',.)//rule[@target=\$target][@entity='object']" \
     "$openbios_objects"
@@ -106,8 +109,10 @@ grep -Fq '<object source="qemu/switch.S"/>' "$openbios_ppc_build"
 grep -Fq '<object source="timebase.S"/>' "$openbios_ppc_build"
 grep -Fq '<object source="crtsavres.S" condition="PPC"/>' "$openbios_libgcc_build"
 
-grep -Fq 'powerpc_tools=(gcc ar ld nm strip ranlib)' "$build_openbios"
-grep -Fq 'for tool in gcc ar ld nm strip ranlib; do' "$meson_openbios"
+# Both compiler lanes publish a target "as". The LLVM one is a front end for
+# Clang's integrated assembler, as verified above.
+grep -Fq 'powerpc_tools=(gcc as ar ld nm strip ranlib)' "$build_openbios"
+grep -Fq 'for tool in gcc as ar ld nm strip ranlib; do' "$meson_openbios"
 grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
     "$build_openbios"
 grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
@@ -115,11 +120,6 @@ grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
 grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
     "$configure_openbios"
 grep -Fq 'bootstrap-powerpc-clang.sh' "$build_openbios"
-if grep -Fq 'powerpc_tools=(gcc as ar ld nm strip ranlib)' "$build_openbios" ||
-   grep -Fq 'for tool in gcc as ar ld nm strip ranlib; do' "$meson_openbios"; then
-    printf 'error: OpenBIOS tool contract depends on standalone as\n' >&2
-    exit 1
-fi
 if grep -Fq 'bash "$SOURCE_DIR/scripts/bootstrap-powerpc-toolchain.sh"' \
        "$build_openbios"; then
     printf 'error: standalone OpenBIOS still unconditionally selects GNU tools\n' >&2

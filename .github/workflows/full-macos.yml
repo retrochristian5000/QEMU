@@ -220,17 +220,17 @@ jobs:
           source scripts/whp-build/preflight.bash
           whp_validate_build_scripts
 
-          if grep -Fq 'OPENBIOS_TOKE="$(command -v toke' scripts/build-openbios.sh; then
+          if grep -Fq 'OPENBIOS_TOKE="$(command -v toke' scripts/build-openbios.bash; then
             echo 'error: OpenBIOS may not select toke implicitly from PATH' >&2
             exit 1
           fi
-          if grep -Fq 'for candidate in' scripts/build-openbios.sh; then
+          if grep -Fq 'for candidate in' scripts/build-openbios.bash; then
             echo 'error: OpenBIOS may not scan PATH for PowerPC cross prefixes' >&2
             exit 1
           fi
           grep -Fq 'bootstrapped_prefix="$POWERPC_TOOLCHAIN_DIR/bin/${POWERPC_TOOLCHAIN_TARGET}-"' \
-            scripts/build-openbios.sh
-          grep -Fq 'OPENBIOS_ENVIRONMENT_POLICY=8' scripts/meson-build-openbios.sh
+            scripts/build-openbios.bash
+          grep -Fq 'OPENBIOS_ENVIRONMENT_POLICY=8' scripts/meson-build-openbios.bash
           grep -Fq "printf 'OPENBIOS_XSLTPROC=%q" \
             scripts/whp-build/configure-openbios.bash
           grep -Fq "printf 'OPENBIOS_READELF=%q" \
@@ -241,19 +241,19 @@ jobs:
             grep -Eq '^160000 commit [0-9a-f]{40}[[:space:]]+toolchains/llvm-project$'
 
           grep -Fq 'POWERPC_TOOLCHAIN_COMPILER="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
-            scripts/build-openbios.sh
+            scripts/build-openbios.bash
           grep -Fq 'powerpc_toolchain_compiler="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/whp-build/prepare-sources.bash
           grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
             scripts/whp-build/configure-openbios.bash
           grep -Fq 'compiler_mode="${POWERPC_TOOLCHAIN_COMPILER:-gcc}"' \
-            scripts/meson-build-openbios.sh
+            scripts/meson-build-openbios.bash
 
           grep -Fq "printf 'POWERPC_LLVM_SUBMODULE_PATH=%q" \
             scripts/whp-build/configure-openbios.bash
-          grep -Fq 'POWERPC_LLVM_SUBMODULE_PATH=' scripts/meson-build-openbios.sh
+          grep -Fq 'POWERPC_LLVM_SUBMODULE_PATH=' scripts/meson-build-openbios.bash
           if grep -Fq 'POWERPC_LLVM_GIT_COMMIT' scripts/whp-build/configure-openbios.bash ||
-             grep -Fq 'POWERPC_LLVM_GIT_COMMIT' scripts/meson-build-openbios.sh; then
+             grep -Fq 'POWERPC_LLVM_GIT_COMMIT' scripts/meson-build-openbios.bash; then
             echo 'error: LLVM revision must come from the QEMU submodule gitlink' >&2
             exit 1
           fi

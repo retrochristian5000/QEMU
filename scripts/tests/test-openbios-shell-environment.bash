@@ -4,8 +4,8 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-meson_openbios="$ROOT/scripts/meson-build-openbios.sh"
-build_openbios="$ROOT/scripts/build-openbios.sh"
+meson_openbios="$ROOT/scripts/meson-build-openbios.bash"
+build_openbios="$ROOT/scripts/build-openbios.bash"
 pc_bios_meson="$ROOT/pc-bios/meson.build"
 
 for required in awk grep make mktemp; do

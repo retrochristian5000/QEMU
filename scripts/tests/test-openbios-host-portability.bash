@@ -5,8 +5,8 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 configure_openbios="$ROOT/scripts/whp-build/configure-openbios.bash"
-meson_openbios="$ROOT/scripts/meson-build-openbios.sh"
-ci="$ROOT/.github/workflows/ci.yml"
+meson_openbios="$ROOT/scripts/meson-build-openbios.bash"
+ci="$ROOT/.github/workflows/full-macos.yml"
 switch_arch="$ROOT/roms/openbios/config/scripts/switch-arch"
 
 if [[ ! -f "$switch_arch" ]]; then
@@ -19,7 +19,8 @@ fi
 # OpenBIOS host configuration must retain the 64-bit aarch64 classification.
 # Without it, forthstrap truncates host pointers while building a 32-bit PPC
 # dictionary on Apple Silicon and other aarch64 hosts.
-grep -Fq 's/arm64/aarch64/' "$switch_arch"
+grep -Fq -- '-e s/^arm64$/aarch64/' "$switch_arch"
+grep -Fq -- '-e s/^arm64e$/aarch64/' "$switch_arch"
 grep -Fq -- '-o "$cpu" = "aarch64"' "$switch_arch"
 
 # xsltproc is a build-host tool, not a target tool. Keep its selection explicit

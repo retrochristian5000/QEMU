@@ -40,7 +40,10 @@ if [[ -n "$clang" && -n "$lld" && -n "$readelf_cmd" && -n "$nm_cmd" ]]; then
 
     cat > "$scratch/layout.s" <<'ASSEMBLY'
 .section .text.vectors,"ax",@progbits
-.globl _entry
+.globl __vectors, __reset_vector, _entry
+__vectors:
+    .space 0x100
+__reset_vector:
 _entry:
     nop
 
@@ -66,7 +69,7 @@ ASSEMBLY
     grep -Eq 'Class:[[:space:]]+ELF32' <<< "$header"
     grep -Eq "Data:[[:space:]]+2's complement, big endian" <<< "$header"
     grep -Eq 'Machine:[[:space:]]+PowerPC' <<< "$header"
-    grep -Eq 'Entry point address:[[:space:]]+0xfff00100' <<< "$header"
+    grep -Eiq 'Entry point address:[[:space:]]+0xfff00100' <<< "$header"
 
     end_value="$(LC_ALL=C "$nm_cmd" "$scratch/layout.elf" |
         awk '$3 == "_end" {print tolower($1); exit}')"
@@ -91,7 +94,10 @@ ASSEMBLY
 
     cat > "$scratch/overflow.s" <<'ASSEMBLY'
 .section .text.vectors,"ax",@progbits
-.globl _entry
+.globl __vectors, __reset_vector, _entry
+__vectors:
+    .space 0x100
+__reset_vector:
 _entry:
     nop
 .section .bss,"aw",@nobits

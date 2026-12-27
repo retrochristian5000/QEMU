@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 OPENBIOS="$ROOT/roms/openbios"
 CLANG_BOOTSTRAP="$ROOT/scripts/bootstrap-powerpc-clang-base.bash"
+CLANG_DRIVER="$ROOT/scripts/whp-build/powerpc-clang-driver.bash"
 
 if [[ ! -f "$OPENBIOS/libgcc/build.xml" ]]; then
     printf '%s\n' \
@@ -22,9 +23,11 @@ grep -Fq '__udivmoddi4(unum, uden, &rem)' "$OPENBIOS/libgcc/__moddi3.c"
 
 for flag in -mcall-sysv-noeabi -msdata=none -G0; do
     grep -Fq -- "$flag" "$CLANG_BOOTSTRAP"
+    grep -Fq -- "$flag" "$CLANG_DRIVER"
 done
-grep -Fq -- '--target=powerpc-none-elf' "$CLANG_BOOTSTRAP"
-grep -Fq -- '-fintegrated-as' "$CLANG_BOOTSTRAP"
+grep -Fq 'whp-build/powerpc-clang-driver.bash' "$CLANG_BOOTSTRAP"
+grep -Fq -- '--target=powerpc-none-elf' "$CLANG_DRIVER"
+grep -Fq -- '-fintegrated-as' "$CLANG_DRIVER"
 
 if command -v clang >/dev/null 2>&1 && command -v nm >/dev/null 2>&1; then
     scratch="$(mktemp -d "${TMPDIR:-/tmp}/qemu-openbios-clang-abi.XXXXXX")"

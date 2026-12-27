@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALIDATOR = ROOT / "scripts" / "validate-openbios-fcode.py"
-BUILD_SCRIPT = ROOT / "scripts" / "build-openbios.sh"
+BUILD_SCRIPT = ROOT / "scripts" / "build-openbios.bash"
 
 
 def make_image(body: bytes = b"\x00") -> bytes:

@@ -9,17 +9,23 @@ source "$ROOT/scripts/whp-build/gnu-make.bash"
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/openbios-prerequisites.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/bin" "$scratch/tool dir"
+real_make="$(whp_find_gnu_make)"
+
+# Discovery runs a recipe as well as reading the version banner, so a stand-in
+# reports the requested version and hands everything else to the real tool.
+write_gnu_make()
+{
+    printf '#!/bin/sh\ncase "$*" in --version) echo "GNU Make %s" ;; *) exec "%s" "$@" ;; esac\n' \
+        "$2" "$real_make" > "$1"
+    chmod +x "$1"
+}
 
 cat > "$scratch/bin/make" <<'SH'
 #!/bin/sh
 printf '%s\n' 'bmake-20200710'
 SH
 chmod +x "$scratch/bin/make"
-cat > "$scratch/bin/gmake" <<'SH'
-#!/bin/sh
-printf '%s\n' 'GNU Make 4.4.1'
-SH
-chmod +x "$scratch/bin/gmake"
+write_gnu_make "$scratch/bin/gmake" 4.4.1
 
 resolved="$(PATH="$scratch/bin" whp_find_gnu_make)"
 [[ "$resolved" == "$scratch/bin/gmake" ]]
@@ -30,13 +36,16 @@ if PATH="$scratch/bin" whp_find_gnu_make >/dev/null 2>&1; then
     exit 1
 fi
 
-cat > "$scratch/tool dir/make" <<'SH'
-#!/bin/sh
-printf '%s\n' 'GNU Make 3.82'
-SH
-chmod +x "$scratch/tool dir/make"
+write_gnu_make "$scratch/tool dir/make" 3.82
 resolved="$(whp_resolve_gnu_make "$scratch/tool dir/make")"
 [[ "$resolved" == "$scratch/tool dir/make" ]]
+
+printf '#!/bin/sh\necho "GNU Make 4.4.1"\n' > "$scratch/tool dir/banner-only"
+chmod +x "$scratch/tool dir/banner-only"
+if whp_resolve_gnu_make "$scratch/tool dir/banner-only" >/dev/null 2>&1; then
+    printf 'error: a make that cannot run recipes was accepted\n' >&2
+    exit 1
+fi
 
 python3 - "$ROOT/scripts/whp-build/portable-build.py" "$scratch" <<'PY'
 import importlib.util
@@ -78,12 +87,19 @@ else:
     raise AssertionError('portable runner accepted explicit BSD make')
 PY
 
-for script in \
-    "$ROOT/scripts/build-openbios.sh" \
-    "$ROOT/scripts/meson-build-openbios.sh"; do
-    grep -Fq 'https://github.com/retrochristian5000/fcode-utils.git' "$script"
-    grep -Fq '8b78c2df9315eed7ab151b5f1c234ec5bd0bef04' "$script"
-done
+# Direct and Meson builds must tokenize the ROM with the same pinned revision.
+fcode_pins="$(
+    for script in \
+        "$ROOT/scripts/build-openbios.bash" \
+        "$ROOT/scripts/meson-build-openbios.bash"; do
+        grep -Fq 'https://github.com/retrochristian5000/fcode-utils.git' "$script" || exit 1
+        sed -nE 's/^FCODE_UTILS_REV="\$\{FCODE_UTILS_REV:-([0-9a-f]{40})\}"$/\1/p' "$script"
+    done
+)"
+if [[ "$(wc -l <<< "$fcode_pins")" -ne 2 || "$(sort -u <<< "$fcode_pins" | wc -l)" -ne 1 ]]; then
+    printf 'error: OpenBIOS builds disagree on the fcode-utils revision:\n%s\n' "$fcode_pins" >&2
+    exit 1
+fi
 
 # Check the actual Binutils stage (not the later GCC make invocation).
 python3 - "$ROOT/scripts/bootstrap-powerpc-toolchain.bash" <<'PY'

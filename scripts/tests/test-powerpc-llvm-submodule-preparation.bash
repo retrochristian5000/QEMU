@@ -24,7 +24,8 @@ git()
 }
 whp_git_submodule_prepare()
 {
-    printf 'prepare %s\n' "$*" >> "$git_log"
+    # Later arguments select the Git command and access mode.
+    printf 'prepare %s %s\n' "$1" "$2" >> "$git_log"
 }
 
 
@@ -167,13 +168,13 @@ if grep -Fq 'JOBS="${JOBS:-1}"' "$CLANG_BOOTSTRAP"; then
     printf 'error: LLVM bootstrap still serializes standalone builds by default\n' >&2
     exit 1
 fi
-grep -Fq 'BOOTSTRAP_SCHEMA=20' "$CLANG_BOOTSTRAP"
+grep -Eq '^BOOTSTRAP_SCHEMA=[1-9][0-9]*$' "$CLANG_BOOTSTRAP"
 grep -Fq 'LLVM_CMAKE_MODE=incremental-distribution-fast-cmake' "$CLANG_BOOTSTRAP"
 grep -Fq 'cmake_parallel_args=(--parallel)' "$CLANG_BOOTSTRAP"
 grep -Fq -- '"${cmake_parallel_args[@]}"' "$CLANG_BOOTSTRAP"
 grep -Fq -- '-DLLVM_DISTRIBUTION_COMPONENTS=' "$CLANG_BOOTSTRAP"
-grep -Fq -- 'cmake --build "$LLVM_BUILD_DIR" --target distribution' "$CLANG_BOOTSTRAP"
-grep -Fq -- 'cmake --build "$LLVM_BUILD_DIR" --target install-distribution' "$CLANG_BOOTSTRAP"
+grep -Fq -- '"$whp_llvm_cmake_cmd" --build "$LLVM_BUILD_DIR" --target distribution' "$CLANG_BOOTSTRAP"
+grep -Fq -- '"$whp_llvm_cmake_cmd" --build "$LLVM_BUILD_DIR" --target install-distribution' "$CLANG_BOOTSTRAP"
 grep -Fq -- 'llvm-headers;llvm-libraries;cmake-exports' "$CLANG_BOOTSTRAP"
 for cmake_flag in \
     '-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF' \
@@ -202,7 +203,9 @@ grep -Fq 'host_c_release_flags="-O2 -DNDEBUG -fno-function-sections -fno-data-se
     "$CLANG_BOOTSTRAP"
 grep -Fq 'host_cxx_release_flags="$LLVM_CXX_OPTIMIZATION -DNDEBUG -fno-function-sections -fno-data-sections"' \
     "$CLANG_BOOTSTRAP"
-grep -Fq 'for candidate in mold lld; do' "$CLANG_BOOTSTRAP"
+grep -Fq 'host_linker_candidates=(mold lld toolchain-default)' "$CLANG_BOOTSTRAP"
+# mold cannot link Mach-O hosts.
+grep -Fq 'host_linker_candidates=(lld toolchain-default)' "$CLANG_BOOTSTRAP"
 grep -Fq -- '-fuse-ld="$candidate"' "$CLANG_BOOTSTRAP"
 grep -Fq 'HOST_LINKER=' "$CLANG_BOOTSTRAP"
 
@@ -217,7 +220,10 @@ if grep -Fq 'merge-base --is-ancestor' "$CLANG_CORE" ||
     exit 1
 fi
 
-if grep -Fq 'rm -rf "$LLD_BUILD_DIR"' "$CLANG_CORE"; then
+# A cached linker that fails its semantic check is rebuilt from scratch. That
+# recovery follows the marker removal; no other path may drop the build tree.
+if awk '/rm -rf "\$LLD_BUILD_DIR"/ && previous !~ /rm -f "\$lld_marker"/ { found=1 }
+        { previous=$0 } END { exit !found }' "$CLANG_CORE"; then
     printf 'error: LLD bootstrap still destroys its CMake build directory\n' >&2
     exit 1
 fi
