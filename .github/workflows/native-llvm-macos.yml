@@ -589,14 +589,6 @@ jobs:
             *) printf 'error: libisofs static metadata lost -lpthread: %s\n' "$static_libs" >&2; exit 1 ;;
           esac
 
-      - name: Check reversible LLVM lean tool policy
-        shell: bash
-        run: cmake -P toolchains/llvm-project/llvm/cmake/tests/check-whp-lean-tools.cmake
-
-      - name: Check LLVM external header discovery across reconfiguration
-        shell: bash
-        run: python3 toolchains/llvm-project/llvm/cmake/tests/check-header-discovery.py
-
       - name: Bootstrap native LLVM through build entry
         shell: bash
         run: |
@@ -611,6 +603,15 @@ jobs:
           grep -Fxq 'LLVM_CODEGEN_OPTIMIZE_SIZE:BOOL=ON' "$NATIVE_LLVM_BUILD_DIR/CMakeCache.txt"
           grep -Fxq 'LLVM_WHP_LEAN_TOOLS=ON' "$NATIVE_LLVM_DIR/.whp-native-llvm"
           grep -Fxq 'LLVM_WHP_LEAN_TOOLS:BOOL=ON' "$NATIVE_LLVM_BUILD_DIR/CMakeCache.txt"
+
+      # These read the LLVM submodule, which build.sh checks out above.
+      - name: Check reversible LLVM lean tool policy
+        shell: bash
+        run: cmake -P toolchains/llvm-project/llvm/cmake/tests/check-whp-lean-tools.cmake
+
+      - name: Check LLVM external header discovery across reconfiguration
+        shell: bash
+        run: python3 toolchains/llvm-project/llvm/cmake/tests/check-header-discovery.py
 
       - name: Audit native Clang ARM64e object emission
         shell: bash
