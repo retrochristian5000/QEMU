@@ -317,6 +317,14 @@ class NativeASanGlobalsTests(unittest.TestCase):
                 lld_result,
             )
 
+            # An explicit host-linker choice reaches the same validated LLD.
+            proc = subprocess.run(
+                ["sh", "-c", shell_code], text=True, capture_output=True,
+                env=dict(local, QEMU_HOST_LINKER="lld"), check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.splitlines()[-1], lld_result)
+
             local = dict(env, QEMU_ASAN="y", WHP_MACOS_ARCH="arm64",
                          WHP_ARM64E_USE_LLD="0", LDFLAGS="-fuse-ld=lld")
             proc = subprocess.run(

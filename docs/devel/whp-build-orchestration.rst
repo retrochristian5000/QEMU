@@ -283,6 +283,12 @@ The macOS flag audit still rejects conflicting ``-fuse-ld`` and
 ``ld64.lld`` identity check; ASan and default arm64e safety gates
 remain unchanged.
 
+With ``WHP_MACOS_ARCH=arm64e`` and managed LLVM, ``QEMU_HOST_LINKER=lld``
+also sets ``WHP_ARM64E_USE_LLD=1``. The authenticated-fixup probe must still
+pass, and the generic link *and run* probe is skipped because explicit arm64e
+is a link-only lane. ``QEMU_HOST_LINKER=lld`` with ``WHP_ARM64E_USE_LLD=0``,
+or with ASan on macOS, stops before LLVM is built.
+
 The Bash path probes C and C++ compiler-driver links and executes the host
 results before selecting an alternative linker.  The mold path also retains
 its archive/LTO probe. Explicit probe failures stop without silently changing

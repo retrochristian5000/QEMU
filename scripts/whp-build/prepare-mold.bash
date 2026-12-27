@@ -403,6 +403,20 @@ whp_prepare_mold()
                 printf 'error: ARM64e LLD requires the authenticated-fixup linker selection\n' >&2
                 return 1
             fi
+            if [[ "$selected" == lld ]]; then
+                # The driver audit has already linked and inspected real
+                # ARM64e images with this LLD. Explicit ARM64e is link-only:
+                # macOS may refuse to run the generic probe's executable.
+                if ! whp_linker_flags_compatible lld; then
+                    printf 'error: QEMU_HOST_LINKER=lld conflicts with an inherited linker override\n' >&2
+                    return 1
+                fi
+                BOOTSTRAP_MOLD=0
+                MOLD_LINKER=
+                export BOOTSTRAP_MOLD MOLD_LINKER
+                printf 'QEMU host linker:         lld (validated ARM64e)\n'
+                return 0
+            fi
             if [[ "$selected" == mold || ( "$selected" == auto && "$mode" == 1 ) ]]; then
                 printf 'error: ARM64e mold needs authenticated-fixup validation before use\n' >&2
                 return 1

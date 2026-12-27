@@ -169,6 +169,42 @@ grep -Fq -- ' -fuse-ld=lld ' "$log"
     fi
 )
 
+# Explicit ARM64e is link-only: macOS may refuse to run the generic probe's
+# executable. The already validated managed LLD must be kept without one, but
+# only that exact linker qualifies.
+(
+    HOST_OS=Darwin
+    WHP_MACOS_ARCH=arm64e
+    QEMU_HOST_LINKER=lld
+    BOOTSTRAP_MOLD=auto
+    NATIVE_LLVM_DIR=/mock/native-llvm
+    LD="$NATIVE_LLVM_DIR/bin/ld64.lld"
+    LDFLAGS="-fuse-ld=lld --ld-path=$LD"
+    whp_linker_driver_probe()
+    {
+        printf 'error: executed a link-only ARM64e probe\n' >&2
+        return 1
+    }
+    WHP_ARM64E_USE_LLD=1
+    NATIVE_LLVM_LDFLAG=-fuse-ld=lld
+    whp_prepare_mold > /dev/null
+    [[ "$BOOTSTRAP_MOLD" == 0 && "$LDFLAGS" == "-fuse-ld=lld --ld-path=$LD" ]]
+    LDFLAGS="-fuse-ld=lld --ld-path=/foreign/ld64.lld"
+    if whp_prepare_mold > /dev/null 2> "$stderr"; then
+        printf 'error: ARM64e accepted a foreign LLD path\n' >&2
+        exit 1
+    fi
+    LDFLAGS=
+    for WHP_ARM64E_USE_LLD in 0 1; do
+        [[ "$WHP_ARM64E_USE_LLD" == 0 ]] || NATIVE_LLVM_LDFLAG=
+        if whp_prepare_mold > /dev/null 2> "$stderr"; then
+            printf 'error: ARM64e accepted an unvalidated LLD\n' >&2
+            exit 1
+        fi
+        grep -Fq 'authenticated-fixup' "$stderr"
+    done
+)
+
 QEMU_HOST_LINKER=system
 if whp_prepare_mold > /dev/null 2> "$stderr"; then
     printf 'error: the system linker ignored an inherited LLD override\n' >&2

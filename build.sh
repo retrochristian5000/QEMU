@@ -702,6 +702,23 @@ fi
 if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     # Validate the LLD opt-in before starting an expensive LLVM bootstrap,
     # while preserving the independent QEMU and LLVM host ABI selections.
+    # QEMU_HOST_LINKER=lld is an explicit LLD request too: on ARM64e it opts
+    # in, still behind the authenticated-fixup probe. Contradictions stop here.
+    if [ "${WHP_HOST_OS:-}" = macos ] && [ "${QEMU_HOST_LINKER:-auto}" = lld ]; then
+        case "${QEMU_ASAN:-n}" in
+            1|y)
+                printf 'error: QEMU_HOST_LINKER=lld conflicts with QEMU_ASAN on macOS; use auto or system\n' >&2
+                exit 1
+                ;;
+        esac
+        case "${WHP_MACOS_ARCH:-auto}:${WHP_ARM64E_USE_LLD:-}" in
+            arm64e:) WHP_ARM64E_USE_LLD=1 ;;
+            arm64e:0)
+                printf 'error: QEMU_HOST_LINKER=lld conflicts with WHP_ARM64E_USE_LLD=0; unset one of them\n' >&2
+                exit 1
+                ;;
+        esac
+    fi
     WHP_ARM64E_USE_LLD="${WHP_ARM64E_USE_LLD:-0}"
     case "$WHP_ARM64E_USE_LLD" in
         0|1) ;;

@@ -2684,7 +2684,8 @@ native_llvm_cmake_cache_clean()
     # Compare the effective cached values of ABI/SDK, compiler, launcher,
     # runtime, and LLVM code-generation settings before reusing the graph.
     # Read the cache once: avoid spawning a process for every CMake option.
-    if ! printf '%s\n' "${cmake_args[@]}" | awk -v cache="$cache" '
+    # Bash 3.2 (macOS /bin/bash) treats an empty array as unset under nounset.
+    if ! printf '%s\n' ${cmake_args[@]+"${cmake_args[@]}"} | awk -v cache="$cache" '
         BEGIN {
             n = split("CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER " \
                 "CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER " \

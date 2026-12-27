@@ -97,10 +97,16 @@ preflight_script = (
 shell_helpers = ROOT / "scripts/whp-build/shell-functions.sh"
 
 
-def run_llvm_preflight(llvm: str, lld: str) -> subprocess.CompletedProcess[str]:
+def run_llvm_preflight(llvm: str, lld,
+                       **extra: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    for name in ("WHP_HOST_OS", "WHP_MACOS_ARCH", "QEMU_HOST_LINKER", "QEMU_ASAN",
+                 "WHP_ARM64E_USE_LLD"):
+        env.pop(name, None)
     env["BOOTSTRAP_NATIVE_LLVM"] = llvm
-    env["WHP_ARM64E_USE_LLD"] = lld
+    if lld is not None:
+        env["WHP_ARM64E_USE_LLD"] = lld
+    env.update(extra)
     # Exercise policy validation only. The real launcher has a separate
     # C++ seed selection stage inside this fragment for non-probe builds.
     env["WHP_SHELL_PROBE_ONLY"] = "1"
@@ -123,6 +129,28 @@ for llvm, lld, accepted in (
             f"error: unexpected LLVM preflight result for {llvm}/{lld}: "
             f"{outcome.stderr}"
         )
+
+# The documented QEMU_HOST_LINKER=lld choice opts ARM64e in to LLD. Requests
+# that cannot be met must stop here, not after a full LLVM build.
+for arch, linker, asan, lld, expected in (
+    ("arm64e", "lld", "n", None, "1|1"),
+    ("arm64e", "lld", "n", "1", "1|1"),
+    ("arm64e", "auto", "n", None, "1|0"),
+    ("arm64e", "system", "n", None, "1|0"),
+    ("arm64", "lld", "n", None, "1|0"),
+    ("arm64e", "lld", "n", "0", None),
+    ("arm64e", "lld", "y", None, None),
+    ("arm64", "lld", "1", None, None),
+):
+    outcome = run_llvm_preflight(
+        "1", lld, WHP_HOST_OS="macos", WHP_MACOS_ARCH=arch,
+        QEMU_HOST_LINKER=linker, QEMU_ASAN=asan)
+    actual = outcome.stdout.strip() if outcome.returncode == 0 else None
+    if actual != expected or (expected is None and
+                              "QEMU_HOST_LINKER=lld conflicts with" not in outcome.stderr):
+        raise SystemExit(
+            f"error: wrong LLD preflight for {arch}/{linker}/asan={asan}/{lld}: "
+            f"{actual} {outcome.stderr}")
 
 # Schedule independent, small host dependencies before larger Autotools and
 # Bash trees, but never move a consumer before the tools needed to build it.

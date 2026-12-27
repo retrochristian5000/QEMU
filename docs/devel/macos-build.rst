@@ -1940,6 +1940,8 @@ LLD *explicitly* for a non-ASan ARM64e experiment::
   WHP_MACOS_ARCH=arm64e WHP_ARM64E_USE_LLD=1 \
     BOOTSTRAP_NATIVE_LLVM=1 ./build.sh qemu-system-ppc
 
+``QEMU_HOST_LINKER=lld``, also available in menuconfig, selects the same lane.
+
 This is a developer option, **not** an unconditional ARM64e default. It validates
 ``-arch arm64e`` with Clang, the actual Clang and Clang++ linker selection,
 and an authenticated ``ARM64_RELOC_AUTHENTICATED_POINTER`` link through the
