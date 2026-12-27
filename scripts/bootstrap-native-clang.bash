@@ -1150,6 +1150,11 @@ fi
 # An incremental Release cache retains link flags after ambient LDFLAGS are
 # erased. Clear each linker class for both Apple ld and Mach-O LLD.
 bootstrap_linker_args+=(
+    # LLVM_ENABLE_LLD selects the linker used to build LLVM; it does not
+    # decide whether the LLD project itself is built. Our explicit
+    # LLVM_USE_LINKER/LLVM_USE_LINKER_PATH selection owns that decision.
+    # A stale ON otherwise overrides system ld or conflicts with the path.
+    -DLLVM_ENABLE_LLD=OFF
     -DCMAKE_STATIC_LINKER_FLAGS=
     -DCMAKE_EXE_LINKER_FLAGS_RELEASE=
     -DCMAKE_SHARED_LINKER_FLAGS_RELEASE=
@@ -2634,7 +2639,7 @@ native_llvm_cmake_cache_clean()
                 "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
                 "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
                 "LLVM_APPEND_VC_REV LLVM_FORCE_VC_REVISION LLVM_FORCE_VC_REPOSITORY " \
-                "LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
+                "LLVM_ENABLE_LLD LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
                 "LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES " \
                 "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \
                 "CLANG_LINK_CLANG_DYLIB RUNTIMES_CMAKE_ARGS " \

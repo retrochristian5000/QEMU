@@ -512,3 +512,73 @@ with tempfile.TemporaryDirectory(prefix="whp-llvm-installed-abi-") as td:
         assert not list(root.glob("whp-llvm-default-abi.*"))
 
 print("Native LLVM installed executable/default-object ABI: 7 cases passed")
+
+
+# LLVM_ENABLE_LLD chooses the build linker, not the LLD project. A stale ON
+# must not override the managed default or conflict with an exact path.
+linker_selection = text.split("\nbootstrap_linker_args=()\n", 1)[1].split(
+    '\nprintf \'WHP native LLVM bootstrap linker:', 1)[0]
+linker_selection = "bootstrap_linker_args=()\n" + linker_selection
+cache_guard = text.split("\nnative_llvm_cmake_cache_clean()\n", 1)[1].split(
+    "\n# WHP_NATIVE_LLVM_CMAKE_CACHE_GUARD_END", 1)[0]
+cache_guard = "native_llvm_cmake_cache_clean()\n" + cache_guard
+with tempfile.TemporaryDirectory(prefix="whp-native-llvm-linker-cache-") as td:
+    root = Path(td)
+    prefix = root / "install"
+    (prefix / "bin").mkdir(parents=True)
+    linker = prefix / "bin/ld64.lld"
+    linker.write_text("#!/bin/sh\nexit 0\n")
+    linker.chmod(0o700)
+    build = root / "build"
+    build.mkdir()
+    cache = build / "CMakeCache.txt"
+
+    for host, eligible, probe, expected in (
+        ("macos", "0", "1", "system"),
+        ("macos", "1", "0", "system"),
+        ("macos", "1", "1", str(linker)),
+        ("linux", "1", "1", "system"),
+    ):
+        env = dict(os.environ, host_os=host, bootstrap_lld_arch_ok=eligible,
+                   TOOLCHAIN_DIR=str(prefix), LLVM_BUILD_DIR=str(build),
+                   WHP_TEST_LINK_PROBE=probe)
+        shell = (
+            'set -euo pipefail\n'
+            'bootstrap_lld_link_probe() { [[ "$WHP_TEST_LINK_PROBE" == 1 ]]; }\n'
+            + linker_selection
+            + '\nprintf "selected=%s\\n" "$bootstrap_linker_name"\n'
+            + 'printf "%s\\n" "${bootstrap_linker_args[@]}"\n'
+        )
+        selected = subprocess.run(
+            ["bash", "-c", shell], env=env, text=True,
+            capture_output=True, check=True, timeout=20,
+        ).stdout.splitlines()
+        assert selected[0] == "selected=" + expected, selected
+        args = selected[1:]
+        assert args.count("-DLLVM_ENABLE_LLD=OFF") == 1, args
+        assert ("-DLLVM_USE_LINKER=lld" in args) == (expected != "system")
+        assert ("-DLLVM_USE_LINKER_PATH=" + ("" if expected == "system" else expected)) in args
+        values = dict(arg[2:].split("=", 1) for arg in args)
+        assert len(values) == len(args), args
+        for cache_mode, good in (("OFF", True), ("ON", False), (None, False)):
+            rows = ["CMAKE_GENERATOR:INTERNAL=Ninja"]
+            for key, value in values.items():
+                if key == "LLVM_ENABLE_LLD":
+                    if cache_mode is not None:
+                        rows.append(key + ":BOOL=" + cache_mode)
+                else:
+                    rows.append(key + ":STRING=" + value)
+            cache.write_text("\n".join(rows) + "\n")
+            check = (
+                'set -euo pipefail\n'
+                'native_llvm_cmake_compiler_arg1_poisoned() { return 1; }\n'
+                'cmake_args=("$@")\n' + cache_guard
+                + '\nnative_llvm_cmake_cache_clean\n'
+            )
+            result = subprocess.run(
+                ["bash", "-c", check, "cache-check", *args], env=env,
+                text=True, capture_output=True, timeout=20, check=False,
+            )
+            assert (result.returncode == 0) == good, (host, cache_mode, result.stderr)
+
+print("Native LLVM linker selection/cache policy: 12 cases passed")
