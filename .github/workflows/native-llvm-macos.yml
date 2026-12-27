@@ -181,7 +181,9 @@ permissions:
 
 concurrency:
   group: whp-native-llvm-macos-${{ github.ref }}
-  cancel-in-progress: true
+  # A full LLVM and QEMU build outlasts the usual gap between pushes. Let it
+  # finish; GitHub keeps only the newest queued run.
+  cancel-in-progress: false
 
 jobs:
   native-llvm:

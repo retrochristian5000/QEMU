@@ -62,7 +62,7 @@ for name in auth impl arm64; do
 done
 # Verify the actual ARM64e bitcode also retains the operations that require
 # authenticated function pointers; module flags alone do not prove this.
-grep -Fq 'section "llvm.ptrauth"' "$work/auth.roundtrip.ll"
+grep -Fq 'ptr ptrauth (ptr @_whp_target, i32 0)' "$work/auth.roundtrip.ll"
 grep -Fq '"ptrauth"(i32 0, i64 0)' "$work/auth.roundtrip.ll"
 grep -Fq '"ptrauth-calls"' "$work/auth.roundtrip.ll"
 
@@ -99,8 +99,9 @@ audit_thinlto_indirect_call()
     local binary="$1"
     local label="$2"
     local disasm="$work/$label-indirect.txt"
-    "$objdump" -d --disassemble-symbols=_whp_indirect "$binary" >"$disasm"
-    if ! grep -Fq '_whp_indirect' "$disasm"; then
+    # Mach-O prefixes the IR name _whp_indirect with another underscore.
+    "$objdump" -d --disassemble-symbols=__whp_indirect "$binary" >"$disasm"
+    if ! grep -Fq '<__whp_indirect>:' "$disasm"; then
         echo "$label: ThinLTO lost the authenticated-call test function" >&2
         exit 1
     fi
@@ -111,7 +112,8 @@ audit_thinlto_indirect_call()
     fi
     # This fixture loads a mutable authenticated callback, so its indirect
     # call cannot be devirtualized into a known direct target.
-    if ! grep -Eiq '[[:space:]](blraa|blrab|braa|brab)[[:space:]]' "$disasm"; then
+    # A zero discriminator selects the "z" instruction forms.
+    if ! grep -Eiq '[[:space:]](blraa|blrab|braa|brab)z?[[:space:]]' "$disasm"; then
         cat "$disasm" >&2
         echo "$label: ThinLTO lost authenticated indirect-call codegen" >&2
         exit 1
@@ -173,9 +175,10 @@ done
 # ARM64e variant, independent of input ordering. No backend target is invoked
 # for x1, which remains an object-metadata-only subtype.
 for variant in arm64e arm64e-x1; do
+    # LTO resolutions name Mach-O symbols, not their IR spellings.
     case "$variant" in
-        arm64e) symbol=auth_entry ;;
-        arm64e-x1) symbol=x1_entry ;;
+        arm64e) symbol=_auth_entry ;;
+        arm64e-x1) symbol=_x1_entry ;;
     esac
     for order in forward reverse; do
         if [[ "$order" == forward ]]; then
@@ -189,7 +192,7 @@ for variant in arm64e arm64e-x1; do
         if "$lto2" run "$work/lto-shared/$first.bc" \
                 "$work/lto-shared/$second.bc" \
                 -o "$work/lto-shared/$case_name" \
-                -r="$work/lto-shared/arm64.bc,plain_entry,px" \
+                -r="$work/lto-shared/arm64.bc,_plain_entry,px" \
                 -r="$work/lto-shared/$variant.bc,$symbol,px" \
                 >"$work/lto-shared/$case_name-modern.log" 2>&1; then
             echo "modern ThinLTO accepted mixed Darwin ARM64 ABIs: $case_name" >&2

@@ -35,14 +35,14 @@ xcrun clang -arch arm64e -mmacosx-version-min=13.0 -c "$work/client-e.s" -o "$wo
 for fat in 32 64; do
   opts=()
   [[ "$fat" == 64 ]] && opts=(-fat64)
-  "$lipo" -create "${opts[@]}" "$work/lib-a.dylib" "$work/lib-e.dylib" -o "$work/both-$fat.dylib"
-  "$lipo" -create "${opts[@]}" "$work/lib-a.dylib" -o "$work/arm64-$fat.dylib"
-  "$lipo" -create "${opts[@]}" "$work/lib-a.o" -o "$work/arm64-$fat.o"
-  "$lipo" -create "${opts[@]}" "$work/client-e.o" -o "$work/arm64e-$fat.o"
-  "$lipo" -create "${opts[@]}" "$work/lib-a.a" "$work/lib-e.a" -o "$work/both-$fat.a"
-  "$lipo" -create "${opts[@]}" "$work/lib-a.a" -o "$work/arm64-$fat.a"
-  "$lipo" -create "${opts[@]}" "$work/lib-e.a" -o "$work/arm64e-$fat.a"
-  "$lipo" -create "${opts[@]}" "$work/lib-e.dylib" -o "$work/arm64e-$fat.dylib"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-a.dylib" "$work/lib-e.dylib" -o "$work/both-$fat.dylib"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-a.dylib" -o "$work/arm64-$fat.dylib"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-a.o" -o "$work/arm64-$fat.o"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/client-e.o" -o "$work/arm64e-$fat.o"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-a.a" "$work/lib-e.a" -o "$work/both-$fat.a"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-a.a" -o "$work/arm64-$fat.a"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-e.a" -o "$work/arm64e-$fat.a"
+  "$lipo" -create ${opts[@]+"${opts[@]}"} "$work/lib-e.dylib" -o "$work/arm64e-$fat.dylib"
   archs="$("$lipo" -archs "$work/both-$fat.a")"
   read -r -a arch_list <<< "$archs"
   if [[ "${#arch_list[@]}" -ne 2 ||

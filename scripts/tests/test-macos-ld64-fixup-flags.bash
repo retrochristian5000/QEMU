@@ -77,7 +77,7 @@ for linker in apple lld; do
         output="$work/$linker-$case_name.dylib"
         "$selected" -arch arm64 \
             -platform_version macos "$version" "$sdk_version" \
-            -dylib "${extra[@]}" \
+            -dylib ${extra[@]+"${extra[@]}"} \
             -install_name @rpath/libwhp-linker-test.dylib \
             "$work/fixups.o" -o "$output"
         inspect "$output" "$expected"
