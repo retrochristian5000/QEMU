@@ -35,3 +35,49 @@ grep -Fq '<<< "$smoke_sections"' <<< "$validation"
 grep -Fq '<<< "$smoke64_header"' <<< "$validation"
 
 printf 'PowerPC Clang validation pipefail policy: verified\n'
+
+# Exercise the actual publication block without building LLVM. The first
+# install must work even when build/toolchains has never existed.
+publication="$(awk '
+    /grep -q.*Data:.*big endian.*smoke64_header/ { publishing=1; next }
+    /bootstrap_stage="completed"/ { exit }
+    publishing { print }
+' "$base")"
+[[ -n "$publication" ]]
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+
+publish_fixture() (
+    TOOLCHAIN_DIR="$fixture/prefix with spaces/build/toolchains/powerpc-elf"
+    stage_root="$fixture/staging"
+    staged_toolchain="$stage_root/install"
+    expected_marker=new
+    mkdir -p "$staged_toolchain/bin"
+    printf '%s\n' new > "$staged_toolchain/bin/compiler"
+    if [[ "${1:-}" == fail ]]; then
+        mv() {
+            if [[ "$1" == "$staged_toolchain" ]]; then
+                return 1
+            fi
+            command mv "$@"
+        }
+    fi
+    eval "$publication"
+)
+prefix="$fixture/prefix with spaces/build/toolchains/powerpc-elf"
+publish_fixture
+[[ "$(cat "$prefix/bin/compiler")" == new ]]
+[[ "$(cat "$prefix/.whp-powerpc-toolchain")" == new ]]
+[[ ! -e "$fixture/staging" ]]
+printf '%s\n' previous > "$prefix/bin/compiler"
+# The explicit rollback must preserve the old install if the move fails.
+if ( publish_fixture fail ); then
+    printf '%s\n' 'error: failed publication unexpectedly succeeded' >&2
+    exit 1
+fi
+[[ "$(cat "$prefix/bin/compiler")" == previous ]]
+publish_fixture
+[[ "$(cat "$prefix/bin/compiler")" == new ]]
+[[ ! -e "$fixture/staging" ]]
+[[ -z "$(find "$(dirname "$prefix")" -maxdepth 1 -name '*.old.*' -print)" ]]
+printf 'PowerPC Clang staged publication: verified cold, rollback and replacement\n'

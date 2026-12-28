@@ -645,6 +645,10 @@ grep -q 'Class:.*ELF64' <<< "$smoke64_header"
 grep -q 'Machine:.*PowerPC64' <<< "$smoke64_header"
 grep -q 'Data:.*big endian' <<< "$smoke64_header"
 
+bootstrap_stage="publishing staged PowerPC Clang toolchain"
+# A cold build may not have the installation parent yet. Create only the
+# parent, so mv publishes the staged directory at the exact intended prefix.
+mkdir -p -- "$(dirname -- "$TOOLCHAIN_DIR")"
 printf '%s\n' "$expected_marker" > "$staged_toolchain/.whp-powerpc-toolchain"
 old_toolchain="${TOOLCHAIN_DIR}.old.$$"
 rm -rf "$old_toolchain"
