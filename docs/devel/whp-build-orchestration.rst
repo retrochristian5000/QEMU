@@ -741,6 +741,46 @@ native artifact defaults on Linux/BSD/Solaris only if no compiler overrides
 were provided. This is a frontend selection policy, not a complete ABI proof.
 
 
+Self-hosted GCC seed for native LLVM
+------------------------------------
+
+Native LLVM is normally built by whichever compiler the build machine offers,
+so a miscompile or a header difference can appear on one host only.
+``NATIVE_LLVM_BOOTSTRAP_COMPILER=gcc`` builds LLVM with the pinned
+``toolchains/gcc`` fork instead. The default, ``auto``, keeps the system seed::
+
+    BOOTSTRAP_NATIVE_LLVM=1 NATIVE_LLVM_BOOTSTRAP_COMPILER=gcc ./build.sh
+
+``scripts/bootstrap-native-gcc.sh`` first builds that fork as a native C and
+C++ compiler. It is separate from the freestanding firmware cross compilers.
+GCC compiles itself, repeats that with the result, and fails unless the last
+two stages match, so the result should not depend on the system compiler that
+started the build. The system C library, headers and
+binutils remain host inputs, so this narrows host differences rather than
+removing all of them.
+
+libstdc++ and libgcc are static and position independent. LLVM executables and
+shared libraries do not need the private GCC prefix at run time. Do not link
+the installed LLVM static libraries into a program built by an older GCC: they
+can need libstdc++ symbols that its library lacks.
+
+This choice requires an LLVM built by the pinned GCC. Unlike the general reuse
+rule above, an LLVM from another compiler, or from an older GCC pin, is
+rebuilt. Returning to ``auto`` keeps the installed LLVM.
+
+* Linux hosts only. The GCC fork has no Apple Silicon target, and no GCC
+  supports ``arm64e``. Intel macOS is untested. On an ``arm64`` Mac, a GCC from
+  elsewhere can be tried with ``NATIVE_LLVM_BOOTSTRAP_CC`` and
+  ``NATIVE_LLVM_BOOTSTRAP_CXX``; it must pass the same seed checks.
+* The build needs GNU Make, flex and GMP, MPFR and MPC headers. If the math
+  libraries are missing, ``NATIVE_GCC_MATH_MODE=auto`` downloads the versions
+  that GCC names. ``system`` forbids the download and ``bundled`` requires it.
+* ``NATIVE_GCC_MATH_PREFIX`` selects the math libraries. ``NATIVE_GCC_DIR`` and
+  ``NATIVE_GCC_WORK_DIR`` select the install and build directories.
+  ``NATIVE_GCC_FORCE_REBUILD=1`` ignores the installed compiler. An interrupted
+  build resumes.
+
+
 Native linker admission
 -----------------------
 

@@ -700,6 +700,20 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 0 ] &&
     esac
 fi
 if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
+    # Building GCC takes long enough that an unusable choice must stop here.
+    case "${NATIVE_LLVM_BOOTSTRAP_COMPILER:-auto}:$WHP_HOST_OS" in
+        auto:*|gcc:linux) ;;
+        gcc:*)
+            printf 'error: NATIVE_LLVM_BOOTSTRAP_COMPILER=gcc supports Linux hosts only: %s\n' \
+                "$WHP_HOST_OS" >&2
+            exit 1
+            ;;
+        *)
+            printf 'error: NATIVE_LLVM_BOOTSTRAP_COMPILER must be auto or gcc: %s\n' \
+                "$NATIVE_LLVM_BOOTSTRAP_COMPILER" >&2
+            exit 1
+            ;;
+    esac
     # Validate the LLD opt-in before starting an expensive LLVM bootstrap,
     # while preserving the independent QEMU and LLVM host ABI selections.
     # QEMU_HOST_LINKER=lld is an explicit LLD request too: on ARM64e it opts

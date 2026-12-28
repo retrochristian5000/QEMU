@@ -617,6 +617,31 @@ native_llvm_sdk_header_fingerprint()
     [[ "$result" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$result"
 }
+# WHP_NATIVE_LLVM_GCC_SEED_BEGIN
+# LLVM's host compiler otherwise varies with the build machine. The pinned GCC
+# fork gives every Linux host the same one. It then passes through the normal
+# explicit-seed admission below, and its revision is part of the LLVM marker.
+case "${NATIVE_LLVM_BOOTSTRAP_COMPILER:-auto}" in
+    auto) ;;
+    gcc)
+        if [[ -n "${NATIVE_LLVM_BOOTSTRAP_CC:-}${NATIVE_LLVM_BOOTSTRAP_CXX:-}" ]]; then
+            printf '%s\n' \
+                'error: NATIVE_LLVM_BOOTSTRAP_COMPILER=gcc conflicts with an explicit' \
+                'NATIVE_LLVM_BOOTSTRAP_CC or NATIVE_LLVM_BOOTSTRAP_CXX.' >&2
+            exit 1
+        fi
+        native_gcc_dir="$("$SCRIPT_DIR/bootstrap-native-gcc.sh")" || exit 1
+        NATIVE_LLVM_BOOTSTRAP_CC="$native_gcc_dir/bin/gcc"
+        NATIVE_LLVM_BOOTSTRAP_CXX="$native_gcc_dir/bin/g++"
+        unset native_gcc_dir
+        ;;
+    *)
+        printf 'error: NATIVE_LLVM_BOOTSTRAP_COMPILER must be auto or gcc: %s\n' \
+            "$NATIVE_LLVM_BOOTSTRAP_COMPILER" >&2
+        exit 1
+        ;;
+esac
+# WHP_NATIVE_LLVM_GCC_SEED_END
 # WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN
 # Do not probe an unrelated default compiler when an explicit LLVM seed is
 # selected. Explicit overrides must still pass the normal native adapter
@@ -2280,7 +2305,12 @@ native_llvm_installed_marker_matches()
 {
     [[ -f "$marker" && ! -L "$marker" ]] || return 1
     [[ "$(native_llvm_installed_identity "$(cat "$marker")")" == \
-       "$(native_llvm_installed_identity "$expected_marker")" ]]
+       "$(native_llvm_installed_identity "$expected_marker")" ]] || return 1
+    # Selecting the managed GCC asks for an LLVM that GCC built. Its version
+    # text names the pinned revision, so a new pin also rebuilds LLVM.
+    [[ "${NATIVE_LLVM_BOOTSTRAP_COMPILER:-auto}" != gcc ]] ||
+        [[ "$(grep -E '^BOOTSTRAP_(CC|CXX)_VERSION=' "$marker")" == \
+           "$(grep -E '^BOOTSTRAP_(CC|CXX)_VERSION=' <<< "$expected_marker")" ]]
 }
 # WHP_NATIVE_LLVM_INSTALLED_IDENTITY_END
 

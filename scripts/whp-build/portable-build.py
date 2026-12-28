@@ -195,7 +195,7 @@ def _portable_cache_root() -> pathlib.Path:
 
 def default_component_dir(component: str) -> pathlib.Path:
     """Return a host-scoped component root, independent of BUILD_DIR."""
-    if component not in ('qemu', 'llvm'):
+    if component not in ('qemu', 'llvm', 'gcc'):
         raise ValueError(f'unknown build component: {component}')
     host = host_build_tag()
     if _source_build_root_writable():

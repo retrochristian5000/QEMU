@@ -58,6 +58,7 @@ SYSTEM_EMULATOR_KEYS = (
 # group does not discard existing values in user-owned configuration files.
 NATIVE_LLVM_DETAIL_KEYS = (
     'NATIVE_LLVM_CXX_STANDARD',
+    'NATIVE_LLVM_BOOTSTRAP_COMPILER',
     'NATIVE_LLVM_PCH',
     'NATIVE_LLVM_MACOS_ARCH',
     'NATIVE_LLVM_ENABLE_LLDB',
@@ -127,6 +128,9 @@ OPTIONS = (
     Option('NATIVE_LLVM_CXX_STANDARD', 'Host features',
            'Native LLVM C++ language standard', 'choice', '23',
            ('17', '20', '23', '26'), 'Native LLVM bootstrap'),
+    Option('NATIVE_LLVM_BOOTSTRAP_COMPILER', 'Host features',
+           'Compiler that builds native LLVM (gcc: self-hosted WHP GCC, Linux)',
+           'choice', 'auto', ('auto', 'gcc'), 'Native LLVM bootstrap'),
     Option('NATIVE_LLVM_PCH', 'Host features', 'Native LLVM precompiled headers',
            'choice', 'auto', ('auto', 'y', 'n'), 'Native LLVM bootstrap'),
     Option('NATIVE_LLVM_MACOS_ARCH', 'Host features', 'Native LLVM executable ABI (macOS; not QEMU host)',

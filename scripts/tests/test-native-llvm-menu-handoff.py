@@ -22,6 +22,7 @@ BUILD = (ROOT / "build.sh").read_text(encoding="utf-8")
 MENU_KEYS = (
     "BOOTSTRAP_NATIVE_LLVM",
     "NATIVE_LLVM_CXX_STANDARD",
+    "NATIVE_LLVM_BOOTSTRAP_COMPILER",
     "NATIVE_LLVM_PCH",
     "NATIVE_LLVM_MACOS_ARCH",
     "NATIVE_LLVM_ENABLE_LLDB",
@@ -44,6 +45,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-menu-") as td:
         "WHP_CONFIG_VERSION=3\n"
         "BOOTSTRAP_NATIVE_LLVM=y\n"
         "NATIVE_LLVM_CXX_STANDARD=26\n"
+        "NATIVE_LLVM_BOOTSTRAP_COMPILER=gcc\n"
         "NATIVE_LLVM_PCH=y\n"
         "NATIVE_LLVM_MACOS_ARCH=arm64e\n"
         "NATIVE_LLVM_ENABLE_LLDB=y\n"
@@ -80,6 +82,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-menu-") as td:
     wanted = {
         "BOOTSTRAP_NATIVE_LLVM": "1",
         "NATIVE_LLVM_CXX_STANDARD": "26",
+        "NATIVE_LLVM_BOOTSTRAP_COMPILER": "gcc",
         "NATIVE_LLVM_PCH": "1",
         "NATIVE_LLVM_MACOS_ARCH": "arm64e",
         "NATIVE_LLVM_ENABLE_LLDB": "1",
