@@ -27,7 +27,7 @@ for arg in "$@"; do
         --with-pkgversion=*) version=${arg#--with-pkgversion=} ;;
     esac
 done
-printf '%s\n' "$*" >> "$WHP_TEST_LOG/configure"
+printf '%s\n' "$* runtime=$CXXFLAGS_FOR_TARGET" >> "$WHP_TEST_LOG/configure"
 cat > Makefile <<EOF_MAKE
 bootstrap-lean:
 	@echo built >> "$WHP_TEST_LOG/bootstrap"
@@ -175,7 +175,8 @@ def check_bootstrap(tmp: Path) -> None:
         # The stand-in never uses the math libraries.
         NATIVE_GCC_MATH_MODE="auto",
         # None of these may reach the compiler build.
-        CFLAGS="--whp-poison", CXXFLAGS="--whp-poison", LDFLAGS="--whp-poison")
+        CFLAGS="--whp-poison", CXXFLAGS="--whp-poison", LDFLAGS="--whp-poison",
+        CXXFLAGS_FOR_TARGET="--whp-poison")
     script = source / "scripts/bootstrap-native-gcc.sh"
 
     def run(**extra: str) -> subprocess.CompletedProcess[str]:
@@ -196,7 +197,7 @@ def check_bootstrap(tmp: Path) -> None:
     assert builds() == 1
     configured = (log / "configure").read_text()
     for flag in ("--enable-bootstrap", "--enable-languages=c,c++",
-                 "--disable-shared", "--with-pic", f"WHP {first[:12]}"):
+                 "--disable-shared", "runtime=-g -O2 -fPIC", f"WHP {first[:12]}"):
         assert flag in configured, flag
     assert "--target" not in configured, "the seed is native, not a cross compiler"
     assert not (work / ".lock").exists()

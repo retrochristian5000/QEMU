@@ -56,6 +56,8 @@ unset COMPILER_PATH GCC_EXEC_PREFIX
 unset CC CXX CPP AR AS LD NM RANLIB STRIP OBJCOPY OBJDUMP READELF
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKEOVERRIDES MAKELEVEL
 unset BOOT_CFLAGS STAGE1_CFLAGS STAGE1_CXXFLAGS
+unset CC_FOR_TARGET CXX_FOR_TARGET GCC_FOR_TARGET CPPFLAGS_FOR_TARGET
+unset CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET LDFLAGS_FOR_TARGET
 
 if [[ -n "${NATIVE_GCC_DIR:-}" && -n "${NATIVE_GCC_WORK_DIR:-}" ]]; then
     install_dir="$NATIVE_GCC_DIR"
@@ -98,8 +100,10 @@ esac
 whp_gcc_math_select
 
 # Static, position-independent C++ runtimes keep LLVM independent of this
-# private prefix, including in LLVM's own shared libraries.
-#
+# private prefix, including in LLVM's own shared libraries. libstdc++ ignores
+# --with-pic when it is static only, so its flags must ask for -fPIC.
+runtime_flags='-g -O2 -fPIC'
+
 # Development snapshots treat warnings as errors from stage 2 on. That policy
 # assumes full internal checking; with release checking, wide-int.h triggers a
 # false -Wmaybe-uninitialized. The stage 2/3 comparison is unaffected.
@@ -112,7 +116,6 @@ configure_args=(
     --enable-checking=release
     --enable-stage1-checking=release
     --disable-shared
-    --with-pic
     --disable-multilib
     --disable-nls
     --disable-lto
@@ -136,7 +139,8 @@ expected_marker="$(
         BOOTSTRAP_SCHEMA=1 \
         "GCC_GIT_COMMIT=$gcc_revision" \
         "HOST=$(uname -m)-$host_kernel" \
-        "MATH=$gcc_math_identity"
+        "MATH=$gcc_math_identity" \
+        "RUNTIME_FLAGS=$runtime_flags"
     printf 'CONFIGURE=%s\n' "${configure_args[@]}"
 )"
 
@@ -178,9 +182,12 @@ int main()
 }
 SOURCE
     "$cc" -O2 -fPIC -c "$probe/value.c" -o "$probe/value.o" || exit 1
-    "$cxx" -std=c++23 -O2 -fPIC -shared -pthread -x c++ - -o "$probe/library.so" \
-        <<< '#include <string>
-std::string whp_name() { return "whp"; }' || exit 1
+    # Link every libstdc++ object, not only those one example happens to use.
+    printf '%s\n' '#include <string>' \
+        'std::string whp_name() { return "whp"; }' > "$probe/library.cc"
+    "$cxx" -std=c++23 -O2 -fPIC -shared -pthread "$probe/library.cc" \
+        -Wl,--whole-archive -l:libstdc++.a -Wl,--no-whole-archive \
+        -o "$probe/library.so" || exit 1
     "$cxx" -std=c++23 -O2 -pthread "$probe/main.cc" "$probe/value.o" \
         -o "$probe/program" || exit 1
     "$probe/program" || exit 1
@@ -232,6 +239,7 @@ if [[ "$force_rebuild" == 1 || ! -f "$config_stamp" ||
     rm -rf "$build_dir"
     mkdir -p "$build_dir"
     (cd "$build_dir" && CC="$seed_cc" CXX="$seed_cxx" \
+        CFLAGS_FOR_TARGET="$runtime_flags" CXXFLAGS_FOR_TARGET="$runtime_flags" \
         "$source_tree/configure" "${configure_args[@]}") ||
         fail 'native GCC configuration failed'
     printf '%s\n' "$expected_marker"$'\n'"SEED=$seed_cc $seed_cxx" > "$config_stamp"
