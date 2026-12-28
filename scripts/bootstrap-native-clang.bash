@@ -2468,6 +2468,9 @@ cmake_args=(
     "-DCMAKE_CXX_FLAGS_RELEASE=$llvm_bootstrap_cxxflags"
     "-DCMAKE_CXX_STANDARD=$LLVM_CXX_STANDARD"
     -DCMAKE_CXX_STANDARD_REQUIRED=ON
+    # From C++20, CMake scans every source for modules if the compiler can,
+    # and GCC then compiles in its experimental modules mode. LLVM has none.
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
     "-DCMAKE_DISABLE_PRECOMPILE_HEADERS=$cmake_disable_precompile_headers"
     -DCMAKE_C_COMPILER="$bootstrap_cc"
     -DCMAKE_CXX_COMPILER="$bootstrap_cxx"

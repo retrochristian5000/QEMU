@@ -94,6 +94,9 @@ def check_selection(tmp: Path) -> None:
     stub.write_text("#!/bin/sh\nexit 1\n")
     assert run(NATIVE_LLVM_BOOTSTRAP_COMPILER="gcc").returncode == 1
 
+    # CMake would otherwise compile LLVM in GCC's experimental modules mode.
+    assert CLANG.count("    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF\n") == 1
+
     # The managed seed must be chosen before normal seed admission.
     assert (CLANG.index("WHP_NATIVE_LLVM_GCC_SEED_END")
             < CLANG.index("WHP_NATIVE_LLVM_SEED_SELECTION_BEGIN"))

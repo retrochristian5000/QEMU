@@ -185,7 +185,9 @@ std::string whp_name() { return "whp"; }' || exit 1
         -o "$probe/program" || exit 1
     "$probe/program" || exit 1
     for output in "$probe/program" "$probe/library.so"; do
-        if LC_ALL=C ldd "$output" | grep -Eq 'libstdc\+\+|libgcc_s'; then
+        # Do not pipe: with pipefail, grep -q can end ldd early and hide a match.
+        needed="$(LC_ALL=C ldd "$output")" || exit 1
+        if grep -Eq 'libstdc\+\+|libgcc_s' <<< "$needed"; then
             printf 'error: %s still needs a shared GCC runtime\n' "${output##*/}" >&2
             exit 1
         fi
