@@ -8,6 +8,8 @@ on:
       - 'scripts/bootstrap-powerpc-clang.sh'
       - 'scripts/bootstrap-powerpc-clang-core.sh'
       - 'scripts/bootstrap-powerpc-clang-base.sh'
+      - 'scripts/bootstrap-powerpc-clang-base.bash'
+      - 'scripts/tests/test-powerpc-clang-base-pipefail.bash'
       - 'scripts/bootstrap-powerpc-clang-shared.bash'
       - 'scripts/whp-build/powerpc-clang-driver.bash'
       - 'scripts/tests/test-powerpc-native-llvm-reuse.py'
