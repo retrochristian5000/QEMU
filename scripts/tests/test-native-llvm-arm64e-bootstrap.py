@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import os
+import sys
 import subprocess
 import tempfile
 
@@ -541,7 +542,7 @@ with tempfile.TemporaryDirectory(prefix="whp-native-llvm-linker-cache-") as td:
     ):
         env = dict(os.environ, host_os=host, bootstrap_lld_arch_ok=eligible,
                    TOOLCHAIN_DIR=str(prefix), LLVM_BUILD_DIR=str(build),
-                   WHP_TEST_LINK_PROBE=probe)
+                   WHP_TEST_LINK_PROBE=probe, llvm_python=sys.executable)
         shell = (
             'set -euo pipefail\n'
             'bootstrap_lld_link_probe() { [[ "$WHP_TEST_LINK_PROBE" == 1 ]]; }\n'
@@ -586,7 +587,6 @@ print("Native LLVM linker selection/cache policy: 12 cases passed")
 
 # The native linker cache distinguishes the actual driver-selected executable,
 # not merely -fuse-ld or a basename, and detects same-path replacement.
-import sys
 linker_identity_fn = text.split("\nnative_llvm_bootstrap_linker_identity()\n", 1)[1].split(
     "\nbootstrap_linker_cache_ok=1", 1)[0]
 linker_identity_fn = "native_llvm_bootstrap_linker_identity()\n" + linker_identity_fn

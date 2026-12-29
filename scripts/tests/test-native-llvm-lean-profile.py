@@ -56,6 +56,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-python-') as tmp:
             ['bash', '-c', 'set -euo pipefail\nLLVM_BUILD_DIR=$1\n'
              'cmake_args=("$2")\n' + cache_guard +
              '\nnative_llvm_cmake_cache_clean', 'python-cache', str(root), expected],
+            env=dict(os.environ, llvm_python=sys.executable),
             capture_output=True, text=True,
         )
         assert (outcome.returncode == 0) == (selected != '/foreign/python3'), (
@@ -102,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-crash-cache-') as tmp:
              'cmake_args=(-DLLVM_ENABLE_BACKTRACES=ON -DLLVM_ENABLE_UNWIND_TABLES=ON)\n'
              + cache_guard + '\nnative_llvm_cmake_cache_clean',
              'crash-cache', tmp],
+            env=dict(os.environ, llvm_python=sys.executable),
             capture_output=True, text=True,
         )
         assert (outcome.returncode == 0) == (backtraces == unwind == 'ON'), outcome

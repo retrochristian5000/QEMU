@@ -19,6 +19,7 @@ on:
       - 'scripts/tests/test-powerpc-llvm-no-clean-churn.bash'
       - 'scripts/whp-build/configure-seabios.bash'
       - 'scripts/tests/test-native-llvm-wiring.py'
+      - 'scripts/tests/test-macos-lld-clangxx-flags.py'
       - 'scripts/tests/test-native-llvm-menu-handoff.py'
       - 'scripts/whp-config/config.py'
       - 'scripts/whp-config/menu-options.def'
@@ -59,6 +60,9 @@ jobs:
 
       - name: Verify native LLVM menuconfig export and ABI handoff
         run: python3 scripts/tests/test-native-llvm-menu-handoff.py
+
+      - name: Verify compatible Mach-O linker warning and exact output ABI policy
+        run: python3 scripts/tests/test-macos-lld-clangxx-flags.py
 
       - name: Verify Darwin seed to macOS target triple upgrade
         run: python3 scripts/tests/test-native-llvm-macos-default-triple.py

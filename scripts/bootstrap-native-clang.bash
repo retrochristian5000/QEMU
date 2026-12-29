@@ -1122,7 +1122,7 @@ fi
 # A successful driver exit is not enough; require a clean native output.
 bootstrap_lld_link_probe()
 {
-    local probe_dir probe_output probe_log
+    local probe_dir probe_output probe_log probe_lipo probe_archs
     probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-llvm-lld-probe.XXXXXX")" || return 1
     probe_output="$probe_dir/probe"
     probe_log="$probe_dir/link.log"
@@ -1134,11 +1134,23 @@ bootstrap_lld_link_probe()
             "-mmacosx-version-min=$deployment_target" \
             -x c++ - -o "$probe_output" >"$probe_log" 2>&1 ||
         [[ ! -s "$probe_output" || ! -x "$probe_output" ]] ||
-        grep -Eiq '(^|[[:space:]])warning:' "$probe_log" ||
-        ! "$probe_output" >/dev/null 2>&1; then
+        grep -Eiq 'warning:.*(incompatible|wrong architecture|ignoring file|unknown (argument|option)|unused (argument|option)|argument unused|ignoring (argument|option)|unsupported (argument|option))' "$probe_log"; then
+        cat "$probe_log" >&2
         rm -rf -- "$probe_dir"
         return 1
     fi
+    probe_lipo="$TOOLCHAIN_DIR/bin/llvm-lipo"
+    [[ -x "$probe_lipo" ]] || probe_lipo=/usr/bin/lipo
+    if ! probe_archs="$("$probe_lipo" -archs "$probe_output" 2>/dev/null)" ||
+        ! [[ "$probe_archs" =~ ^[[:space:]]*"$darwin_cmake_arch"[[:space:]]*$ ]] ||
+        ! "$probe_output" >/dev/null 2>&1; then
+        cat "$probe_log" >&2
+        rm -rf -- "$probe_dir"
+        return 1
+    fi
+    # Non-ABI warnings (for example, duplicate libraries) are informative,
+    # not sufficient evidence to reject a runnable, correctly sliced link.
+    [[ ! -s "$probe_log" ]] || cat "$probe_log" >&2
     rm -rf -- "$probe_dir"
     return 0
 }
@@ -2710,80 +2722,143 @@ native_llvm_cmake_cache_clean()
             [[ "${recorded#*=}" == "" ]] || return 1
         fi
     done
-    grep -Fxq 'CMAKE_GENERATOR:INTERNAL=Ninja' "$cache" || return 1
 
-    # The config marker hashes the *requested* CMake invocation, but an
-    # externally changed CMakeCache can disagree while that marker matches.
-    # Compare the effective cached values of ABI/SDK, compiler, launcher,
-    # runtime, and LLVM code-generation settings before reusing the graph.
-    # Read the cache once: avoid spawning a process for every CMake option.
-    # Bash 3.2 (macOS /bin/bash) treats an empty array as unset under nounset.
-    if ! printf '%s\n' ${cmake_args[@]+"${cmake_args[@]}"} | awk -v cache="$cache" '
-        BEGIN {
-            n = split("CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER " \
-                "CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER " \
-                "CMAKE_AR CMAKE_RANLIB CMAKE_MAKE_PROGRAM Python3_EXECUTABLE " \
-                "CMAKE_OSX_SYSROOT CMAKE_OSX_ARCHITECTURES " \
-                "LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256 " \
-                "CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_INSTALL_PREFIX " \
-                "CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_ASM_FLAGS " \
-                "CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE " \
-                "CMAKE_ASM_FLAGS_RELEASE CMAKE_CXX_STANDARD " \
-                "CMAKE_DISABLE_PRECOMPILE_HEADERS " \
-                "CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS " \
-                "CMAKE_MODULE_LINKER_FLAGS CMAKE_STATIC_LINKER_FLAGS " \
-                "CMAKE_EXE_LINKER_FLAGS_RELEASE " \
-                "CMAKE_SHARED_LINKER_FLAGS_RELEASE " \
-                "CMAKE_MODULE_LINKER_FLAGS_RELEASE " \
-                "CMAKE_STATIC_LINKER_FLAGS_RELEASE " \
-                "CMAKE_INTERPROCEDURAL_OPTIMIZATION " \
-                "LLVM_HOST_TRIPLE LLVM_DEFAULT_TARGET_TRIPLE CLANG_DEFAULT_LINKER C_INCLUDE_DIRS " \
-                "LLVM_TARGETS_TO_BUILD LLVM_TARGET_ARCH " \
-                "LLVM_ENABLE_PROJECTS LLVM_ENABLE_RUNTIMES " \
-                "LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY LLVM_CODEGEN_OPTIMIZE_SIZE " \
-                "LLVM_WHP_LEAN_TOOLS " \
-                "LLVM_INCLUDE_RUNTIMES LLVM_DISTRIBUTION_COMPONENTS " \
-                "LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO LLVM_CCACHE_BUILD " \
-                "LLVM_APPEND_VC_REV LLVM_FORCE_VC_REVISION LLVM_FORCE_VC_REPOSITORY " \
-                "LLVM_ENABLE_LLD LLVM_USE_LINKER LLVM_USE_LINKER_PATH " \
-                "LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES " \
-                "LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB " \
-                "CLANG_LINK_CLANG_DYLIB RUNTIMES_CMAKE_ARGS " \
-                "BUILTINS_CMAKE_ARGS", keys, " ")
-            for (i = 1; i <= n; i++) protected[keys[i]] = 1
-            while ((getline entry < cache) > 0) {
-                colon = index(entry, ":")
-                equal = index(entry, "=")
-                if (colon < 2 || equal < colon) continue
-                name = substr(entry, 1, colon - 1)
-                if (!(name in protected)) continue
-                if (name in found) duplicate[name] = 1
-                found[name] = substr(entry, equal + 1)
-            }
-            close(cache)
-        }
-        /^-D/ {
-            entry = substr($0, 3)
-            equal = index(entry, "=")
-            if (equal < 2) next
-            name = substr(entry, 1, equal - 1)
-            sub(/:.*/, "", name)
-            if (!(name in protected)) next
-            if (name in wanted) duplicate[name] = 1
-            wanted[name] = substr(entry, equal + 1)
-        }
-        END {
-            invalid = 0
-            for (name in wanted) {
-                if (name in duplicate ||
-                    !(name in found) || found[name] != wanted[name]) {
-                    printf "WHP native LLVM: CMake cache mismatch for %s\n", name > "/dev/stderr"
-                    invalid = 1
-                }
-            }
-            exit invalid
-        }
-    '; then
+    # Compare actual cached values using the already admitted native Python.
+    # This avoids awk dialect/escaping differences and accepts CMake's
+    # equivalent representations without accepting a different ABI.
+    if ! "$llvm_python" - "$cache" ${cmake_args[@]+"${cmake_args[@]}"} <<'PY'
+import os
+import re
+import sys
+
+protected = set("""
+CMAKE_GENERATOR CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
+CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER CMAKE_AR CMAKE_RANLIB
+CMAKE_MAKE_PROGRAM Python3_EXECUTABLE CMAKE_OSX_SYSROOT
+CMAKE_OSX_ARCHITECTURES LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256
+CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_INSTALL_PREFIX CMAKE_C_FLAGS
+CMAKE_CXX_FLAGS CMAKE_ASM_FLAGS CMAKE_C_FLAGS_RELEASE
+CMAKE_CXX_FLAGS_RELEASE CMAKE_ASM_FLAGS_RELEASE CMAKE_CXX_STANDARD
+CMAKE_DISABLE_PRECOMPILE_HEADERS CMAKE_EXE_LINKER_FLAGS
+CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS
+CMAKE_STATIC_LINKER_FLAGS CMAKE_EXE_LINKER_FLAGS_RELEASE
+CMAKE_SHARED_LINKER_FLAGS_RELEASE CMAKE_MODULE_LINKER_FLAGS_RELEASE
+CMAKE_STATIC_LINKER_FLAGS_RELEASE CMAKE_INTERPROCEDURAL_OPTIMIZATION
+LLVM_HOST_TRIPLE LLVM_DEFAULT_TARGET_TRIPLE CLANG_DEFAULT_LINKER
+C_INCLUDE_DIRS LLVM_TARGETS_TO_BUILD LLVM_TARGET_ARCH LLVM_ENABLE_PROJECTS
+LLVM_ENABLE_RUNTIMES LLVM_HOST_ALLOCATOR LLVM_JEMALLOC_LIBRARY
+LLVM_CODEGEN_OPTIMIZE_SIZE LLVM_WHP_LEAN_TOOLS LLVM_INCLUDE_RUNTIMES
+LLVM_DISTRIBUTION_COMPONENTS LLVM_ENABLE_LTO LLVM_ENABLE_FATLTO
+LLVM_CCACHE_BUILD LLVM_APPEND_VC_REV LLVM_FORCE_VC_REVISION
+LLVM_FORCE_VC_REPOSITORY LLVM_ENABLE_LLD LLVM_USE_LINKER
+LLVM_USE_LINKER_PATH LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES
+LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB CLANG_LINK_CLANG_DYLIB
+RUNTIMES_CMAKE_ARGS BUILTINS_CMAKE_ARGS
+""".split())
+bool_values = {
+    "ON": True, "TRUE": True, "YES": True, "Y": True, "1": True,
+    "OFF": False, "FALSE": False, "NO": False, "N": False, "0": False,
+}
+path_keys = {
+    "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_AR", "CMAKE_RANLIB",
+    "CMAKE_MAKE_PROGRAM", "Python3_EXECUTABLE", "CMAKE_OSX_SYSROOT",
+    "CMAKE_INSTALL_PREFIX", "LLVM_USE_LINKER_PATH",
+    "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER",
+    "LLVM_JEMALLOC_LIBRARY",
+}
+version_keys = {"CMAKE_OSX_DEPLOYMENT_TARGET"}
+triple_keys = {"LLVM_HOST_TRIPLE", "LLVM_DEFAULT_TARGET_TRIPLE"}
+
+
+def version(value):
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", value):
+        return None
+    parts = [int(part) for part in value.split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def apple_macos_triple(value):
+    # Keep arm64e distinct from arm64/aarch64 and never translate Darwin
+    # kernel numbers, iOS, or Classic Mac OS into macOS deployment versions.
+    match = re.fullmatch(
+        r"(arm64e|arm64|aarch64|x86_64)-apple-macosx?([0-9]+(?:\.[0-9]+)*)",
+        value,
+    )
+    if not match:
+        return None
+    return (match[1], version(match[2]))
+
+
+def equivalent(name, kind, actual, expected):
+    if actual == expected:
+        return True
+    if kind == "BOOL":
+        a, b = bool_values.get(actual.upper()), bool_values.get(expected.upper())
+        return a is not None and b is not None and a == b
+    if name in path_keys and os.path.isabs(actual) and os.path.isabs(expected):
+        try:
+            if not os.path.samefile(actual, expected):
+                return False
+            if name in {"CMAKE_OSX_SYSROOT", "CMAKE_INSTALL_PREFIX"}:
+                return True
+            # Executables may dispatch by argv[0] (clang vs clang++, clang-cl)
+            # or discover a virtual environment/resources beside their path.
+            # Admit spelling/parent aliases, not a different invocation name
+            # or installation directory merely pointing at the same inode.
+            return (os.path.basename(actual) == os.path.basename(expected) and
+                    os.path.samefile(os.path.dirname(actual),
+                                     os.path.dirname(expected)))
+        except OSError:
+            return False
+    if name in version_keys:
+        a, b = version(actual), version(expected)
+        return a is not None and a == b
+    if name in triple_keys:
+        a, b = apple_macos_triple(actual), apple_macos_triple(expected)
+        return a is not None and a == b
+    return False
+
+
+found = {}
+duplicates = set()
+try:
+    with open(sys.argv[1], encoding="utf-8") as cache_file:
+        for line in cache_file:
+            entry = line.rstrip("\n").partition("=")
+            if not entry[1]:
+                continue
+            name, sep, kind = entry[0].partition(":")
+            if not sep or name not in protected:
+                continue
+            if name in found:
+                duplicates.add(name)
+            found[name] = (kind, entry[2])
+except (OSError, UnicodeError) as exc:
+    sys.exit(f"WHP native LLVM: cannot read CMake cache: {exc}")
+
+wanted = {"CMAKE_GENERATOR": "Ninja"}
+for arg in sys.argv[2:]:
+    if not arg.startswith("-D"):
+        continue
+    lhs, sep, value = arg[2:].partition("=")
+    name = lhs.partition(":")[0]
+    if not sep or name not in protected:
+        continue
+    if name in wanted and wanted[name] != value:
+        duplicates.add(name)
+    wanted[name] = value
+
+invalid = False
+for name, expected in sorted(wanted.items()):
+    if (name in duplicates or name not in found or
+            not equivalent(name, found[name][0], found[name][1], expected)):
+        print(f"WHP native LLVM: CMake cache mismatch for {name}", file=sys.stderr)
+        invalid = True
+sys.exit(1 if invalid else 0)
+PY
+    then
         printf 'WHP native LLVM: effective CMake cache differs; reconfiguring in place\n' >&2
         return 1
     fi

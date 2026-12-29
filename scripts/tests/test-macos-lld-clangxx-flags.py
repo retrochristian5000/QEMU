@@ -44,8 +44,8 @@ case " $* " in *' -mmacosx-version-min=15.0 '*) ;; *) exit 4 ;; esac
 case " $* " in *' -fuse-ld=lld '*) ;; *) exit 5 ;; esac
 case " $* " in *' -x c++ '*) ;; *) exit 6 ;; esac
 if [ "$WHP_DRIVER_REJECT" = 1 ]; then exit 7; fi
-if [ "$WHP_DRIVER_WARN" = 1 ]; then
-    printf 'ld: warning: incompatible linker\n' >&2
+if [ "${WHP_DRIVER_WARN:-}" != "" ]; then
+    printf 'ld: warning: %s\n' "$WHP_DRIVER_WARN" >&2
 fi
 if [ "$WHP_DRIVER_SKIP_OUTPUT" = 1 ]; then exit 0; fi
 output=
@@ -55,11 +55,16 @@ for arg do
     previous=$arg
 done
 [ -n "$output" ] || exit 8
-printf '#!/bin/sh\nexit 0\n' > "$output"
+printf '#!/bin/sh\nexit %s\n' "${WHP_DRIVER_EXIT:-0}" > "$output"
 chmod +x "$output"
 exit 0
 """, encoding="utf-8")
     driver.chmod(0o755)
+    (folder / "bin").mkdir()
+    lipo = folder / "bin/llvm-lipo"
+    lipo.write_text('#!/bin/sh\n[ "$1" = -archs ] || exit 1\n'
+                    'printf "%s\\n" "${WHP_PROBE_ARCHS:-arm64e}"\n')
+    lipo.chmod(0o755)
 
     script = "\n".join([
         "set -e",
@@ -76,7 +81,11 @@ exit 0
         ("normal", {}, True),
         ("unsupported-driver", {"WHP_DRIVER_REJECT": "1"}, False),
         ("missing-linked-output", {"WHP_DRIVER_SKIP_OUTPUT": "1"}, False),
-        ("warning-treated-as-failure", {"WHP_DRIVER_WARN": "1"}, False),
+        ("incompatible-linker-warning", {"WHP_DRIVER_WARN": "incompatible linker"}, False),
+        ("benign-warning", {"WHP_DRIVER_WARN": "duplicate libraries"}, True),
+        ("wrong-slice", {"WHP_PROBE_ARCHS": "arm64"}, False),
+        ("universal-slice", {"WHP_PROBE_ARCHS": "arm64 arm64e"}, False),
+        ("unrunnable-output", {"WHP_DRIVER_EXIT": "9"}, False),
     ):
         if log.exists():
             log.unlink()

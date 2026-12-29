@@ -7,6 +7,7 @@ import os
 import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -292,7 +293,8 @@ assert '-DLLVM_USE_LINKER=lld' in bootstrap
 assert '"--ld-path=$TOOLCHAIN_DIR/bin/ld64.lld"' in bootstrap
 assert '-DLLVM_USE_LINKER_PATH=' in bootstrap
 assert '"-DLLVM_USE_LINKER_PATH=$bootstrap_linker_name"' in bootstrap
-assert '"LLVM_ENABLE_LLD LLVM_USE_LINKER LLVM_USE_LINKER_PATH "' in bootstrap
+protected_keys = bootstrap.split('protected = set("""', 1)[1].split('"""', 1)[0].split()
+assert {"LLVM_ENABLE_LLD", "LLVM_USE_LINKER", "LLVM_USE_LINKER_PATH"} <= set(protected_keys)
 assert 'bootstrap_lld_link_flags' not in bootstrap
 for kind in ('EXE', 'SHARED', 'MODULE', 'STATIC'):
     assert f'-DCMAKE_{kind}_LINKER_FLAGS=' in bootstrap
@@ -597,6 +599,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
         env = os.environ.copy()
         env['PATH'] = str(fake_bin) + os.pathsep + env.get('PATH', '')
         env['LLVM_BUILD_DIR'] = str(build_root)
+        env['llvm_python'] = sys.executable
         env['WHP_CMAKE_TEST_LOG'] = str(calls)
         env['PKG_CONFIG_PATH'] = prefix
         env['WHP_TEST_LINKER_ID'] = linker
@@ -986,6 +989,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
              f'cmake_args=({values})\n' +
              cache_guard + '\nnative_llvm_cmake_cache_clean',
              'whp-llvm-cmake-guard', td],
+            env=dict(os.environ, llvm_python=sys.executable),
             text=True, capture_output=True, check=False,
         )
         return result.returncode == 0
@@ -1104,6 +1108,48 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-guard-') as td:
     assert not cache_clean(options), 'duplicate CMake target entry reused'
     write_expected()
     assert cache_clean(options), 'restored CMake cache did not validate'
+    # Legitimate CMake spellings and aliases must not force reconfiguration.
+    write_expected({
+        'LLVM_HOST_TRIPLE': ('STRING', 'arm64e-apple-macos27.2.0'),
+        'LLVM_DEFAULT_TARGET_TRIPLE': ('STRING', 'arm64e-apple-macosx27.2.0'),
+        'CMAKE_OSX_DEPLOYMENT_TARGET': ('STRING', '27.2.0'),
+        'LLVM_CODEGEN_OPTIMIZE_SIZE': ('BOOL', 'TRUE'),
+        'LLVM_ENABLE_LTO': ('BOOL', 'FALSE'),
+    })
+    assert cache_clean(options), 'equivalent CMake representations rejected'
+    actual = Path(td) / 'native sdk'
+    actual.mkdir()
+    alias = Path(td) / 'sdk alias'
+    alias.symlink_to(actual, target_is_directory=True)
+    write_expected({'CMAKE_OSX_SYSROOT': ('PATH', str(alias))})
+    path_options = tuple(
+        f'-DCMAKE_OSX_SYSROOT={actual}' if arg.startswith('-DCMAKE_OSX_SYSROOT=')
+        else arg for arg in options)
+    assert cache_clean(path_options), 'identical SDK filesystem identity rejected'
+    assert cache_clean(path_options + (path_options[0],)), 'identical repeated option rejected'
+    tool_dir = Path(td) / 'tools'
+    tool_dir.mkdir()
+    clang = tool_dir / 'clang'
+    clang.write_text('fixture')
+    clangxx = tool_dir / 'clang++'
+    clangxx.symlink_to(clang)
+    tool_alias = Path(td) / 'tool directory alias'
+    tool_alias.symlink_to(tool_dir, target_is_directory=True)
+    write_expected({'CMAKE_C_COMPILER': ('FILEPATH', str(tool_alias / 'clang'))})
+    compiler_options = tuple(
+        f'-DCMAKE_C_COMPILER={clang}' if arg.startswith('-DCMAKE_C_COMPILER=')
+        else arg for arg in options)
+    assert cache_clean(compiler_options), 'equivalent compiler path rejected'
+    write_expected({'CMAKE_C_COMPILER': ('FILEPATH', str(clangxx))})
+    assert not cache_clean(compiler_options), 'different driver invocation accepted'
+
+    assert not cache_clean(path_options + ('-DCMAKE_OSX_ARCHITECTURES=arm64',)), (
+        'conflicting requested ABI accepted')
+    for bad in ('arm64e-apple-ios27.2', 'arm64e-apple-darwin27.2',
+                'arm64-apple-macosx27.2', 'arm64e-apple-macosx27.3'):
+        write_expected({'LLVM_HOST_TRIPLE': ('STRING', bad)})
+        assert not cache_clean(options), f'wrong OS/ABI accepted: {bad}'
+
 
 # Prove shortcut precedence with the actual native seed-selection fragment.
 # Inherited CC_FOR_BUILD and CXX_FOR_BUILD are both revalidated through the
