@@ -4,6 +4,7 @@
 
 import importlib.util
 import io
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -47,6 +48,31 @@ class PerlConfigureTests(unittest.TestCase):
         self.assertIn("-Duseposix=true", args)
         self.assertNotIn("-Dusethreads", args)
         self.assertFalse(any(x.startswith("-Donlyextensions=") for x in args))
+
+    def test_admitted_shell_starts_configure_without_changing_target_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "patchlevel.h").write_text("#define PERL_VERSION 44\n")
+            shell = source / "selected-shell"
+            shell.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$TRACE"\n'
+                             'exec /bin/sh "$@"\n')
+            shell.chmod(0o755)
+            (source / "Configure").write_text(
+                '#!/bin/sh\n'
+                '[ "$CONFIG_SHELL" = "$SHELL" ] || exit 81\n'
+                'printf "configured\\n"\n')
+            trace = source / "trace"
+            env = dict(os.environ, TRACE=str(trace))
+            perl.bind_host_config_shell(env, str(shell))
+            args = perl.configure_arguments(source, source / "prefix", "cc",
+                                            shell=str(shell))
+            self.assertEqual(args[:3], [str(shell), "./Configure", "-des"])
+            self.assertFalse(any(arg.startswith(("-Dsh=", "-Dtargetsh="))
+                                 for arg in args))
+            self.assertEqual(perl.run(args, cwd=source, env=env,
+                                      unattended=True, capture=True, timeout=5),
+                             "configured\n")
+            self.assertEqual(trace.read_text(), "./Configure\n")
 
     def test_unknown_source_version_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

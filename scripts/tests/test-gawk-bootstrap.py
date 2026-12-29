@@ -43,7 +43,7 @@ def check():
     assert host.index("BOOTSTRAP_GAWK=$(whp_normalize_auto_switch") < host.index("BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch")
     assert host.index("BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch") < host.index("BOOTSTRAP_MAKE=$(whp_normalize_auto_switch")
     assert 'for required in ("configure", "Makefile.in", "awkgram.c",' in src
-    assert 'command(["/bin/sh", str(source / "configure"),' in src
+    assert 'command([config_shell, str(source / "configure"),' in src
     assert "autoreconf" not in src and "autom4te" not in src
     assert 'WHP_AWK_SEED=$WHP_GAWK_CMD' in host
     assert 'WHP_AWK_LOCKED=1' in host
@@ -96,7 +96,53 @@ def check():
         with mock.patch.dict(os.environ, env, clear=False):
             assert gawk.seed_awk() == original
 
-    # These checks are source-graph tests; they do not claim to compile Gawk.
+    # Drive the actual bootstrap's configure step through a selected
+    # executable, replacing only the expensive compiler/Make operations.
+    with tempfile.TemporaryDirectory(prefix="whp-gawk-shell-") as directory:
+        base = Path(directory)
+        trace = base / "trace"
+        shell = base / "selected-shell"
+        shell.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$TRACE"\n'
+                         'exec /bin/sh "$@"\n')
+        shell.chmod(0o755)
+        make = base / "native-make"
+        make.write_text('#!/bin/sh\n'
+                        'if [ "$1" = --version ]; then printf "GNU Make 4.4\\n"; exit; fi\n'
+                        'if [ "$3" = gawk ]; then touch "$2/gawk"; fi\n')
+        make.chmod(0o755)
+
+        def stage(_revision, destination):
+            destination.mkdir(parents=True)
+            for filename in ("Makefile.in", "awkgram.c", "command.c",
+                             "support/Makefile.in"):
+                path = destination / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            (destination / "configure").write_text(
+                '#!/bin/sh\n'
+                '[ "$CONFIG_SHELL" = "$WHP_BUILD_BASH" ] || exit 81\n'
+                '[ "$SHELL" = "$CONFIG_SHELL" ] || exit 82\n')
+
+        env = dict(os.environ, WHP_BUILD_BASH=str(shell), TRACE=str(trace),
+                   CONFIG_SHELL="/wrong/sh", SHELL="/wrong/sh",
+                   MAKE_CMD=str(make))
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(gawk, "seed_awk", return_value="/usr/bin/awk"),
+            mock.patch.object(gawk, "reconcile_submodule", return_value="a" * 40),
+            mock.patch.object(gawk, "select_native_cc", return_value="/usr/bin/cc"),
+            mock.patch.object(gawk, "select_native_sdk", return_value=""),
+            mock.patch.object(gawk, "select_bootstrap_cflags", return_value=""),
+            mock.patch.object(gawk, "select_bootstrap_ldflags", return_value=""),
+            mock.patch.object(gawk, "stage_source", side_effect=stage),
+            mock.patch.object(gawk, "validate_managed_gawk", return_value=True),
+        ):
+            installed = gawk.bootstrap(base / "build")
+        assert installed.is_file()
+        assert trace.read_text().splitlines() == [
+            "-c", str(base / "build/bootstrap/gawk/source/configure")]
+
+    # These checks exercise shell selection without claiming to compile Gawk.
     print("Pinned Gawk root seed and promotion contracts: verified")
 
 

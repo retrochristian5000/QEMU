@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
 from bootstrap_env import probe_timeout
-from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
+from bootstrap_env import (clean_host_environment, reconcile_submodule, select_native_sdk,
+                           select_host_config_shell, bind_host_config_shell)
 
 SUBMODULE = Path("toolchains/cmake")
 SCHEMA = "3"
@@ -251,10 +252,12 @@ def build(build_dir: Path) -> Path:
         # Validate the C/C++ ABI at the source-build boundary, after a
         # reusable native CMake installation has already been considered.
         verify_native_compiler_pair(cc, cxx, environment, sdk)
+        config_shell = select_host_config_shell()
+        bind_host_config_shell(environment, config_shell)
         work = lane / "work"
         work.mkdir(parents=True, exist_ok=True)
         commands = [
-            ["/bin/sh", str(source / "bootstrap"),
+            [config_shell, str(source / "bootstrap"),
              f"--prefix={lane / 'install'}", f"--parallel={jobs}",
              "--no-qt-gui", "--no-debugger", "--", *features],
             [make, "-j", jobs],

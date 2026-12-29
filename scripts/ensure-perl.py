@@ -33,6 +33,7 @@ from bootstrap_env import probe_timeout
 from bootstrap_env import (
     clean_host_environment, reconcile_submodule, select_native_cc,
     select_native_sdk, select_bootstrap_cflags, select_bootstrap_ldflags,
+    select_host_config_shell, bind_host_config_shell,
 )
 
 REL = pathlib.Path("toolchains/perl")
@@ -323,7 +324,8 @@ def stage_source(revision: str, destination: pathlib.Path, *, git: str) -> None:
 
 def configure_arguments(source: pathlib.Path, prefix: pathlib.Path,
                         compiler: str, cflags: str = "",
-                        ldflags: str = "", ranlib: str = "", ar: str = "") -> list[str]:
+                        ldflags: str = "", ranlib: str = "", ar: str = "", *,
+                        shell: str = "/bin/sh") -> list[str]:
     """Use Perl's supported noninteractive mode and explicit devel consent.
 
     Perl Configure -des alone refuses odd-numbered development series:
@@ -339,7 +341,7 @@ def configure_arguments(source: pathlib.Path, prefix: pathlib.Path,
         raise RuntimeError("pinned Perl lacks a recognizable PERL_VERSION")
     minor = int(match.group(1))
     options = [
-        "/bin/sh", "./Configure", "-des",
+        shell, "./Configure", "-des",
         f"-Dprefix={prefix}", f"-Dcc={compiler}",
         f"-Dld={compiler}", "-Uuseshrplib", "-Uversiononly",
         # Autoconf imports POSIX; don't silently accept hints disabling it.
@@ -638,6 +640,10 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
     if can_reuse_install():
         return executable
 
+    # Select the build-side interpreter only. Perl's metaconfig separately
+    # determines the installed runtime/target sh; do not bake a private
+    # QEMU bootstrap shell into Perl's target configuration.
+    config_shell = select_host_config_shell()
     source = work / "source"
     shutil.rmtree(work, ignore_errors=True)
     stage_source(revision, source, git=git)
@@ -646,6 +652,7 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
             raise RuntimeError("pinned Perl source lacks required file: " + name)
 
     env = clean_host_environment(os.environ)
+    bind_host_config_shell(env, config_shell)
     env["CC"] = cc
     env["CC_FOR_BUILD"] = cc
     env["PERL"] = seed
@@ -670,7 +677,7 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
         prefix.rename(backup)
     try:
         run(configure_arguments(source, prefix, cc, cflags, ldflags,
-                                ranlib_path, ar_path),
+                                ranlib_path, ar_path, shell=config_shell),
             cwd=source, env=env, unattended=True, timeout=900,
             phase="Configure", log_path=work / "configure.log")
         require_configured_toolchain(source, prefix, cc, ar_path,

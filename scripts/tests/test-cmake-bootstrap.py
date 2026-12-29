@@ -32,6 +32,9 @@ class CMakeBootstrapTests(unittest.TestCase):
         self.assertIn("reconcile_submodule(ROOT, SUBMODULE, git=git)", code)
         self.assertIn('"-DCMAKE_USE_OPENSSL=OFF"', code)
         self.assertNotIn('"seeds/cmake.sh"', code)
+        self.assertIn('config_shell = select_host_config_shell()', code)
+        self.assertIn('bind_host_config_shell(environment, config_shell)', code)
+        self.assertIn('[config_shell, str(source / "bootstrap"),', code)
         subprocess.run(["/bin/sh", "-n", str(SEED)], check=True)
 
     def test_managed_git_precedes_root_seed(self):
@@ -353,10 +356,48 @@ class CMakeBootstrapTests(unittest.TestCase):
             "verify_native_compiler_pair(cc, cxx, environment, sdk)"
         )
         source_bootstrap = source.index(
-            '["/bin/sh", str(source / "bootstrap"),'
+            '[config_shell, str(source / "bootstrap"),'
         )
         self.assertLess(cache_check, pair_probe)
         self.assertLess(pair_probe, source_bootstrap)
+
+    def test_source_bootstrap_uses_admitted_shell_before_parsing(self):
+        with tempfile.TemporaryDirectory(prefix="whp-cmake-shell-") as td:
+            base = Path(td)
+            source = base / module.SUBMODULE
+            source.mkdir(parents=True)
+            trace = base / "trace"
+            selected = base / "selected-shell"
+            selected.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$TRACE"\n'
+                                'exec /bin/sh "$@"\n')
+            selected.chmod(0o755)
+            mock_tool = base / "native-tool"
+            mock_tool.write_text('#!/bin/sh\nexit 0\n')
+            mock_tool.chmod(0o755)
+            (source / "bootstrap").write_text(
+                '#!/bin/sh\n'
+                '[ "$CONFIG_SHELL" = "$SHELL" ] || exit 81\n'
+                '[ "$CONFIG_SHELL" = "$WHP_BUILD_BASH" ] || exit 82\n'
+                'prefix=${1#--prefix=}\nmkdir -p "$prefix/bin"\n'
+                'printf "#!/bin/sh\\nexit 0\\n" > "$prefix/bin/cmake"\n'
+                'chmod +x "$prefix/bin/cmake"\n')
+            env = dict(os.environ, WHP_BUILD_BASH=str(selected),
+                       CONFIG_SHELL="/broken/sh", SHELL="/broken/sh",
+                       TRACE=str(trace), GIT=str(mock_tool))
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(module, "ROOT", base),
+                mock.patch.object(module.platform, "system", return_value="Linux"),
+                mock.patch.object(module, "reconcile_submodule", return_value="a" * 40),
+                mock.patch.object(module, "admitted_tool", return_value=str(mock_tool)),
+                mock.patch.object(module, "version", return_value="fixture"),
+                mock.patch.object(module, "verify_native_compiler_pair"),
+                mock.patch.object(module, "usable", side_effect=lambda p: p.is_file()),
+            ):
+                installed = module.build(base / "build")
+            self.assertTrue(installed.is_file())
+            self.assertEqual(trace.read_text().splitlines(),
+                             ["-c", str(source / "bootstrap")])
 
     def test_identity_changes_with_sdk_build_at_same_path(self):
         with mock.patch.object(module, "version", return_value="fixture"):

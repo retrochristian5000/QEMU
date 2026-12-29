@@ -23,7 +23,8 @@ from bootstrap_env import seed_directory
 from bootstrap_env import probe_timeout
 from bootstrap_env import (clean_host_environment, reconcile_submodule,
                            select_native_cc, select_native_sdk,
-                           select_bootstrap_cflags, select_bootstrap_ldflags)
+                           select_bootstrap_cflags, select_bootstrap_ldflags,
+                           select_host_config_shell, bind_host_config_shell)
 
 REL = pathlib.Path("toolchains/gawk")
 SCHEMA = "1"
@@ -161,6 +162,7 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
             and validate_managed_gawk(executable)):
         return executable
 
+    config_shell = select_host_config_shell()
     work = build_dir / "bootstrap" / "gawk"
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(prefix, ignore_errors=True)
@@ -183,6 +185,7 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
             path.touch()
 
     env = clean_host_environment(os.environ)
+    bind_host_config_shell(env, config_shell)
     env["CC"] = cc
     env["CC_FOR_BUILD"] = cc
     env["MAKE"] = str(make_path)
@@ -197,7 +200,7 @@ def bootstrap(build_dir: pathlib.Path) -> pathlib.Path:
         env["LDFLAGS"] = ldflags
     # Gawk is used as a host command; target architecture and flags are
     # deliberately not inherited by its configure and make invocations.
-    command(["/bin/sh", str(source / "configure"),
+    command([config_shell, str(source / "configure"),
              f"--prefix={prefix}", "--disable-nls"],
             cwd=objects, env=env)
     command([str(make_path), "-C", str(objects / "support"), "libsupport.a"],

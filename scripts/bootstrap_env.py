@@ -159,7 +159,7 @@ def reconcile_submodule(parent: pathlib.Path, relpath: pathlib.Path,
 # Ignore local Perl startup/library injections and foreign Autotools data
 # directory overrides. Each native bootstrap selects its own macro producer.
 DROP = frozenset("""
-BASH_ENV ENV POSIXLY_CORRECT MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES
+BASH_ENV ENV POSIXLY_CORRECT ZDOTDIR SHELLOPTS BASHOPTS MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES
 MAKEOVERRIDES MAKELEVEL MAKE MAKE_CMD CC CXX CPP CXXCPP OBJC OBJCXX FC F77 F90
 AR ARFLAGS AR_FLAGS AS LD NM RANLIB STRIP OBJCOPY OBJDUMP DLLTOOL
 CC_LD CXX_LD OBJC_LD OBJCXX_LD FC_LD ASFLAGS ASMFLAGS ARCHFLAGS CROSS_COMPILE
@@ -226,6 +226,56 @@ def clean_host_environment(source: Mapping[str, str]) -> dict[str, str]:
         if key not in DROP and not key.startswith(DROP_PREFIXES)
         and not is_libtool_environment(key)
     }
+
+
+def select_host_config_shell(source: Mapping[str, str] | None = None) -> str:
+    """Select the admitted shell, never the user's interactive SHELL.
+
+    An explicit selection is an executable path/name, not a shell command.
+    Retain the invocation name (a symlink named sh can select POSIX mode).
+    Probe shell behavior rather than accepting a version banner or exit 0.
+    """
+    source = os.environ if source is None else source
+    env = clean_host_environment(source)
+    marker = "whp-config-shell-ok"
+    probe = ('words="one two"; set -- $words; '
+             'test "$#" = 2 && test "$1" = one && test "$2" = two && '
+             'printf "%s\\n" ' + marker)
+
+    def usable(requested: str) -> str | None:
+        if "/" in requested or os.path.isabs(requested):
+            candidate = os.path.abspath(requested)
+        else:
+            candidate = shutil.which(requested, path=source.get("PATH", os.defpath))
+        if not candidate or not os.path.isfile(candidate) or not os.access(candidate, os.X_OK):
+            return None
+        candidate = os.path.abspath(candidate)
+        try:
+            result = subprocess.run(
+                [candidate, "-c", probe], env=env, capture_output=True,
+                text=True, check=False, timeout=probe_timeout())
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return candidate if result.returncode == 0 and result.stdout == marker + "\n" else None
+
+    for name in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
+        requested = source.get(name, "")
+        if requested:
+            result = usable(requested)
+            if result:
+                return result
+            raise RuntimeError(f"{name} is not a usable POSIX configuration shell: {requested!r}")
+    for candidate in ("/bin/sh", "dash", "bash", "sh"):
+        result = usable(candidate)
+        if result:
+            return result
+    raise RuntimeError("no usable native POSIX configuration shell")
+
+
+def bind_host_config_shell(env: dict[str, str], shell: str) -> None:
+    """Use the same executable for configure re-entry and build recipes."""
+    env["CONFIG_SHELL"] = shell
+    env["SHELL"] = shell
 
 
 

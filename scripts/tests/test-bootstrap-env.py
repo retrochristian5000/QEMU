@@ -18,6 +18,64 @@ assert spec is not None and spec.loader is not None
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+# Validate the actual shell before permitting it to parse configure scripts.
+# A custom executable path is one argument, even with spaces.
+import os
+import shutil
+import subprocess
+
+with tempfile.TemporaryDirectory(prefix="whp config shell ") as td:
+    root = pathlib.Path(td)
+    hook = root / "startup"
+    hook.write_text("exit 79\n")
+    selected = root / "selected shell"
+    selected.write_text(
+        '#!/bin/sh\n'
+        '[ -z "${BASH_ENV:-}${ENV:-}${ZDOTDIR:-}${POSIXLY_CORRECT:-}" ] || exit 88\n'
+        'exec /bin/sh "$@"\n')
+    selected.chmod(0o755)
+    bad = root / "version-only"
+    bad.write_text("#!/bin/sh\nexit 0\n")
+    bad.chmod(0o755)
+    source = dict(os.environ, WHP_BUILD_BASH=str(selected),
+                  CONFIG_SHELL=str(bad), SHELL=str(bad),
+                  BASH_ENV=str(hook), ENV=str(hook), ZDOTDIR=str(root),
+                  POSIXLY_CORRECT="1", SHELLOPTS="posix", BASHOPTS="extglob")
+    assert module.select_host_config_shell(source) == str(selected)
+    clean = module.clean_host_environment(source)
+    module.bind_host_config_shell(clean, str(selected))
+    assert clean["CONFIG_SHELL"] == clean["SHELL"] == str(selected)
+    assert not {"BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "BASHOPTS",
+                "POSIXLY_CORRECT"} & set(clean)
+    # Real script invocation through the returned interpreter.
+    fixture = root / "configure"
+    fixture.write_text('words="one two"; set -- $words; test "$#" = 2\n')
+    subprocess.run([str(selected), str(fixture)], env=clean, check=True)
+    for key in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
+        for invalid in (str(bad), str(root / "missing"), "sh -x"):
+            try:
+                module.select_host_config_shell({"PATH": os.defpath, key: invalid})
+            except RuntimeError as exc:
+                assert key in str(exc)
+            else:
+                raise AssertionError("invalid explicit shell silently fell back")
+    assert module.select_host_config_shell({"PATH": os.defpath,
+                                            "SHELL": str(bad)}) == "/bin/sh"
+    zsh = shutil.which("zsh")
+    if zsh:
+        try:
+            module.select_host_config_shell({"PATH": os.defpath,
+                                             "CONFIG_SHELL": zsh})
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("native Zsh accepted without POSIX emulation")
+        wrapper = root / "zsh wrapper"
+        wrapper.write_text(f'#!/bin/sh\nexec "{zsh}" --emulate sh -f "$@"\n')
+        wrapper.chmod(0o755)
+        assert module.select_host_config_shell(
+            {"PATH": os.defpath, "CONFIG_SHELL": str(wrapper)}) == str(wrapper)
+
 poison = {
     "PATH": "/usr/bin:/bin", "SDKROOT": "/selected/MacOSX.sdk",
     "DEVELOPER_DIR": "/selected/Developer", "CC_FOR_BUILD": "/selected/clang",
