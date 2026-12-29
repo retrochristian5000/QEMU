@@ -39,8 +39,8 @@ git_log="$tmp/git.log"
 mkdir -p "$source_dir/scripts" "$source_dir/.git" "$fake_bin"
 
 cat >"$source_dir/scripts/bootstrap-win9x-clang.sh" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 printf '%s\n' "${I386_LLVM_SUBMODULE_PATH:-}" >"$WIN9X_TEST_MARKER"
 EOF
 chmod +x "$source_dir/scripts/bootstrap-win9x-clang.sh"
@@ -69,6 +69,7 @@ export WIN9X_TEST_MARKER="$marker"
 export WIN9X_GIT_LOG="$git_log"
 export PATH="$fake_bin:$PATH"
 
+source "$root/scripts/whp-build/shell-functions.sh"
 source "$prepare_sources"
 whp_git_submodule_prepare()
 {

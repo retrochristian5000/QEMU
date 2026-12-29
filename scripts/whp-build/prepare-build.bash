@@ -3,7 +3,7 @@
 
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 whp_select_seed_directory "$SOURCE_DIR" || return 1
-source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
+source "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"
 
 flag_string_has_lto()
 {

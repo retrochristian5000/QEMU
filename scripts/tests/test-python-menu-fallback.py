@@ -143,9 +143,11 @@ for global_jobs, native, bytecode, expected in (
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == expected
 
-assert '"$bootstrap_make" "-j$python_jobs"' in bootstrap_source
+make_job = bootstrap_source.index('set -- "-j$python_jobs"')
+make_call = bootstrap_source.index('"$bootstrap_make" "$@"', make_job)
+assert 'set -- "$@" -W "$PYTHON_SOURCE_DIR/$changed_source"' in bootstrap_source[make_job:make_call]
 assert '"COMPILEALL_OPTS=-j$python_compileall_jobs"' in bootstrap_source
-marker = bootstrap_source.split('expected_marker=$(cat <<EOF', 1)[1].split('EOF', 1)[0]
+marker = bootstrap_source.split('expected_config=$(cat <<EOF', 1)[1].split('EOF', 1)[0]
 assert 'python_jobs' not in marker and 'python_compileall_jobs' not in marker
 for path in (SHELL_MENU, BUILD, ROOT / 'scripts/bootstrap-python.sh'):
     subprocess.run(['/bin/sh', '-n', str(path)], check=True)

@@ -22,6 +22,5 @@ if [[ "$HOST_OS" == Darwin && "$MACOS_ENABLE_GTK" == 1 &&
         1:auto|y:auto|auto:auto) return 0 ;;
     esac
     source "$SOURCE_DIR/scripts/macos-gtk-environment.bash"
-    "$WHP_BUILD_BASH" --noprofile --norc \
-        "$SOURCE_DIR/scripts/verify-macos-gtk.sh"
+    whp_run_posix "$SOURCE_DIR/scripts/verify-macos-gtk.sh"
 fi

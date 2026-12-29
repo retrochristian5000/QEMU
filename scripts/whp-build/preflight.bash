@@ -10,20 +10,14 @@ fi
 : "${SOURCE_DIR:?builder.sh must define SOURCE_DIR before build preflight}"
 
 source "$SOURCE_DIR/scripts/whp-build/shell-inventory.bash"
+source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
 
 whp_validate_build_scripts()
 {
     local bash_runner="${WHP_BUILD_BASH:-${BASH:-bash}}"
-    local posix_runner
     local script
     local checked=0
-    local checked_scripts=()
 
-    posix_runner="$(command -v sh 2>/dev/null || true)"
-    if [[ -z "$posix_runner" ]]; then
-        printf 'error: sh is required to validate POSIX build entry points\n' >&2
-        return 1
-    fi
     # WHP_BUILD_BASH may be an absolute path or an executable name on PATH.
     # Check the resolved interpreter, not an arbitrary relative file named bash.
     case "$bash_runner" in
@@ -41,8 +35,7 @@ whp_validate_build_scripts()
             printf 'error: required build script is missing: %s\n' "$script" >&2
             return 1
         fi
-        "$posix_runner" -n "$script"
-        checked_scripts+=("$script")
+        whp_run_posix -n "$script" || return 1
         checked=$((checked + 1))
     done
 
@@ -51,8 +44,7 @@ whp_validate_build_scripts()
             printf 'error: required build script is missing: %s\n' "$script" >&2
             return 1
         fi
-        "$bash_runner" --noprofile --norc -n "$script"
-        checked_scripts+=("$script")
+        (WHP_BUILD_BASH="$bash_runner" whp_exec_bash -n "$script") || return 1
         checked=$((checked + 1))
     done
 
@@ -63,7 +55,8 @@ whp_validate_build_scripts()
                 printf 'error: WHP_RUN_SHELLCHECK=1 but shellcheck is unavailable\n' >&2
                 return 1
             fi
-            shellcheck "${checked_scripts[@]}"
+            shellcheck -s sh "${WHP_POSIX_BUILD_SCRIPTS[@]}" || return 1
+            shellcheck -s bash "${WHP_BASH_BUILD_SCRIPTS[@]}" || return 1
             ;;
         *)
             printf 'error: WHP_RUN_SHELLCHECK must be 0 or 1\n' >&2

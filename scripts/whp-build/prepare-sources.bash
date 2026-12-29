@@ -323,8 +323,7 @@ whp_prepare_sources()
         I386_TOOLCHAIN_WORK_DIR="${I386_TOOLCHAIN_WORK_DIR:-$BUILD_DIR/toolchain-work/i386-none-elf-clang}" \
         WIN9X_TOOLCHAIN_DIR="${WIN9X_TOOLCHAIN_DIR:-$BUILD_DIR/cross-tools/i386-pc-win9x}" \
         JOBS="$JOBS" \
-            "$WHP_BUILD_BASH" --noprofile --norc \
-                "$SOURCE_DIR/scripts/bootstrap-win9x-clang.sh"
+            whp_run_posix "$SOURCE_DIR/scripts/bootstrap-win9x-clang.sh"
     fi
 
     if [[ "$powerpcle_bootstrap_mode" == 1 ]]; then
@@ -345,8 +344,7 @@ whp_prepare_sources()
         POWERPC_TOOLCHAIN_FORCE_REBUILD="${POWERPCLE_TOOLCHAIN_FORCE_REBUILD:-0}" \
         CC_FOR_BUILD="$CC_FOR_BUILD" CXX_FOR_BUILD="$CXX_FOR_BUILD" \
         MAKE_CMD="$MAKE_CMD" JOBS="$JOBS" \
-            "$WHP_BUILD_BASH" --noprofile --norc \
-                "$SOURCE_DIR/scripts/bootstrap-powerpc-toolchain-host.sh" || return 1
+            whp_run_posix "$SOURCE_DIR/scripts/bootstrap-powerpc-toolchain-host.sh" || return 1
     fi
 
     MACOS_COMPILER_MANIFEST=disabled
@@ -355,8 +353,7 @@ whp_prepare_sources()
         MACOS_COMPILER_MANIFEST="$BUILD_DIR/.whp-macos-toolchain"
         MACOS_COMPILER_MANIFEST="$MACOS_COMPILER_MANIFEST" \
         MACOS_COMPILER_PROBE_DIR="$BUILD_DIR/.whp-macos-toolchain.d" \
-            "$WHP_BUILD_BASH" --noprofile --norc \
-                "$SOURCE_DIR/scripts/verify-macos-toolchain.sh"
+            whp_run_posix "$SOURCE_DIR/scripts/verify-macos-toolchain.sh"
         MACOS_COMPILER_MANIFEST_SIGNATURE="$(cksum "$MACOS_COMPILER_MANIFEST" | awk '{print $1 ":" $2}')"
     fi
 
@@ -366,8 +363,7 @@ whp_prepare_sources()
         MACOS_LTO_MANIFEST="$BUILD_DIR/.whp-macos-lto"
         MACOS_LTO_MANIFEST="$MACOS_LTO_MANIFEST" \
         MACOS_LTO_PROBE_DIR="$BUILD_DIR/.whp-macos-lto.d" \
-            "$WHP_BUILD_BASH" --noprofile --norc \
-                "$SOURCE_DIR/scripts/verify-macos-lto.sh"
+            whp_run_posix "$SOURCE_DIR/scripts/verify-macos-lto.sh"
         MACOS_LTO_MANIFEST_SIGNATURE="$(cksum "$MACOS_LTO_MANIFEST" | awk '{print $1 ":" $2}')"
     fi
 

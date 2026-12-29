@@ -275,7 +275,7 @@ def main() -> int:
             "before selecting bootstrap tools"
         )
 
-    make_resolver = (ROOT / "scripts/whp-build/gnu-make.bash").read_text(encoding="utf-8")
+    make_resolver = (ROOT / "scripts/whp-build/gnu-make.sh").read_text(encoding="utf-8")
     # Recognize Bash's local declaration, not the /usr/local Homebrew prefix.
     if "[[" in make_resolver or re.search(
         r"(?m)^[ \t]*local(?:[ \t]|$)", make_resolver
@@ -288,14 +288,14 @@ def main() -> int:
     require(python_bootstrap, '"$bootstrap_make" DESTDIR="$install_root" install', "Python selected Make install")
 
     grub_bootstrap = (ROOT / "scripts/bootstrap-i386-efi-grub.bash").read_text(encoding="utf-8")
-    require(grub_bootstrap, 'source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"', "GRUB shared Make resolver")
+    require(grub_bootstrap, 'source "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"', "GRUB shared Make resolver")
     require(grub_bootstrap, 'MAKE_CMD_REQUESTED="${MAKE_CMD:-${MAKE:-}}"', "GRUB MAKE_CMD/MAKE handoff")
     require(grub_bootstrap, 'PATH="$LLVM_TOOL_PATH" "$MAKE_CMD" -C "$build_root"', "GRUB selected Make build")
 
     build = (ROOT / "build.sh").read_text(encoding="utf-8")
     require(
         build,
-        '. "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"',
+        '. "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"',
         "early shared GNU Make resolver",
     )
     require(

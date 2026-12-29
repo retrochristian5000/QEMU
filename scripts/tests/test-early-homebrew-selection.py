@@ -7,7 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 build = (ROOT / "build.sh").read_text(encoding="utf-8")
-make = (ROOT / "scripts/whp-build/gnu-make.bash").read_text(encoding="utf-8")
+make = (ROOT / "scripts/whp-build/gnu-make.sh").read_text(encoding="utf-8")
 
 # The early Python seed, not build.sh, owns installed interpreter selection.
 # Its Homebrew preference must precede generic PATH without depending on
@@ -16,7 +16,7 @@ python_seed = (ROOT / "seeds/python.sh").read_text(encoding="utf-8")
 assert 'HOST_PYTHON=$(/bin/sh "$SEEDS_DIR/python.sh" --print-seed' in build
 assert 'for variable in PYTHON WHP_PYTHON_SEED; do' in python_seed
 assert 'if [ "$host_os" = macos ]; then' in python_seed
-assert 'arm64|aarch64) brew_prefix=/opt/homebrew' in python_seed
+assert 'arm64|aarch64|arm64e) brew_prefix=/opt/homebrew' in python_seed
 assert 'x86_64) brew_prefix=/usr/local' in python_seed
 assert '"$brew_prefix/bin/python3"' in python_seed
 assert 'for requested in python3 python; do' in python_seed
@@ -29,7 +29,7 @@ assert build.index('WHP_PYTHON_BOOTSTRAP_SEED=$HOST_PYTHON') < build.index(
 
 # GNU Make needs a validated seed before its managed bootstrap. Probe the
 # architecture's Homebrew gmake, not the opposite (possibly Rosetta) prefix.
-assert 'arm64|aarch64) whp_make_brew_prefix=/opt/homebrew' in make
+assert 'arm64|aarch64|arm64e) whp_make_brew_prefix=/opt/homebrew' in make
 assert 'x86_64) whp_make_brew_prefix=/usr/local' in make
 assert '"$whp_make_brew_prefix/bin/gmake"' in make
 assert '"$whp_make_brew_prefix/opt/make/bin/gmake"' in make
@@ -47,7 +47,7 @@ assert make_seed.index('for setting in WHP_MAKE_SEED MAKE_CMD MAKE; do') < make_
 
 # The POSIX helper must stay sourceable on hosts without Homebrew.
 result = subprocess.run(
-    ["/bin/sh", "-c", f'. "{ROOT}/scripts/whp-build/gnu-make.bash"; '
+    ["/bin/sh", "-c", f'. "{ROOT}/scripts/whp-build/gnu-make.sh"; '
                       'whp_find_gnu_make >/dev/null'],
     check=False, capture_output=True, text=True,
 )

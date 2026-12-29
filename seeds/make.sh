@@ -25,7 +25,7 @@ while [ -L "$entry" ]; do
     esac
 done
 root=$(CDPATH= cd -P -- "${entry%/*}/.." && pwd -P) || exit 1
-. "$root/scripts/whp-build/gnu-make.bash"
+. "$root/scripts/whp-build/gnu-make.sh"
 
 resolve_seed()
 (

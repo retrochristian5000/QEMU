@@ -1,3 +1,4 @@
+#!/bin/sh
 # GNU Make discovery shared by WHP bootstrap and artifact build paths.
 # The implementation is POSIX-sh compatible because build.sh needs it before
 # GNU Bash is guaranteed to be available.

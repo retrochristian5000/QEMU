@@ -26,8 +26,8 @@ cp "$ROOT/scripts/whp-build/compiler-seed-session.sh" \
    "$COPY/scripts/whp-build/compiler-seed-session.sh"
 cp "$ROOT/scripts/whp-build/macos-developer-tools.sh" \
    "$COPY/scripts/whp-build/macos-developer-tools.sh"
-cp "$ROOT/scripts/whp-build/gnu-make.bash" \
-   "$COPY/scripts/whp-build/gnu-make.bash"
+cp "$ROOT/scripts/whp-build/gnu-make.sh" \
+   "$COPY/scripts/whp-build/gnu-make.sh"
 # Public entry reads this shared guard even for side-effect-free probes.
 cp "$ROOT/scripts/whp-build/shell-functions.sh" \
    "$COPY/scripts/whp-build/shell-functions.sh"

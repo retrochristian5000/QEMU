@@ -401,7 +401,7 @@ printf 'QEMU seed sed: %s\n' "$WHP_SED_SEED" >&2
 # source path still has a Make -> Make bootstrap cycle. MAKE_CMD and MAKE are
 # exported together so Python, Automake, Bash, Libtool, libisofs, firmware, and
 # the later QEMU stage cannot silently rediscover different Make executables.
-. "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
+. "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"
 WHP_MAKE_REQUESTED=${MAKE_CMD:-${MAKE:-}}
 if [ -n "${WHP_MAKE_SEED:-}" ] || [ -n "$WHP_MAKE_REQUESTED" ]; then
     # Explicit choices must fail closed. The seed adapter shares this
@@ -1032,16 +1032,11 @@ WHP_BUILD_FRONTEND_SHELL="$WHP_BUILD_BASH"
 if [ "$WHP_HOST_OS" = macos ]; then
     case "$WHP_BUILD_SHELL" in
         auto|zsh)
-            if [ -x /bin/zsh ]; then
-                WHP_ZSH=/bin/zsh
-            else
-                WHP_ZSH=$(command -v zsh 2>/dev/null || true)
-            fi
-            if [ -n "$WHP_ZSH" ] &&
-               "$WHP_ZSH" -f -c 'test -n "${ZSH_VERSION:-}"' >/dev/null 2>&1; then
+            WHP_ZSH=$(whp_run_posix "$SEEDS_DIR/zsh.sh" --print-seed 2>/dev/null) || WHP_ZSH=
+            if [ -n "$WHP_ZSH" ]; then
                 WHP_BUILD_FRONTEND_KIND=zsh
                 WHP_BUILD_FRONTEND_SHELL="$WHP_ZSH"
-            elif [ "$WHP_BUILD_SHELL" = zsh ]; then
+            elif [ "$WHP_BUILD_SHELL" = zsh ] || [ -n "${WHP_ZSH_SEED:-}" ]; then
                 printf 'error: WHP_BUILD_SHELL=zsh requires a usable zsh\n' >&2
                 exit 1
             fi
@@ -1102,8 +1097,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
         printf 'WHP ABI selections: LLVM host=%s; QEMU host=%s (independent; WHP_MACOS_ARCH governs QEMU)\n' \
             "$NATIVE_LLVM_MACOS_ARCH" "${WHP_MACOS_ARCH:-auto}" >&2
     fi
-    NATIVE_LLVM_DIR=$("$WHP_BUILD_BASH" --noprofile --norc \
-        "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit 1
+    NATIVE_LLVM_DIR=$(whp_run_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit 1
     CC="$NATIVE_LLVM_DIR/bin/clang"
     CXX="$NATIVE_LLVM_DIR/bin/clang++"
     AR="${AR:-$NATIVE_LLVM_DIR/bin/llvm-ar}"
@@ -1503,14 +1497,13 @@ if [ "$WHP_HOST_OS" = macos ] &&
    [ "${WHP_SKIP_MACOS_WRAPPER:-0}" != 1 ]; then
     case "$WHP_BUILD_FRONTEND_KIND" in
         zsh)
-            exec "$WHP_BUILD_FRONTEND_SHELL" -f \
-                "$SOURCE_DIR/scripts/macos-builder.sh" "$@"
+            whp_exec_zsh_posix "$SOURCE_DIR/scripts/macos-builder.sh" "$@"
             ;;
         bash)
-            whp_exec_bash "$SOURCE_DIR/scripts/macos-builder.sh" "$@"
+            whp_exec_posix "$SOURCE_DIR/scripts/macos-builder.sh" "$@"
             ;;
     esac
 fi
 
-# Terminal Bash handoff: the shared executor clears startup hooks/options.
-whp_exec_bash "$SOURCE_DIR/builder.sh" "$@"
+# Terminal POSIX launcher handoff; builder.sh selects Bash for builder.bash.
+whp_exec_posix "$SOURCE_DIR/builder.sh" "$@"

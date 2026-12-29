@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
-source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
+source "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"
 BUILD_ROOT="${BUILD_DIR:-$SOURCE_DIR/build}"
 INSTALL_PREFIX="${GRUB_I386_INSTALL_PREFIX:-$BUILD_ROOT/firmware-tools/grub-i386-efi}"
 WORK_DIR="${GRUB_I386_WORK_DIR:-$BUILD_ROOT/toolchain-work/grub-i386-efi}"

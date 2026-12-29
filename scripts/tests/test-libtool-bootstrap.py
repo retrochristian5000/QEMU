@@ -1046,7 +1046,7 @@ def main() -> int:
     prepare = (ROOT / "scripts/whp-build/prepare-build.bash").read_text(
         encoding="utf-8"
     )
-    builder_handoff = build.find('whp_exec_bash "$SOURCE_DIR/builder.sh"')
+    builder_handoff = build.find('whp_exec_posix "$SOURCE_DIR/builder.sh"')
     libisofs_body = prepare.split("whp_prepare_libisofs()\n", 1)[1].split(
         "\n}\n", 1
     )[0]

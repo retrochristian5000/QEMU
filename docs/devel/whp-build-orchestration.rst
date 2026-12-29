@@ -147,10 +147,13 @@ historically old, while other hosts keep a usable host Bash first and fall
 back to the pinned fork when needed. An explicit ``WHP_BUILD_BASH`` always
 wins.
 
-The implementation scripts use Bash arrays, ``[[ ... ]]``, ``pipefail``, and
-other Bash syntax. Do not run ``builder.sh`` or the ``scripts/whp-build/*.bash``
-implementation files through ``sh``, ``dash``, or ``zsh``. Use the public
-launcher instead::
+POSIX ``.sh`` launchers use ``/bin/sh``, including when an optional Zsh
+frontend orchestrates the macOS build. Shared early Make discovery is POSIX
+(``gnu-make.sh``). Only ``.bash`` implementation files use Bash arrays,
+``[[ ... ]]``, and ``pipefail``; the launchers switch to the selected Bash
+with startup hooks removed. Windows PCbuild invokes ``cmd.exe`` directly
+without MSYS rewriting its switches. Use the public launcher instead of
+calling implementation files under an arbitrary interactive shell::
 
   ./build.sh
 

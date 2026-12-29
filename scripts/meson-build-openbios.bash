@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
+source "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"
 source "$SOURCE_DIR/scripts/whp-build/openbios-build-cache.bash"
 CONFIG_FILE="${1:-}"
 OUTPUT="${2:-}"

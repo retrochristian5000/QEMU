@@ -1,0 +1,53 @@
+name: WHP shell interpreter routing
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'build.sh'
+      - 'builder.sh'
+      - 'scripts/bootstrap-python.sh'
+      - 'scripts/bootstrap-native-clang.sh'
+      - 'scripts/whp-build/**'
+      - 'seeds/bash.sh'
+      - 'seeds/zsh.sh'
+      - 'seeds/make.sh'
+      - 'scripts/tests/test-shell-*.py'
+      - 'scripts/tests/test-python-library-inputs.sh'
+      - 'scripts/tests/test-python-menu-fallback.py'
+      - 'scripts/tests/test-native-llvm-bash-dependencies.py'
+      - 'scripts/tests/test-early-homebrew-selection.py'
+      - '.github/workflows/whp-shell-routing.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  routing:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install optional Zsh and strict POSIX shell
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zsh dash
+      - name: Verify dialect inventory and actual launcher routing
+        run: |
+          python3 scripts/tests/test-shell-dialect-contract.py
+          python3 scripts/tests/test-shell-handoff-routing.py
+          python3 scripts/tests/test-bash-seed.py
+          python3 scripts/tests/test-zsh-seed.py
+          python3 scripts/tests/test-native-llvm-bash-dependencies.py
+      - name: Verify early POSIX Python and Make handoff
+        run: |
+          /bin/sh scripts/tests/test-python-library-inputs.sh
+          python3 scripts/tests/test-early-homebrew-selection.py
+          python3 scripts/tests/test-python-menu-fallback.py
+          python3 scripts/tests/test-bootstrap-phase-order.py

@@ -817,7 +817,7 @@ python_source_hook = python_bootstrap.index(
     'whp_git_submodule_prepare "$SOURCE_DIR" "$PYTHON_SUBMODULE_PATH" "$bootstrap_git" || fail'
 )
 python_configure_hook = python_bootstrap.index(
-    'CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure"'
+    'CC="$bootstrap_cc" whp_run_posix "$PYTHON_SOURCE_DIR/configure"'
 )
 if not (
     python_cache_hook < python_ar_hook < python_ranlib_hook

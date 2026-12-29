@@ -128,7 +128,7 @@ marker="$cache_root/.whp-python-runtime"
 grep -Fxq "PYTHON_GIT_COMMIT=$actual_revision" "$marker"
 grep -Eq '^BOOTSTRAP_CC=.+$' "$marker"
 grep -Eq '^BOOTSTRAP_CC_VERSION=.+$' "$marker"
-grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=11' "$marker"
+grep -Fxq 'PYTHON_BOOTSTRAP_SCHEMA=12' "$marker"
 grep -Fxq "PYTHON_DARWIN_ARCH=${WHP_PYTHON_DARWIN_ARCH:-native}" "$marker"
 grep -Fxq "PYTHON_ALLOCATOR=${WHP_PYTHON_ALLOCATOR:-default}" "$marker"
 # Verify the effective policy, not the raw auto setting.

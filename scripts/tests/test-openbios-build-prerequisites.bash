@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-source "$ROOT/scripts/whp-build/gnu-make.bash"
+source "$ROOT/scripts/whp-build/gnu-make.sh"
 
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/openbios-prerequisites.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT

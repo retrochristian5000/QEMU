@@ -52,7 +52,9 @@ for script in posix_scripts:
     assert script.suffix == ".sh", f"POSIX script has non-.sh extension: {script}"
     assert script.is_file(), f"missing POSIX script: {script}"
     first_line = script.read_text(encoding="utf-8").splitlines()[0]
-    assert first_line == "#!/bin/sh", f"POSIX launcher has non-POSIX shebang: {script}"
+    # Sourced POSIX modules may start with a comment instead of a shebang.
+    if first_line.startswith("#!") or script.parent.name != "whp-build":
+        assert first_line == "#!/bin/sh", f"POSIX launcher has non-POSIX shebang: {script}"
 
 for script in bash_scripts:
     assert script.suffix == ".bash", f"Bash implementation has non-.bash extension: {script}"

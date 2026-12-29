@@ -28,9 +28,7 @@ GREP=/opt/native/grep
 SED=/opt/native/sed
 INSTALL=/opt/native/install
 for key in CPP CXX GREP SED INSTALL; do
-    eval 'expected=
-printf 'Python library input identity: passed\n'
-"$key"
+    eval 'expected=${'"$key"'}'
     python_library_inputs | grep -Fx "$key=$expected"
 done
 printf 'Python library input identity: passed\n'

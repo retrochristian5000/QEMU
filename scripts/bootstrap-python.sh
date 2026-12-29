@@ -17,7 +17,7 @@ SOURCE_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 whp_select_seed_directory "$SOURCE_DIR" || exit 1
 PYTHON_SUBMODULE_PATH=${WHP_PYTHON_SUBMODULE_PATH:-toolchains/python-runtime}
 PYTHON_SOURCE_DIR="$SOURCE_DIR/$PYTHON_SUBMODULE_PATH"
-PYTHON_BOOTSTRAP_SCHEMA=11
+PYTHON_BOOTSTRAP_SCHEMA=12
 JOBS=${JOBS:-}
 if [ -n "${SED:-}" ] && [ -z "${WHP_SED_SEED:-}" ]; then
     WHP_SED_SEED=$SED
@@ -34,6 +34,11 @@ unset CC CXX CPP CCC AR AS LD NM RANLIB STRIP
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS CONFIG_SITE
 unset CFLAGS_NODIST LDFLAGS_NODIST EXTRA_CFLAGS OPT ARCHFLAGS
 unset PYTHONHOME PYTHONPATH
+# CPython is configured before managed Bash exists. Its Autoconf script is
+# POSIX; never inherit the later QEMU/guest shell or an interactive Zsh.
+CONFIG_SHELL=/bin/sh
+export CONFIG_SHELL
+unset BASH_ENV ENV POSIXLY_CORRECT
 # Configure may invoke Make itself; isolate it before any host tool runs.
 # MAKEFILES can preload unrelated recipes; MAKE_COMMAND can redirect submakes.
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKELEVEL MAKEFILES MAKE_COMMAND
@@ -603,6 +608,7 @@ PYTHON_DARWIN_ARCH=$python_darwin_arch
 BOOTSTRAP_CC=$bootstrap_cc
 BOOTSTRAP_CC_VERSION=$bootstrap_cc_version
 PYTHON_PKG_CONFIG_MODE=${python_pkg_config_mode:-pcbuild}
+CONFIG_SHELL=$CONFIG_SHELL
 SDKROOT=${SDKROOT:-}
 MACOS_SDK_VERSION=${MACOS_SDK_VERSION:-}
 MACOS_SDK_VERSION_RAW=${MACOS_SDK_VERSION_RAW:-}
@@ -790,7 +796,7 @@ case "$build_mode" in
                 export CFLAGS LDFLAGS
             fi
             if [ "$python_reuse_build" = 0 ]; then
-                CC="$bootstrap_cc" "$PYTHON_SOURCE_DIR/configure" "$@" ||
+                CC="$bootstrap_cc" whp_run_posix "$PYTHON_SOURCE_DIR/configure" "$@" ||
                     fail "Python configure failed; inspect $build_dir/config.log"
             elif [ "$python_old_revision" != "$python_revision" ]; then
                 # Refresh CPython's embedded Git version even for Python-only edits.
@@ -851,8 +857,12 @@ EOF
         printf 'Bootstrapping WHP Python %s for Windows %s via PCbuild\n' \
             "$python_revision" "$pc_platform" >&2
         (
-            cd "$windows_source/PCbuild"
-            cmd.exe /d /s /c "build.bat -p $pc_platform -q"
+            cd "$windows_source/PCbuild" || exit 1
+            # MSYS path conversion otherwise rewrites cmd.exe's slash
+            # switches (not paths). Scope the exclusion to this Windows
+            # command, leaving the rest of the POSIX build environment intact.
+            MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 \
+                cmd.exe /d /s /c "build.bat -p $pc_platform -q"
         )
         built_python="$windows_source/PCbuild/$pc_dir/python.exe"
         [ -x "$built_python" ] ||

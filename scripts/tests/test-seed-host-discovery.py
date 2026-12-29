@@ -41,7 +41,7 @@ class HostSeedDiscovery(unittest.TestCase):
 
         for name in ("grep", "python", "cargo", "rustc", "make"):
             self.copy_script(f"seeds/{name}.sh")
-        self.copy_script("scripts/whp-build/gnu-make.bash")
+        self.copy_script("scripts/whp-build/gnu-make.sh")
 
         for prefix in (self.arm, self.intel):
             (prefix / "python3").symlink_to(sys.executable)

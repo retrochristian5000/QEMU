@@ -15,7 +15,7 @@ exec 1>&2
 SCRIPT_DIR="$(CDPATH= cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE_DIR="$(CDPATH= cd -P -- "$SCRIPT_DIR/.." && pwd -P)"
 source "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"
-source "$SOURCE_DIR/scripts/whp-build/gnu-make.bash"
+source "$SOURCE_DIR/scripts/whp-build/gnu-make.sh"
 source "$SOURCE_DIR/scripts/whp-build/gnu-fork-work.bash"
 source "$SOURCE_DIR/scripts/whp-build/gcc-host-math.bash"
 whp_select_seed_directory "$SOURCE_DIR" || exit 1

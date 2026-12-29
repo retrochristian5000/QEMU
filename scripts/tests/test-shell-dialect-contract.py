@@ -9,6 +9,7 @@ deliberately outside this test.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import shutil
@@ -19,10 +20,10 @@ INVENTORY = ROOT / "scripts/whp-build/shell-inventory.bash"
 
 
 def inventory_paths(text: str, variable: str) -> list[pathlib.Path]:
-    match = re.search(rf"^{variable}=\\(\\n(.*?)^\\)", text, re.M | re.S)
+    match = re.search(rf"^{variable}=\(\n(.*?)^\)", text, re.M | re.S)
     if not match:
         raise RuntimeError(f"missing inventory: {variable}")
-    paths = re.findall(r'"\\$SOURCE_DIR/([^"\\n]+)"', match.group(1))
+    paths = re.findall(r'"\$SOURCE_DIR/([^"\n]+)"', match.group(1))
     if not paths:
         raise RuntimeError(f"empty inventory: {variable}")
     return [ROOT / path for path in paths]
@@ -31,6 +32,9 @@ def inventory_paths(text: str, variable: str) -> list[pathlib.Path]:
 def syntax_check(interpreter: str, path: pathlib.Path) -> None:
     result = subprocess.run(
         [interpreter, "-n", str(path)],
+        env={key: value for key, value in os.environ.items()
+             if key not in {"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS",
+                            "POSIXLY_CORRECT"}},
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -98,7 +102,8 @@ def mask_single_quoted_posix_literals(source: str) -> str:
 
 
 def main() -> int:
-    sh = shutil.which("sh")
+    sh = "/bin/sh" if pathlib.Path("/bin/sh").is_file() else None
+    dash = shutil.which("dash")
     bash = shutil.which("bash")
     if not sh or not bash:
         raise RuntimeError("shell-dialect test requires host sh and GNU Bash")
@@ -124,17 +129,18 @@ def main() -> int:
     # been added to the hand-maintained build entrypoint inventory.
     seeds = sorted((ROOT / "seeds").glob("*.sh"))
     modules = sorted((ROOT / "scripts/whp-build").glob("*.sh"))
-    posix = sorted(set(posix + seeds + modules))
+    posix = sorted(set(posix + seeds + modules +
+                       [ROOT / "scripts/tests/test-python-library-inputs.sh"]))
 
     # Seeds are first-stage POSIX programs, not containers for Bash-specific
     # commands. Reject obvious Bash tokens that some sh parsers accept at -n
     # time but fail to execute (notably [[ ]] and array expansions).
     bash_extensions = (
-        re.compile(r"(^|\\s)\\[\\[\\s"),
-        re.compile(r"(^|\\s)(?:source|local|declare|shopt|mapfile|readarray)\\s+"),
+        re.compile(r"(^|\s)\[\[\s"),
+        re.compile(r"(^|\s)(?:source|local|declare|shopt|mapfile|readarray)\s+"),
         re.compile(r"<<<"),
-        re.compile(r"\\$\\{[^}]+\\[@\\]\\}"),
-        re.compile(r"(^|\\s)set\\s+[-+]o\\s+pipefail"),
+        re.compile(r"\$\{[^}]+\[@\]\}"),
+        re.compile(r"(^|\s)set\s+[-+]o\s+pipefail"),
     )
     # The Bash/Zsh feature smoke programs in seeds/bash.sh and seeds/zsh.sh
     # are *single-quoted arguments* passed to a child shell, not POSIX syntax.
@@ -171,6 +177,8 @@ def main() -> int:
                 f"{path.relative_to(ROOT)} declares a non-POSIX interpreter: {first}"
             )
         syntax_check(sh, path)
+        if dash and pathlib.Path(dash).resolve() != pathlib.Path(sh).resolve():
+            syntax_check(dash, path)
 
     for path in bash_files:
         if not path.is_file() or path.suffix != ".bash":

@@ -635,6 +635,38 @@ whp_require_binary_switch()
     printf '%s\n' "$whp_switch_value"
 )
 
+# Run POSIX launchers under the system sh, not the caller's interactive
+# shell or the selected Bash implementation. These launchers own their own
+# later Bash/other interpreter boundary.
+whp_exec_posix()
+{
+    if [ "$#" -eq 0 ]; then
+        printf 'error: POSIX shell handoff needs a command or script\n' >&2
+        return 2
+    fi
+    exec env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
+        /bin/sh "$@"
+}
+
+# A subprocess form for callers that must keep running after the launcher.
+whp_run_posix()
+(
+    whp_exec_posix "$@"
+)
+
+# Zsh may orchestrate an explicit frontend, but POSIX scripts must still be
+# interpreted by sh. Pass script and argument data as positional parameters.
+whp_exec_zsh_posix()
+{
+    if [ "$#" -eq 0 ] || [ -z "${WHP_BUILD_FRONTEND_SHELL:-}" ]; then
+        printf 'error: Zsh frontend handoff needs a selected shell and script\n' >&2
+        return 2
+    fi
+    exec env -u ZDOTDIR -u ENV -u BASH_ENV -u POSIXLY_CORRECT \
+        -u SHELLOPTS -u BASHOPTS "$WHP_BUILD_FRONTEND_SHELL" -f \
+        -c 'exec /bin/sh "$@"' whp-zsh "$@"
+}
+
 # Terminal POSIX -> Bash handoff. Keep this separate from child invocations
 # that return output or require validation/cleanup in the parent shell.
 # Noninteractive Bash reads BASH_ENV despite --noprofile --norc; env -u

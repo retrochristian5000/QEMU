@@ -61,7 +61,7 @@ exit 2
 EOF
 chmod +x "$TMP/seeds/cpp.sh"
 
-cat > "$TMP/scripts/whp-build/gnu-make.bash" <<'EOF'
+cat > "$TMP/scripts/whp-build/gnu-make.sh" <<'EOF'
 whp_resolve_gnu_make()
 {
     return 1

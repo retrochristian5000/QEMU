@@ -19,17 +19,16 @@ case "${1:-}" in
 esac
 EOF
 
+# Use the native Zsh implementation behind a logging wrapper. A version-only
+# imitation must not pass the real seed's dialect capability probe.
+REAL_ZSH=$(command -v zsh) || { printf 'skip: native zsh unavailable\n'; exit 0; }
+export REAL_ZSH
 cat > "$FAKE_BIN/zsh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$TEST_ZSH_LOG"
-if [ "${1:-}" = -f ] && [ "${2:-}" = -c ]; then
-    ZSH_VERSION=5.9
-    export ZSH_VERSION
-    exec /bin/sh -c "$3"
-fi
-printf 'error: zsh entry was not started with -f\n' >&2
-exit 1
+exec "$REAL_ZSH" "$@"
 EOF
+
 chmod +x "$FAKE_BIN/uname" "$FAKE_BIN/zsh"
 
 run_probe()
@@ -37,6 +36,7 @@ run_probe()
     local shell_policy="$1"
     PATH="$FAKE_BIN:$PATH" \
     TEST_ZSH_LOG="$ZSH_LOG" \
+    WHP_ZSH_SEED="$FAKE_BIN/zsh" \
     WHP_BUILD_SHELL="$shell_policy" \
     WHP_SHELL_PROBE_ONLY=1 \
     /bin/sh "$ROOT/build.sh"
