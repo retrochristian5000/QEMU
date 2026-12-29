@@ -46,6 +46,7 @@ BASH_CONFIGURE_ARGS = (
 # so future configure pruning cannot silently produce a shell that starts but
 # cannot execute the build graph.
 BASH_REQUIRED_FEATURE_PROBE = (
+    'if shopt -oq posix; then exit 1; fi; '
     'whp_probe_array=(one two); '
     '[[ "${#whp_probe_array[@]}" -eq 2 ]] || exit 1; '
     '(( whp_probe_value = 1 + 1 )); '

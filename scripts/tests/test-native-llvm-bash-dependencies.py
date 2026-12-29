@@ -73,6 +73,13 @@ with tempfile.TemporaryDirectory(prefix="whp-llvm-bash-") as tmp:
         env=env, capture_output=True, text=True
     )
     assert weak.returncode != 0, "version-only shell passed feature check"
+    alias = root / "sh"
+    alias.symlink_to(bash)
+    assert not helper.bash_usable(alias), "sh alias admitted as native Bash"
+    wrong_dialect = subprocess.run(
+        [bash, "-c", script, "--", str(hook), str(alias)],
+        env=env, capture_output=True, text=True)
+    assert wrong_dialect.returncode != 0, "host tools admitted POSIX Bash"
 
     # Full real POSIX wrapper, but replace the expensive LLVM compilation
     # with a prebuilt fixture prefix. An injected Bash startup exit must

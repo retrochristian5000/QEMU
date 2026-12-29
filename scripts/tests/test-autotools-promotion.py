@@ -86,7 +86,8 @@ printf '%s\\n' "$name" >> "$TRACE"
 printf '%s\\n' "$BUILD_DIR/deps/$name"
 """)
         env = {**os.environ, "SOURCE_DIR": str(ROOT), "SEEDS_DIR": str(SEEDS),
-               "BUILD_DIR": str(build), "PYTHON": str(bootstrap), "TRACE": str(trace),
+               "WHP_SEED_DIR": str(SEEDS), "BUILD_DIR": str(build),
+               "PYTHON": str(bootstrap), "TRACE": str(trace),
                "WHP_SHELL_PROBE_ONLY": "0", "WHP_PORTABLE_PROBE_ONLY": "0",
                "WHP_AUTOMAKE_PREFIX": "", "WHP_AUTOCONF_PREFIX": "",
                "WHP_GNUM4_SEED": m4}

@@ -29,6 +29,8 @@ whp_bash_usable()
     env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
         "$1" --noprofile --norc -c '
         test -n "${BASH_VERSION:-}" || exit 1
+        # A Bash binary invoked as sh is still in POSIX mode.
+        if shopt -oq posix; then exit 1; fi
         (( BASH_VERSINFO[0] > 3 ||
            (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
         whp_probe_array=(one two)

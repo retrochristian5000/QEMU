@@ -36,6 +36,10 @@ All build options, dependency ordering, target selection and cache identities
 remain shared. This is not a way to run Bash-only scripts in Zsh, or a
 workaround for a completely unusable system ``/bin/sh``: downstream POSIX
 scripts and third-party build systems still need a working POSIX shell.
+When the macOS frontend selects Zsh, the macOS wrapper is parsed directly
+in Zsh's sh emulation; no intermediate system sh parses that wrapper.
+Bash candidates invoked in POSIX mode (such as a symlink named sh)
+are not accepted as the native Bash backend.
 Do not change the system shell dispatcher or its symlinks. The existing
 ``WHP_BUILD_SHELL`` option controls the later orchestration/backend selection
 independently of the public first-stage interpreter.

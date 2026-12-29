@@ -84,6 +84,16 @@ class BashSeedTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("WHP_BASH_SEED", result.stderr)
 
+    def test_sh_alias_is_not_a_native_bash_seed(self):
+        alias = self.dir / "sh"
+        alias.symlink_to(self.native)
+        for key, flag in (("WHP_BASH_SEED", "--print-seed"),
+                          ("WHP_BUILD_BASH", "--print-bash")):
+            result = self.run_seed(flag, override=dict(
+                self.env, **{key: str(alias)}))
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(key, result.stderr)
+
     def test_copy_or_symlink_cannot_recurse(self):
         copied = self.dir / "copied-seed"
         copied.write_bytes(SEED.read_bytes())

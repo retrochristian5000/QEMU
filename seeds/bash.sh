@@ -18,6 +18,8 @@ bash_probe()
     candidate=$1
     output=$(bash_clean "$candidate" --noprofile --norc -c '
         test -n "${BASH_VERSION:-}" || exit 1
+        # A Bash binary invoked as sh is still in POSIX mode.
+        if shopt -oq posix; then exit 1; fi
         (( BASH_VERSINFO[0] > 3 ||
            (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
         whp_array=(one two)

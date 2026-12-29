@@ -62,18 +62,45 @@ class ShellRouting(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), self.args)
 
     @unittest.skipUnless(shutil.which("zsh"), "optional native Zsh unavailable")
-    def test_zsh_executes_command_not_the_posix_script(self):
-        # A Zsh-specific command may orchestrate the POSIX wrapper, but a
-        # native Zsh parser must never receive the wrapper as its script.
+    def test_zsh_selects_sh_emulation_before_parsing(self):
+        # The selected Zsh must parse the POSIX wrapper in sh emulation,
+        # without re-entering the system sh front door.
         script = self.root / "POSIX launcher.sh"
         script.write_text(
-            '#!/bin/sh\n[ -z "${ZSH_VERSION:-}" ] || exit 82\n'
+            '#!/bin/sh\n[ -n "${ZSH_VERSION:-}" ] || exit 82\n'
             '[ -z "${BASH_ENV:-}${ENV:-}${ZDOTDIR:-}" ] || exit 81\n'
+            'words="one two"; set -- "$@" $words; [ "$#" = 6 ] || exit 85\n'
             'printf "%s\\n" "$@"\n'
         )
         result = self.run_shell('whp_exec_zsh_posix "$@"', script,
                                 *self.args, WHP_BUILD_FRONTEND_SHELL=shutil.which("zsh"),
                                 ZDOTDIR=str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), self.args + ["one", "two"])
+
+    @unittest.skipUnless(shutil.which("zsh"), "optional native Zsh unavailable")
+    def test_real_macos_wrapper_hands_off_to_bash(self):
+        checkout = self.root / "checkout with spaces"
+        scripts = checkout / "scripts"
+        whp = scripts / "whp-build"
+        whp.mkdir(parents=True)
+        (checkout / "build.sh").touch()
+        shutil.copy(HELPERS, whp / HELPERS.name)
+        wrapper = scripts / "macos-builder.sh"
+        shutil.copy(ROOT / "scripts/macos-builder.sh", wrapper)
+        (scripts / "macos-builder.bash").write_text(
+            '#!/usr/bin/env bash\nset -euo pipefail\n'
+            'if shopt -oq posix; then exit 86; fi\n'
+            'a=(one two); [[ "${a[1]}" = two ]]\n'
+            '[[ -z "${BASH_ENV:-}${ENV:-}" ]]\n'
+            'printf "%s\\n" "$@"\n'
+        )
+        alias = self.root / "wrapper alias"
+        alias.symlink_to(wrapper)
+        result = self.run_shell(
+            'whp_exec_zsh_posix "$@"', alias, *self.args,
+            WHP_BUILD_FRONTEND_SHELL=shutil.which("zsh"),
+            WHP_BUILD_ENTRY_NORMALIZED="1", CONFIG_SHELL=self.bash)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), self.args)
 

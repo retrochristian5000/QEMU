@@ -1030,6 +1030,8 @@ fi
 
 if ! (whp_exec_bash -c '
     test -n "${BASH_VERSION:-}" || exit 1
+    # A Bash binary invoked as sh is still in POSIX mode.
+    if shopt -oq posix; then exit 1; fi
     test "${BASH_VERSINFO[0]}" -gt 3 ||
         { test "${BASH_VERSINFO[0]}" -eq 3 &&
           test "${BASH_VERSINFO[1]}" -ge 2; }

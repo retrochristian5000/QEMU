@@ -654,8 +654,9 @@ whp_run_posix()
     whp_exec_posix "$@"
 )
 
-# Zsh may orchestrate an explicit frontend, but POSIX scripts must still be
-# interpreted by sh. Pass script and argument data as positional parameters.
+# Select the Zsh POSIX dialect before parsing the first-stage wrapper.
+# Do not route back through the system sh dispatcher; Bash-only children
+# remain explicit Bash handoffs.
 whp_exec_zsh_posix()
 {
     if [ "$#" -eq 0 ] || [ -z "${WHP_BUILD_FRONTEND_SHELL:-}" ]; then
@@ -663,8 +664,7 @@ whp_exec_zsh_posix()
         return 2
     fi
     exec env -u ZDOTDIR -u ENV -u BASH_ENV -u POSIXLY_CORRECT \
-        -u SHELLOPTS -u BASHOPTS "$WHP_BUILD_FRONTEND_SHELL" -f \
-        -c 'exec /bin/sh "$@"' whp-zsh "$@"
+        -u SHELLOPTS -u BASHOPTS "$WHP_BUILD_FRONTEND_SHELL" --emulate sh -f "$@"
 }
 
 # Terminal POSIX -> Bash handoff. Keep this separate from child invocations
