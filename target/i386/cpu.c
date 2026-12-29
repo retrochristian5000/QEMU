@@ -9642,6 +9642,7 @@ static void x86_cpu_reset_hold(Object *obj, ResetType type)
     X86CPU *cpu = X86_CPU(cs);
     X86CPUClass *xcc = X86_CPU_GET_CLASS(obj);
     CPUX86State *env = &cpu->env;
+    bool is_8086 = env->cpu_generation == X86_CPU_GENERATION_8086;
     target_ulong cr4;
     uint64_t xcr0;
     int i;
@@ -9665,8 +9666,7 @@ static void x86_cpu_reset_hold(Object *obj, ResetType type)
     env->hflags &= ~HF_GUEST_MASK;
 
     cpu_x86_update_cr0(env, 0x60000010);
-    env->a20_mask = env->cpu_generation == X86_CPU_GENERATION_8086 ?
-                    ~(1 << 20) : ~0x0;
+    env->a20_mask = is_8086 ? ~(1 << 20) : ~0x0;
     env->smbase = 0x30000;
     env->msr_smi_count = 0;
 
@@ -9681,11 +9681,12 @@ static void x86_cpu_reset_hold(Object *obj, ResetType type)
     env->tr.limit = 0xffff;
     env->tr.flags = DESC_P_MASK | (11 << DESC_TYPE_SHIFT);
 
-    cpu_x86_load_seg_cache(env, R_CS, 0xf000,
-                           env->cpu_generation == X86_CPU_GENERATION_8086 ?
-                           0xf0000 : 0xffff0000, 0xffff,
+    /* Intel 8086 Family User's Manual, Table 2-4: both CPUs use ffff:0000. */
+    cpu_x86_load_seg_cache(env, R_CS, is_8086 ? 0xffff : 0xf000,
+                           is_8086 ? 0xffff0 : 0xffff0000, 0xffff,
                            DESC_P_MASK | DESC_S_MASK | DESC_CS_MASK |
                            DESC_R_MASK | DESC_A_MASK);
+    env->eip = is_8086 ? 0 : 0xfff0;
     cpu_x86_load_seg_cache(env, R_DS, 0, 0, 0xffff,
                            DESC_P_MASK | DESC_S_MASK | DESC_W_MASK |
                            DESC_A_MASK);
@@ -9702,7 +9703,6 @@ static void x86_cpu_reset_hold(Object *obj, ResetType type)
                            DESC_P_MASK | DESC_S_MASK | DESC_W_MASK |
                            DESC_A_MASK);
 
-    env->eip = 0xfff0;
     env->regs[R_EDX] = env->cpuid_version;
 
     env->eflags = 0x2;

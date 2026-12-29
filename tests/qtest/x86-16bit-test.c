@@ -121,6 +121,28 @@ static void test_machine_bus_widths(void)
     g_assert_cmpuint(get_external_bus_width("x86-8088"), ==, 8);
 }
 
+static void check_reset_vector(QTestState *qts)
+{
+    g_autofree char *regs = qtest_hmp(qts, "info registers");
+
+    /* A far jump at 0xffff0 would conceal a reset to f000:fff0. */
+    g_assert_nonnull(strstr(regs, "CS =ffff 000ffff0 "));
+    g_assert_nonnull(strstr(regs, "EIP=00000000 "));
+}
+
+static void test_reset_vector(const void *opaque)
+{
+    const char *machine = opaque;
+    g_autofree char *bios = create_test_bios(0x60);
+    QTestState *qts = qtest_initf("-machine %s -bios %s -S", machine, bios);
+
+    check_reset_vector(qts);
+    qtest_system_reset(qts);
+    check_reset_vector(qts);
+    qtest_quit(qts);
+    unlink(bios);
+}
+
 static char *run_qemu_expect_failure(char **argv)
 {
     GError *error = NULL;
@@ -243,6 +265,10 @@ int main(int argc, char **argv)
     g_test_init(&argc, &argv, NULL);
 
     qtest_add_func("/x86-16bit/cpu/model-filter", test_cpu_model_filter);
+    qtest_add_data_func("/x86-16bit/cpu/reset/8086", "x86-8086",
+                        test_reset_vector);
+    qtest_add_data_func("/x86-16bit/cpu/reset/8088", "x86-8088",
+                        test_reset_vector);
     qtest_add_func("/x86-16bit/machine/bus-widths",
                    test_machine_bus_widths);
     qtest_add_func("/x86-16bit/machine/contract-failures",

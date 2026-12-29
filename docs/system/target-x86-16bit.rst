@@ -35,8 +35,10 @@ and is right-aligned in the ROM window at ``0xf0000``::
   qemu-system-x86 -machine x86-8086 -bios firmware.bin \
       -display none -serial stdio
 
-The reset vector is fetched from physical address ``0xffff0`` using the
-original ``F000:FFF0`` reset state.  A20 is disabled at reset.
+Both the 8086 and 8088 reset with ``CS:IP = FFFF:0000`` and a code segment
+base of ``0xffff0``.  The first instruction is fetched at physical address
+``0xffff0``.  The alias ``F000:FFF0`` would fetch the same byte but leave
+different register values visible to firmware.  A20 is disabled at reset.
 
 Compatibility scope
 ~~~~~~~~~~~~~~~~~~~
