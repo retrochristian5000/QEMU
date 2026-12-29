@@ -108,6 +108,16 @@ if [ "${WHP_LN_LOCKED:-0}" = 1 ]; then
             printf '%s\n' 'error: locked ln points back to its seed adapter' >&2
             exit 1 ;;
     esac
+    case "$WHP_LN_SEED" in
+        /*) ;;
+        *) printf '%s\n' 'error: locked ln seed must be an absolute path' >&2
+           exit 1 ;;
+    esac
+    if [ ! -f "$WHP_LN_SEED" ] || [ ! -x "$WHP_LN_SEED" ] ||
+       [ "$WHP_LN_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked ln seed is not an independent executable' >&2
+        exit 1
+    fi
     exec "$WHP_LN_SEED" "$@"
 fi
 selected=$(ln_select) || exit 1

@@ -92,6 +92,16 @@ if [ "${WHP_CP_LOCKED:-0}" = 1 ]; then
             exit 1 ;;
     esac
     [ -x "$WHP_CP_SEED" ] || exit 1
+    case "$WHP_CP_SEED" in
+        /*) ;;
+        *) printf '%s\n' 'error: locked cp seed must be an absolute path' >&2
+           exit 1 ;;
+    esac
+    if [ ! -f "$WHP_CP_SEED" ] || [ ! -x "$WHP_CP_SEED" ] ||
+       [ "$WHP_CP_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked cp seed is not an independent executable' >&2
+        exit 1
+    fi
     exec "$WHP_CP_SEED" "$@"
 fi
 seed=$(cp_select) || exit 1

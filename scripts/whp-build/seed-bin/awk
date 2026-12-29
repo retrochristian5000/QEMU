@@ -51,6 +51,16 @@ if [ "${WHP_AWK_LOCKED:-0}" = 1 ]; then
         printf 'error: locked AWK is not executable: %s\n' "$WHP_AWK_SEED" >&2
         exit 1
     }
+    case "$WHP_AWK_SEED" in
+        /*) ;;
+        *) printf '%s\n' 'error: locked awk seed must be an absolute path' >&2
+           exit 1 ;;
+    esac
+    if [ ! -f "$WHP_AWK_SEED" ] || [ ! -x "$WHP_AWK_SEED" ] ||
+       [ "$WHP_AWK_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked awk seed is not an independent executable' >&2
+        exit 1
+    fi
     exec "$WHP_AWK_SEED" "$@"
 fi
 

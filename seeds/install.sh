@@ -136,6 +136,16 @@ if [ "${WHP_INSTALL_LOCKED:-0}" = 1 ]; then
             printf '%s\n' 'error: locked install points back to its adapter' >&2
             exit 1 ;;
     esac
+    case "$WHP_INSTALL_SEED" in
+        /*) ;;
+        *) printf '%s\n' 'error: locked install seed must be an absolute path' >&2
+           exit 1 ;;
+    esac
+    if [ ! -f "$WHP_INSTALL_SEED" ] || [ ! -x "$WHP_INSTALL_SEED" ] ||
+       [ "$WHP_INSTALL_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked install seed is not an independent executable' >&2
+        exit 1
+    fi
     selected=$WHP_INSTALL_SEED
 else
     selected=$(install_select) || exit 1

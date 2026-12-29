@@ -45,7 +45,7 @@ if [ "${WHP_INSTALL_LOCKED:-0}" = 1 ] &&
    [ "${WHP_INSTALL_VERBOSE:-0}" = 0 ]; then
     case "${WHP_INSTALL_SEED:-}" in
         ""|*/install.sh|*/scripts/whp-build/seed-bin/install)
-            printf '%s\n' 'error: locked install has no independent seed' >&2
+            printf '%s\n' 'error: locked install has no usable seed' >&2
             exit 1 ;;
         /*) ;;
         *) printf '%s\n' 'error: locked install must be an absolute path' >&2
@@ -55,6 +55,10 @@ if [ "${WHP_INSTALL_LOCKED:-0}" = 1 ] &&
         printf '%s\n' 'error: locked install seed is not executable' >&2
         exit 1
     }
+    if [ "$WHP_INSTALL_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked install seed is not an independent executable' >&2
+        exit 1
+    fi
     exec "$WHP_INSTALL_SEED" "$@"
 fi
 adapter=$(seed_adapter) || exit 1

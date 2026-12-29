@@ -57,6 +57,16 @@ if [ "${WHP_GREP_LOCKED:-0}" = 1 ]; then
         printf 'error: locked GREP is not executable: %s\n' "$WHP_GREP_SEED" >&2
         exit 1
     }
+    case "$WHP_GREP_SEED" in
+        /*) ;;
+        *) printf '%s\n' 'error: locked grep seed must be an absolute path' >&2
+           exit 1 ;;
+    esac
+    if [ ! -f "$WHP_GREP_SEED" ] || [ ! -x "$WHP_GREP_SEED" ] ||
+       [ "$WHP_GREP_SEED" -ef "$0" ]; then
+        printf '%s\n' 'error: locked grep seed is not an independent executable' >&2
+        exit 1
+    fi
     exec "$WHP_GREP_SEED" "$@"
 fi
 adapter=$(seed_adapter) || exit 1

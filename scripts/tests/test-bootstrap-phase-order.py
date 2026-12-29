@@ -465,7 +465,7 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
         binary = prefix / "bin/git"
         binary.write_text(
             '#!/bin/sh\n[ "${FAIL_EXEC:-0}" != 1 ] || exit 1\n'
-            'printf "%s\n" "$(dirname "$0")"\n', encoding="utf-8")
+            'printf "%s\n" "${GIT_EXEC_PATH:-$(dirname "$0")}"\n', encoding="utf-8")
         binary.chmod(0o700)
     (scripts / "ensure-gettext.py").write_text(
         'import os, pathlib, sys\n'
@@ -515,12 +515,16 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
             transport.touch()
             transport.chmod(0o700)
         original_git = early / "bin/git" if early_available else pathlib.Path("/seed/git")
+        stale = fixture / "stale-git-exec"
+        stale.mkdir(exist_ok=True)
+        (stale / "git-remote-https").touch()
+        (stale / "git-remote-https").chmod(0o700)
         env = {"PATH": os.environ["PATH"], "SOURCE_DIR": td, "BUILD_DIR": td,
                "PYTHON": sys.executable, "BOOTSTRAP_GETTEXT": "1",
                "BOOTSTRAP_GIT": "auto", "BOOTSTRAP_NATIVE_LLVM": "1",
                "CC_FOR_BUILD": "seed-clang", "CC": "final-clang",
                "WHP_HOST_OS": "macos", "LD": "/final/ld64.lld",
-               "GIT": str(original_git), **options}
+               "GIT": str(original_git), "GIT_EXEC_PATH": str(stale), **options}
         if early_available:
             env["WHP_GIT_BOOTSTRAP_PREFIX"] = str(early)
             env["WHP_GIT_PREFIX"] = str(early)
@@ -529,7 +533,7 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
              'set -eu\nwhp_managed_git_requested() { return 0; }\n'
              'whp_publish_tool_path() { return 0; }\n'
              'whp_prepare_bootstrap_zlib() { test "$1" = final-clang; printf "zlib:%s\\n" "$1" >> "$SOURCE_DIR/events"; }\n' + gettext_stage +
-             'printf "%s\n" "$GIT" "${WHP_GIT_BOOTSTRAP_PREFIX:-}" "$CC_FOR_BUILD"'],
+             'printf "%s\n" "$GIT" "${WHP_GIT_BOOTSTRAP_PREFIX:-}" "$CC_FOR_BUILD" "${GIT_EXEC_PATH-unset}"'],
             env=env, capture_output=True, text=True, timeout=10)
         assert (result.returncode == 0) == success, (options, result)
         assert (fixture / "events").read_text().splitlines() == events, (options, result)
@@ -537,7 +541,8 @@ with tempfile.TemporaryDirectory(prefix="whp-git-gettext-order-") as td:
             expected_git = selected / "bin/git" if promoted else original_git
             expected_bootstrap = str(early) if early_available or (promoted and selected == early) else ""
             assert result.stdout.splitlines() == [
-                str(expected_git), expected_bootstrap, "seed-clang"
+                str(expected_git), expected_bootstrap, "seed-clang",
+                "unset" if promoted else str(stale)
             ], (options, result)
 print("Git/LLVM/gettext ordering and promotion: 14 cases passed")
 

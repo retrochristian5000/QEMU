@@ -482,13 +482,26 @@ def git_usable(path: pathlib.Path) -> bool:
 def has_https_transport(git_path: pathlib.Path) -> bool:
     if not git_usable(git_path):
         return False
+    # An inherited GIT_EXEC_PATH can point to the seed's HTTPS helper and
+    # falsely classify a locally built core-only Git as a full installation.
+    env = os.environ.copy()
+    env.pop("GIT_EXEC_PATH", None)
     completed = subprocess.run(
-        [str(git_path), "--exec-path"], text=True,
+        [str(git_path), "--exec-path"], text=True, env=env,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
     )
     if completed.returncode != 0:
         return False
-    return (pathlib.Path(completed.stdout.strip()) / "git-remote-https").exists()
+    reported = pathlib.Path(completed.stdout.strip())
+    if not reported.is_absolute():
+        return False
+    try:
+        prefix = git_path.parent.parent.resolve()
+        helper = (reported / "git-remote-https").resolve(strict=True)
+        helper.relative_to(prefix)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return helper.is_file() and os.access(helper, os.X_OK)
 
 
 def smoke_local(git_path: pathlib.Path) -> bool:
@@ -565,7 +578,7 @@ def build_profile(seed, revision, sha1_revision, cc, make, build_root, profile, 
         env["CFLAGS"] = bootstrap_cflags
     if bootstrap_ldflags:
         env["LDFLAGS"] = bootstrap_ldflags
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EXEC_PATH"):
         env.pop(key, None)
     env["CC"] = cc
     env["MAKE"] = make

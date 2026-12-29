@@ -393,6 +393,11 @@ if [ -z "${WHP_SED_SEED:-}" ] && [ -n "${SED:-}" ]; then
     WHP_SED_SEED=$SED
 fi
 WHP_SED_SEED=$("$SEEDS_DIR/sed.sh" --print-seed) || exit 1
+# Freeze an explicit active sed before a nested bootstrap changes cwd.
+if [ -n "${SED:-}" ]; then
+    SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
+    export SED
+fi
 export WHP_SED_SEED
 printf 'QEMU seed sed: %s\n' "$WHP_SED_SEED" >&2
 
@@ -1393,12 +1398,13 @@ if [ "${BOOTSTRAP_GIT:-0}" != 0 ] && whp_managed_git_requested &&
             --build-dir "$BUILD_DIR" --mode "$WHP_LATE_GIT_MODE"
     ) && [ -n "$WHP_LATE_GIT_PREFIX" ] &&
        [ -x "$WHP_LATE_GIT_PREFIX/bin/git" ] &&
-       WHP_LATE_GIT_EXEC=$("$WHP_LATE_GIT_PREFIX/bin/git" --exec-path) &&
+       WHP_LATE_GIT_EXEC=$(env -u GIT_EXEC_PATH "$WHP_LATE_GIT_PREFIX/bin/git" --exec-path) &&
        [ -n "$WHP_LATE_GIT_EXEC" ]; then
         WHP_LATE_GIT="$WHP_LATE_GIT_PREFIX/bin/git"
         if [ -x "$WHP_LATE_GIT_EXEC/git-remote-https" ]; then
             WHP_GIT_PREFIX="$WHP_LATE_GIT_PREFIX"
             GIT="$WHP_LATE_GIT"
+            unset GIT_EXEC_PATH
             whp_publish_tool_path "$WHP_GIT_PREFIX/bin" managed || exit 1
             export GIT WHP_GIT_PREFIX PATH
         elif [ "$BOOTSTRAP_GIT" = 1 ]; then

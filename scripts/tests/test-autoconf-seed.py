@@ -180,9 +180,10 @@ class AutoconfSeedTest(unittest.TestCase):
 
     def test_host_selection_uses_dedicated_seed(self):
         source = HOST_TOOLS.read_text(encoding="utf-8")
-        self.assertIn('seeds/autoconf.sh" --print-seed', source)
-        self.assertIn('seeds/autom4te.sh" --print-seed', source)
-        self.assertNotIn('seeds/autom4te.sh" --print-autoconf', source)
+        self.assertIn('$SEEDS_DIR/autoconf.sh" --print-seed', source)
+        self.assertIn('$SEEDS_DIR/autom4te.sh" --print-seed', source)
+        self.assertIn('$SEEDS_DIR/autom4te.sh" --print-pair', source)
+        self.assertNotIn('$SEEDS_DIR/autom4te.sh" --print-autoconf', source)
 
 
 if __name__ == "__main__":

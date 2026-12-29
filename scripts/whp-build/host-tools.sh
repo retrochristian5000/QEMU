@@ -757,23 +757,8 @@ whp_sed_is_gnu()
 # deliberately small seed boundary: once Python is available, auto keeps an
 # existing GNU sed or tries the pinned WHP fork.  The validated result is then
 # exported through both SED and PATH so literal 'sed' calls and Autoconf agree.
-if [ -n "${SED:-}" ]; then
-    case "$SED" in
-        *[[:space:]]*)
-            printf 'error: SED must name one executable: %s\n' "$SED" >&2
-            exit 1
-            ;;
-    esac
-    case "$SED" in
-        */*) WHP_SED_EXPLICIT=$SED ;;
-        *) WHP_SED_EXPLICIT=$(command -v "$SED" 2>/dev/null || true) ;;
-    esac
-    if ! whp_sed_usable "$WHP_SED_EXPLICIT"; then
-        printf 'error: SED is not a usable sed executable: %s\n' "$SED" >&2
-        exit 1
-    fi
-    SED=$WHP_SED_EXPLICIT
-    unset WHP_SED_EXPLICIT
+if [ -n "${SED:-}" ] && [ "$BOOTSTRAP_SED" != 1 ]; then
+    SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
 else
     # The launcher admitted the root sed before Python; do not run a
     # second provider search after other host-tool PATH promotions.
@@ -809,7 +794,8 @@ else
             whp_publish_tool_path "$(whp_command_dir "$SED")" managed || exit 1
             GNUSED=$SED
             GSED=$SED
-            export GNUSED GSED
+            WHP_GNU_SED_SEED=$SED
+            export GNUSED GSED WHP_GNU_SED_SEED
         fi
     fi
 
@@ -855,10 +841,11 @@ if whp_managed_git_requested && [ "$WHP_GIT_DEFERRED" = 0 ]; then
         WHP_GIT_BOOTSTRAP_PREFIX="$WHP_GIT_PREFIX"
         export WHP_GIT_BOOTSTRAP_PREFIX
         WHP_MANAGED_GIT="$WHP_GIT_PREFIX/bin/git"
-        WHP_GIT_EXEC_PATH=$("$WHP_MANAGED_GIT" --exec-path 2>/dev/null || true)
+        WHP_GIT_EXEC_PATH=$(env -u GIT_EXEC_PATH "$WHP_MANAGED_GIT" --exec-path 2>/dev/null || true)
         if [ -n "$WHP_GIT_EXEC_PATH" ] &&
            [ -x "$WHP_GIT_EXEC_PATH/git-remote-https" ]; then
             GIT="$WHP_MANAGED_GIT"
+            unset GIT_EXEC_PATH
             whp_publish_tool_path "$WHP_GIT_PREFIX/bin" managed || exit 1
             export GIT WHP_GIT_PREFIX PATH
             printf 'QEMU Git: WHP managed %s\n' \
@@ -914,6 +901,11 @@ whp_ninja_command_usable()
     case "$1" in
         */*) whp_ninja_candidate=$1 ;;
         *) whp_ninja_candidate=$(command -v "$1" 2>/dev/null) || return 1 ;;
+    esac
+    case "$whp_ninja_candidate" in
+        /*) ;;
+        */*) whp_ninja_candidate=$(CDPATH= cd -P -- "${whp_ninja_candidate%/*}" && pwd -P)/${whp_ninja_candidate##*/} || return 1 ;;
+        *) return 1 ;;
     esac
     [ -f "$whp_ninja_candidate" ] && [ -x "$whp_ninja_candidate" ] || return 1
     whp_ninja_version=$("$whp_ninja_candidate" --version 2>/dev/null) || return 1

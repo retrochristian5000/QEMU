@@ -60,6 +60,41 @@ def verify_git_cache_recovery() -> None:
                 raise AssertionError("relative linker path was accepted")
     print("Git linker selection and replaced-tool cache identity passed")
 
+    # Model a previous Git installation still present in GIT_EXEC_PATH.
+    # The managed core-only binary must not inherit its HTTPS helper.
+    with tempfile.TemporaryDirectory(prefix="whp-git-exec-path-") as temp:
+        root = pathlib.Path(temp)
+        previous = root / "previous"
+        prefix = root / "managed"
+        own = prefix / "libexec/git-core"
+        previous.mkdir()
+        own.mkdir(parents=True)
+        binary = prefix / "bin/git"
+        binary.parent.mkdir()
+        binary.write_text(
+            '#!/bin/sh\ncase "$1" in\n'
+            '--version) echo "git version 99.0" ;;\n'
+            '--exec-path) printf "%s\n" "${GIT_EXEC_PATH:-$TEST_OWN_EXEC}" ;;\n'
+            'esac\n'
+        )
+        binary.chmod(0o755)
+        old_helper = previous / "git-remote-https"
+        old_helper.write_text("#!/bin/sh\nexit 0\n")
+        old_helper.chmod(0o755)
+        with mock.patch.dict(helper.os.environ, {
+            "GIT_EXEC_PATH": str(previous), "TEST_OWN_EXEC": str(own),
+        }):
+            assert not helper.has_https_transport(binary)
+            transport = own / "git-remote-https"
+            transport.symlink_to(old_helper)
+            assert not helper.has_https_transport(binary)
+            transport.unlink()
+            transport.write_text("#!/bin/sh\nexit 0\n")
+            assert not helper.has_https_transport(binary)
+            transport.chmod(0o755)
+            assert helper.has_https_transport(binary)
+    print("Git HTTPS provider isolation: four cases passed")
+
     with tempfile.TemporaryDirectory(prefix="whp-git-cache-") as temp:
         build = pathlib.Path(temp).resolve()
         prefix = build / "deps/git"
