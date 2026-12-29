@@ -49,6 +49,26 @@ the SDK release version is used as the fallback default and its major/minor
 release line supplies a conservative maximum. arm64 builds still require a
 deployment target of macOS 11.0 or newer.
 
+**Host I/O compatibility.**
+
+The deployment target and SDK do not necessarily describe the runtime
+availability of an API. The POSIX block backend and file I/O channels share
+a positional-vector I/O boundary: the build checks for both ``preadv`` and
+``pwritev``, and Darwin calls are guarded by runtime availability (macOS 11).
+An older runtime uses the block backend's existing aligned-buffer
+``pread``/``pwrite`` fallback; the optional file-channel positional-vector
+methods are not advertised if unavailable. Normal modern deployments retain
+the native vector calls. This does not extend the supported host OS range.
+
+Physical CD/DVD discovery uses IOKit's documented null default port rather
+than explicitly calling either ``IOMasterPort`` or its macOS 12 replacement
+``IOMainPort``. The DVD-first search order is unchanged. A failed discovery
+does not publish an uninitialized or stale iterator. For file discard,
+SDKs without ``F_PUNCHHOLE`` use the existing unsupported-operation path;
+a filesystem rejecting the command as unsupported disables the optimization,
+while alignment errors and I/O errors remain visible. Neither change
+modifies the guest's ATAPI protocol or ISO layout.
+
 Xcode and standalone Command Line Tools are **alternative installations**:
 full Xcode contains command-line compilers and SDKs without requiring a separate
 ``/Library/Developer/CommandLineTools`` package. If both are installed, the

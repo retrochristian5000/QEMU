@@ -25,6 +25,9 @@
 #include "qapi/error.h"
 #include "qemu/module.h"
 #include "qemu/sockets.h"
+#ifdef CONFIG_PREADV
+#include "qemu/posix-iov.h"
+#endif
 #include "trace.h"
 
 QIOChannelFile *
@@ -171,7 +174,7 @@ static ssize_t qio_channel_file_preadv(QIOChannel *ioc,
     ssize_t ret;
 
  retry:
-    ret = preadv(fioc->fd, iov, niov, offset);
+    ret = qemu_preadv(fioc->fd, iov, niov, offset);
     if (ret < 0) {
         if (errno == EAGAIN) {
             return QIO_CHANNEL_ERR_BLOCK;
@@ -197,7 +200,7 @@ static ssize_t qio_channel_file_pwritev(QIOChannel *ioc,
     ssize_t ret;
 
  retry:
-    ret = pwritev(fioc->fd, iov, niov, offset);
+    ret = qemu_pwritev(fioc->fd, iov, niov, offset);
     if (ret <= 0) {
         if (errno == EAGAIN) {
             return QIO_CHANNEL_ERR_BLOCK;
@@ -297,8 +300,10 @@ static void qio_channel_file_class_init(ObjectClass *klass,
     ioc_klass->io_readv = qio_channel_file_readv;
     ioc_klass->io_set_blocking = qio_channel_file_set_blocking;
 #ifdef CONFIG_PREADV
-    ioc_klass->io_pwritev = qio_channel_file_pwritev;
-    ioc_klass->io_preadv = qio_channel_file_preadv;
+    if (qemu_posix_iov_available()) {
+        ioc_klass->io_pwritev = qio_channel_file_pwritev;
+        ioc_klass->io_preadv = qio_channel_file_preadv;
+    }
 #endif
     ioc_klass->io_seek = qio_channel_file_seek;
     ioc_klass->io_close = qio_channel_file_close;

@@ -24,6 +24,9 @@
 #include "io-channel-helpers.h"
 #include "qapi/error.h"
 #include "qemu/module.h"
+#ifdef CONFIG_PREADV
+#include "qemu/posix-iov.h"
+#endif
 
 #define TEST_FILE "tests/test-io-channel-file.txt"
 #define TEST_MASK 0600
@@ -345,14 +348,16 @@ int main(int argc, char **argv)
     g_test_add_func("/io/channel/file/rdwr", test_io_channel_file_rdwr);
     g_test_add_func("/io/channel/file/fd", test_io_channel_fd);
 #ifdef CONFIG_PREADV
-    g_test_add_func("/io/channel/file/pread-all",
-                    test_io_channel_pread_all);
-    g_test_add_func("/io/channel/file/preadv-all",
-                    test_io_channel_preadv_all);
-    g_test_add_func("/io/channel/file/preadv-all-eof",
-                    test_io_channel_preadv_all_eof);
-    g_test_add_func("/io/channel/file/pread-all-eof",
-                    test_io_channel_pread_all_eof);
+    if (qemu_posix_iov_available()) {
+        g_test_add_func("/io/channel/file/pread-all",
+                        test_io_channel_pread_all);
+        g_test_add_func("/io/channel/file/preadv-all",
+                        test_io_channel_preadv_all);
+        g_test_add_func("/io/channel/file/preadv-all-eof",
+                        test_io_channel_preadv_all_eof);
+        g_test_add_func("/io/channel/file/pread-all-eof",
+                        test_io_channel_pread_all_eof);
+    }
 #endif
 #ifndef _WIN32
     g_test_add_func("/io/channel/pipe/sync", test_io_channel_pipe_sync);

@@ -2293,7 +2293,11 @@ config_host_data.set('CONFIG_ALIGNED_MALLOC', cc.has_function('_aligned_malloc')
 config_host_data.set('CONFIG_VALLOC', cc.has_function('valloc'))
 config_host_data.set('CONFIG_MEMALIGN', cc.has_function('memalign'))
 config_host_data.set('CONFIG_PPOLL', cc.has_function('ppoll'))
-config_host_data.set('CONFIG_PREADV', cc.has_function('preadv', prefix: '#include <sys/uio.h>'))
+# Positional read and write are used together. A declaration alone is not
+# sufficient; on Darwin the runtime availability is checked at the call site.
+config_host_data.set('CONFIG_PREADV',
+                     cc.has_function('preadv', prefix: '#include <sys/uio.h>') and
+                     cc.has_function('pwritev', prefix: '#include <sys/uio.h>'))
 config_host_data.set('CONFIG_PTHREAD_FCHDIR_NP', cc.has_function('pthread_fchdir_np'))
 config_host_data.set('CONFIG_SENDFILE', cc.has_function('sendfile'))
 config_host_data.set('CONFIG_SETNS', cc.has_function('setns') and cc.has_function('unshare'))

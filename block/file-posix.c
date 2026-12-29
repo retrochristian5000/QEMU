@@ -36,6 +36,7 @@
 #include "trace.h"
 #include "block/thread-pool.h"
 #include "qemu/iov.h"
+#include "qemu/posix-iov.h"
 #include "block/raw-aio.h"
 #include "qobject/qdict.h"
 #include "qobject/qstring.h"
@@ -2122,37 +2123,9 @@ static int handle_aiocb_flush(void *opaque)
 }
 
 #ifdef CONFIG_PREADV
-
 static bool preadv_present = true;
-
-static ssize_t
-qemu_preadv(int fd, const struct iovec *iov, int nr_iov, off_t offset)
-{
-    return preadv(fd, iov, nr_iov, offset);
-}
-
-static ssize_t
-qemu_pwritev(int fd, const struct iovec *iov, int nr_iov, off_t offset)
-{
-    return pwritev(fd, iov, nr_iov, offset);
-}
-
 #else
-
 static bool preadv_present = false;
-
-static ssize_t
-qemu_preadv(int fd, const struct iovec *iov, int nr_iov, off_t offset)
-{
-    return -ENOSYS;
-}
-
-static ssize_t
-qemu_pwritev(int fd, const struct iovec *iov, int nr_iov, off_t offset)
-{
-    return -ENOSYS;
-}
-
 #endif
 
 static ssize_t handle_aiocb_rw_vector(RawPosixAIOData *aiocb)
@@ -2685,14 +2658,21 @@ static int handle_aiocb_discard(void *opaque)
         ret = do_fallocate(s->fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
                            aiocb->aio_offset, aiocb->aio_nbytes);
         ret = translate_err(ret);
-#elif defined(__APPLE__) && (__MACH__)
+#elif defined(CONFIG_DARWIN) && defined(F_PUNCHHOLE)
         fpunchhole_t fpunchhole;
         fpunchhole.fp_flags = 0;
         fpunchhole.reserved = 0;
         fpunchhole.fp_offset = aiocb->aio_offset;
         fpunchhole.fp_length = aiocb->aio_nbytes;
-        if (fcntl(s->fd, F_PUNCHHOLE, &fpunchhole) == -1) {
-            ret = errno == ENODEV ? -ENOTSUP : -errno;
+        do {
+            ret = fcntl(s->fd, F_PUNCHHOLE, &fpunchhole);
+        } while (ret == -1 && errno == EINTR);
+        if (ret == -1) {
+            ret = -errno;
+            if (ret == -ENODEV || ret == -ENOSYS ||
+                ret == -ENOTTY || ret == -EOPNOTSUPP) {
+                ret = -ENOTSUP;
+            }
         } else {
             ret = 0;
         }
@@ -4386,15 +4366,16 @@ static kern_return_t GetBSDPath(io_iterator_t mediaIterator, char *bsdPath,
 static char *FindEjectableOpticalMedia(io_iterator_t *mediaIterator)
 {
     kern_return_t kernResult = KERN_FAILURE;
-    mach_port_t mainPort;
     CFMutableDictionaryRef  classesToMatch;
     const char *matching_array[] = {kIODVDMediaClass, kIOCDMediaClass};
     char *mediaType = NULL;
 
-    kernResult = IOMainPort(MACH_PORT_NULL, &mainPort);
-    if ( KERN_SUCCESS != kernResult ) {
-        printf("IOMainPort returned %d\n", kernResult);
-    }
+    /*
+     * IOKit accepts MACH_PORT_NULL to select its default port. This avoids
+     * an explicit port lookup and works both before and after the macOS 12
+     * IOMasterPort/IOMainPort rename.
+     */
+    *mediaIterator = IO_OBJECT_NULL;
 
     int index;
     for (index = 0; index < ARRAY_SIZE(matching_array); index++) {
@@ -4406,8 +4387,10 @@ static char *FindEjectableOpticalMedia(io_iterator_t *mediaIterator)
         }
         CFDictionarySetValue(classesToMatch, CFSTR(kIOMediaEjectableKey),
                              kCFBooleanTrue);
-        kernResult = IOServiceGetMatchingServices(mainPort, classesToMatch,
-                                                  mediaIterator);
+        io_iterator_t iterator = IO_OBJECT_NULL;
+
+        kernResult = IOServiceGetMatchingServices(MACH_PORT_NULL,
+                                                  classesToMatch, &iterator);
         if (kernResult != KERN_SUCCESS) {
             error_report("Note: IOServiceGetMatchingServices returned %d",
                          kernResult);
@@ -4415,7 +4398,8 @@ static char *FindEjectableOpticalMedia(io_iterator_t *mediaIterator)
         }
 
         /* If a match was found, leave the loop */
-        if (*mediaIterator != 0) {
+        if (iterator != IO_OBJECT_NULL) {
+            *mediaIterator = iterator;
             trace_file_FindEjectableOpticalMedia(matching_array[index]);
             mediaType = g_strdup(matching_array[index]);
             break;
