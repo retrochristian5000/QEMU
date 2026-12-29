@@ -450,6 +450,45 @@ with tempfile.TemporaryDirectory(prefix="whp-bootstrap-flags-") as td:
     else:
         raise AssertionError("accepted malformed linker flags")
 
+# A dead tool is not an unsupported option or an unavailable shell.
+with tempfile.TemporaryDirectory(prefix="whp-interrupted-probe-") as td:
+    root = pathlib.Path(td)
+    tool = root / "tool"
+    tool.touch()
+    tool.chmod(0o755)
+    for action, name in (("kill -KILL $$", "SIGKILL"),
+                         ("kill -TERM $$", "SIGTERM"),
+                         ("exit 137", "SIGKILL"),
+                         ("exit 130", "SIGINT")):
+        tool.write_text("#!/bin/sh\n" + action + "\n")
+        for check in (
+            lambda: module.select_host_config_shell(
+                {"PATH": os.defpath, "CONFIG_SHELL": str(tool)}),
+            lambda: module.select_bootstrap_cflags("git", str(tool),
+                {"PATH": os.defpath, "WHP_BOOTSTRAP_COMMON_CFLAGS": "-O2"}),
+            lambda: module.select_bootstrap_ldflags("git", str(tool),
+                {"PATH": os.defpath, "WHP_BOOTSTRAP_COMMON_LDFLAGS": "-pthread"}),
+        ):
+            try:
+                check()
+            except RuntimeError as exc:
+                assert name in str(exc), str(exc)
+            else:
+                raise AssertionError("interrupted probe accepted or ignored")
+    # A successfully linked smoke executable itself can also be killed.
+    tool.write_text(
+        '#!/bin/sh\n'
+        'while [ "$1" != -o ]; do shift; done; shift\n'
+        'printf "#!/bin/sh\\nkill -TERM \\$\\$\\n" > "$1"\n'
+        'chmod +x "$1"\n')
+    try:
+        module.select_bootstrap_ldflags("git", str(tool),
+            {"PATH": os.defpath, "WHP_BOOTSTRAP_COMMON_LDFLAGS": "-pthread"})
+    except RuntimeError as exc:
+        assert "SIGTERM" in str(exc), str(exc)
+    else:
+        raise AssertionError("terminated native smoke executable ignored")
+
 # Require all five native C bootstrap owners to use the same role selector.
 for project in ("git", "automake", "autoconf", "make", "sed"):
     source = (ROOT / "scripts" / f"ensure-{project}.py").read_text(

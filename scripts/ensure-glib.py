@@ -25,7 +25,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (RUNTIME_OWNER_MARKER, compiler_target_identity,
                            runtime_prefix_state_dir, validate_runtime_owner,
-                           wrapped_crash_signal)
+                           is_interrupted_status, wrapped_failure_signal)
 MODULES = ("glib-2.0", "gobject-2.0", "gio-2.0", "gio-unix-2.0",
            "gmodule-2.0", "gmodule-export-2.0", "gmodule-no-export-2.0")
 INPUTS = ("libffi >= 3.4.8", "libpcre2-8 >= 10.42", "zlib")
@@ -101,7 +101,7 @@ def run(command, *, env=None, capture=True):
 
 def is_signal_failure(exc):
     return isinstance(exc, subprocess.CalledProcessError) and (
-        exc.returncode < 0 or wrapped_crash_signal(exc.returncode) is not None
+        is_interrupted_status(exc.returncode)
     )
 
 
@@ -117,8 +117,8 @@ def describe_failure(exc):
         except ValueError:
             name = "unknown signal"
         status = f"terminated by signal {number} ({name})"
-    elif wrapped_crash_signal(exc.returncode) is not None:
-        name = wrapped_crash_signal(exc.returncode).name
+    elif wrapped_failure_signal(exc.returncode) is not None:
+        name = wrapped_failure_signal(exc.returncode).name
         status = f"exited with status {exc.returncode} (possible wrapped {name})"
     else:
         status = f"exited with status {exc.returncode}"

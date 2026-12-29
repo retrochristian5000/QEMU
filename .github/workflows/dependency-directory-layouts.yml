@@ -6,6 +6,9 @@ on:
     paths:
       - 'scripts/ensure-make.py'
       - 'scripts/ensure-glib.py'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/tests/test-bootstrap-env.py'
+      - 'scripts/tests/test-downstream-triple-cache.py'
       - 'scripts/whp-build/configure.bash'
       - 'seeds/pkg-config.sh'
       - 'seeds/pkgconf.sh'
@@ -25,6 +28,9 @@ on:
     paths:
       - 'scripts/ensure-make.py'
       - 'scripts/ensure-glib.py'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/tests/test-bootstrap-env.py'
+      - 'scripts/tests/test-downstream-triple-cache.py'
       - 'scripts/whp-build/configure.bash'
       - 'seeds/pkg-config.sh'
       - 'seeds/pkgconf.sh'
@@ -64,4 +70,6 @@ jobs:
           python3 scripts/tests/test-make-gnulib-cache.py
           python3 -m py_compile scripts/ensure-glib.py
           python3 scripts/tests/test-glib-bootstrap.py -v
+          python3 scripts/tests/test-bootstrap-env.py
+          python3 scripts/tests/test-downstream-triple-cache.py -v
           python3 scripts/tests/test-macos-managed-library-metadata.py -v

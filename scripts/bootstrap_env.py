@@ -256,6 +256,7 @@ def select_host_config_shell(source: Mapping[str, str] | None = None) -> str:
                 text=True, check=False, timeout=probe_timeout())
         except (OSError, subprocess.TimeoutExpired):
             return None
+        require_uninterrupted_probe(result, "configuration shell probe")
         return candidate if result.returncode == 0 and result.stdout == marker + "\n" else None
 
     for name in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
@@ -373,6 +374,43 @@ def wrapped_crash_signal(returncode):
     return signal.Signals(number) if number in CRASH_SIGNALS else None
 
 
+# Do not call cancellation a compiler crash. A shell/launcher can encode
+# either as 128 + signal; neither is evidence that an option is unsupported.
+TERMINATION_SIGNALS = frozenset(
+    getattr(signal, name) for name in (
+        "SIGHUP", "SIGINT", "SIGQUIT", "SIGKILL", "SIGTERM")
+    if hasattr(signal, name))
+
+
+def wrapped_failure_signal(returncode):
+    """Possible signal behind a launcher status, using host signal numbers."""
+    number = returncode - 128
+    if number in TERMINATION_SIGNALS:
+        return signal.Signals(number)
+    return wrapped_crash_signal(returncode)
+
+
+def is_interrupted_status(returncode):
+    return returncode < 0 or wrapped_failure_signal(returncode) is not None
+
+
+def require_uninterrupted_probe(result, context):
+    """Fail rather than silently dropping a flag or selecting another tool."""
+    if not is_interrupted_status(result.returncode):
+        return
+    if result.returncode < 0:
+        number = -result.returncode
+        try:
+            name = signal.Signals(number).name
+        except ValueError:
+            name = f"signal {number}"
+        detail = f"terminated by {name}"
+    else:
+        name = wrapped_failure_signal(result.returncode).name
+        detail = f"exit {result.returncode} (possible wrapped {name})"
+    raise RuntimeError(f"{context}: {shlex.join(result.args)}: {detail}")
+
+
 def compiler_target_identity(argv, flags=(), *, env=None):
     """Cache provenance, not an ABI admission test.
 
@@ -397,8 +435,7 @@ def compiler_target_identity(argv, flags=(), *, env=None):
                                         capture_output=True, timeout=probe_timeout(), check=False)
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"compiler target query timed out: {argv[0]}") from exc
-            if (result.returncode < 0
-                    or wrapped_crash_signal(result.returncode) is not None):
+            if is_interrupted_status(result.returncode):
                 result.check_returncode()
             target = result.stdout.strip()
             if result.returncode == 0 and re.fullmatch(
@@ -519,6 +556,7 @@ def select_bootstrap_cflags(
                 cwd=directory, env=env, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
             )
+            require_uninterrupted_probe(probe, f"WHP {repository} flag probe {fragment!r}")
             diagnostics = (probe.stdout + probe.stderr).lower()
             if probe.returncode or not output.is_file() or (
                 "unknown warning option" in diagnostics
@@ -600,6 +638,7 @@ def select_bootstrap_ldflags(
                 cwd=directory, env=env, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
             )
+            require_uninterrupted_probe(probe, f"WHP {repository} flag probe {fragment!r}")
             diagnostics = (probe.stdout + probe.stderr).lower()
             ignored = "warning:" in diagnostics and any(
                 word in diagnostics for word in
@@ -616,6 +655,8 @@ def select_bootstrap_ldflags(
                     [str(output)], cwd=directory, env=env, check=False,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=probe_timeout(),
                 )
+                require_uninterrupted_probe(
+                    run, f"WHP {repository} native link smoke test {fragment!r}")
                 usable = run.returncode == 0
             except (OSError, subprocess.TimeoutExpired):
                 usable = False

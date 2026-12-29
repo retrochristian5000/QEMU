@@ -81,6 +81,23 @@ class TripleCacheTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     compiler_target_identity([str(self.cc)], env=self.env)
 
+    def test_real_killed_target_query_never_retries(self):
+        for action, code in (("kill -KILL $$", -signal.SIGKILL),
+                             ("kill -TERM $$", -signal.SIGTERM),
+                             ("/bin/sh -c 'kill -KILL $$'; exit $?",
+                              128 + signal.SIGKILL),
+                             ("exit 137", 128 + signal.SIGKILL),
+                             ("exit 143", 128 + signal.SIGTERM)):
+            with self.subTest(action=action):
+                # A fallback would falsely succeed and hide the interruption.
+                self.cc.write_text(
+                    '#!/bin/sh\n'
+                    'if [ "$1" = -dumpmachine ]; then echo arm64-apple-darwin; '
+                    'exit 0; fi\n' + action + '\n')
+                with self.assertRaises(subprocess.CalledProcessError) as exc:
+                    compiler_target_identity([str(self.cc)], env=self.env)
+                self.assertEqual(exc.exception.returncode, code)
+
     def test_crash_signals_use_host_numbers(self):
         self.assertEqual(wrapped_crash_signal(128 + signal.SIGBUS), signal.SIGBUS)
         self.assertIsNone(wrapped_crash_signal(128 + signal.SIGKILL))
