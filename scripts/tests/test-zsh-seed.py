@@ -45,6 +45,16 @@ class ZshSeedTests(unittest.TestCase):
                 self.assertIn("WHP_ZSH_SEED", result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_sh_alias_is_not_a_native_zsh_selection(self):
+        if not self.native:
+            self.skipTest("native Zsh is not installed")
+        alias = self.directory / "sh"
+        alias.symlink_to(self.native)
+        result = self.run_seed("--print-seed", override=dict(
+            self.env, WHP_ZSH_SEED=str(alias)))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("WHP_ZSH_SEED", result.stderr)
+
     def test_copied_or_linked_adapter_cannot_recurse(self):
         copied = self.directory / "copied-zsh"
         copied.write_bytes(SEED.read_bytes())

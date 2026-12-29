@@ -94,6 +94,24 @@ select_seed()
         if seed=$(resolve_candidate "$SED"); then
             printf '%s\n' "$seed"
             return 0
+        else
+            rc=$?
+        fi
+        # Some pre-bootstrap callers deliberately set SED to our adapter.
+        # That indirection can discover an independent seed; an invalid
+        # actual executable must not silently switch to system sed.
+        if [ "$rc" -ne 3 ]; then
+            printf 'error: SED is not a usable sed: %s\n' "$SED" >&2
+            return 1
+        fi
+        case "$SED" in
+            */*) adapter=$SED ;;
+            *) adapter=$(command -v "$SED" 2>/dev/null || true) ;;
+        esac
+        if [ -z "$adapter" ] ||
+           [ "$("$adapter" --whp-sed-adapter-probe 2>/dev/null || true)" != "$WHP_SED_ADAPTER_MARKER" ]; then
+            printf 'error: SED points to a different seed adapter: %s\n' "$SED" >&2
+            return 1
         fi
     fi
 

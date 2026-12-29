@@ -7,6 +7,8 @@ on:
       - '.gitmodules'
       - 'toolchains/gawk'
       - 'seeds/awk.sh'
+      - 'seeds/gawk.sh'
+      - 'scripts/tests/test-gawk-seed-adapter.bash'
       - 'scripts/ensure-gawk.py'
       - 'scripts/bootstrap_env.py'
       - 'scripts/whp-build/host-tools.sh'
@@ -19,6 +21,8 @@ on:
       - '.gitmodules'
       - 'toolchains/gawk'
       - 'seeds/awk.sh'
+      - 'seeds/gawk.sh'
+      - 'scripts/tests/test-gawk-seed-adapter.bash'
       - 'scripts/ensure-gawk.py'
       - 'scripts/bootstrap_env.py'
       - 'scripts/whp-build/host-tools.sh'
@@ -48,7 +52,9 @@ jobs:
           submodules: false
 
       - name: Audit pinned Gawk and native seed handoffs
-        run: python3 scripts/tests/test-gawk-bootstrap.py
+        run: |
+          python3 scripts/tests/test-gawk-bootstrap.py
+          bash scripts/tests/test-gawk-seed-adapter.bash
 
       - name: Initialize only the pinned Gawk fork
         run: git submodule update --init --depth 1 -- toolchains/gawk

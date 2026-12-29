@@ -165,20 +165,27 @@ esac
 
 # A build invocation validates exactly once, before managed LLVM starts.
 # The locked hot path never compiles a new probe for each preprocessing call.
-if [ "${WHP_CPP_LOCKED:-0}" = 1 ] && [ -n "${WHP_CPP_SEED:-}" ]; then
-    driver=$WHP_CPP_SEED
-    case "$driver" in
-        "$seed_root/seeds/cpp.sh"|*/seeds/cpp.sh)
-            printf '%s\n' 'error: locked C preprocessor points at cpp.sh' >&2
-            exit 1 ;;
-    esac
-    [ -x "$driver" ] || {
-        printf 'error: locked C preprocessor is not executable: %s\n' "$driver" >&2
-        exit 1
-    }
-else
-    driver=$(select_seed) || exit 1
-fi
+case "${WHP_CPP_LOCKED:-0}" in
+    1)
+        driver=${WHP_CPP_SEED:-}
+        case "$driver" in
+            ""|*/seeds/cpp.sh)
+                printf '%s\n' 'error: locked C preprocessor has no independent seed' >&2
+                exit 1 ;;
+            /*) ;;
+            *) printf '%s\n' 'error: locked C preprocessor must be an absolute path' >&2
+               exit 1 ;;
+        esac
+        if [ ! -f "$driver" ] || [ ! -x "$driver" ] ||
+           [ "$driver" -ef "$seed_entry" ]; then
+            printf 'error: locked C preprocessor is not an independent executable: %s\n' "$driver" >&2
+            exit 1
+        fi
+        ;;
+    0) driver=$(select_seed) || exit 1 ;;
+    *) printf 'error: WHP_CPP_LOCKED must be 0 or 1: %s\n' "$WHP_CPP_LOCKED" >&2
+       exit 1 ;;
+esac
 
 # Keep the same selected macOS SDK as cc.sh; target CPP/CPPFLAGS are untouched.
 if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then

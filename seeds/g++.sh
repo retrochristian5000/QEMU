@@ -168,15 +168,22 @@ esac
 
 # A locked GNU provider avoids repeating compile/link probes for each call,
 # but must not route back into a seed adapter, including a symlinked adapter.
-if [ "${WHP_GXX_LOCKED:-0}" = 1 ]; then
-    compiler=${WHP_GXX_SEED:-}
-    if [ -z "$compiler" ] || [ ! -x "$compiler" ] || is_self "$compiler"; then
-        printf '%s\n' 'error: locked GNU G++ has no independent executable' >&2
-        exit 1
-    fi
-else
-    compiler=$(select_gxx) || exit 1
-fi
+case "${WHP_GXX_LOCKED:-0}" in
+    1)
+        compiler=${WHP_GXX_SEED:-}
+        case "$compiler" in
+            /*) ;;
+            *) printf '%s\n' 'error: locked GNU G++ has no independent absolute executable' >&2
+               exit 1 ;;
+        esac
+        if [ ! -f "$compiler" ] || [ ! -x "$compiler" ] || is_self "$compiler"; then
+            printf '%s\n' 'error: locked GNU G++ has no independent executable' >&2
+            exit 1
+        fi ;;
+    0) compiler=$(select_gxx) || exit 1 ;;
+    *) printf 'error: WHP_GXX_LOCKED must be 0 or 1: %s\n' "$WHP_GXX_LOCKED" >&2
+       exit 1 ;;
+esac
 if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
     seed_sdk=$(whp_native_sdkroot) || exit 1
     whp_native_check_sysroot_args "$seed_sdk" "$@" || exit 1

@@ -13,8 +13,10 @@ python_resolve()
     requested=$1
     [ -n "$requested" ] || exit 1
     case "$requested" in
-        *[[:space:]]*) exit 1 ;;
+        *'
+'*|*"$(printf '\r')"*) exit 1 ;;
         */*) candidate=$requested ;;
+        *[[:space:]]*) exit 1 ;;
         *) candidate=$(command -v "$requested" 2>/dev/null) || exit 1 ;;
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1

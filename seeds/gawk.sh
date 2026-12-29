@@ -103,19 +103,25 @@ case "${1:-}" in
     *)
         # Normal tool invocations preserve argv and exit code with no
         # repeated semantic probe after the managed provider is locked.
-        if [ "${WHP_GAWK_LOCKED:-0}" = 1 ]; then
-            selected=${WHP_GAWK_SEED:-}
-            case "$selected" in
-                ""|*/seeds/gawk.sh|*/seeds/awk.sh|*/scripts/whp-build/seed-bin/gawk|*/scripts/whp-build/seed-bin/awk)
-                    printf '%s\n' 'error: locked Gawk has no independent executable' >&2
-                    exit 1 ;;
-            esac
-            [ -f "$selected" ] && [ -x "$selected" ] || {
-                printf 'error: locked Gawk is not executable: %s\n' "$selected" >&2
-                exit 1
-            }
-        else
-            selected=$(select_gawk) || exit 1
-        fi
+        case "${WHP_GAWK_LOCKED:-0}" in
+            1)
+                selected=${WHP_GAWK_SEED:-}
+                case "$selected" in
+                    ""|*/seeds/gawk.sh|*/seeds/awk.sh|*/scripts/whp-build/seed-bin/gawk|*/scripts/whp-build/seed-bin/awk)
+                        printf '%s\n' 'error: locked Gawk has no independent executable' >&2
+                        exit 1 ;;
+                    /*) ;;
+                    *) printf '%s\n' 'error: locked Gawk must be an absolute path' >&2
+                       exit 1 ;;
+                esac
+                if [ ! -f "$selected" ] || [ ! -x "$selected" ] ||
+                   [ "$selected" -ef "$0" ]; then
+                    printf 'error: locked Gawk is not an independent executable: %s\n' "$selected" >&2
+                    exit 1
+                fi ;;
+            0) selected=$(select_gawk) || exit 1 ;;
+            *) printf 'error: WHP_GAWK_LOCKED must be 0 or 1: %s\n' "$WHP_GAWK_LOCKED" >&2
+               exit 1 ;;
+        esac
         exec "$selected" "$@" ;;
 esac

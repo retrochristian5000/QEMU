@@ -76,4 +76,20 @@ if WHP_GAWK_SEED= WHP_GAWK_LOCKED=1 "$selector" \
 fi
 grep -Fq 'locked Gawk has no independent executable' "$tmp/err"
 
+ln -s "$selector" "$tmp/recursive-gawk"
+for bad in "$tmp/recursive-gawk" "./banner-only"; do
+    if (cd "$tmp"; WHP_GAWK_SEED="$bad" WHP_GAWK_LOCKED=1 "$selector" \
+        'BEGIN { print 1 }') >"$tmp/out" 2>"$tmp/err"; then
+        printf 'error: invalid locked Gawk accepted: %s\n' "$bad" >&2
+        exit 1
+    fi
+    grep -Fq 'locked Gawk' "$tmp/err"
+done
+if WHP_GAWK_SEED="$tmp/banner-only" WHP_GAWK_LOCKED=true "$selector" \
+    'BEGIN { print 1 }' >"$tmp/out" 2>"$tmp/err"; then
+    printf '%s\n' 'error: invalid Gawk lock accepted' >&2
+    exit 1
+fi
+grep -Fq 'WHP_GAWK_LOCKED must be 0 or 1' "$tmp/err"
+
 printf '%s\n' 'WHP separate GNU Gawk seed policy: verified'

@@ -68,6 +68,23 @@ def test_driver_invocation() -> None:
             assert passed[0] == "-E", passed
             assert passed[1:] == list(args), passed
 
+        alias = path / "cpp-alias"
+        alias.symlink_to(ADAPTER)
+        for locked, value in (
+            ("1", ""), ("1", "./recording-clang"), ("1", str(alias)),
+            ("1", str(path / "missing")), ("true", str(driver)),
+        ):
+            record.unlink(missing_ok=True)
+            result = subprocess.run(
+                ["/bin/sh", str(ADAPTER), "-P", "-x", "c", "-"],
+                cwd=path, env=dict(env, WHP_CPP_LOCKED=locked,
+                                    WHP_CPP_SEED=value),
+                input="#define X fallback_should_not_run\nX\n",
+                capture_output=True, text=True, timeout=10)
+            assert result.returncode != 0, (locked, value, result.stdout)
+            assert "locked C preprocessor" in result.stderr or "WHP_CPP_LOCKED" in result.stderr
+            assert not record.exists(), (locked, value)
+
     text = ADAPTER.read_text(encoding="utf-8")
     assert 'exec "$driver" -isysroot "$sdk" -E "$@"' in text
     assert 'exec "$driver" -E "$@"' in text

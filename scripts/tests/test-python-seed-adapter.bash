@@ -49,6 +49,13 @@ if PYTHON="$selected" /bin/sh "$SEED" -c 'raise SystemExit(19)'; then
 else
     [[ "$?" -eq 19 ]]
 fi
+# A real executable path may contain spaces; it is not a command string.
+mkdir "$TMP/python with spaces"
+ln -s "$real_python" "$TMP/python with spaces/python3"
+spaced="$TMP/python with spaces/python3"
+[[ "$(PYTHON="$spaced" WHP_PYTHON_SEED= /bin/sh "$SEED" --print-seed)" == "$spaced" ]]
+[[ "$(PYTHON="$spaced" /bin/sh "$SEED" -c 'print(103)')" == 103 ]]
+
 auto="$(PYTHON= WHP_PYTHON_SEED= /bin/sh "$SEED" --print-seed)"
 [[ -x "$auto" ]]
 

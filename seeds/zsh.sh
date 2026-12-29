@@ -58,7 +58,9 @@ zsh_probe()
     candidate=$1
     output=$(zsh_clean "$candidate" -f -c '
         [[ -n "${ZSH_VERSION:-}" ]] || exit 1
-        emulate -R zsh || exit 1
+        # Do not repair the candidate mode inside its admission probe: an
+        # executable named sh can launch the Zsh binary in sh emulation.
+        [[ "$(emulate)" == zsh && ! -o shwordsplit && ! -o ksharrays ]] || exit 1
         whp_array=(one two)
         [[ "${whp_array[1]}" == one && "${whp_array[2]}" == two ]] || exit 1
         print -r -- whp-zsh-seed-ok

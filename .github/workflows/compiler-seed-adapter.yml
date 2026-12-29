@@ -35,6 +35,8 @@ on:
       - 'scripts/tests/test-clang-cpp-seed.sh'
       - 'scripts/tests/test-cpp-homebrew-seed.bash'
       - 'scripts/tests/test-cpp-seed-contract.py'
+      - 'scripts/tests/test-gxx-seed.py'
+      - 'seeds/g++.sh'
       - 'scripts/whp-build/macos-developer-tools.sh'
       - 'scripts/tests/test-macos-developer-tools.bash'
       - 'seeds/cxx.sh'
@@ -105,6 +107,8 @@ on:
       - 'scripts/tests/test-clang-cpp-seed.sh'
       - 'scripts/tests/test-cpp-homebrew-seed.bash'
       - 'scripts/tests/test-cpp-seed-contract.py'
+      - 'scripts/tests/test-gxx-seed.py'
+      - 'seeds/g++.sh'
       - 'scripts/whp-build/macos-developer-tools.sh'
       - 'scripts/tests/test-macos-developer-tools.bash'
       - 'seeds/cxx.sh'
@@ -267,7 +271,9 @@ jobs:
         run: bash scripts/tests/test-compiler-seed-diagnostics.bash
 
       - name: Verify native C preprocessing-only driver handoff
-        run: python3 scripts/tests/test-cpp-seed-contract.py
+        run: |
+          python3 scripts/tests/test-cpp-seed-contract.py
+          python3 scripts/tests/test-gxx-seed.py
 
       - name: Verify optional standalone clang-cpp preprocessor
         shell: bash

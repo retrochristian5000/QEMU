@@ -118,6 +118,17 @@ class GNUCxxSeedTests(unittest.TestCase):
             self.skipTest("host g++ is not GNU GCC")
         self.assertEqual(probe.returncode, 0, probe.stderr)
 
+    def test_locked_cannot_follow_relative_path_or_invalid_switch(self):
+        fake = self.fixture("gxx", "#!/bin/sh\nexit 0\n")
+        for flag, value in (("1", "./gxx"), ("true", str(fake))):
+            result = subprocess.run(
+                ["/bin/sh", str(SEED), "-c", "example.cc"], cwd=self.tmp,
+                env=dict(self.env, WHP_GXX_LOCKED=flag, WHP_GXX_SEED=value),
+                capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertTrue("locked GNU G++" in result.stderr or
+                            "WHP_GXX_LOCKED" in result.stderr, result.stderr)
+
     def test_locked_must_not_self_recurse(self):
         alias = self.tmp / "gxx-alias"
         alias.symlink_to(SEED)
