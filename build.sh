@@ -46,6 +46,12 @@ SOURCE_DIR=$(CDPATH= cd -P -- "$whp_entry_dir" && pwd -P) || exit 1
     printf 'error: QEMU build entry does not resolve to a checkout: %s\n' "$SOURCE_DIR" >&2
     exit 1
 }
+# Re-enter the same public launcher after source refresh or PGO generation.
+# In Zsh sh emulation, the sourced policy keeps build.zsh as the script name.
+WHP_PUBLIC_BUILD_LAUNCHER="$SOURCE_DIR/build.sh"
+if [ "${whp_entry##*/}" = build.zsh ] && [ -n "${ZSH_VERSION:-}" ]; then
+    WHP_PUBLIC_BUILD_LAUNCHER="$SOURCE_DIR/build.zsh"
+fi
 unset whp_entry whp_entry_dir whp_entry_depth whp_link
 
 # Seeds belong to this source checkout, not the caller's current directory
@@ -280,9 +286,9 @@ if [ "${WHP_SOURCE_UPDATE_DONE:-0}" != 1 ] &&
     if [ -n "$WHP_SOURCE_REVISION_BEFORE" ] &&
        [ -n "$WHP_SOURCE_REVISION_AFTER" ] &&
        [ "$WHP_SOURCE_REVISION_BEFORE" != "$WHP_SOURCE_REVISION_AFTER" ]; then
-        printf 'WHP source update: re-entering updated build.sh (%s -> %s)\n' \
-            "$WHP_SOURCE_REVISION_BEFORE" "$WHP_SOURCE_REVISION_AFTER" >&2
-        exec "$SOURCE_DIR/build.sh" "$@"
+        printf 'WHP source update: re-entering updated %s (%s -> %s)\n' \
+            "${WHP_PUBLIC_BUILD_LAUNCHER##*/}" "$WHP_SOURCE_REVISION_BEFORE" "$WHP_SOURCE_REVISION_AFTER" >&2
+        exec "$WHP_PUBLIC_BUILD_LAUNCHER" "$@"
     fi
     unset WHP_SOURCE_REVISION_BEFORE WHP_SOURCE_REVISION_AFTER
 fi
@@ -822,14 +828,14 @@ if [ "${QEMU_HOST_PGO:-off}" = use ] &&
         printf 'QEMU PGO: no training profiles; building generate stage first.\n' >&2
         QEMU_HOST_PGO=generate WHP_PGO_GENERATION_CHILD=1 \
             WHP_SOURCE_UPDATE_DONE=1 RUN_TESTS=0 INSTALL_AFTER_BUILD=0 \
-            "$SOURCE_DIR/build.sh" "$@" || exit 1
+            "$WHP_PUBLIC_BUILD_LAUNCHER" "$@" || exit 1
         mkdir -p "$BUILD_DIR/pgo-raw" || exit 1
         if [ -z "$WHP_PGO_TRAIN_PATH" ]; then
             printf '%s\n' \
                 'QEMU PGO: instrumented generate build is ready.' \
                 'Run representative guest workloads with:' \
                 "  LLVM_PROFILE_FILE=$BUILD_DIR/pgo-raw/%m-%p.profraw" \
-                'Then rerun ./build.sh with PGO on and the same targets.' \
+                "Then rerun ./${WHP_PUBLIC_BUILD_LAUNCHER##*/} with PGO on and the same targets." \
                 'For an automatic training+use pass, set QEMU_PGO_TRAIN_SCRIPT to an executable training script.' >&2
             exit 2
         fi

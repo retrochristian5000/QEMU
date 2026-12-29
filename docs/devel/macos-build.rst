@@ -19,6 +19,27 @@ Use the normal launcher::
 
   ./build.sh
 
+Or use the native Zsh public entry (with ``/bin/zsh`` available)::
+
+  ./build.zsh menuconfig
+  ./build.zsh qemu-system-ppc
+
+The Zsh launcher executes the shared first-stage build policy under Zsh's
+sh emulation instead of asking ``/bin/sh`` to parse it. It resolves its
+own checkout even through a symbolic link, preserves arguments and re-enters
+the same launcher after source refresh or PGO generation. Its shebang uses
+``-f`` to skip user startup files; when calling Zsh explicitly, also use
+``zsh -f build.zsh``. The system-wide ``/etc/zshenv`` remains Zsh's own
+startup policy.
+
+All build options, dependency ordering, target selection and cache identities
+remain shared. This is not a way to run Bash-only scripts in Zsh, or a
+workaround for a completely unusable system ``/bin/sh``: downstream POSIX
+scripts and third-party build systems still need a working POSIX shell.
+Do not change the system shell dispatcher or its symlinks. The existing
+``WHP_BUILD_SHELL`` option controls the later orchestration/backend selection
+independently of the public first-stage interpreter.
+
 The launcher selects the active Apple developer directory and SDK with
 ``xcode-select`` and ``xcrun`` unless ``DEVELOPER_DIR`` or ``SDKROOT`` is
 supplied. It exports an absolute SDK path before selecting the native
@@ -374,7 +395,8 @@ change that system selector as an incidental QEMU build step.
 The WHP ``build.sh`` and ``seeds/*.sh`` launchers currently use the
 repository's POSIX.1-2017-compatible subset; the Bash handoff requires a
 capability-tested GNU Bash **3.2 or newer**. ``seeds/zsh.sh`` is optional,
-not a replacement for POSIX sh or Bash. Stock Mac OS X 10.0-10.4 cannot be
+not a replacement for POSIX sh or Bash; the new public Zsh launcher shares
+the POSIX policy under explicit sh emulation. Stock Mac OS X 10.0-10.4 cannot be
 assumed to satisfy the current Bash seed. A passing modern ``sh -n``
 test or Zsh seed test is not evidence of runtime compatibility on those
 historical systems. Do not relax the requirement or add speculative

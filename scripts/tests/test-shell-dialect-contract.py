@@ -29,11 +29,11 @@ def inventory_paths(text: str, variable: str) -> list[pathlib.Path]:
     return [ROOT / path for path in paths]
 
 
-def syntax_check(interpreter: str, path: pathlib.Path) -> None:
+def syntax_check(interpreter: str, path: pathlib.Path, *options: str) -> None:
     result = subprocess.run(
-        [interpreter, "-n", str(path)],
+        [interpreter, *options, "-n", str(path)],
         env={key: value for key, value in os.environ.items()
-             if key not in {"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS",
+             if key not in {"BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "BASHOPTS",
                             "POSIXLY_CORRECT"}},
         text=True,
         stdout=subprocess.PIPE,
@@ -111,6 +111,8 @@ def main() -> int:
     inventory = INVENTORY.read_text(encoding="utf-8")
     posix = inventory_paths(inventory, "WHP_POSIX_BUILD_SCRIPTS")
     bash_files = inventory_paths(inventory, "WHP_BASH_BUILD_SCRIPTS")
+    zsh_files = inventory_paths(inventory, "WHP_ZSH_BUILD_SCRIPTS")
+    zsh = shutil.which("zsh")
 
     # Early bootstrap Git parsing must never field-split attacker-controlled
     # ls-tree output; ranlib must resolve symlinked seed launchers just as ar.
@@ -192,9 +194,17 @@ def main() -> int:
             )
         syntax_check(bash, path)
 
+    for path in zsh_files:
+        if not path.is_file() or path.suffix != ".zsh":
+            raise RuntimeError(f"missing/non-Zsh build launcher: {path}")
+        if path.read_text(encoding="utf-8").splitlines()[0] != "#!/bin/zsh -f":
+            raise RuntimeError(f"{path} must select native Zsh without user startup")
+        if zsh:
+            syntax_check(zsh, path, "-f")
+
     print(
         f"WHP shell dialects: {len(posix)} POSIX .sh and "
-        f"{len(bash_files)} Bash .bash syntax/entry contracts verified"
+        f"{len(bash_files)} Bash .bash and {len(zsh_files)} Zsh .zsh entry contracts verified"
     )
     return 0
 

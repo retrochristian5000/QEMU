@@ -32,7 +32,7 @@ required_build = (
     'WHP_SOURCE_UPDATE=$(whp_require_auto_switch WHP_SOURCE_UPDATE "${WHP_SOURCE_UPDATE:-auto}")',
     '/bin/sh "$SOURCE_DIR/scripts/whp-build/update-source.sh"',
     'WHP_SOURCE_UPDATE_DONE=1',
-    'exec "$SOURCE_DIR/build.sh" "$@"',
+    'exec "$WHP_PUBLIC_BUILD_LAUNCHER" "$@"',
     'WHP_SOURCE_REVISION_BEFORE',
     'WHP_SOURCE_REVISION_AFTER',
     'error: QEMU parent source update failed',

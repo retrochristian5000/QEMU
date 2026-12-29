@@ -86,6 +86,7 @@
         <VBASIC name="Visual Basic">.VB</VBASIC>
         <WREG name="Windows Registry Merge File">.reg</WREG>
         <XML name="XML">.xml</XML>
+        <ZSH name="Shell Script (Zsh)">.zsh</ZSH>
     </Lang>
     <Lib cat="Library" type="string">
         <ACTX name="ActiveX Control (DLL)">.ocx</ACTX>

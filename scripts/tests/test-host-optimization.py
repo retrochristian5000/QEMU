@@ -401,7 +401,7 @@ class HostOptimizationTests(unittest.TestCase):
         self.assertIn('QEMU_HOST_PGO=generate WHP_PGO_GENERATION_CHILD=1', build_entry)
         self.assertIn('WHP_SOURCE_UPDATE_DONE=1 RUN_TESTS=0 INSTALL_AFTER_BUILD=0',
                       build_entry)
-        self.assertIn('"$SOURCE_DIR/build.sh" "$@"', build_entry)
+        self.assertIn('"$WHP_PUBLIC_BUILD_LAUNCHER" "$@"', build_entry)
         self.assertIn('--mode status --build-dir "$BUILD_DIR"', build_entry)
         self.assertIn('QEMU_PGO_TRAIN_SCRIPT', build_entry)
         self.assertIn('LLVM_PROFILE_FILE="$BUILD_DIR/pgo-raw/%m-%p.profraw"',

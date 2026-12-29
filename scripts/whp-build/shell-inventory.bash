@@ -3,7 +3,8 @@
 # maintaining independent copies that can drift when a script is added.
 #
 # WHP extension policy is internal-only: .sh launchers are POSIX-compatible,
-# .bash implementations require GNU Bash, and .ps1 launchers require PowerShell.
+# .bash implementations require GNU Bash, .zsh launchers require Zsh, and
+# .ps1 launchers require PowerShell.
 # POSIX .sh files use the POSIX.1-2017-compatible subset: command
 # substitution, arithmetic expansion, printf, case, ordinary functions and
 # explicit failure checks are allowed. Do not introduce Bash-only arrays,
@@ -94,6 +95,10 @@ WHP_BASH_BUILD_SCRIPTS=(
     "$SOURCE_DIR/scripts/whp-build/preflight.bash"
     "$SOURCE_DIR/scripts/whp-build/post-build.bash"
     "$SOURCE_DIR/scripts/whp-build/shell-inventory.bash"
+)
+
+WHP_ZSH_BUILD_SCRIPTS=(
+    "$SOURCE_DIR/build.zsh"
 )
 
 WHP_POWERSHELL_BUILD_SCRIPTS=(

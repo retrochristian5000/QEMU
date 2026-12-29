@@ -75,6 +75,18 @@ Additional information can also be found online via the QEMU website:
 * `<https://wiki.qemu.org/Hosts/W32>`_
 
 
+WHP build launchers
+-------------------
+
+Use the portable Unix entry point ``./build.sh``, or on a host with
+native Zsh use ``./build.zsh``. Both accept the same menuconfig command,
+environment settings and build targets. Zsh interprets the shared first-stage
+policy in sh emulation; it does not change system shell symlinks or replace
+the separately selected POSIX and Bash child interpreters. For example::
+
+  ./build.zsh menuconfig
+  ./build.zsh qemu-system-ppc
+
 WHP build dependencies
 ----------------------
 
