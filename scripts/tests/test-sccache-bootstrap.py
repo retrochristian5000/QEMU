@@ -700,15 +700,16 @@ class ManagedSccacheTests(unittest.TestCase):
         self.assertLess(text.index('scripts/ensure-sccache.py'),
                         text.index('scripts/bootstrap-native-clang.sh'))
         # The function is declared before the host-tool module is sourced,
-        # but called only once Git has been promoted and before Ninja/Bash.
+        # but called only once Git has been promoted and before Ninja.
+        # Bash is promoted earlier for the managed configuration shells.
         self.assertLess(text.index('whp_prepare_git_dependent_cache()'),
                         text.index('. "$SOURCE_DIR/scripts/whp-build/host-tools.sh"'))
         self.assertLess(host_tools.index('WHP_GIT_SEED"'),
                         host_tools.index('whp_prepare_git_dependent_cache || exit 1'))
         self.assertLess(host_tools.index('whp_prepare_git_dependent_cache || exit 1'),
                         host_tools.index('BOOTSTRAP_NINJA=$('))
-        self.assertLess(host_tools.index('whp_prepare_git_dependent_cache || exit 1'),
-                        host_tools.index('BOOTSTRAP_BASH=$('))
+        self.assertLess(host_tools.index('BOOTSTRAP_BASH=$('),
+                        host_tools.index('whp_prepare_git_dependent_cache || exit 1'))
         self.assertIn('WHP_COMPILER_CACHE_CMD=$(', text)
         self.assertIn('COMPILER_CACHE=sccache', text)
         self.assertLess(text.index('"$SEEDS_DIR/cxx.sh" --print-cxx'),

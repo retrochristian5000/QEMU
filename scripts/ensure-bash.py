@@ -401,21 +401,27 @@ def macos_settings() -> tuple[str, str, str]:
 
 
 def bash_usable(path: pathlib.Path) -> bool:
-    if not path.is_file():
+    if not path.is_file() or not os.access(path, os.X_OK):
         return False
-    completed = subprocess.run(
-        [
-            str(path), "--noprofile", "--norc", "-c",
-            'test -n "$BASH_VERSION" && '
-            '(( BASH_VERSINFO[0] > 3 || '
-            '(BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) && '
-            + BASH_REQUIRED_FEATURE_PROBE,
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=bash_probe_env(),
-        check=False,
-    )
+    try:
+        completed = subprocess.run(
+            [
+                str(path), "--noprofile", "--norc", "-c",
+                'test -n "$BASH_VERSION" && '
+                '(( BASH_VERSINFO[0] > 3 || '
+                '(BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) && '
+                + BASH_REQUIRED_FEATURE_PROBE,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=bash_probe_env(),
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        # Broken, wrong-ABI or hung cached executables are cache misses,
+        # not fatal errors that prevent the pinned shell being rebuilt.
+        return False
     return completed.returncode == 0
 
 
@@ -494,6 +500,21 @@ def marker_text(
     )
 
 
+def bash_bootstrap_environment(cc: str) -> dict[str, str]:
+    """Keep Bash's own build independent from the shell it will replace."""
+    env = os.environ.copy()
+    env.pop("INSTALL", None)
+    for key in (*BASH_PROBE_ENV_VARS, "CFLAGS", "CPPFLAGS", "LDFLAGS",
+                "WHP_BUILD_BASH"):
+        env.pop(key, None)
+    # Autoconf can re-exec CONFIG_SHELL even when started as /bin/sh.
+    # Never let an inherited stale or currently replaced Bash bootstrap itself.
+    env["CONFIG_SHELL"] = "/bin/sh"
+    env["SHELL"] = "/bin/sh"
+    env["CC"] = cc
+    return env
+
+
 def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     revision = ensure_bash_source()
     cc = select_c_compiler()
@@ -538,15 +559,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     copy_bash_source(revision, source_copy)
     object_dir.mkdir(parents=True, exist_ok=True)
 
-    env = os.environ.copy()
-    # INSTALL is an Autoconf/Make command variable, not WHP build policy.
-    env.pop("INSTALL", None)
-    for key in (
-        "BASH_ENV", "ENV", "POSIXLY_CORRECT", "SHELLOPTS", "BASHOPTS",
-        "CFLAGS", "CPPFLAGS", "LDFLAGS",
-    ):
-        env.pop(key, None)
-    env["CC"] = cc
+    env = bash_bootstrap_environment(cc)
 
     if sdkroot:
         flags = shlex.join(

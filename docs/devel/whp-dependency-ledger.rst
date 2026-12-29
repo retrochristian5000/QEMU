@@ -289,8 +289,12 @@ An explicit ``WHP_BUILD_BASH`` or ``NINJA_CMD`` retains authority, and
 ``BOOTSTRAP_BASH=1`` or ``BOOTSTRAP_NINJA=1`` still requires the managed
 fork. On macOS the default auto policy continues to try managed Bash and
 Ninja before prefix fallback; the managed Bash bootstrap retains its
-revision/SDK/ABI-keyed cache validation. The original Bash seed is still
-selected independently and is never replaced by a self-bootstrap shell.
+revision/SDK/ABI-keyed cache validation. On other hosts, auto also checks an
+existing managed Bash rather than ignoring it in favor of a usable seed.
+Bash is selected and published before managed host dependencies; an
+independent Bash seed is discovered only if the managed or explicit shell
+cannot be used. Bash's own bootstrap uses the POSIX configure shell and
+preselected C/Make tools, not the implementation shell it is replacing.
 
 Prefix scanning does not install packages, copy system binaries, change
 ownership, or prepend an unverified prefix to ``PATH``. Reuse the
@@ -2155,8 +2159,8 @@ bootstrap, DTC reconciliation, or a native LLVM build. The linker option
 remains irrelevant when native LLVM is disabled. This is an *early policy
 check*, not a second compiler ABI probe.
 
-The dependency execution order remains bootstrap zlib and host-tool roots,
-managed host tools and optional compiler cache, Ninja/Bash, native LLVM
+The dependency execution order is host-tool roots, Bash handoff, bootstrap
+zlib and managed host tools, optional compiler cache, Ninja, native LLVM
 compiler promotion, Libtool tool handoff and archive revalidation, then
 QEMU-linked zlib/SDL/JACK and libisofs. The non-LLVM portable path retains
 its earlier seed-backed library preparation. Libtool's independent Darwin
@@ -2892,9 +2896,9 @@ The host bootstrap is split into phases rather than one flat dependency list.
 
 **Seed/tool phase:** ``seeds/cc.sh``, ``seeds/cpp.sh``, and ``seeds/cxx.sh``, seed GNU Make, seed AWK,
 seed sed, seed Git, and Python form the bootstrap roots. Without native LLVM, the low-dependency order is
-``seed Git -> bootstrap-zlib -> managed Perl -> Automake -> managed Gawk ->
-Autoconf -> managed Make -> managed sed -> managed Git -> Ninja ->
-Bash``. The root Perl seed is selected before managed Perl and remains
+``seed Git -> Bash handoff -> bootstrap-zlib -> managed Perl -> Automake ->
+managed Gawk -> Autoconf -> managed Make -> managed sed -> managed Git ->
+Ninja``. The root Perl seed is selected before managed Perl and remains
 available for rebuilding it. With ``BOOTSTRAP_GIT=0``, the Git-only zlib
 stage is skipped. With native LLVM enabled, seed Git is used for all initial
 source reconciliation and sccache, Ninja and Bash acquisition. Managed Git
@@ -2953,19 +2957,20 @@ than guessed globally from the selected host tools. The focused
 and conflicting versions and malformed commands.
 
 Managed Autoconf remains after Automake, managed Make after that pair, and
-managed sed after Make. Ninja is prepared after Git selection but before
-the larger Bash bootstrap: Ninja needs native C++17 and Python rather
-than Bash or the Autotools source-generation chain. The explicit optional
+managed sed after Make. Bash now hands off before those dependencies,
+using the already selected C and Make seeds. Ninja is prepared after Git
+selection; it needs native C++17 and Python rather than the Autotools
+source-generation chain. The explicit optional
 sccache bootstrap runs at the Git-ready boundary *within* host-tool
 preparation: seed/managed Git, bootstrap zlib, Automake/Autoconf, Make and
 sed are already selected, then initialized submodules are reconciled, and
-sccache can be built before Ninja and Bash. Cargo's native C/C++ dependencies
-use the previously validated ``CC_FOR_BUILD`` and ``CXX_FOR_BUILD`` seeds,
+sccache can be built before Ninja, after the Bash handoff. Cargo's native
+C/C++ dependencies use the previously validated ``CC_FOR_BUILD`` and ``CXX_FOR_BUILD`` seeds,
 while Rust/Cargo are required only when sccache is explicitly enabled.
 The sccache executable is available before native LLVM. This order makes
-caching earlier Ninja/Bash compilation possible only if those independent
-source builds explicitly opt in to using the cache; it does not imply they
-are automatically wrapped.
+caching Ninja compilation possible only if that independent source build
+explicitly opts in to using the cache; it does not imply automatic wrapping.
+Bash's own bootstrap does not depend on the managed compiler cache.
 
 **Executable promotion:** validated managed tool directories are recorded in
 the launcher's exported ``WHP_ACTIVE_TOOL_DIRS`` session list. Later host-tool
@@ -3891,8 +3896,8 @@ Libtool, sccache, Automake and mold are not common build-machine roots:
   that every QEMU build requires the Libtool maintainer tools.
 * **sccache/sccacher:** Placed after verified Git selection (the seed when LLVM is requested)
   and initialized submodule reconciliation, but before native
-  Ninja/Bash source builds and native LLVM. QEMU artifact zlib, SDL, and JACK
-  remain compiler-selected, later libraries, not inputs to the sccache seed.
+  Ninja source builds and native LLVM, after the Bash handoff. QEMU artifact
+  zlib, SDL, and JACK remain compiler-selected, later libraries, not inputs to the sccache seed.
   Opt-in compiler caching is separate from C/C++,
   Meson and Ninja correctness. The pinned local-only build needs the selected
   Git, Cargo and Rust >= 1.91 when requested. Its cache marker includes the

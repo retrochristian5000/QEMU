@@ -211,7 +211,9 @@ ninja_hook = host_tools.index("scripts/ensure-ninja.py")
 bash_hook = host_tools.index("scripts/ensure-bash.py")
 
 if not (
-    zlib_hook
+    bash_hook
+    < host_tools.index('CONFIG_SHELL="$WHP_BUILD_BASH"')
+    < zlib_hook
     < automake_hook
     < gawk_hook
     < autoconf_hook
@@ -219,20 +221,19 @@ if not (
     < sed_hook
     < git_hook
     < ninja_hook
-    < bash_hook
 ):
     raise SystemExit(
-        "error: expected bootstrap-zlib -> Automake -> Gawk -> "
-        "Autoconf -> Make -> sed -> managed Git -> Ninja -> Bash pre-LLVM order"
+        "error: expected Bash handoff -> bootstrap-zlib -> Automake -> Gawk -> "
+        "Autoconf -> Make -> sed -> managed Git -> Ninja pre-LLVM order"
     )
 # The Git-dependent cache stage executes *inside* host-tools, between the
-# final Git selection and the Ninja/Bash stages. It is declared in build.sh
+# final Git selection and the Ninja stage. It is declared in build.sh
 # before host-tools is sourced, and reconciles initialized source before Cargo.
 cache_hook = host_tools.index("whp_prepare_git_dependent_cache || exit 1")
 git_final = host_tools.index('GIT="$WHP_GIT_SEED"')
-if not git_final < cache_hook < ninja_hook < bash_hook:
+if not bash_hook < git_final < cache_hook < ninja_hook:
     raise SystemExit(
-        "error: sccache must run after final Git and before Ninja/Bash"
+        "error: Bash must precede final Git, then sccache and Ninja"
     )
 cache_definition = build.index("whp_prepare_git_dependent_cache()")
 host_source = build.index('. "$SOURCE_DIR/scripts/whp-build/host-tools.sh"')

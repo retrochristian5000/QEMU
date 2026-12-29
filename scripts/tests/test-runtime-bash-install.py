@@ -126,10 +126,16 @@ class RuntimeBashInstallTests(unittest.TestCase):
         self.assertIn("Option('INSTALL_RUNTIME_BASH'", config)
         self.assertIn("install-runtime-bash.py", bash_flow)
         self.assertIn("install-runtime-bash.py", portable)
+        # The installation runner supports both Make and Ninja. Check the
+        # actual install invocation, not the retired hard-coded Ninja command.
         self.assertLess(bash_flow.index("--check || return 1"),
-                        bash_flow.index('"$NINJA_CMD" -C "$BUILD_DIR" install'))
+                        bash_flow.index('"${build_runner[@]}" install || return 1'))
+        self.assertLess(bash_flow.index('"${build_runner[@]}" install || return 1'),
+                        bash_flow.index("--install || return 1"))
         self.assertLess(portable.index("'--check'], check=True)"),
-                        portable.index("'install'], check=True)"))
+                        portable.index("subprocess.run(install_command, check=True"))
+        self.assertLess(portable.index("subprocess.run(install_command, check=True"),
+                        portable.index("'--install'], check=True)"))
 
 
 if __name__ == "__main__":

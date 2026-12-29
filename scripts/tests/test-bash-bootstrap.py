@@ -3,6 +3,7 @@
 
 import importlib.util
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -225,6 +226,70 @@ def test_bash_jobs_and_lean_publication() -> None:
             raise SystemExit("error: Bash publication left a stale backup")
 
 
+def test_invalid_cached_executables_and_seed_environment() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-bash-invalid-cache-") as tmp:
+        path = Path(tmp) / "bash"
+        path.write_bytes(b"not an executable")
+        assert not helper.bash_usable(path)
+        path.chmod(0o755)
+        assert not helper.bash_usable(path)
+        path.write_bytes(b"#!/no/such/interpreter\n")
+        assert not helper.bash_usable(path)
+        with mock.patch.object(helper.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("bash", 15)):
+            assert not helper.bash_usable(path)
+
+    with mock.patch.dict(os.environ, {
+        "WHP_BUILD_BASH": "/stale/bash",
+        "CONFIG_SHELL": "/stale/bash",
+        "SHELL": "/stale/bash",
+        "BASH_ENV": "/stale/hook",
+        "CC": "/stale/cc",
+        "INSTALL": "/stale/install",
+        "CFLAGS": "-target wrong",
+        "PATH": os.defpath,
+    }, clear=True):
+        env = helper.bash_bootstrap_environment("native-cc")
+        assert env["CONFIG_SHELL"] == "/bin/sh"
+        assert env["SHELL"] == "/bin/sh"
+        assert env["CC"] == "native-cc"
+        assert env["PATH"] == os.defpath
+        assert not {"WHP_BUILD_BASH", "BASH_ENV", "INSTALL", "CFLAGS"} & set(env)
+
+
+def test_verified_cache_does_not_rebuild() -> None:
+    helper = load_helper_module()
+    native = shutil.which("bash")
+    assert native, "a native Bash is required for this fixture"
+    with tempfile.TemporaryDirectory(prefix="whp-bash-reuse-") as tmp:
+        root = Path(tmp)
+        prefix = root / "deps/bash"
+        cached = prefix / "bin/bash"
+        cached.parent.mkdir(parents=True)
+        shutil.copy2(native, cached)
+        with (
+            mock.patch.object(helper, "ensure_bash_source", return_value="a" * 40),
+            mock.patch.object(helper, "select_c_compiler", return_value="cc"),
+            mock.patch.object(helper, "command_path", return_value="make"),
+            mock.patch.object(helper, "macos_settings", return_value=("", "", "")),
+            mock.patch.object(helper, "compiler_version", return_value="fixture cc"),
+            mock.patch.object(helper, "copy_bash_source",
+                              side_effect=RuntimeError("rebuild attempted")) as copy,
+        ):
+            marker = helper.marker_text("a" * 40, "cc", "", "", "", "")
+            (prefix / ".whp-bash-bootstrap").write_text(marker)
+            assert helper.bootstrap(root) == cached
+            copy.assert_not_called()
+            cached.write_bytes(b"not an executable")
+            try:
+                helper.bootstrap(root)
+            except RuntimeError as exc:
+                assert str(exc) == "rebuild attempted"
+            else:
+                raise AssertionError("corrupt cached Bash did not request rebuilding")
+
+
 def main() -> int:
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
@@ -318,6 +383,8 @@ def main() -> int:
     test_arm64e_macho_subtype()
     test_pinned_source_copy_ignores_dirty_checkout()
     test_bash_jobs_and_lean_publication()
+    test_invalid_cached_executables_and_seed_environment()
+    test_verified_cache_does_not_rebuild()
     print("WHP Bash bootstrap wiring: verified")
     return 0
 

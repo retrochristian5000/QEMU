@@ -16,6 +16,120 @@ if [ "${WHP_GIT_SEED_SELECTED:-0}" != 1 ] ||
     exit 1
 fi
 
+BOOTSTRAP_BASH=$(whp_normalize_auto_switch BOOTSTRAP_BASH "${BOOTSTRAP_BASH:-auto}") || exit 1
+export BOOTSTRAP_BASH
+
+whp_bash_usable()
+{
+    [ -n "${1:-}" ] || return 1
+    [ -x "$1" ] || return 1
+    # --noprofile/--norc do NOT suppress BASH_ENV in noninteractive shells.
+    # Use one clean startup environment for version and required LLVM/WHP
+    # build features; prevent unrelated user hooks from causing false misses.
+    env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
+        "$1" --noprofile --norc -c '
+        test -n "${BASH_VERSION:-}" || exit 1
+        (( BASH_VERSINFO[0] > 3 ||
+           (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
+        whp_probe_array=(one two)
+        [[ "${#whp_probe_array[@]}" -eq 2 ]] || exit 1
+        (( whp_probe_value = 1 + 1 ))
+        [[ "$whp_probe_value" -eq 2 ]] || exit 1
+        IFS= read -r whp_probe_line < <(printf "%s\\n" process-substitution)
+        [[ "$whp_probe_line" == process-substitution ]] || exit 1
+    ' >/dev/null 2>&1
+}
+
+# Bash has no Bash bootstrap dependency: ensure-bash.py uses a POSIX
+# configure shell and the already selected C/Make seeds. Prefer the pinned,
+# validated shell before discovering an independent Bash root.
+whp_try_managed_bash()
+{
+    WHP_MANAGED_BASH_TRIED=1
+    WHP_BUNDLED_BASH=$(
+        "$PYTHON" "$SOURCE_DIR/scripts/ensure-bash.py" --build-dir "$BUILD_DIR"
+    ) || WHP_BUNDLED_BASH=
+    if ! whp_bash_usable "$WHP_BUNDLED_BASH"; then
+        unset WHP_BUNDLED_BASH
+        return 1
+    fi
+    WHP_BUILD_BASH=$WHP_BUNDLED_BASH
+    unset WHP_BUNDLED_BASH
+    whp_publish_tool_path "$(whp_command_dir "$WHP_BUILD_BASH")" managed || exit 1
+    printf 'WHP managed Bash: %s\n' "$WHP_BUILD_BASH" >&2
+}
+
+WHP_MANAGED_BASH_TRIED=0
+WHP_MANAGED_BASH_ALLOWED=0
+if [ "$WHP_BUILD_BASH_EXPLICIT" = 1 ]; then
+    # Resolve executable names as well as absolute paths, and reject broken
+    # overrides before any downstream dependency can consume them.
+    WHP_BUILD_BASH=$(WHP_BUILD_BASH="$WHP_BUILD_BASH" /bin/sh "$SEEDS_DIR/bash.sh" --print-bash) || exit 1
+elif [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+     [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+     [ "${WHP_FORCE_PORTABLE_CORE:-0}" != 1 ] &&
+     [ "$BOOTSTRAP_BASH" != 0 ]; then
+    WHP_MANAGED_BASH_ALLOWED=1
+    if [ "$BOOTSTRAP_BASH" = 1 ] || [ "$WHP_HOST_OS" = macos ] ||
+       [ -f "$BUILD_DIR/deps/bash/.whp-bash-bootstrap" ] ||
+       [ -f "$BUILD_DIR/deps/bash/bin/bash" ]; then
+        if ! whp_try_managed_bash; then
+            if [ "$BOOTSTRAP_BASH" = 1 ]; then
+                printf '%s\n' \
+                    'error: BOOTSTRAP_BASH=1 requested the pinned WHP Bash, but its bootstrap failed.' >&2
+                exit 1
+            fi
+            printf '%s\n' 'WHP managed Bash unavailable; checking independent fallback.' >&2
+        fi
+    fi
+fi
+
+# An explicit host-tool prefix remains eligible when the pinned implementation
+# was not requested or could not be selected. Never treat an unverified
+# default deps/bash binary as a passing pinned cache.
+if [ -z "$WHP_BUILD_BASH" ] && [ "$BOOTSTRAP_BASH" != 1 ] &&
+   [ "$WHP_NATIVE_TOOL_PREFIX_EXPLICIT" = 1 ]; then
+    WHP_PREFIX_BASH=$(whp_native_tool_prefix_find bash 2>/dev/null || true)
+    if whp_bash_usable "$WHP_PREFIX_BASH"; then
+        WHP_BUILD_BASH=$WHP_PREFIX_BASH
+        printf 'WHP native prefix Bash: %s\n' "$WHP_BUILD_BASH" >&2
+    fi
+    unset WHP_PREFIX_BASH
+fi
+
+# Root Bash is only needed for the fallback lane. A missing or obsolete seed
+# must not veto a working pinned shell, and the root is never promoted over it.
+if [ -z "$WHP_BUILD_BASH" ]; then
+    WHP_HOST_BASH=$(/bin/sh "$SEEDS_DIR/bash.sh" --print-seed 2>/dev/null) || WHP_HOST_BASH=
+    if [ -z "$WHP_HOST_BASH" ] && [ -n "${WHP_BASH_SEED:-}" ]; then
+        printf 'error: invalid independent WHP_BASH_SEED: %s\n' "$WHP_BASH_SEED" >&2
+        exit 1
+    fi
+    if [ -n "$WHP_HOST_BASH" ]; then
+        WHP_BASH_BOOTSTRAP_SEED=$WHP_HOST_BASH
+        WHP_BUILD_BASH=$WHP_HOST_BASH
+        export WHP_BASH_BOOTSTRAP_SEED
+    fi
+    unset WHP_HOST_BASH
+fi
+
+# A fresh non-Darwin auto build still avoids compiling Bash when the host
+# implementation works. If there is no usable root, try the pinned build once.
+if [ -z "$WHP_BUILD_BASH" ] && [ "$WHP_MANAGED_BASH_ALLOWED" = 1 ] &&
+   [ "$WHP_MANAGED_BASH_TRIED" = 0 ]; then
+    whp_try_managed_bash || WHP_BUILD_BASH=
+fi
+unset WHP_MANAGED_BASH_TRIED WHP_MANAGED_BASH_ALLOWED
+
+# Publish before any managed Autotools or other host dependency is configured.
+# Keep the POSIX fallback independent from stale inherited shell selections.
+if [ -n "$WHP_BUILD_BASH" ]; then
+    CONFIG_SHELL="$WHP_BUILD_BASH"
+else
+    CONFIG_SHELL=/bin/sh
+fi
+export WHP_BUILD_BASH CONFIG_SHELL
+
 # Git source acquisition only needs the validated seed. When building native
 # LLVM, defer managed Git and its private zlib until the new compiler is
 # available. The non-LLVM lane still builds Git with its independent seed.
@@ -949,111 +1063,5 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
     esac
     NINJA=$NINJA_CMD
     export NINJA_CMD NINJA PATH
-fi
-
-BOOTSTRAP_BASH=$(whp_normalize_auto_switch BOOTSTRAP_BASH "${BOOTSTRAP_BASH:-auto}") || exit 1
-export BOOTSTRAP_BASH
-
-whp_bash_usable()
-{
-    [ -n "${1:-}" ] || return 1
-    [ -x "$1" ] || return 1
-    # --noprofile/--norc do NOT suppress BASH_ENV in noninteractive shells.
-    # Use one clean startup environment for version and required LLVM/WHP
-    # build features; prevent unrelated user hooks from causing false misses.
-    env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
-        "$1" --noprofile --norc -c '
-        test -n "${BASH_VERSION:-}" || exit 1
-        (( BASH_VERSINFO[0] > 3 ||
-           (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
-        whp_probe_array=(one two)
-        [[ "${#whp_probe_array[@]}" -eq 2 ]] || exit 1
-        (( whp_probe_value = 1 + 1 ))
-        [[ "$whp_probe_value" -eq 2 ]] || exit 1
-        IFS= read -r whp_probe_line < <(printf "%s\\n" process-substitution)
-        [[ "$whp_probe_line" == process-substitution ]] || exit 1
-    ' >/dev/null 2>&1
-}
-
-# Select an independent root Bash before the managed Bash fork. Explicit
-# WHP_BUILD_BASH remains the public shell authority; WHP_BASH_SEED only
-# controls root discovery when the public selector was not provided.
-if [ "$WHP_BUILD_BASH_EXPLICIT" != 1 ]; then
-    WHP_HOST_BASH=$(/bin/sh "$SEEDS_DIR/bash.sh" --print-seed 2>/dev/null) || WHP_HOST_BASH=
-    if [ -z "$WHP_HOST_BASH" ] && [ -n "${WHP_BASH_SEED:-}" ]; then
-        printf 'error: invalid independent WHP_BASH_SEED: %s\n' "$WHP_BASH_SEED" >&2
-        exit 1
-    fi
-    if [ -n "$WHP_HOST_BASH" ]; then
-        WHP_BASH_BOOTSTRAP_SEED=$WHP_HOST_BASH
-        WHP_BUILD_BASH=$WHP_HOST_BASH
-        export WHP_BASH_BOOTSTRAP_SEED
-    fi
-    unset WHP_HOST_BASH
-fi
-
-if [ -z "$WHP_BUILD_BASH" ]; then
-    if [ "$WHP_HOST_OS" = macos ] && [ -x /bin/bash ]; then
-        WHP_BUILD_BASH=/bin/bash
-    else
-        WHP_BUILD_BASH=$(command -v bash 2>/dev/null || true)
-    fi
-fi
-
-# Allow an explicitly selected native prefix to supply the implementation
-# shell, while retaining the independent root seed for rebuilding Bash. The
-# ordinary deps cache is used only when the host shell is unusable; on macOS
-# auto still validates/promotes the pinned Bash through ensure-bash.py.
-if [ "$WHP_BUILD_BASH_EXPLICIT" != 1 ] && [ "$BOOTSTRAP_BASH" != 1 ]; then
-    WHP_PREFIX_BASH=$(whp_native_tool_prefix_find bash 2>/dev/null || true)
-    if [ -n "$WHP_PREFIX_BASH" ] &&
-       whp_bash_usable "$WHP_PREFIX_BASH"; then
-        if [ "$WHP_NATIVE_TOOL_PREFIX_EXPLICIT" = 1 ] ||
-           ! whp_bash_usable "$WHP_BUILD_BASH"; then
-            WHP_BUILD_BASH=$WHP_PREFIX_BASH
-            printf 'WHP native prefix Bash: %s\n' "$WHP_BUILD_BASH" >&2
-        fi
-    fi
-    unset WHP_PREFIX_BASH
-fi
-
-if [ "$WHP_BUILD_BASH_EXPLICIT" != 1 ] &&
-   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-   [ "${WHP_FORCE_PORTABLE_CORE:-0}" != 1 ]; then
-    WHP_BOOTSTRAP_BASH=0
-    if [ "$BOOTSTRAP_BASH" = 1 ]; then
-        WHP_BOOTSTRAP_BASH=1
-    elif [ "$BOOTSTRAP_BASH" = auto ]; then
-        if [ "$WHP_HOST_OS" = macos ] || ! whp_bash_usable "$WHP_BUILD_BASH"; then
-            WHP_BOOTSTRAP_BASH=1
-        fi
-    fi
-
-    if [ "$WHP_BOOTSTRAP_BASH" = 1 ]; then
-        WHP_BUNDLED_BASH=$(
-            "$PYTHON" "$SOURCE_DIR/scripts/ensure-bash.py" --build-dir "$BUILD_DIR"
-        ) || WHP_BUNDLED_BASH=
-        if whp_bash_usable "$WHP_BUNDLED_BASH"; then
-            WHP_BUILD_BASH=$WHP_BUNDLED_BASH
-            whp_publish_tool_path "$(whp_command_dir "$WHP_BUILD_BASH")" managed || exit 1
-        elif [ "$BOOTSTRAP_BASH" = 1 ]; then
-            printf '%s\n' \
-                'error: BOOTSTRAP_BASH=1 requested the pinned WHP Bash, but its bootstrap failed.' >&2
-            exit 1
-        elif ! whp_bash_usable "$WHP_BUILD_BASH"; then
-            WHP_BUILD_BASH=
-        fi
-        unset WHP_BUNDLED_BASH
-    fi
-    unset WHP_BOOTSTRAP_BASH
-fi
-
-# Publish the selected implementation shell before any managed Autotools
-# dependency is bootstrapped. The Libtool bootstrap otherwise defaults
-# CONFIG_SHELL to /bin/sh and can silently escape the WHP shell policy.
-if [ -n "$WHP_BUILD_BASH" ]; then
-    CONFIG_SHELL="$WHP_BUILD_BASH"
-    export WHP_BUILD_BASH CONFIG_SHELL
 fi
 

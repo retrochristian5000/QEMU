@@ -105,14 +105,114 @@ class BashSeedTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.stdout, "clean")
 
-    def test_handoff_preserves_public_shell_and_managed_bash(self):
+    def run_handoff(self, *, host="linux", mode="auto", cache=True,
+                    managed_works=True, seed_works=True, explicit=False,
+                    portable=False):
+        # Run the production handoff stage in isolation. The expensive
+        # bootstrap is represented by a validated copied Bash and a call log.
         source = HOST_TOOLS.read_text(encoding="utf-8")
-        self.assertIn('seeds/bash.sh" --print-seed', source)
-        self.assertIn('WHP_BUILD_BASH_EXPLICIT', source)
-        self.assertIn('scripts/ensure-bash.py', source)
-        self.assertIn('CONFIG_SHELL="$WHP_BUILD_BASH"', source)
-        self.assertLess(source.index('seeds/bash.sh" --print-seed'),
-                        source.index('scripts/ensure-bash.py'))
+        start = source.index("BOOTSTRAP_BASH=$(whp_normalize_auto_switch")
+        end = source.find("# Git source acquisition", start)
+        section = source[start:end if end >= 0 else len(source)]
+
+        build = self.dir / "build"
+        active = build / "deps/bash/bin/bash"
+        root = self.dir / "root-bash"
+        shutil.copy2(self.native, root)
+        active.parent.mkdir(parents=True, exist_ok=True)
+        if cache or managed_works:
+            shutil.copy2(self.native, active)
+        if cache:
+            (active.parent.parent / ".whp-bash-bootstrap").touch()
+        log = self.dir / "calls"
+        log.write_text("")
+        seeds = self.dir / "seeds"
+        seeds.mkdir(exist_ok=True)
+        adapter = seeds / "bash.sh"
+        adapter.write_text(
+            '#!/bin/sh\nprintf "seed\\n" >> "$WHP_TEST_CALLS"\n'
+            f'exec /bin/sh "{SEED}" "$@"\n'
+        )
+        adapter.chmod(0o755)
+        python = self.dir / "fixture-python"
+        python.write_text(
+            '#!/bin/sh\nprintf "managed\\n" >> "$WHP_TEST_CALLS"\n'
+            + ('printf "%s\\n" "$WHP_TEST_ACTIVE"\n' if managed_works else 'exit 1\n')
+        )
+        python.chmod(0o755)
+        env = dict(
+            self.env, SOURCE_DIR=str(ROOT), SEEDS_DIR=str(seeds),
+            BUILD_DIR=str(build), PYTHON=str(python), WHP_HOST_OS=host,
+            WHP_BUILD_BASH_EXPLICIT="1" if explicit else "0",
+            WHP_BUILD_BASH=str(root) if explicit else "",
+            WHP_BASH_SEED=str(root if seed_works else self.dir / "missing"),
+            BOOTSTRAP_BASH=mode, WHP_FORCE_PORTABLE_CORE="1" if portable else "0",
+            WHP_TEST_CALLS=str(log), WHP_TEST_ACTIVE=str(active),
+            WHP_ACTIVE_TOOL_DIRS="", CONFIG_SHELL="/unrelated/old-shell",
+        )
+        for key in ("WHP_NATIVE_TOOL_PREFIX", "WHP_SHELL_PROBE_ONLY",
+                    "WHP_PORTABLE_PROBE_ONLY", "WHP_BUILD_DIR_PROBE_ONLY"):
+            env.pop(key, None)
+        script = (
+            '. "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"\n'
+            '. "$SOURCE_DIR/scripts/whp-build/native-tool-prefix.sh"\n'
+            'whp_native_tool_prefix_init || exit 1\n'
+            + section + '\nprintf "%s|%s|%s\\n" "$WHP_BUILD_BASH" "$CONFIG_SHELL" "$(command -v bash)"\n'
+        )
+        result = subprocess.run(["/bin/sh", "-c", script], env=env,
+                                capture_output=True, text=True, timeout=15)
+        return result, log.read_text().splitlines(), root, active
+
+    def test_managed_cache_wins_before_seed_on_linux(self):
+        result, calls, root, active = self.run_handoff(seed_works=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["managed"])
+        self.assertEqual(result.stdout.strip(), f"{active}|{active}|{active}")
+
+    def test_macos_managed_shell_wins_before_seed(self):
+        result, calls, root, active = self.run_handoff(host="macos", seed_works=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["managed"])
+        self.assertEqual(result.stdout.strip(), f"{active}|{active}|{active}")
+
+    def test_failed_managed_auto_uses_independent_seed(self):
+        result, calls, root, active = self.run_handoff(managed_works=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["managed", "seed"])
+        self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_forced_managed_failure_does_not_fall_back(self):
+        result, calls, root, active = self.run_handoff(mode="1", managed_works=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["managed"])
+
+    def test_disabled_and_portable_do_not_bootstrap(self):
+        for options in ({"mode": "0"}, {"portable": True}):
+            with self.subTest(options=options):
+                result, calls, root, active = self.run_handoff(**options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls, ["seed"])
+                self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_explicit_shell_remains_authoritative(self):
+        result, calls, root, active = self.run_handoff(explicit=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("managed", calls)
+        self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_auto_with_no_cache_uses_host_without_build(self):
+        result, calls, root, active = self.run_handoff(cache=False, managed_works=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["seed"])
+        self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_handoff_precedes_autotools_and_other_managed_hosts(self):
+        source = HOST_TOOLS.read_text(encoding="utf-8")
+        self.assertLess(source.index('CONFIG_SHELL="$WHP_BUILD_BASH"'),
+                        source.index('whp_prepare_bootstrap_zlib'))
+        self.assertLess(source.index('CONFIG_SHELL="$WHP_BUILD_BASH"'),
+                        source.index('scripts/ensure-autoconf.py'))
+
 
 if __name__ == "__main__":
     unittest.main()
