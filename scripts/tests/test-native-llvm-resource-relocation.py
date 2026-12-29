@@ -12,12 +12,17 @@ bootstrap = (ROOT / "scripts/bootstrap-native-clang.bash").read_text(encoding="u
 start = bootstrap.index("\nnative_neon_headers_usable()\n{") + 1
 end = bootstrap.index("\n}\n", start) + 3
 helper = bootstrap[start:end]
+codegen_start = bootstrap.index("\nmacos_neon_codegen_usable()\n{") + 1
+codegen_end = bootstrap.index("\n}\n", codegen_start) + 3
+codegen = bootstrap[codegen_start:codegen_end]
 
 # Installed Clang admission must be processor-neutral. Mandatory NEON
 # compilation proves the shared resource headers, while an A18 Pro BF16
 # feature smoke belongs to the dedicated macOS CI lane only.
 assert 'arm_neon.h' in helper
-assert 'veorq_u8(a, b)' in helper
+assert 'veorq_u8(a, b)' in codegen
+assert ' -c - ' in codegen
+assert 'macos_neon_codegen_usable' in helper
 assert '-mcpu=apple-a18-pro' not in helper
 assert 'vbfdotq_f32' not in helper
 workflow = (ROOT / ".github/workflows/native-llvm-macos.yml").read_text(
@@ -35,8 +40,18 @@ if [ "${1:-}" = -print-resource-dir ]; then
     esac
     exit 0
 fi
-for arg in "$@"; do
-    if [ "$arg" = - ]; then cat >/dev/null; fi
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -) cat >/dev/null ;;
+        -o)
+            shift
+            case "${WHP_NEON_TEST_MODE:-ok}" in
+                backend-failure) exit 70 ;;
+                no-object) exit 0 ;;
+                *) printf object > "$1" ;;
+            esac ;;
+    esac
+    shift
 done
 exit 0
 """
@@ -52,6 +67,16 @@ with tempfile.TemporaryDirectory(prefix="whp-clang-resource-") as temporary:
         tool = bindir / name
         tool.write_text(driver, encoding="utf-8")
         tool.chmod(0o755)
+    lipo = bindir / "llvm-lipo"
+    lipo.write_text("""#!/bin/sh
+[ "$1" = -archs ] && [ -s "$2" ] || exit 1
+if [ "${WHP_NEON_TEST_MODE:-ok}" = wrong-arch ]; then
+    echo arm64
+else
+    echo arm64e
+fi
+""", encoding="utf-8")
+    lipo.chmod(0o755)
     for header in ("arm_neon.h", "arm_bf16.h", "arm_vector_types.h"):
         (headers / header).write_text("/* fixture */\n", encoding="utf-8")
     foreign = root / "foreign" / "include"
@@ -67,20 +92,24 @@ with tempfile.TemporaryDirectory(prefix="whp-clang-resource-") as temporary:
         "sdkroot=/mock/MacOSX.sdk",
         "deployment_target=15.0",
         'native_llvm_validation_error() { printf "resource error: %s\\n" "$2" >&2; }',
+        codegen,
         helper,
         'native_neon_headers_usable "$1"',
     ])
 
-    def run(c_resource, cxx_resource):
+    def run(c_resource, cxx_resource, mode="ok"):
         env = os.environ.copy()
         env.update(WHP_C_RESOURCE=str(c_resource),
-                   WHP_CXX_RESOURCE=str(cxx_resource))
+                   WHP_CXX_RESOURCE=str(cxx_resource), WHP_NEON_TEST_MODE=mode)
         return subprocess.run(["bash", "-c", probe, "--", str(prefix)],
                               env=env, text=True, capture_output=True)
 
     resource = headers.parent
     valid = run(resource, resource)
     assert valid.returncode == 0, valid.stderr
+    for mode in ("backend-failure", "no-object", "wrong-arch"):
+        result = run(resource, resource, mode)
+        assert result.returncode != 0 and "cannot emit installed NEON objects" in result.stderr, result.stderr
 
     wrong = run(foreign.parent, foreign.parent)
     assert wrong.returncode != 0

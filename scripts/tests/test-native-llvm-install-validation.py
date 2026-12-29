@@ -41,7 +41,7 @@ target_helpers = (ROOT / "scripts/whp-build/macos-target-abi.bash").read_text() 
 target_helpers += "\n".join(bootstrap_function(name) for name in (
     "canonical_native_arch", "canonical_native_target_triple",
     "native_target_matches_host", "native_installed_target_matches_host",
-    "native_target_abi_key",
+    "native_target_abi_key", "macos_neon_codegen_usable",
 ))
 
 # Keep the real LLVM function under test. Stub only architecture helpers,

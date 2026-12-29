@@ -3,6 +3,8 @@
 """Hermetic seed-compiler NEON resource-header admission regression."""
 
 import os
+import platform
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -25,7 +27,7 @@ def run_probe(function, compiler, environ, language="c"):
         "sdkroot=/fake/MacOSX.sdk",
         "deployment_target=15.0",
         function,
-        f'macos_seed_has_neon "{compiler}" "{language}"',
+        f'macos_seed_has_neon "{compiler}" "{language}" "$WHP_NEON_TEST_LIPO"',
     ])
     return subprocess.run(
         ["bash", "-c", program], env=environ, capture_output=True,
@@ -41,6 +43,8 @@ with tempfile.TemporaryDirectory(prefix="whp-native-neon-seed-") as temporary:
     fake = root / "clang"
     fake.write_text("""#!/usr/bin/env python3
 import os
+import platform
+import sys
 from pathlib import Path
 import sys
 
@@ -55,7 +59,11 @@ valid = all((
     '-isysroot' in args,
     '/fake/MacOSX.sdk' in args,
     '-Werror' in args,
-    '-fsyntax-only' in args,
+    '-c' in args,
+    '-O2' in args,
+    '-DNDEBUG' in args,
+    '-fsyntax-only' not in args,
+    '-mmacosx-version-min=15.0' in args,
     source.splitlines() == [
         '#include <arm_neon.h>',
         '#ifndef __ARM_NEON',
@@ -67,14 +75,33 @@ valid = all((
     ],
     os.environ.get('CPATH') is None,
 ))
-sys.exit(0 if valid else 1)
+if not valid:
+    sys.exit(1)
+mode = os.environ.get('WHP_NEON_TEST_MODE', 'ok')
+if mode == 'backend-failure':
+    sys.exit(70)
+if mode != 'no-object':
+    Path(args[args.index('-o') + 1]).write_text(
+        '' if mode == 'empty-object' else 'object')
+sys.exit(0)
 """, encoding="utf-8")
     fake.chmod(0o755)
+    lipo = root / "lipo"
+    lipo.write_text("""#!/bin/sh
+[ "$1" = -archs ] && [ -s "$2" ] || exit 1
+case "${WHP_NEON_TEST_MODE:-ok}" in
+    wrong-arch) echo arm64 ;;
+    universal) echo 'arm64e arm64' ;;
+    lipo-failure) exit 1 ;;
+    *) echo ' arm64e ' ;;
+esac
+""", encoding="utf-8")
+    lipo.chmod(0o755)
     env = {
-        **os.environ, "WHP_NEON_TEST_RESOURCE": str(resource),
+        **os.environ, "WHP_NEON_TEST_LIPO": str(lipo), "WHP_NEON_TEST_RESOURCE": str(resource),
         "CPATH": "/poison/target/headers",
     }
-    probe = function_source("macos_seed_has_neon")
+    probe = function_source("macos_neon_codegen_usable") + function_source("macos_seed_has_neon")
     assert run_probe(probe, fake, env).returncode != 0, (
         "missing compiler resource header was accepted"
     )
@@ -82,6 +109,11 @@ sys.exit(0 if valid else 1)
     for language in ("c", "c++"):
         result = run_probe(probe, fake, env, language)
         assert result.returncode == 0, (language, result.stderr)
+        for mode in ("backend-failure", "no-object", "empty-object",
+                     "wrong-arch", "universal", "lipo-failure"):
+            result = run_probe(probe, fake, dict(env, WHP_NEON_TEST_MODE=mode),
+                               language)
+            assert result.returncode != 0, (language, mode)
     (headers / "arm_neon.h").unlink()
     assert run_probe(probe, fake, env).returncode != 0
 
@@ -93,4 +125,21 @@ assert bootstrap.index("native_neon_headers_usable()") < bootstrap.index(
     'if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0'
 )
 assert 'native_neon_headers_usable "$prefix" || return 1' in bootstrap
-print("native LLVM seed NEON header admission: verified")
+print("native LLVM seed NEON object admission: verified (C/C++, 12 rejection cases)")
+
+if "--native" in sys.argv:
+    assert platform.system() == "Darwin" and platform.machine() == "arm64"
+    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                                  text=True).strip()
+    lipo = subprocess.check_output(["xcrun", "--find", "lipo"], text=True).strip()
+    probe = function_source("macos_neon_codegen_usable") + function_source("macos_seed_has_neon")
+    for arch in ("arm64", "arm64e"):
+        for driver, language in (("clang", "c"), ("clang++", "c++")):
+            compiler = subprocess.check_output(["xcrun", "--find", driver],
+                                               text=True).strip()
+            program = ("set -euo pipefail\n" + probe +
+                       '\ndarwin_cmake_arch="$1"; sdkroot="$2"; deployment_target=15.0\n'
+                       'macos_seed_has_neon "$3" "$4" "$5"')
+            subprocess.run(["bash", "-c", program, "--", arch, sdk,
+                            compiler, language, lipo], check=True)
+    print("Apple SDK seed NEON object generation: C/C++ arm64 and arm64e passed")

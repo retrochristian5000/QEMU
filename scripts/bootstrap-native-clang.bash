@@ -1209,23 +1209,17 @@ llvm_bootstrap_cxxflags='-O2 -DNDEBUG'
 # LLVM Support is built by the seed pair before clang-tblgen can generate
 # resource headers. Its hash implementations have portable paths when a
 # seed lacks usable NEON headers. Keep the selected macOS ABI in either case.
-macos_seed_has_neon()
+macos_neon_codegen_usable()
 {
-    local compiler="$1" language="$2"
-    local resource_dir=''
-
-    # This is the *seed* compiler, not the LLVM Clang currently being built.
-    # Its resource headers must already exist. Never inspect the ungenerated
-    # LLVM source tree or the destination install prefix at this stage.
-    resource_dir="$("$compiler" -print-resource-dir 2>/dev/null)" || return 1
-    [[ -n "$resource_dir" && -s "$resource_dir/include/arm_neon.h" ]] || return 1
-
-    # Check an actual intrinsic, not merely a successful include. Disable
-    # ambient header overrides just as compiler-seed-common.sh does for the
-    # native compiler admission probe.
     (
+        local compiler="$1" language="$2" lipo="$3" work archs
+        shift 3
         unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
         unset COMPILER_PATH GCC_EXEC_PREFIX
+        work="$(mktemp -d "${TMPDIR:-/tmp}/whp-neon-codegen.XXXXXX")" || exit 1
+        trap 'rm -rf -- "$work"' EXIT
+        # A syntax-only pass can miss backend failures or emit no object.
+        # Keep the selected CPU/ABI baseline and exercise the real optimizer.
         printf '%s\n' \
             '#include <arm_neon.h>' \
             '#ifndef __ARM_NEON' \
@@ -1236,19 +1230,45 @@ macos_seed_has_neon()
             '}' |
             "$compiler" -arch "$darwin_cmake_arch" -isysroot "$sdkroot" \
                 "-mmacosx-version-min=$deployment_target" \
-                -Werror -x "$language" -fsyntax-only - >/dev/null 2>&1
+                -O2 -DNDEBUG -Werror "$@" -x "$language" -c - \
+                -o "$work/neon.o" >"$work/compile.log" 2>&1 || {
+                    cat "$work/compile.log" >&2
+                    exit 1
+                }
+        [[ -s "$work/neon.o" ]] || {
+            printf 'NEON probe produced no object: %s (%s)\n' "$compiler" "$language" >&2
+            exit 1
+        }
+        archs="$("$lipo" -archs "$work/neon.o")" || exit 1
+        if [[ ! "$archs" =~ ^[[:space:]]*"$darwin_cmake_arch"[[:space:]]*$ ]]; then
+            printf 'NEON probe produced %s, expected single %s slice\n' \
+                "$archs" "$darwin_cmake_arch" >&2
+            exit 1
+        fi
     )
+}
+
+macos_seed_has_neon()
+{
+    local compiler="$1" language="$2" resource_dir=''
+    local lipo="${3:-/usr/bin/lipo}"
+
+    # Check the seed's existing resource headers, not the ungenerated LLVM
+    # tree or the destination of the compiler currently being bootstrapped.
+    resource_dir="$("$compiler" -print-resource-dir 2>/dev/null)" || return 1
+    [[ -n "$resource_dir" && -s "$resource_dir/include/arm_neon.h" ]] || return 1
+    macos_neon_codegen_usable "$compiler" "$language" "$lipo"
 }
 
 if [[ "$host_os" == macos && "$host_tag" == aarch64 ]]; then
     if ! macos_seed_has_neon "$bootstrap_cc" c; then
         llvm_bootstrap_cflags+=' -DBLAKE3_USE_NEON=0'
-        printf 'WHP native LLVM: %s cannot include <arm_neon.h>; using portable BLAKE3\n' \
+        printf 'WHP native LLVM: %s cannot emit NEON objects; using portable BLAKE3\n' \
             "$bootstrap_cc" >&2
     fi
     if ! macos_seed_has_neon "$bootstrap_cxx" c++; then
         llvm_bootstrap_cxxflags+=' -DLLVM_XXH_USE_NEON=0'
-        printf 'WHP native LLVM: %s cannot include <arm_neon.h>; using portable xxHash\n' \
+        printf 'WHP native LLVM: %s cannot emit NEON objects; using portable xxHash\n' \
             "$bootstrap_cxx" >&2
     fi
 fi
@@ -1919,20 +1939,9 @@ native_neon_headers_usable()
     for driver in clang clang++; do
         language=c
         [[ "$driver" != clang++ ]] || language=c++
-        if ! printf '%s\n' \
-            '#include <arm_neon.h>' \
-            '#ifndef __ARM_NEON' \
-            '#error "NEON is disabled for AArch64"' \
-            '#endif' \
-            'uint8x16_t whp_neon_xor(uint8x16_t a, uint8x16_t b) {' \
-            '    return veorq_u8(a, b);' \
-            '}' |
-            "$prefix/bin/$driver" -arch "$darwin_cmake_arch" \
-                -isysroot "$sdkroot" \
-                "-mmacosx-version-min=$deployment_target" \
-                -ffreestanding -Werror -x "$language" -fsyntax-only - \
-                >/dev/null; then
-            native_llvm_validation_error resource "$driver cannot compile installed NEON intrinsics for $darwin_cmake_arch"
+        if ! macos_neon_codegen_usable "$prefix/bin/$driver" "$language" \
+                "$prefix/bin/llvm-lipo" -ffreestanding; then
+            native_llvm_validation_error resource "$driver cannot emit installed NEON objects for $darwin_cmake_arch"
             return 1
         fi
     done

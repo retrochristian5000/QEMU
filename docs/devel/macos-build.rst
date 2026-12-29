@@ -937,6 +937,17 @@ releases. Truly optional extensions remain dependent on successful
 host detection, rather than guessed on. CPU identification and tuning
 still require actual on-device validation.
 
+Before enabling NEON-backed host hashing, the native LLVM bootstrap
+compiles an optimized NEON intrinsic with the selected seed C/C++
+compiler, SDK, deployment target and Mach-O architecture. A syntax-only
+check is insufficient; the output must be a nonempty single-slice object.
+The final installed Clang pair must also pass this test before reuse or
+publication. A seed that cannot emit NEON objects uses the existing
+portable hash path without raising the ISA baseline. A separate A18 Pro
+CI probe compiles BF16 dot-product objects in C and C++, inspects the
+arm64e slice and checks the emitted instruction. It never runs the A18
+Pro-specific code on an unrelated host.
+
 For deterministic toolchain builds, prefer an explicit model such as
 ``-mcpu=apple-a18-pro`` instead of ``-march=native`` when the build
 may run on a different host. The current Apple A18 Pro CPU model does

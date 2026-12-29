@@ -25,6 +25,9 @@ on:
       - 'scripts/whp-config/menu-options.def'
       - 'scripts/tests/test-native-llvm-macos-default-triple.py'
       - 'scripts/tests/test-native-llvm-install-validation.py'
+      - 'scripts/tests/test-native-llvm-neon-seed.py'
+      - 'scripts/tests/test-native-llvm-resource-relocation.py'
+      - '.github/workflows/native-llvm-macos.yml'
       - 'scripts/whp-build/macos-target-abi.bash'
       - 'scripts/ensure-sccache.py'
       - 'scripts/tests/test-sccache-bootstrap.py'
@@ -72,6 +75,11 @@ jobs:
 
       - name: Verify installed macOS and ARM64e compiler target contracts
         run: python3 scripts/tests/test-native-llvm-install-validation.py
+
+      - name: Verify NEON seed and installed resource object admission
+        run: |
+          python3 scripts/tests/test-native-llvm-neon-seed.py
+          python3 scripts/tests/test-native-llvm-resource-relocation.py
 
       - name: Fetch pinned LLVM TableGen policy source
         shell: bash
@@ -165,3 +173,13 @@ jobs:
 
       - name: Verify LLVM bootstrap environment boundary
         run: bash scripts/tests/test-llvm-bootstrap-isolation.bash
+
+
+  apple-neon-seed:
+    name: Check Apple SDK NEON seed code generation
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Compile C and C++ arm64/arm64e NEON objects
+        run: python3 scripts/tests/test-native-llvm-neon-seed.py --native

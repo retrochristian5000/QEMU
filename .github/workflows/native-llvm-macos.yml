@@ -682,11 +682,21 @@ jobs:
             '#endif' \
             'float32x4_t whp_a18_bf16(float32x4_t sum, bfloat16x8_t a, bfloat16x8_t b) {' \
             '    return vbfdotq_f32(sum, a, b);' \
-            '}' |
-            "$NATIVE_LLVM_DIR/bin/clang" -arch arm64e \
+            '}' > "$RUNNER_TEMP/a18-bf16.c"
+          for language in c c++; do
+            driver=clang
+            [ "$language" != c++ ] || driver=clang++
+            output="$RUNNER_TEMP/a18-bf16-$driver.o"
+            "$NATIVE_LLVM_DIR/bin/$driver" -arch arm64e \
               -mcpu=apple-a18-pro -isysroot "$sdkroot" \
               "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
-              -ffreestanding -Werror -x c -fsyntax-only -
+              -O2 -ffreestanding -Werror -x "$language" -c \
+              "$RUNNER_TEMP/a18-bf16.c" -o "$output"
+            archs="$("$NATIVE_LLVM_DIR/bin/llvm-lipo" -archs "$output")"
+            [[ "$archs" =~ ^[[:space:]]*arm64e[[:space:]]*$ ]]
+            disasm="$("$NATIVE_LLVM_DIR/bin/llvm-objdump" -d --mattr=+bf16 "$output")"
+            grep -Eq '[[:space:]]bfdot[[:space:]]' <<< "$disasm"
+          done
 
       - name: Verify native LLVM incremental CMake graph reuse
         shell: bash
@@ -740,8 +750,10 @@ jobs:
           grep -Fxq 'HOST_KERNEL=Darwin' "$marker"
           grep -Fxq 'HOST_ARCH=arm64' "$marker"
           grep -Fxq 'MACOS_BOOTSTRAP_ARCH=arm64e' "$marker"
-          grep -Eq '^LLVM_HOST_TRIPLE=aarch64-apple-(darwin|macos|macosx)' "$marker"
-          grep -Fxq "LLVM_DEFAULT_TARGET_TRIPLE=aarch64-apple-macosx$MACOSX_DEPLOYMENT_TARGET" "$marker"
+          source scripts/whp-build/macos-target-abi.bash
+          expected_triple="$(macos_native_triple arm64e "$MACOSX_DEPLOYMENT_TARGET")"
+          grep -Fxq "LLVM_HOST_TRIPLE=$expected_triple" "$marker"
+          grep -Fxq "LLVM_DEFAULT_TARGET_TRIPLE=$expected_triple" "$marker"
           # Native macOS builds enable LLDB by default; do not enforce an
           # outdated Clang/LLD-only project list after a successful build.
           if grep -Fxq 'NATIVE_LLVM_ENABLE_LLDB=1' "$marker"; then
@@ -773,7 +785,10 @@ jobs:
           "$clang" --version >/dev/null
           "$clangxx" --version >/dev/null
           "$ld" --version >/dev/null
-          test "$("$clang" -print-target-triple)" = "aarch64-apple-macosx$MACOSX_DEPLOYMENT_TARGET"
+          for frontend in "$clang" "$clangxx"; do
+            target="$("$frontend" -print-target-triple)"
+            test "$(macos_target_abi_key "$target")" = "$(macos_target_abi_key "$expected_triple")"
+          done
           "$clang" -dM -E -x c /dev/null | grep -q '^#define __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ '
           if "$clang" -dM -E -x c /dev/null | grep -Eq '^#define __ENVIRONMENT_(IPHONE_OS|IOS)_VERSION_MIN_REQUIRED__ '; then
             echo 'error: native macOS Clang selected an iOS or iPadOS ABI' >&2
