@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (compiler_target_identity, compiler_target_marker,
                            darwin_target_flags, native_cmake_environment,
-                           probe_timeout, wrapped_crash_signal)
+                           probe_timeout, wrapped_crash_signal, wrapped_failure_signal)
 
 
 class TripleCacheTests(unittest.TestCase):
@@ -102,6 +102,11 @@ class TripleCacheTests(unittest.TestCase):
         self.assertEqual(wrapped_crash_signal(128 + signal.SIGBUS), signal.SIGBUS)
         self.assertIsNone(wrapped_crash_signal(128 + signal.SIGKILL))
         self.assertIsNone(wrapped_crash_signal(1))
+        for name in ("SIGEMT", "SIGPIPE", "SIGXCPU", "SIGXFSZ", "SIGSYS"):
+            if hasattr(signal, name):
+                signum = getattr(signal, name)
+                self.assertEqual(wrapped_failure_signal(128 + signum), signum)
+        self.assertIsNone(wrapped_failure_signal(128 + signal.SIGUSR1))
         if sys.platform == "darwin":
             self.assertEqual(wrapped_crash_signal(138), signal.SIGBUS)
 

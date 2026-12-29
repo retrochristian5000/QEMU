@@ -364,7 +364,8 @@ def probe_timeout():
 # authentication check) arrives as SIGTRAP rather than SIGILL.
 CRASH_SIGNALS = frozenset(
     getattr(signal, name) for name in (
-        "SIGSEGV", "SIGBUS", "SIGILL", "SIGTRAP", "SIGABRT", "SIGFPE", "SIGSYS")
+        "SIGSEGV", "SIGBUS", "SIGILL", "SIGTRAP", "SIGABRT", "SIGFPE", "SIGSYS",
+        "SIGEMT")
     if hasattr(signal, name))
 
 
@@ -378,7 +379,8 @@ def wrapped_crash_signal(returncode):
 # either as 128 + signal; neither is evidence that an option is unsupported.
 TERMINATION_SIGNALS = frozenset(
     getattr(signal, name) for name in (
-        "SIGHUP", "SIGINT", "SIGQUIT", "SIGKILL", "SIGTERM")
+        "SIGHUP", "SIGINT", "SIGQUIT", "SIGKILL", "SIGTERM",
+        "SIGPIPE", "SIGXCPU", "SIGXFSZ")
     if hasattr(signal, name))
 
 

@@ -1275,13 +1275,24 @@ fi
 query_target_triple()
 {
     local compiler="$1"
-    local target=''
+    local target='' option status signal_name
 
-    target="$("$compiler" -print-target-triple 2>/dev/null || true)"
-    if [[ -z "$target" ]]; then
-        target="$("$compiler" -dumpmachine 2>/dev/null || true)"
-    fi
-    printf '%s\n' "$target" | sed -n '1p'
+    for option in -print-target-triple -dumpmachine; do
+        if target="$("$compiler" "$option" 2>/dev/null)"; then
+            if [[ -n "$target" ]]; then
+                printf '%s\n' "${target%%$'\n'*}"
+                return 0
+            fi
+        else
+            status=$?
+            if signal_name="$(whp_wrapped_failure_signal "$status")"; then
+                printf 'error: native LLVM target query %s %s failed: exit %s (possible wrapped %s)\n' \
+                    "$compiler" "$option" "$status" "$signal_name" >&2
+                return "$status"
+            fi
+        fi
+    done
+    return 0
 }
 
 canonical_native_arch()
@@ -2217,7 +2228,7 @@ usable()
         native_llvm_validation_error ABI "invalid expected target $llvm_default_target_triple"
         return 1
     }
-    target="$(query_target_triple "$prefix/bin/clang")"
+    target="$(query_target_triple "$prefix/bin/clang")" || return $?
     native_installed_target_matches_host "$target" || {
         native_llvm_validation_error ABI "Clang target ${target:-<unknown>} does not match host $host_id (expected $llvm_default_target_triple)"
         return 1
@@ -2228,7 +2239,7 @@ usable()
         native_llvm_validation_error ABI "Clang target ${target:-<unknown>} (ABI ${target_abi:-<invalid>}) differs from expected $llvm_default_target_triple (ABI $expected_target_abi)"
         return 1
     }
-    target="$(query_target_triple "$prefix/bin/clang++")"
+    target="$(query_target_triple "$prefix/bin/clang++")" || return $?
     native_installed_target_matches_host "$target" || {
         native_llvm_validation_error ABI "Clang++ target ${target:-<unknown>} does not match host $host_id (expected $llvm_default_target_triple)"
         return 1
@@ -2341,6 +2352,11 @@ if [[ "$TOOLCHAIN_FORCE_REBUILD" == 0 ]] &&
     printf 'WHP native LLVM is current: %s\n' "$TOOLCHAIN_DIR" >&2
     printf '%s\n' "$TOOLCHAIN_DIR" >&3
     exit 0
+else
+    cache_probe_status=$?
+    if whp_wrapped_failure_signal "$cache_probe_status" >/dev/null; then
+        exit "$cache_probe_status"
+    fi
 fi
 
 # Rebuild-only tools must not become mandatory dependencies of an installed
@@ -2990,7 +3006,7 @@ fi
 printf '%s\n' "$expected_marker" > "$staged_toolchain/.whp-native-llvm"
 # Each failed probe now prints its own category and specific reason.
 # Keep the old installed toolchain and incremental Ninja graph on failure.
-usable "$staged_toolchain" || exit 1
+usable "$staged_toolchain" || exit $?
 verify_asan_when_requested "$staged_toolchain" || exit 1
 
 old_toolchain="${TOOLCHAIN_DIR}.old.$$"

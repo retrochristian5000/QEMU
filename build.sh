@@ -618,7 +618,7 @@ if [ -z "${PYTHON:-}" ]; then
     if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
         whp_select_seed_git || exit 1
     fi
-    PYTHON=$(/bin/sh "$SOURCE_DIR/scripts/bootstrap-python.sh") || exit 1
+    PYTHON=$(/bin/sh "$SOURCE_DIR/scripts/bootstrap-python.sh") || exit $?
     # Isolate the managed runtime and its downstream virtual environments.
     # The bootstrap child cannot clear these variables in the parent shell.
     unset PYTHONHOME PYTHONPATH PYTHONUSERBASE
@@ -1119,7 +1119,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
         printf 'WHP ABI selections: LLVM host=%s; QEMU host=%s (independent; WHP_MACOS_ARCH governs QEMU)\n' \
             "$NATIVE_LLVM_MACOS_ARCH" "${WHP_MACOS_ARCH:-auto}" >&2
     fi
-    NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit 1
+    NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
     CC="$NATIVE_LLVM_DIR/bin/clang"
     CXX="$NATIVE_LLVM_DIR/bin/clang++"
     AR="${AR:-$NATIVE_LLVM_DIR/bin/llvm-ar}"
@@ -1135,7 +1135,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     export NATIVE_LLVM_DIR WHP_SHARED_LLVM_DIR CC CXX AR RANLIB NM \
         OBJCOPY OBJDUMP READELF STRIP OBJC PATH
 
-    whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit 1
+    whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit $?
     WHP_ARCHIVE_TOOL_SIGNATURE="$AR|$RANLIB|$NM"
 
     # Keep Clang, compiler-rt, and Mach-O linker selection coherent. ARM64e
@@ -1350,7 +1350,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     # succeed whenever a tool changed. This also rejects wrong-format NM tools.
     whp_archive_tool_signature_now="$AR|$RANLIB|$NM"
     if [ "$whp_archive_tool_signature_now" != "$WHP_ARCHIVE_TOOL_SIGNATURE" ]; then
-        whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit 1
+        whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit $?
     fi
     unset whp_archive_tool_signature_now WHP_ARCHIVE_TOOL_SIGNATURE
 fi

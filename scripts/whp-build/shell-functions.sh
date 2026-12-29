@@ -5,6 +5,33 @@
 # Keep this module dependency-free: build.sh and host-tools.sh may source it
 # before GNU Bash or other managed host tools are available.
 
+# Decode shell wait statuses with the local shell's signal table. In
+# particular, Darwin SIGBUS is 10, while Linux SIGBUS is 7. A positive
+# status alone cannot prove a signal, so report it as a possible one.
+whp_wrapped_failure_signal()
+(
+    case "${1:-}" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" -ge 129 ] && [ "$1" -le 255 ] || return 1
+    whp_signal=$(kill -l "$1" 2>/dev/null) || return 1
+    whp_signal=${whp_signal#SIG}
+    case "$whp_signal" in
+        HUP|INT|QUIT|ILL|TRAP|ABRT|IOT|EMT|FPE|KILL|BUS|SEGV|SYS|PIPE|TERM|XCPU|XFSZ)
+            printf 'SIG%s\n' "$whp_signal" ;;
+        *) return 1 ;;
+    esac
+)
+
+# POSIX signal names work on Darwin and Linux. Preserve the conventional
+# exit status for these four common signals and let the EXIT trap clean up.
+# Never use kill "$$" from a probe subshell: that may signal its parent.
+whp_install_interrupt_traps()
+{
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 131' QUIT
+    trap 'exit 143' TERM
+}
+
 # Keep staged/explicit dependency search paths ahead of package-manager defaults.
 # Both arguments are colon-delimited lists. Drop empty and duplicate elements
 # without changing the priority of any existing provider.
@@ -518,7 +545,8 @@ whp_archive_toolchain_smoke()
 
     mkdir -p "$whp_work_root" || return 1
     whp_probe_dir=$(mktemp -d "$whp_work_root/.whp-ar-smoke.XXXXXX") || return 1
-    trap 'rm -rf "$whp_probe_dir"' 0 HUP INT TERM
+    trap 'rm -rf "$whp_probe_dir"' 0
+    whp_install_interrupt_traps
     whp_log="$whp_probe_dir/probe.log"
 
     cat > "$whp_probe_dir/member.c" <<'EOF'
@@ -529,31 +557,45 @@ int whp_archive_probe(void);
 int main(void) { return whp_archive_probe(); }
 EOF
 
-    if ! "$whp_cc" -c "$whp_probe_dir/member.c" \
-        -o "$whp_probe_dir/member.o" >"$whp_log" 2>&1; then
+    # This function runs inside the smoke-test subshell. Do not let a
+    # terminated child become an ordinary failed capability probe.
+    whp_archive_smoke_run()
+    {
+        if "$@" >"$whp_log" 2>&1; then
+            return 0
+        else
+            whp_status=$?
+        fi
+        if whp_signal_name=$(whp_wrapped_failure_signal "$whp_status"); then
+            printf 'error: QEMU archive probe %s: exit %s (possible wrapped %s)\n' \
+                "$1" "$whp_status" "$whp_signal_name" >&2
+            [ ! -s "$whp_log" ] || cat "$whp_log" >&2
+            exit "$whp_status"
+        fi
+        return "$whp_status"
+    }
+
+    if ! whp_archive_smoke_run "$whp_cc" -c "$whp_probe_dir/member.c" \
+        -o "$whp_probe_dir/member.o"; then
         whp_stage='compile archive member'
-    elif ! "$whp_ar" cr "$whp_probe_dir/libwhp-ar-smoke.a" \
-        "$whp_probe_dir/member.o" >"$whp_log" 2>&1; then
+    elif ! whp_archive_smoke_run "$whp_ar" cr "$whp_probe_dir/libwhp-ar-smoke.a" \
+        "$whp_probe_dir/member.o"; then
         whp_stage='create archive'
-    elif ! "$whp_ranlib" "$whp_probe_dir/libwhp-ar-smoke.a" \
-        >"$whp_log" 2>&1; then
+    elif ! whp_archive_smoke_run "$whp_ranlib" "$whp_probe_dir/libwhp-ar-smoke.a"; then
         whp_stage='index archive'
-    elif ! "$whp_ar" t "$whp_probe_dir/libwhp-ar-smoke.a" \
-        >"$whp_log" 2>&1; then
+    elif ! whp_archive_smoke_run "$whp_ar" t "$whp_probe_dir/libwhp-ar-smoke.a"; then
         whp_stage='read archive table'
-    elif [ -n "$whp_nm" ] &&
-         ! "$whp_nm" -P -g "$whp_probe_dir/libwhp-ar-smoke.a" \
-            >"$whp_log" 2>&1; then
+    elif [ -n "$whp_nm" ] && ! whp_archive_smoke_run "$whp_nm" -P -g \
+            "$whp_probe_dir/libwhp-ar-smoke.a"; then
         whp_stage='inspect archive symbols'
     elif [ -n "$whp_nm" ] &&
          ! grep -Eq '(^|[[:space:]])_?whp_archive_probe[[:space:]]+T([[:space:]]|$)' \
             "$whp_log"; then
         whp_stage='verify archive symbols'
-    elif ! "$whp_cc" "$whp_probe_dir/main.c" \
-        "$whp_probe_dir/libwhp-ar-smoke.a" -o "$whp_probe_dir/probe" \
-            >"$whp_log" 2>&1; then
+    elif ! whp_archive_smoke_run "$whp_cc" "$whp_probe_dir/main.c" \
+        "$whp_probe_dir/libwhp-ar-smoke.a" -o "$whp_probe_dir/probe"; then
         whp_stage='link native host executable'
-    elif ! "$whp_probe_dir/probe" >"$whp_log" 2>&1; then
+    elif ! whp_archive_smoke_run "$whp_probe_dir/probe"; then
         whp_stage='run native host executable'
     else
         whp_ar_kind=$(whp_archive_tool_family "$whp_ar")

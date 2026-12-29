@@ -53,7 +53,7 @@ cleanup()
     fi
 }
 trap cleanup 0
-trap 'exit 1' 1 2 3 15
+whp_install_interrupt_traps
 
 fail()
 {

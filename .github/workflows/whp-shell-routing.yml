@@ -10,6 +10,9 @@ on:
       - 'builder.sh'
       - 'scripts/bootstrap-python.sh'
       - 'scripts/bootstrap-native-clang.sh'
+      - 'scripts/bootstrap-native-clang.bash'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/tests/test-downstream-triple-cache.py'
       - 'scripts/whp-build/**'
       - 'seeds/bash.sh'
       - 'toolchains/bash'
@@ -47,6 +50,8 @@ jobs:
         run: |
           python3 scripts/tests/test-shell-dialect-contract.py
           python3 scripts/tests/test-shell-handoff-routing.py
+          python3 scripts/tests/test-shell-bootstrap-signals.py
+          python3 scripts/tests/test-downstream-triple-cache.py
           python3 scripts/tests/test-shell-zsh-launcher.py
           /bin/sh scripts/tests/test-build-launcher-permissions.sh
           python3 scripts/tests/test-bash-seed.py
