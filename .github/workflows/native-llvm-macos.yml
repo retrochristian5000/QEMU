@@ -226,6 +226,17 @@ jobs:
         shell: bash
         run: test "$(uname -m)" = arm64
 
+      - name: Verify ARM64e LLD binding policy before bootstrap
+        shell: bash
+        run: python3 scripts/tests/test-arm64e-lld-binding-policy.py
+
+      - name: Verify macOS SDK availability before bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkroot="$(xcrun --sdk macosx --show-sdk-path)"
+          test -d "$sdkroot"
+
       - name: Bootstrap pinned Bash as arm64e
         shell: bash
         env:
@@ -641,7 +652,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/tests/test-arm64e-lld-binding-policy.py
           sdkroot="$(xcrun --sdk macosx --show-sdk-path)"
           if bash scripts/whp-build/arm64e-lld-probe.bash \
               "$NATIVE_LLVM_DIR/bin/clang" "$sdkroot" \

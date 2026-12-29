@@ -15,16 +15,23 @@ sdkroot="$2"
 deployment_target="$3"
 linker="$4"
 objdump="$5"
-[[ -x "$linker" && -x "$objdump" && -d "$sdkroot" ]] || exit 1
-
-compiler_command=()
-read -r -a compiler_command <<< "$compiler"
-[[ -n "${compiler_command[0]:-}" ]] || exit 1
-
+# Strict mode blocks compatible imports regardless of the tool paths.
+# Report it before checking prerequisites so callers get the real policy
+# diagnostic on every host, including hosts without the bootstrap tools.
 if [[ ${LD_DYLIB_CPU_SUBTYPES_MUST_MATCH+x} ]]; then
     printf '%s\n' 'error: LD_DYLIB_CPU_SUBTYPES_MUST_MATCH is set; unset it to admit compatible ARM64 dylib imports' >&2
     exit 1
 fi
+
+if [[ ! -x "$linker" || ! -x "$objdump" || ! -d "$sdkroot" ]]; then
+    printf 'error: ARM64e LLD PAC probe prerequisites unavailable: linker=%s objdump=%s SDKROOT=%s\n' \
+        "$linker" "$objdump" "$sdkroot" >&2
+    exit 1
+fi
+
+compiler_command=()
+read -r -a compiler_command <<< "$compiler"
+[[ -n "${compiler_command[0]:-}" ]] || exit 1
 
 probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-lld-arm64e.XXXXXX")"
 trap 'rm -rf "$probe_dir"' EXIT

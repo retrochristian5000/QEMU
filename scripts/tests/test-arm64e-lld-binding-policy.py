@@ -11,6 +11,7 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 probe = (ROOT / "scripts/whp-build/arm64e-lld-probe.bash").read_text(
@@ -86,15 +87,36 @@ assert 'ARM64e LLD lost authenticated stub for ARM64 import' in probe
 
 # ld64.lld treats presence of the environment variable as strict mode,
 # including a value of "0". Explain this before attempting compilation.
-for value in ("", "0", "1"):
-    env = dict(os.environ, LD_DYLIB_CPU_SUBTYPES_MUST_MATCH=value)
-    strict_result = subprocess.run(
-        ["bash", str(ROOT / "scripts/whp-build/arm64e-lld-probe.bash"),
-         "/bin/false", str(ROOT), "/bin/false", "/bin/false", "/bin/false"],
-        env=env, capture_output=True, text=True, check=False,
-    )
-    assert strict_result.returncode == 1, strict_result
-    assert "unset it to admit compatible ARM64 dylib imports" in strict_result.stderr
+# sys.executable is present on both macOS and Linux, unlike /bin/false.
+# No tool may be invoked while strict mode is set, even when tool paths
+# are missing. In particular, invalid prerequisites must not mask the
+# actionable strict-mode diagnostic.
+probe_script = ROOT / "scripts/whp-build/arm64e-lld-probe.bash"
+missing_tool = ROOT / "nonexistent-arm64e-lld-test-tool"
+assert not missing_tool.exists()
+for tool in (sys.executable, str(missing_tool)):
+    for value in ("", "0", "1"):
+        env = dict(os.environ, LD_DYLIB_CPU_SUBTYPES_MUST_MATCH=value)
+        strict_result = subprocess.run(
+            ["bash", str(probe_script), tool, str(ROOT), "26.0", tool, tool],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        assert strict_result.returncode == 1, strict_result
+        assert ("unset it to admit compatible ARM64 dylib imports"
+                in strict_result.stderr), strict_result
+
+# Normal mode must still fail on missing prerequisites, not admit a
+# linker just because its strict-mode environment variable is absent.
+env = os.environ.copy()
+env.pop("LD_DYLIB_CPU_SUBTYPES_MUST_MATCH", None)
+missing_result = subprocess.run(
+    ["bash", str(probe_script), sys.executable, str(ROOT), "26.0",
+     str(missing_tool), sys.executable],
+    env=env, capture_output=True, text=True, check=False,
+)
+assert missing_result.returncode == 1, missing_result
+assert "ARM64e LLD PAC probe prerequisites unavailable" in missing_result.stderr
+assert "unset it" not in missing_result.stderr
 
 # Every LLD selection path must still call the shared probe. On a failing
 # imported bind, don't promote arm64e to the native Mach-O linker.
