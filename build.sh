@@ -226,13 +226,23 @@ WHP_SOURCE_UPDATE=$(whp_require_auto_switch WHP_SOURCE_UPDATE "${WHP_SOURCE_UPDA
 WHP_GIT_SEED_SELECTED=0
 whp_select_seed_git()
 {
+    # A caller-supplied Git is a root candidate, not an unvalidated second
+    # executable. An explicitly selected WHP_GIT_SEED retains priority.
+    if [ -z "${WHP_GIT_SEED:-}" ] && [ -n "${GIT:-}" ]; then
+        WHP_GIT_SEED=$GIT
+        export WHP_GIT_SEED
+    fi
     WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed) || return 1
     [ -n "$WHP_GIT_SEED" ] || {
         printf '%s\n' 'error: QEMU git.sh returned an empty Git seed' >&2
         return 1
     }
     WHP_GIT_SEED_SELECTED=1
-    export WHP_GIT_SEED
+    GIT="$WHP_GIT_SEED"
+    # A helper path from a different installation can survive in a shell
+    # environment even though the executable itself has been validated.
+    unset GIT_EXEC_PATH
+    export WHP_GIT_SEED GIT
     printf 'QEMU seed git: %s\n' "$WHP_GIT_SEED" >&2
 }
 
@@ -678,8 +688,7 @@ BOOTSTRAP_NATIVE_LLVM=$(whp_require_binary_switch BOOTSTRAP_NATIVE_LLVM "${BOOTS
 export BOOTSTRAP_NATIVE_LLVM
 # Resolve the C++ seed before optional host libraries and caches consume it.
 # Keep Windows PCbuild and the managed LLVM toolchain paths independent.
-if [ "$BOOTSTRAP_NATIVE_LLVM" = 0 ] &&
-   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
    [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ]; then
     case "$WHP_HOST_OS" in
         windows) ;;
@@ -693,8 +702,8 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 0 ] &&
             printf 'QEMU seed cxx: %s\n' "$CXX_FOR_BUILD" >&2
             # Only publish automatic defaults, never an explicit build-only
             # override or an artifact compiler selected by the caller.
-            case "$WHP_HOST_OS:$whp_auto_seed_pair" in
-                linux:1|freebsd:1|openbsd:1|netbsd:1|dragonfly:1|solaris:1)
+            case "$WHP_HOST_OS:$whp_auto_seed_pair:$BOOTSTRAP_NATIVE_LLVM" in
+                linux:1:0|freebsd:1:0|openbsd:1:0|netbsd:1:0|dragonfly:1:0|solaris:1:0)
                     CC=$CC_FOR_BUILD
                     CXX=$CXX_FOR_BUILD
                     export CC CXX
@@ -883,9 +892,9 @@ export BOOTSTRAP_SCCACHE
 if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
     whp_select_seed_git || exit 1
 fi
-# Run once after selecting a verified Git, before Ninja and Bash. In the
-# native LLVM lane this is the seed, not the deferred managed Git. Source reconciliation is still performed
-# once, at this same boundary, without repeating the selected Git seed.
+# Run once after selecting a verified Git, before Ninja and LLVM. In the
+# native LLVM lane this is the seed, not the deferred managed Git.
+# Reconciliation does not repeat the selected Git seed.
 whp_prepare_git_dependent_cache()
 {
     # Reconcile only already-initialized Git submodules after the selected Git

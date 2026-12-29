@@ -20,18 +20,8 @@ def check() -> None:
     function = text[start:end]
     assert function.count("--version") == 1
     assert "command -v" in function
-    assert 'if [ "$BOOTSTRAP_NINJA" = 1 ]; then' in text[end:]
-    assert 'whp_ninja_command_usable "$NINJA_CMD"' in text[end:]
-    host_probe = text.index('NINJA_CMD=$(command -v ninja', end)
-    bundled_fallback = text.index(
-        'if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" != 0 ]', end
-    )
-    retry_probe = text.index(
-        'if [ -n "${NINJA_CMD:-}" ] &&\n'
-        '       ! whp_ninja_command_usable "$NINJA_CMD"; then', host_probe
-    )
-    assert host_probe < retry_probe < bundled_fallback
-    assert text.count('! whp_ninja_command_usable "$NINJA_CMD"') == 3
+    assert function.count("scripts/ensure-ninja.py") == 1
+    assert 'whp_try_bundled_ninja()' in function
 
     with tempfile.TemporaryDirectory(prefix="whp-ninja-call-") as temp:
         directory = Path(temp)
@@ -72,6 +62,7 @@ def check() -> None:
     for version, current in (
         ("1.11.1", False), ("1.12.1", False), ("1.13.0", True), ("1.13", True),
         ("1.14.0.git", True), ("2.0.0", True), ("10.1", True), ("1.9.0", False),
+        ("2", False), ("2.x", False), ("1.13\nextra", False),
         ("", False), ("ninja", False), ("1.x", False),
     ):
         result = subprocess.run(
@@ -81,22 +72,9 @@ def check() -> None:
         )
         assert (result.returncode == 0) == current, (version, result.stderr)
 
-    # Auto prefers the pinned Ninja over an old host one while the pinned
-    # bootstrap has not been tried; the gate must sit after the host probe
-    # and before the bundled fallback, and must not reject explicit choices.
-    gate = text.index('[ -n "${NINJA_CMD:-}" ] && ! whp_ninja_version_current; then', end)
-    assert retry_probe < gate < bundled_fallback
-    gate_body = text[gate:bundled_fallback]
-    assert '[ "$WHP_NINJA_EXPLICIT" = 0 ]' in text[gate - 80:gate]
-    assert '[ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_BUNDLED_NINJA_TRIED" != 1 ]' in gate_body
-    assert "NINJA_CMD=\n" in gate_body
-    explicit = text[end:text.index("WHP_PREFER_BUNDLED_NINJA=0", end)]
-    assert "whp_ninja_version_current" in explicit and "exit 1" not in explicit.split(
-        "whp_ninja_version_current", 1)[1]
-
-    # Run the real selection block with stubbed helpers.
-    block = text[text.index("BOOTSTRAP_NINJA=$(whp_normalize_auto_switch"):
-                 text.index("BOOTSTRAP_BASH=$(whp_normalize_auto_switch")]
+    # Exercise the complete final selection block. Bash moved before Ninja;
+    # an end marker based on Bash's location selected an empty string.
+    block = text[text.index("BOOTSTRAP_NINJA=$(whp_normalize_auto_switch"):]
     with tempfile.TemporaryDirectory(prefix="whp-ninja-select-") as temp:
         directory = Path(temp)
 
@@ -113,28 +91,41 @@ def check() -> None:
         python = directory / "python"
         python.write_text(
             "#!/bin/sh\n"
+            'echo pinned >> "$TRACE"\n'
             '[ "${PINNED_FAILS:-0}" = 1 ] && exit 1\n'
+            '[ "${PINNED_INVALID:-0}" = 1 ] && { echo /missing/ninja; exit 0; }\n'
             f"printf '%s\\n' '{pinned}'\n"
         )
         python.chmod(0o755)
         stubs = (
             "whp_normalize_auto_switch() { case \"$2\" in y|1) echo 1;; n|0) echo 0;; *) echo auto;; esac; }\n"
-            "whp_native_tool_prefix_find() { return 1; }\n"
+            'whp_native_tool_prefix_find() { [ -n "${PREFIX_NINJA:-}" ] || return 1; printf "%s\\n" "$PREFIX_NINJA"; }\n'
             "whp_command_dir() { dirname \"$1\"; }\n"
             "whp_publish_tool_path() { :; }\n"
         )
-        script = function + "\n" + stubs + block + 'printf "%s\n" "$NINJA"\n'
+        script = "set -eu\n" + stubs + block + 'printf "%s\n" "$NINJA"\n'
 
-        def select(host: Path | None, **env_overrides: str) -> tuple[str, str]:
+        trace = directory / "trace"
+        # Restrict PATH so the runner's real Ninja cannot mask a failure.
+        utilities = directory / "utilities"
+        utilities.mkdir()
+        import shutil
+        for utility in ("dirname",):
+            (utilities / utility).symlink_to(shutil.which(utility))
+
+        def select(host: Path | None, expect=True, **env_overrides: str) -> tuple[str, str]:
+            trace.write_text("")
             env = {
-                "PATH": (str(host.parent) + os.pathsep if host else "") + "/usr/bin:/bin",
+                "PATH": (str(host.parent) + os.pathsep if host else "") + str(utilities),
+                "TRACE": str(trace),
                 "PYTHON": str(python), "SOURCE_DIR": str(ROOT), "BUILD_DIR": temp,
                 "WHP_HOST_OS": "linux", "WHP_NATIVE_TOOL_PREFIX": "",
             }
             env.update(env_overrides)
             result = subprocess.run(["/bin/sh", "-c", script], env=env,
                                     text=True, capture_output=True, check=False)
-            assert result.returncode == 0, (env_overrides, result.stderr)
+            assert (result.returncode == 0) == expect, (env_overrides, result.stderr)
+            assert len(trace.read_text().splitlines()) <= 1, trace.read_text()
             return result.stdout.strip(), result.stderr
 
         chosen, note = select(old_host)
@@ -147,6 +138,25 @@ def check() -> None:
         assert chosen == str(old_host) and "warning: NINJA_CMD is Ninja 1.11.1" in note, (chosen, note)
         chosen, note = select(old_host, WHP_HOST_OS="macos", PINNED_FAILS="1")
         assert chosen == str(old_host) and "warning: using Ninja 1.11.1" in note, (chosen, note)
+        for os_name in ("linux", "macos"):
+            for mode in ("PINNED_FAILS", "PINNED_INVALID"):
+                chosen, note = select(old_host, WHP_HOST_OS=os_name, **{mode: "1"})
+                assert chosen == str(old_host) and "warning: using Ninja" in note
+                chosen, _ = select(old_host, expect=False, WHP_HOST_OS=os_name,
+                                   BOOTSTRAP_NINJA="1", **{mode: "1"})
+                assert not chosen
+        chosen, _ = select(new_host, WHP_HOST_OS="macos")
+        assert chosen == str(pinned)
+        chosen, _ = select(None, PREFIX_NINJA=str(old_host), PINNED_FAILS="1")
+        assert chosen == str(old_host)
+        chosen, _ = select(new_host, PREFIX_NINJA=str(old_host))
+        assert chosen == str(new_host)
+        chosen, _ = select(None, expect=False, BOOTSTRAP_NINJA="0")
+        assert not chosen
+        chosen, _ = select(old_host, expect=False, BOOTSTRAP_NINJA="1", NINJA_CMD=str(old_host))
+        assert not chosen
+        chosen, _ = select(None, expect=False, NINJA_CMD="/missing/ninja")
+        assert not chosen
 
     print("Ninja bootstrap call contract: native command validation verified")
 

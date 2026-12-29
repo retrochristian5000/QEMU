@@ -75,7 +75,7 @@ def main() -> int:
     require(helper, '"doc", "man", "tests"', "included Makefile fragments")
     require(helper, 'pathlib.Path(args.build_dir).expanduser().resolve()',
             "native Python path normalization")
-    require(helper, 'AUTOCONF_BOOTSTRAP_SCHEMA = "7"', "native environment schema")
+    require(helper, 'AUTOCONF_BOOTSTRAP_SCHEMA = "8"', "native environment schema")
     require(helper, '[path, "--gnu", "--version"]', "GNU M4 capability probe")
     require(helper, '[path, "--gnu", "--fatal-warnings"]', "GNU M4 runtime probe")
     require(helper, "GNU M4 1.4.16 or newer", "GNU M4 bootstrap floor")
@@ -98,7 +98,7 @@ def main() -> int:
     )
     seed = (ROOT / "seeds/gnum4.sh").read_text(encoding="utf-8")
     generic = (ROOT / "seeds/m4.sh").read_text(encoding="utf-8")
-    require(helper, 'ROOT / "seeds" / "gnum4.sh"', "dedicated GNU M4 seed")
+    require(helper, 'seed_directory(ROOT) / "gnum4.sh"', "dedicated GNU M4 seed")
     require(generic, "WHP generic M4 seed:", "generic M4 identity")
     require(seed, "WHP_GNUM4_SEED", "GNU M4 override isolation")
     require(helper, '["/bin/sh", str(adapter), "--print-seed"]',

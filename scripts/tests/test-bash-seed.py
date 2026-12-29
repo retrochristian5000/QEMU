@@ -51,7 +51,9 @@ class BashSeedTests(unittest.TestCase):
         root = self.dir / "root-bash"
         active = self.dir / "active-bash"
         for path in (root, active):
-            shutil.copy2(self.native, path)
+            # Preserve executable contents/mode, not protected macOS
+            # system file flags which cannot be copied into a fixture.
+            shutil.copy(self.native, path)
         env = dict(self.env, WHP_BASH_BOOTSTRAP_SEED=str(root),
                    WHP_BUILD_BASH=str(active))
         self.assertEqual(self.run_seed("--print-seed", override=env).stdout.strip(),
@@ -118,10 +120,10 @@ class BashSeedTests(unittest.TestCase):
         build = self.dir / "build"
         active = build / "deps/bash/bin/bash"
         root = self.dir / "root-bash"
-        shutil.copy2(self.native, root)
+        shutil.copy(self.native, root)
         active.parent.mkdir(parents=True, exist_ok=True)
         if cache or managed_works:
-            shutil.copy2(self.native, active)
+            shutil.copy(self.native, active)
         if cache:
             (active.parent.parent / ".whp-bash-bootstrap").touch()
         log = self.dir / "calls"

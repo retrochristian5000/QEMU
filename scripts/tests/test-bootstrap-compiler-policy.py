@@ -64,7 +64,7 @@ def main() -> int:
     require(apple, "xcode-select -p", "active developer fallback")
     require(apple, 'whp_apple_check_sdkroot "$sdk"', "SDK/developer root guard")
     macos = (ROOT / "scripts/macos-builder.bash").read_text(encoding="utf-8")
-    require(macos, "whp_apple_select_sdk", "macOS SDK coherence")
+    require(macos, "whp_apple_pin_sdk || exit 1", "macOS SDK coherence")
     policy = (ROOT / "scripts/macos-compiler-policy.bash").read_text(
         encoding="utf-8"
     )
@@ -132,12 +132,18 @@ def main() -> int:
 
     # Standalone Darwin bootstraps must use the same validated Xcode/CLT
     # SDK identity; a fully selected environment is not silently rewritten.
-    require(macos, 'if [[ "${DEVELOPER_DIR:-}" != "$selected_developer_dir" ]]',
+    require(apple, 'DEVELOPER_DIR=$(whp_apple_developer_root)',
             "macOS developer selection handoff")
-    require(macos, 'if [[ "${SDKROOT:-}" != "$selected_sdkroot" ]]',
-            "macOS SDK selection handoff")
-    require(python, 'SDKROOT=$(whp_apple_select_sdk)',
+    require(apple, 'SDKROOT=$(whp_apple_select_sdk)',
+            "canonical SDK selection")
+    require(apple, 'whp_apple_verify_sdk_identity "$SDKROOT"',
+            "SDK identity check at pinning")
+    require(macos, 'whp_apple_require_current_sdk "$SDKROOT"',
+            "macOS SDK freshness before artifact build")
+    require(python, 'whp_apple_pin_sdk ||',
             "Python bootstrap native SDK selector")
+    require(python, 'whp_apple_require_current_sdk "$SDKROOT"',
+            "Python bootstrap SDK freshness")
     if 'SDKROOT=$(xcrun --sdk macosx --show-sdk-path)' in python:
         raise SystemExit("error: Python bootstrap bypasses native SDK validation")
     for path in ("bootstrap-powerpc-toolchain.bash",
@@ -174,7 +180,7 @@ def main() -> int:
 
     ninja = (ROOT / "scripts/ensure-ninja.py").read_text(encoding="utf-8")
     require(ninja, "CXX_FOR_BUILD", "Ninja build C++ role")
-    require(ninja, "ROOT / 'seeds' / 'cxx.sh'", "Ninja C++ adapter")
+    require(ninja, "seed_directory(ROOT) / 'cxx.sh'", "Ninja C++ adapter")
     if "os.environ.get('CXX')" in ninja:
         raise SystemExit("error: Ninja bootstrap must not inherit target CXX")
 

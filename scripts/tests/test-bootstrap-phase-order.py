@@ -152,6 +152,38 @@ for arch, linker, asan, lld, expected in (
             f"error: wrong LLD preflight for {arch}/{linker}/asan={asan}/{lld}: "
             f"{actual} {outcome.stderr}")
 
+# Test the real early C++ selection in both LLVM lanes, including a failure.
+# A previously selected C++ root must remain independent from artifact CC/CXX.
+import tempfile
+with tempfile.TemporaryDirectory(prefix="whp-cxx-root-") as tmp:
+    fixture = pathlib.Path(tmp)
+    seed = fixture / "cxx.sh"
+    seed.write_text('#!/bin/sh\n'
+                    '[ "${FAIL_CXX:-0}" = 0 ] || exit 1\n'
+                    'printf "%s\\n" /validated/clang++\n')
+    seed.chmod(0o755)
+    early_cxx = build[build.index("# Resolve the C++ seed before"):
+                      build.index('if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then',
+                                  build.index("# Resolve the C++ seed before"))]
+    for llvm, host, fail, probe, expected in (
+        ("0", "linux", "0", "0", "/validated/clang++|/artifact/cc|/artifact/cxx"),
+        ("1", "linux", "0", "0", "/validated/clang++|/artifact/cc|/artifact/cxx"),
+        ("1", "macos", "0", "0", "/validated/clang++|/artifact/cc|/artifact/cxx"),
+        ("1", "linux", "1", "0", None),
+        ("1", "windows", "1", "0", "|/artifact/cc|/artifact/cxx"),
+        ("1", "linux", "1", "1", "|/artifact/cc|/artifact/cxx"),
+    ):
+        outcome = subprocess.run(
+            ["/bin/sh", "-c", "set -e\n" + early_cxx +
+             '\nprintf "%s|%s|%s" "${CXX_FOR_BUILD:-}" "$CC" "$CXX"'],
+            env={"PATH": os.environ["PATH"], "SEEDS_DIR": str(fixture),
+                 "BOOTSTRAP_NATIVE_LLVM": llvm, "WHP_HOST_OS": host,
+                 "WHP_SHELL_PROBE_ONLY": probe, "FAIL_CXX": fail,
+                 "CC": "/artifact/cc", "CXX": "/artifact/cxx",
+                 "CC_FOR_BUILD": "/validated/clang"},
+            capture_output=True, text=True)
+        assert (outcome.stdout if outcome.returncode == 0 else None) == expected, outcome
+
 # Schedule independent, small host dependencies before larger Autotools and
 # Bash trees, but never move a consumer before the tools needed to build it.
 # Seed Git is selected by build.sh ahead of the parent source updater;
@@ -193,6 +225,7 @@ for label, seed in (
     ("Git", 'WHP_GIT_SEED=$("$SEEDS_DIR/git.sh" --print-seed)'),
     ("GNU Make", 'export WHP_MAKE_SEED MAKE_CMD MAKE'),
     ("native C", 'export CC_FOR_BUILD'),
+    ("native C++", 'export CXX_FOR_BUILD'),
 ):
     if build.index(seed) >= build.index(
         '. "$SOURCE_DIR/scripts/whp-build/host-tools.sh"'
@@ -248,8 +281,8 @@ if not (
 
 if host_tools.count("whp_prepare_bootstrap_zlib") != 1:
     raise SystemExit("error: bootstrap zlib must have exactly one host-tool call")
-if host_tools.count("scripts/ensure-ninja.py") != 2:
-    raise SystemExit("error: Ninja should have one resolver stage with two fallbacks")
+if host_tools.count("scripts/ensure-ninja.py") != 1:
+    raise SystemExit("error: Ninja must use one bounded bootstrap call")
 
 # Execute the host-tool decision with the real zlib helper and a failing
 # build command. A disabled Git lane must not let that failure block LLVM
@@ -754,6 +787,7 @@ with tempfile.TemporaryDirectory() as directory:
     seed.chmod(0o700)
     (fixture / "scripts/bootstrap-python.sh").write_text(
         '#!/bin/sh\n[ "$WHP_GIT_SEED" = /usr/bin/git ] || exit 1\n'
+        '[ "$GIT" = "$WHP_GIT_SEED" ] && [ -z "${GIT_EXEC_PATH:-}" ] || exit 2\n'
         'printf "python\\n" >> "$TRACE"\nprintf "/fake/python\\n"\n',
         encoding="utf-8")
     for refresh, python, expected in (
@@ -774,11 +808,25 @@ with tempfile.TemporaryDirectory() as directory:
         )
         env = dict(os.environ, SOURCE_DIR=str(fixture),
                    SEEDS_DIR=str(fixture / "seeds"), TRACE=str(trace),
-                   REFRESH=str(refresh), PYTHON=python, BOOTSTRAP_PYTHON="auto")
+                   REFRESH=str(refresh), PYTHON=python, BOOTSTRAP_PYTHON="auto",
+                   GIT="/stale/git", WHP_GIT_SEED="/usr/bin/git",
+                   GIT_EXEC_PATH="/stale/libexec")
         subprocess.run(["/bin/sh", "-c", command], env=env,
                        text=True, capture_output=True, check=True)
         if trace.read_text(encoding="utf-8").splitlines() != expected:
             raise SystemExit("error: Git seed must precede Python and be selected once")
+    # An explicit caller GIT becomes a validated root, unless an explicit
+    # WHP_GIT_SEED was supplied. The helper path is never carried forward.
+    seed.write_text('#!/bin/sh\n[ "$1" = --print-seed ] || exit 1\n'
+                    'printf "%s\\n" "$WHP_GIT_SEED"\n')
+    for explicit_seed, expected in (("", "/caller/git"), ("/root/git", "/root/git")):
+        outcome = subprocess.run(
+            ["/bin/sh", "-c", "set -eu\n" + git_selection +
+             '\nwhp_select_seed_git; printf "%s|%s|%s" "$GIT" "$WHP_GIT_SEED" "${GIT_EXEC_PATH-unset}"'],
+            env=dict(os.environ, SEEDS_DIR=str(fixture / "seeds"),
+                     GIT="/caller/git", WHP_GIT_SEED=explicit_seed,
+                     GIT_EXEC_PATH="/foreign/helper"), capture_output=True, text=True)
+        assert outcome.returncode == 0 and outcome.stdout == f"{expected}|{expected}|unset", outcome
     if build.index('exec /bin/sh "$WHP_MENUCONFIG_SHELL"') > python_start:
         raise SystemExit("error: standalone menuconfig must precede Git/Python bootstrap")
 

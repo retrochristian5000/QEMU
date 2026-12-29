@@ -44,10 +44,11 @@ def main() -> int:
     require(host_tools, 'BOOTSTRAP_NINJA=$(whp_normalize_auto_switch',
             'Ninja bootstrap default and validation')
     require(host_tools, '[ "$BOOTSTRAP_NINJA" != 1 ]', 'forced bundled Ninja policy')
-    require(host_tools, '[ "$BOOTSTRAP_NINJA" != 0 ]', 'disabled bundled Ninja policy')
+    require(host_tools, '[ "$BOOTSTRAP_NINJA" = 0 ]', 'disabled bundled Ninja policy')
     require(host_tools, '[ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_HOST_OS" = macos ]',
             'macOS auto preference for WHP Ninja')
-    require(host_tools, 'WHP_PREFER_BUNDLED_NINJA=1', 'macOS bundled Ninja preference state')
+    require(host_tools, 'whp_try_bundled_ninja || NINJA_CMD=', 'macOS bundled Ninja preference')
+    require(host_tools, 'WHP_OLD_NINJA=$NINJA_CMD', 'validated old host fallback')
     require(host_tools, 'NINJA_CMD=', 'Ninja command export')
     require(host_tools, 'NINJA=$NINJA_CMD', 'QEMU Ninja environment handoff')
     require(host_tools, 'export NINJA_CMD NINJA PATH',

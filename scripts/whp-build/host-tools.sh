@@ -880,16 +880,15 @@ if [ -z "${GIT:-}" ]; then
 fi
 
 # The public launcher defers its Git-dependent cache stage until a
-# validated Git executable (the seed in the LLVM lane) is available. This reconciles initialized source
-# once and builds optional sccache before Ninja/Bash source compilation.
+# validated Git executable (the seed in the LLVM lane) is available. This
+# reconciles initialized source and builds optional sccache before Ninja/LLVM.
 # Standalone host-tool fixtures without this callback remain usable.
 if command -v whp_prepare_git_dependent_cache >/dev/null 2>&1; then
     whp_prepare_git_dependent_cache || exit 1
 fi
 
-# Ninja is a small, independent C++ host tool. After selecting Git,
-# prepare it before the larger Bash source build; it needs Python and a
-# native C++ compiler, not a managed Bash or Autotools environment.
+# Ninja needs the selected Git/Python/native C++ roots and optional cache.
+# Prepare it before the LLVM CMake generator consumes it.
 BOOTSTRAP_NINJA=$(whp_normalize_auto_switch BOOTSTRAP_NINJA "${BOOTSTRAP_NINJA:-auto}") || exit 1
 export BOOTSTRAP_NINJA
 
@@ -902,46 +901,88 @@ whp_ninja_command_usable()
         */*) whp_ninja_candidate=$1 ;;
         *) whp_ninja_candidate=$(command -v "$1" 2>/dev/null) || return 1 ;;
     esac
+    # An empty or relative PATH entry may resolve to a file in cwd.
+    # Anchor it now: downstream configure/build steps change directories.
     case "$whp_ninja_candidate" in
         /*) ;;
-        */*) whp_ninja_candidate=$(CDPATH= cd -P -- "${whp_ninja_candidate%/*}" && pwd -P)/${whp_ninja_candidate##*/} || return 1 ;;
-        *) return 1 ;;
+        */*) ;;
+        *) whp_ninja_candidate=./$whp_ninja_candidate ;;
     esac
     [ -f "$whp_ninja_candidate" ] && [ -x "$whp_ninja_candidate" ] || return 1
+    case "$whp_ninja_candidate" in
+        /*) ;;
+        *) whp_ninja_candidate=$(CDPATH= cd -P -- "${whp_ninja_candidate%/*}" && pwd -P)/${whp_ninja_candidate##*/} || return 1 ;;
+    esac
     whp_ninja_version=$("$whp_ninja_candidate" --version 2>/dev/null) || return 1
-    [ -n "$whp_ninja_version" ] || return 1
+    whp_ninja_parse_version || return 1
     NINJA_CMD=$whp_ninja_candidate
 }
 
-# Ninja before 1.13.0 ends a GCC-style depfile path at &, ', " or ?
-# (ninja-build/ninja 81841b3), so objects from such paths rebuild on every
-# run. Reads the version recorded by the last whp_ninja_command_usable call.
-whp_ninja_version_current()
+whp_ninja_parse_version()
 {
+    case "$whp_ninja_version" in
+        *'
+'*) return 1 ;;
+    esac
     whp_ninja_version_digits=${whp_ninja_version%%[!0-9.]*}
+    case "$whp_ninja_version_digits" in
+        *.*) ;;
+        *) return 1 ;;
+    esac
     whp_ninja_major=${whp_ninja_version_digits%%.*}
     whp_ninja_minor=${whp_ninja_version_digits#*.}
     whp_ninja_minor=${whp_ninja_minor%%.*}
     case "$whp_ninja_major:$whp_ninja_minor" in
         *[!0-9:]*|:*|*:) return 1 ;;
     esac
+}
+
+# Ninja < 1.13 cannot parse some GCC-style depfile path characters.
+whp_ninja_version_current()
+{
+    whp_ninja_parse_version || return 1
     [ "$whp_ninja_major" -gt 1 ] ||
         { [ "$whp_ninja_major" -eq 1 ] && [ "$whp_ninja_minor" -ge 13 ]; }
 }
 
-# QEMU's normal Meson path needs Ninja before configuration, not only when the
-# final build command is launched. An explicit NINJA_CMD is authoritative.
-# On macOS, auto prefers the pinned WHP Ninja so the process-launch fast path
-# is used even when Homebrew Ninja is installed; it falls back to a host Ninja
-# if the optional bundled bootstrap is unavailable. Other hosts keep the
-# host-first auto policy, but auto skips a prefix or host Ninja older than
-# 1.13.0 in favour of the pinned fork (older Ninja misreads depfile paths
-# containing & or quotes). 1 forces the pinned fork, and 0 requires a host
-# Ninja (an old one is then used with a warning).
-# Export NINJA as well as NINJA_CMD so QEMU/Meson and WHP helpers consume one
-# exact executable.
+whp_try_bundled_ninja()
+{
+    WHP_BUNDLED_NINJA_TRIED=1
+    whp_built_ninja=$("$PYTHON" "$SOURCE_DIR/scripts/ensure-ninja.py" \
+        --build-dir "$BUILD_DIR") || return 1
+    whp_ninja_command_usable "$whp_built_ninja" || return 1
+    if ! whp_ninja_version_current; then
+        printf 'warning: pinned Ninja yielded unsupported version %s\n' "$whp_ninja_version" >&2
+        NINJA_CMD=
+        return 1
+    fi
+}
+
+whp_consider_host_ninja()
+{
+    whp_ninja_command_usable "$1" || return 1
+    if whp_ninja_version_current || [ "$BOOTSTRAP_NINJA" = 0 ]; then
+        return 0
+    fi
+    # Save the first passing old host candidate. An optional pinned build
+    # that fails must not erase a working host tool.
+    if [ -z "$WHP_OLD_NINJA" ]; then
+        WHP_OLD_NINJA=$NINJA_CMD
+        printf 'Host Ninja %s (%s) is older than 1.13.0; trying pinned WHP Ninja\n' \
+            "$whp_ninja_version" "$NINJA_CMD" >&2
+    fi
+    NINJA_CMD=
+    return 1
+}
+
+# QEMU's normal Meson path and LLVM CMake generator use the same executable.
+# macOS auto prefers the pinned fork; other hosts prefer a current native
+# candidate. A failed auto bootstrap falls back to a validated host tool.
+# Force mode is never allowed to silently fall back.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
     WHP_NINJA_EXPLICIT=0
+    WHP_BUNDLED_NINJA_TRIED=0
+    WHP_OLD_NINJA=
     if [ -n "${NINJA_CMD:-}" ]; then
         WHP_NINJA_EXPLICIT=1
         if [ "$BOOTSTRAP_NINJA" = 1 ]; then
@@ -952,67 +993,30 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
             printf 'error: NINJA_CMD is not a runnable Ninja command: %s\n' "$NINJA_CMD" >&2
             exit 1
         fi
-        if ! whp_ninja_version_current; then
-            printf 'warning: NINJA_CMD is Ninja %s; before 1.13.0 it misreads depfile paths containing & or quotes\n' \
-                "$whp_ninja_version" >&2
-        fi
-    fi
-    WHP_PREFER_BUNDLED_NINJA=0
-    WHP_BUNDLED_NINJA_TRIED=0
-    if [ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_HOST_OS" = macos ]; then
-        WHP_PREFER_BUNDLED_NINJA=1
+    elif [ "$BOOTSTRAP_NINJA" = 1 ]; then
+        whp_try_bundled_ninja || NINJA_CMD=
+    elif [ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_HOST_OS" = macos ]; then
+        whp_try_bundled_ninja || NINJA_CMD=
     fi
 
-    if [ -z "${NINJA_CMD:-}" ] && [ "$WHP_PREFER_BUNDLED_NINJA" = 1 ]; then
-        WHP_BUNDLED_NINJA_TRIED=1
-        NINJA_CMD=$("$PYTHON" "$SOURCE_DIR/scripts/ensure-ninja.py" \
-            --build-dir "$BUILD_DIR") || NINJA_CMD=
-    fi
-    # A build-machine prefix is a candidate source, not an implicit PATH.
-    # Validate its Ninja before falling back to unrelated host PATH tools.
+    # Disabled and automatic modes may use the independent host prefix or
+    # either common executable spelling. Reject malformed or failed binaries.
     if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" != 1 ]; then
         WHP_PREFIX_NINJA=$(whp_native_tool_prefix_find ninja 2>/dev/null || true)
-        if [ -n "$WHP_PREFIX_NINJA" ] &&
-           whp_ninja_command_usable "$WHP_PREFIX_NINJA"; then
-            if whp_ninja_version_current || [ "$BOOTSTRAP_NINJA" = 0 ]; then
-                printf 'WHP native prefix Ninja: %s\n' "$NINJA_CMD" >&2
-            else
-                printf 'WHP native prefix Ninja %s is older than 1.13.0; skipping it\n' \
-                    "$whp_ninja_version" >&2
-                NINJA_CMD=
+        for candidate in "$WHP_PREFIX_NINJA" ninja ninja-build; do
+            if whp_consider_host_ninja "$candidate"; then
+                break
             fi
-        fi
-        unset WHP_PREFIX_NINJA
+        done
+        unset WHP_PREFIX_NINJA candidate
     fi
-    if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" != 1 ]; then
-        NINJA_CMD=$(command -v ninja 2>/dev/null || command -v ninja-build 2>/dev/null || true)
-    fi
-    if [ -n "${NINJA_CMD:-}" ] &&
-       ! whp_ninja_command_usable "$NINJA_CMD"; then
-        NINJA_CMD=
-    fi
-    # An auto-selected Ninja older than 1.13.0 rebuilds objects whose depfile
-    # paths contain & or quotes on every run. Prefer the pinned WHP Ninja
-    # while it is still available; otherwise keep the host Ninja and say so.
-    if [ "$WHP_NINJA_EXPLICIT" = 0 ] &&
-       [ -n "${NINJA_CMD:-}" ] && ! whp_ninja_version_current; then
-        if [ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_BUNDLED_NINJA_TRIED" != 1 ]; then
-            printf 'Host Ninja %s (%s) is older than 1.13.0; using the pinned WHP Ninja\n' \
-                "$whp_ninja_version" "$NINJA_CMD" >&2
-            NINJA_CMD=
-        else
-            printf 'warning: using Ninja %s (%s); before 1.13.0 it misreads depfile paths containing & or quotes\n' \
-                "$whp_ninja_version" "$NINJA_CMD" >&2
-        fi
-    fi
-    if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" != 0 ] && \
+    if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" = auto ] && \
        [ "$WHP_BUNDLED_NINJA_TRIED" != 1 ]; then
-        NINJA_CMD=$("$PYTHON" "$SOURCE_DIR/scripts/ensure-ninja.py" \
-            --build-dir "$BUILD_DIR") || exit 1
+        whp_try_bundled_ninja || NINJA_CMD=
     fi
-    if [ -n "${NINJA_CMD:-}" ] &&
-       ! whp_ninja_command_usable "$NINJA_CMD"; then
-        NINJA_CMD=
+    if [ -z "${NINJA_CMD:-}" ] && [ "$BOOTSTRAP_NINJA" = auto ] && \
+       [ -n "$WHP_OLD_NINJA" ]; then
+        whp_ninja_command_usable "$WHP_OLD_NINJA" || NINJA_CMD=
     fi
     if [ -z "${NINJA_CMD:-}" ]; then
         if [ "$BOOTSTRAP_NINJA" = 0 ]; then
@@ -1026,7 +1030,16 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
         fi
         exit 1
     fi
-    unset WHP_PREFER_BUNDLED_NINJA WHP_BUNDLED_NINJA_TRIED WHP_NINJA_EXPLICIT
+    if ! whp_ninja_version_current; then
+        if [ "$WHP_NINJA_EXPLICIT" = 1 ]; then
+            printf 'warning: NINJA_CMD is Ninja %s; before 1.13.0 it misreads depfile paths containing & or quotes\n' \
+                "$whp_ninja_version" >&2
+        else
+            printf 'warning: using Ninja %s (%s); before 1.13.0 it misreads depfile paths containing & or quotes\n' \
+                "$whp_ninja_version" "$NINJA_CMD" >&2
+        fi
+    fi
+    unset WHP_BUNDLED_NINJA_TRIED WHP_NINJA_EXPLICIT WHP_OLD_NINJA whp_built_ninja
     # Do not expose unrelated executables in an explicitly selected native
     # prefix by adding its entire bin directory to PATH. Meson receives the
     # absolute, verified NINJA_CMD instead.

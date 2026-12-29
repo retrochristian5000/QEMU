@@ -2919,7 +2919,14 @@ and the updater use that exact executable, and its selected path is logged as
 ``QEMU seed git:``. When source refresh is disabled or skipped, the same
 selector runs once immediately before host-tool preparation instead; a
 shell-only ``menuconfig`` invocation does not require Git. The downstream
-managed Git promotion does not reselect the seed.
+managed Git promotion does not reselect the seed. A caller's GIT is
+admitted as the root candidate when no explicit WHP_GIT_SEED is given;
+the validated seed is then exported as active GIT before any source
+consumer runs. Inherited GIT_EXEC_PATH does not redirect its helpers.
+The native C++ root is resolved before any managed host dependency in both
+LLVM and non-LLVM lanes, but only the non-LLVM lane publishes automatic
+artifact compiler defaults. The independent CXX_FOR_BUILD remains
+available after LLVM promotion.
 These role labels do not assert the tool's brand. The current QEMU and
 maintainer-tree Make consumers still validate GNU Make where their source
 contracts require it; changing the label does not pretend an unverified
@@ -2939,7 +2946,11 @@ passed to CMake, Meson or the native LLVM bootstrap. Explicit
 ``NINJA_CMD`` conflicts with ``BOOTSTRAP_NINJA=1`` rather than silently
 bypassing the forced pinned fork. In automatic mode, an unusable discovered
 host Ninja is rejected before deciding whether to attempt the pinned
-fallback; the final selected helper is checked again before export.
+fallback. A valid older Ninja is retained as a last-resort automatic
+fallback if the pinned build fails or returns an invalid executable;
+force mode still fails closed. An invalid pinned result on macOS does
+not skip host discovery. The selected absolute command survives changes
+of working directory and is exported as both NINJA_CMD and NINJA.
 ``scripts/tests/test-ninja-bootstrap-call-contract.py`` exercises the
 POSIX resolver independently of the expensive toolchain bootstrap.
 

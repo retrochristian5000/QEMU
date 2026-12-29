@@ -116,7 +116,7 @@ callback_end = build.find("\n}\n", callback)
 submodule_index = build.find('scripts/whp-build/update-submodules.py')
 git_bound = host_tools.find('GIT="$WHP_GIT_SEED"')
 invoked = host_tools.find("\n    whp_prepare_git_dependent_cache || exit 1")
-ninja_phase = host_tools.find("# Ninja is a small, independent C++ host tool")
+ninja_phase = host_tools.find("BOOTSTRAP_NINJA=$(whp_normalize_auto_switch")
 if not (0 <= callback < submodule_index < callback_end < host_index < dtc_index
         and 0 <= git_bound < invoked < ninja_phase):
     errors.append("initialized submodules must refresh after Git promotion and before DTC")
