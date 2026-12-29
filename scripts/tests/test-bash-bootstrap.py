@@ -258,6 +258,55 @@ def test_invalid_cached_executables_and_seed_environment() -> None:
         assert not {"WHP_BUILD_BASH", "BASH_ENV", "INSTALL", "CFLAGS"} & set(env)
 
 
+def test_independent_shell_selection() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp bash shell ") as tmp:
+        source = Path(tmp)
+        support = source / "support"
+        support.mkdir()
+        wrapper = support / "whp-bootstrap-shell.zsh"
+        # The fork CI checks the real wrapper and generated Makefiles. This
+        # isolated test exercises QEMU's selection, lifetime and path handling.
+        wrapper.write_text('#!/bin/zsh -f\n'
+                           'exec /bin/zsh --emulate sh -f "$@"\n')
+        wrapper.chmod(0o755)
+        hook = source / "hook"
+        hook.write_text("exit 78\n")
+        settings = {"WHP_BASH_BOOTSTRAP_SHELL": "zsh",
+                    "CONFIG_SHELL": "/stale/bash", "SHELL": "/stale/bash",
+                    "BASH_ENV": str(hook), "ENV": str(hook),
+                    "ZDOTDIR": str(source)}
+        if Path("/bin/zsh").is_file():
+            with mock.patch.dict(os.environ, settings, clear=False):
+                with helper.bash_configure_shell(source) as selected:
+                    assert " " not in selected and Path(selected).is_symlink()
+                    env = helper.bash_bootstrap_environment("cc", selected)
+                    assert env["CONFIG_SHELL"] == env["SHELL"] == selected
+                    assert not {"BASH_ENV", "ENV", "ZDOTDIR"} & set(env)
+                    probe = subprocess.run(
+                        [selected, "-c", 'words="a b"; set -- $words; '
+                         'test "$#" = 2 && test -n "$ZSH_VERSION"'],
+                        env=env, check=False)
+                    assert probe.returncode == 0
+                assert not Path(selected).exists()
+
+        # Explicit selection must not silently retry sh after a missing Zsh.
+        wrapper.unlink()
+        with mock.patch.dict(os.environ, settings, clear=False):
+            try:
+                with helper.bash_configure_shell(source):
+                    raise AssertionError("invalid Zsh was accepted")
+            except RuntimeError as exc:
+                assert "requested Zsh" in str(exc)
+        with mock.patch.dict(os.environ, {"WHP_BASH_BOOTSTRAP_SHELL": "auto"}):
+            with mock.patch.object(helper.platform, "system", return_value="Darwin"):
+                with helper.bash_configure_shell(source) as selected:
+                    assert selected == "/bin/sh"
+        with mock.patch.dict(os.environ, {"WHP_BASH_BOOTSTRAP_SHELL": "sh"}):
+            with helper.bash_configure_shell(source) as selected:
+                assert selected == "/bin/sh"
+
+
 def test_verified_cache_does_not_rebuild() -> None:
     helper = load_helper_module()
     native = shutil.which("bash")
@@ -267,7 +316,7 @@ def test_verified_cache_does_not_rebuild() -> None:
         prefix = root / "deps/bash"
         cached = prefix / "bin/bash"
         cached.parent.mkdir(parents=True)
-        shutil.copy2(native, cached)
+        shutil.copy(native, cached)
         with (
             mock.patch.object(helper, "ensure_bash_source", return_value="a" * 40),
             mock.patch.object(helper, "select_c_compiler", return_value="cc"),
@@ -384,6 +433,7 @@ def main() -> int:
     test_pinned_source_copy_ignores_dirty_checkout()
     test_bash_jobs_and_lean_publication()
     test_invalid_cached_executables_and_seed_environment()
+    test_independent_shell_selection()
     test_verified_cache_does_not_rebuild()
     print("WHP Bash bootstrap wiring: verified")
     return 0

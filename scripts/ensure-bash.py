@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, ExitStack
 import hashlib
 import os
 import pathlib
 import platform
+import re
 import shlex
 import shutil
 import struct
@@ -501,19 +503,66 @@ def marker_text(
     )
 
 
-def bash_bootstrap_environment(cc: str) -> dict[str, str]:
+def bash_bootstrap_environment(cc: str, config_shell: str = "/bin/sh") -> dict[str, str]:
     """Keep Bash's own build independent from the shell it will replace."""
     env = os.environ.copy()
     env.pop("INSTALL", None)
     for key in (*BASH_PROBE_ENV_VARS, "CFLAGS", "CPPFLAGS", "LDFLAGS",
-                "WHP_BUILD_BASH"):
+                "WHP_BUILD_BASH", "ZDOTDIR", "MAKE_SHELL"):
         env.pop(key, None)
     # Autoconf can re-exec CONFIG_SHELL even when started as /bin/sh.
     # Never let an inherited stale or currently replaced Bash bootstrap itself.
-    env["CONFIG_SHELL"] = "/bin/sh"
-    env["SHELL"] = "/bin/sh"
+    env["CONFIG_SHELL"] = config_shell
+    env["SHELL"] = config_shell
     env["CC"] = cc
     return env
+
+
+def bootstrap_shell_usable(shell: str, *, zsh: bool = False) -> bool:
+    # Check the actual interpreter mode, not the executable's filename.
+    program = ('words="one two"; set -- $words; '
+               'test "$#" = 2 && test "$1" = one && test "$2" = two')
+    if zsh:
+        program += ' && test -n "${ZSH_VERSION:-}"'
+    try:
+        result = subprocess.run(
+            [shell, "-c", program], env=bash_bootstrap_environment("cc", shell),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+@contextmanager
+def bash_configure_shell(source_copy: pathlib.Path):
+    """Select a POSIX interpreter independent of the Bash being built."""
+    policy = os.environ.get("WHP_BASH_BOOTSTRAP_SHELL", "auto")
+    if policy not in ("auto", "sh", "zsh"):
+        raise RuntimeError("WHP_BASH_BOOTSTRAP_SHELL must be auto, sh, or zsh")
+    if policy == "zsh" or (policy == "auto" and platform.system() == "Darwin"):
+        wrapper = source_copy / "support/whp-bootstrap-shell.zsh"
+        # Autoconf 2.7x expands CONFIG_SHELL without quoting at several
+        # boundaries. Use a safe short-lived alias only if required, and
+        # retain it through configure, config.status and all make recipes.
+        with ExitStack() as stack:
+            candidate = wrapper
+            if not re.fullmatch(r"[a-zA-Z0-9_./-]+", str(wrapper)):
+                tmp = stack.enter_context(tempfile.TemporaryDirectory(
+                    prefix="whp-bash-shell-", dir="/tmp"))
+                candidate = pathlib.Path(tmp) / "shell"
+                candidate.symlink_to(wrapper)
+            if bootstrap_shell_usable(str(candidate), zsh=True):
+                yield str(candidate)
+                return
+        if policy == "zsh":
+            raise RuntimeError("requested Zsh cannot run the Bash bootstrap POSIX wrapper")
+        print("WHP Bash bootstrap: Zsh unavailable; checking system POSIX shell",
+              file=sys.stderr)
+    if not bootstrap_shell_usable("/bin/sh"):
+        raise RuntimeError("system POSIX shell cannot run the Bash bootstrap")
+    yield "/bin/sh"
 
 
 def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
@@ -560,47 +609,49 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     copy_bash_source(revision, source_copy)
     object_dir.mkdir(parents=True, exist_ok=True)
 
-    env = bash_bootstrap_environment(cc)
+    with bash_configure_shell(source_copy) as config_shell:
+        print(f"WHP Bash configure shell: {config_shell}", file=sys.stderr)
+        env = bash_bootstrap_environment(cc, config_shell)
 
-    if sdkroot:
-        flags = shlex.join(
-            macos_compile_flags(sdkroot, arch, deployment)
-        )
-        env["CFLAGS"] = flags
-        env["LDFLAGS"] = flags
-        env["SDKROOT"] = sdkroot
-        env["MACOSX_DEPLOYMENT_TARGET"] = deployment
-
-    configure = source_copy / "configure"
-    configure_command = [
-        "/bin/sh", str(configure), f"--prefix={prefix}",
-    ]
-    if host_triplet:
-        config_sub = source_copy / "support" / "config.sub"
-        canonical_host = run_text(
-            ["/bin/sh", str(config_sub), host_triplet],
-            cwd=source_copy,
-            env=env,
-        )
-        if canonical_host != host_triplet:
-            raise RuntimeError(
-                "bundled Bash config.sub changed the requested host triplet: "
-                f"{host_triplet} -> {canonical_host}"
+        if sdkroot:
+            flags = shlex.join(
+                macos_compile_flags(sdkroot, arch, deployment)
             )
-        # The selected Mach-O ABI is executable on this build machine. Passing
-        # it as both build and host keeps Autoconf's native runtime probes
-        # enabled while preserving arm64e in Bash's MACHTYPE.
-        configure_command.extend([
-            f"--build={host_triplet}",
-            f"--host={host_triplet}",
-        ])
-    configure_command.extend(BASH_CONFIGURE_ARGS)
+            env["CFLAGS"] = flags
+            env["LDFLAGS"] = flags
+            env["SDKROOT"] = sdkroot
+            env["MACOSX_DEPLOYMENT_TARGET"] = deployment
 
-    print(f"WHP Bash bootstrap: {revision} -> {prefix}", file=sys.stderr)
-    run_logged(configure_command, cwd=object_dir, env=env)
-    jobs = bootstrap_job_limit()
-    print(f"WHP Bash bootstrap build jobs: {jobs}", file=sys.stderr)
-    run_logged([make, "-j", str(jobs)], cwd=object_dir, env=env)
+        configure = source_copy / "configure"
+        configure_command = [
+            config_shell, str(configure), f"--prefix={prefix}",
+        ]
+        if host_triplet:
+            config_sub = source_copy / "support" / "config.sub"
+            canonical_host = run_text(
+                [config_shell, str(config_sub), host_triplet],
+                cwd=source_copy,
+                env=env,
+            )
+            if canonical_host != host_triplet:
+                raise RuntimeError(
+                    "bundled Bash config.sub changed the requested host triplet: "
+                    f"{host_triplet} -> {canonical_host}"
+                )
+            # The selected Mach-O ABI is executable on this build machine. Passing
+            # it as both build and host keeps Autoconf's native runtime probes
+            # enabled while preserving arm64e in Bash's MACHTYPE.
+            configure_command.extend([
+                f"--build={host_triplet}",
+                f"--host={host_triplet}",
+            ])
+        configure_command.extend(BASH_CONFIGURE_ARGS)
+
+        print(f"WHP Bash bootstrap: {revision} -> {prefix}", file=sys.stderr)
+        run_logged(configure_command, cwd=object_dir, env=env)
+        jobs = bootstrap_job_limit()
+        print(f"WHP Bash bootstrap build jobs: {jobs}", file=sys.stderr)
+        run_logged([make, "-j", str(jobs)], cwd=object_dir, env=env)
 
     # QEMU needs only the executable shell. Bash's 'make install' also
     # recurses through manual pages, translations, docs and loadables.

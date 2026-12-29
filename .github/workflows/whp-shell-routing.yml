@@ -12,6 +12,9 @@ on:
       - 'scripts/bootstrap-native-clang.sh'
       - 'scripts/whp-build/**'
       - 'seeds/bash.sh'
+      - 'toolchains/bash'
+      - 'scripts/ensure-bash.py'
+      - 'scripts/tests/test-bash-bootstrap.py'
       - 'seeds/zsh.sh'
       - 'seeds/make.sh'
       - 'scripts/tests/test-shell-*.py'
@@ -47,6 +50,7 @@ jobs:
           python3 scripts/tests/test-shell-zsh-launcher.py
           /bin/sh scripts/tests/test-build-launcher-permissions.sh
           python3 scripts/tests/test-bash-seed.py
+          python3 scripts/tests/test-bash-bootstrap.py
           python3 scripts/tests/test-zsh-seed.py
           python3 scripts/tests/test-native-llvm-bash-dependencies.py
       - name: Verify early POSIX Python and Make handoff

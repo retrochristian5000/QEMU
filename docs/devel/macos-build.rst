@@ -40,6 +40,13 @@ When the macOS frontend selects Zsh, the macOS wrapper is parsed directly
 in Zsh's sh emulation; no intermediate system sh parses that wrapper.
 Bash candidates invoked in POSIX mode (such as a symlink named sh)
 are not accepted as the native Bash backend.
+
+The independent Bash bootstrap prefers its pinned source tree's
+Zsh POSIX-mode launcher on macOS. Configure, config.sub, config.status
+and generated Makefiles use the same selected interpreter until the new
+Bash is validated and published. Set WHP_BASH_BOOTSTRAP_SHELL to sh or
+zsh to select the bootstrap interpreter explicitly (auto is the default).
+This does not replace the subsequently built Bash or globally override sh.
 Do not change the system shell dispatcher or its symlinks. The existing
 ``WHP_BUILD_SHELL`` option controls the later orchestration/backend selection
 independently of the public first-stage interpreter.
