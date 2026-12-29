@@ -237,7 +237,7 @@ for name in ("objc", "objcxx", "libffi"):
     assert result.returncode != 0 and f"NATIVE_LLVM_TSAN_{name.upper()}" in result.stderr, result.stderr
 
 # Native LLVM and QEMU host executable ABI settings are independent.
-assert 'NATIVE_LLVM_DIR=$(whp_run_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh")' in BUILD
+assert 'NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh")' in BUILD
 assert "WHP ABI selections: LLVM host=%s; QEMU host=%s" in BUILD
 assert 'requested_macos_arch="${NATIVE_LLVM_MACOS_ARCH:-auto}"' in BOOTSTRAP
 assert '"-DCMAKE_OSX_ARCHITECTURES=$darwin_cmake_arch"' in BOOTSTRAP

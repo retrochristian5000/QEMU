@@ -667,6 +667,16 @@ whp_exec_zsh_posix()
         -u SHELLOPTS -u BASHOPTS "$WHP_BUILD_FRONTEND_SHELL" --emulate sh -f "$@"
 }
 
+# Execute a POSIX bootstrap child under the already selected frontend.
+# Standalone bootstrap calls (without a frontend) retain system sh.
+whp_run_frontend_posix()
+(
+    case "${WHP_BUILD_FRONTEND_KIND:-bash}" in
+        zsh) whp_exec_zsh_posix "$@" ;;
+        *) whp_exec_posix "$@" ;;
+    esac
+)
+
 # Terminal POSIX -> Bash handoff. Keep this separate from child invocations
 # that return output or require validation/cleanup in the parent shell.
 # Noninteractive Bash reads BASH_ENV despite --noprofile --norc; env -u

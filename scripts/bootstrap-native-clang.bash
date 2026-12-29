@@ -2375,7 +2375,7 @@ llvm_python_cmake_arg="-DPython3_EXECUTABLE:FILEPATH=$llvm_python"
 # WHP_NATIVE_LLVM_BUILD_PYTHON_END
 
 # Obtain one validated independent CMake executable after the installed-toolchain cache miss.
-cmake_cmd=$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
+cmake_cmd=$(whp_run_frontend_posix "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
 if [[ "$ninja_cmd" == */* ]]; then
     [[ -x "$ninja_cmd" ]] || {
@@ -2402,7 +2402,7 @@ if [[ "$host_os" == macos && "$darwin_cmake_arch" == arm64e ]]; then
     bootstrap_archive_args+=("$sdkroot" "$deployment_target")
 fi
 bootstrap_archive_pair=$(
-    PYTHON="${PYTHON:-python3}" /bin/sh \
+    PYTHON="${PYTHON:-python3}" whp_run_frontend_posix \
         "$SOURCE_DIR/scripts/whp-build/native-archive-pair.sh" "${bootstrap_archive_args[@]}"
 ) || {
     printf '%s\n' 'error: native LLVM requires a coherent native ar/ranlib seed pair' >&2

@@ -1119,7 +1119,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
         printf 'WHP ABI selections: LLVM host=%s; QEMU host=%s (independent; WHP_MACOS_ARCH governs QEMU)\n' \
             "$NATIVE_LLVM_MACOS_ARCH" "${WHP_MACOS_ARCH:-auto}" >&2
     fi
-    NATIVE_LLVM_DIR=$(whp_run_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit 1
+    NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit 1
     CC="$NATIVE_LLVM_DIR/bin/clang"
     CXX="$NATIVE_LLVM_DIR/bin/clang++"
     AR="${AR:-$NATIVE_LLVM_DIR/bin/llvm-ar}"

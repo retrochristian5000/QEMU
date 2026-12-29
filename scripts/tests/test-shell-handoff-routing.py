@@ -111,16 +111,24 @@ class ShellRouting(unittest.TestCase):
         # would execute a poisoned startup file before the wrapper can clean it.
         line = next(line for line in BUILD.splitlines()
                     if line.lstrip().startswith("NATIVE_LLVM_DIR=$("))
-        self.assertIn("whp_run_posix", line)
+        self.assertIn("whp_run_frontend_posix", line)
         (directory / "bootstrap-native-clang.sh").write_text(
             '#!/bin/sh\n[ -z "${BASH_ENV:-}" ] || exit 83\n'
+            'case "${WHP_BUILD_FRONTEND_KIND:-bash}" in\n'
+            ' zsh) [ -n "${ZSH_VERSION:-}" ] || exit 87 ;;\n'
+            ' *) [ -z "${ZSH_VERSION:-}" ] || exit 88 ;;\n'
+            'esac\n'
             'printf "/test/llvm\\n"\n'
         )
-        result = self.run_shell(
-            line + '\nprintf "%s\\n" "$NATIVE_LLVM_DIR"',
-            SOURCE_DIR=str(self.root))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "/test/llvm")
+        for kind in ("bash", "zsh"):
+            if kind == "zsh" and not shutil.which("zsh"):
+                continue
+            result = self.run_shell(
+                line + '\nprintf "%s\\n" "$NATIVE_LLVM_DIR"',
+                SOURCE_DIR=str(self.root), WHP_BUILD_FRONTEND_KIND=kind,
+                WHP_BUILD_FRONTEND_SHELL=shutil.which("zsh") or "")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "/test/llvm")
 
     def test_preflight_returns_failure_when_called_in_conditional(self):
         whp = self.root / "scripts/whp-build"
