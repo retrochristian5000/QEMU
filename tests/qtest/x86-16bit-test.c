@@ -46,10 +46,14 @@ static char *create_test_bios(uint8_t invalid_opcode)
         0xeb, 0x0b,                   /* jmp fail */
         0x80, 0x3e, 0x02, 0x02, 0x01, /* #UD: cmp phase, 1 */
         0x75, 0x04,                   /* jne fail */
-        0xb0, 'T',                    /* mov al, 'T' */
+        0xb4, 'T',                    /* mov ah, 'T' */
         0xeb, 0x02,                   /* jmp output */
-        0xb0, 'F',                    /* fail: mov al, 'F' */
-        0xba, 0xf8, 0x03,             /* output: mov dx, 0x3f8 */
+        0xb4, 'F',                    /* fail: mov ah, 'F' */
+        0xba, 0xfb, 0x03,             /* output: mov dx, 0x3fb */
+        0xb0, 0x03,                   /* mov al, 3 (8 data bits, 8N1) */
+        0xee,                         /* out dx, al */
+        0x88, 0xe0,                   /* mov al, ah */
+        0xba, 0xf8, 0x03,             /* mov dx, 0x3f8 */
         0xee,                         /* out dx, al */
         0xf4,                         /* halt: hlt */
         0xeb, 0xfd,                   /* jmp halt */

@@ -19,6 +19,11 @@ start:
     movw $0x7000, %sp
     movw %ax, %ds
 
+    /* A bare UART resets to five data bits. Send the full result byte. */
+    movw $0x3fb, %dx
+    movb $0x03, %al
+    outb %al, %dx
+
     /* All profiles share these flag opcodes, but preserve their
      * CPU-specific gates elsewhere. Verify SAHF leaves OF unchanged. */
     movb $0x7f, %al
