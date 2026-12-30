@@ -70,6 +70,35 @@ apple_ld_identity()
     printf '%s\n' "$first"
 )
 
+validate_apple_candidate()
+(
+    candidate=$1
+    if ! identity=$(apple_ld_identity "$candidate"); then
+        printf 'error: selected linker is not an Apple Mach-O linker: %s\n' "$candidate" >&2
+        exit 1
+    fi
+    if [ "$probe" = yes ]; then
+        # Reuse the generic seed's native object/link check. Never admit an
+        # unrelated LD_FOR_BUILD or turn the optional seed into target LD.
+        if validated=$(WHP_LD_SEED="$candidate" LD_FOR_BUILD= \
+            /bin/sh "$root/seeds/ld.sh" --print-ld); then
+            [ "$validated" = "$candidate" ] || {
+                printf 'error: Apple linker failed native relocatable link probe: %s\n' "$candidate" >&2
+                exit 1
+            }
+        else
+            status=$?
+            printf 'error: Apple linker failed native relocatable link probe: %s\n' "$candidate" >&2
+            exit "$status"
+        fi
+    fi
+    if [ "${report:-no}" = yes ]; then
+        printf 'WHP Apple linker seed: %s (%s)\n' "$candidate" "$identity"
+    else
+        printf '%s\n' "$candidate"
+    fi
+)
+
 select_apple_ld()
 (
     if [ -n "${WHP_APPLE_LD_SEED:-}" ]; then
@@ -84,29 +113,28 @@ select_apple_ld()
             */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
             *) exit 1 ;;
         esac
-    else
-        candidate=$(whp_apple_find_tool ld system) || exit 1
+        validate_apple_candidate "$candidate"
+        exit $?
     fi
-
-    if ! identity=$(apple_ld_identity "$candidate"); then
-        printf 'error: selected linker is not an Apple Mach-O linker: %s\n' "$candidate" >&2
-        exit 1
+    whp_apple_developer_root >/dev/null || exit 1
+    if [ -n "${SDKROOT:-}" ]; then
+        whp_apple_select_sdk >/dev/null || exit 1
     fi
-    if [ "$probe" = yes ]; then
-        # Reuse the generic seed's native object/link check. Never admit an
-        # unrelated LD_FOR_BUILD or turn the optional seed into target LD.
-        if ! validated=$(WHP_LD_SEED="$candidate" LD_FOR_BUILD= \
-            /bin/sh "$root/seeds/ld.sh" --print-ld) ||
-            [ "$validated" != "$candidate" ]; then
-            printf 'error: Apple linker failed native relocatable link probe: %s\n' "$candidate" >&2
-            exit 1
+    for name in ld ld-classic ld64; do
+        if [ "$name" = ld ]; then
+            candidate=$(whp_apple_find_tool ld system) || continue
+        else
+            candidate=$(whp_apple_find_tool "$name" developer 2>/dev/null) || continue
         fi
-    fi
-    if [ "${report:-no}" = yes ]; then
-        printf 'WHP Apple linker seed: %s (%s)\n' "$candidate" "$identity"
-    else
-        printf '%s\n' "$candidate"
-    fi
+        if validate_apple_candidate "$candidate"; then
+            exit 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || exit "$status"
+        fi
+        printf 'warning: trying another Apple linker after %s\n' "$candidate" >&2
+    done
+    exit 1
 )
 
 report=no

@@ -61,9 +61,13 @@ case "${1:-}" in
         esac
         exit 0 ;;
 esac
-if [ -n "${WHP_TEST_LD_CAPTURE:-}" ] && [ "${1:-}" != -r ]; then
-    printf '%s\n' "$@" > "$WHP_TEST_LD_CAPTURE"
-    exit 0
+if [ -n "${WHP_TEST_LD_CAPTURE:-}" ]; then
+    for arg do
+        if [ "$arg" = "$WHP_TEST_FORWARD_OBJECT" ]; then
+            printf '%s\n' "$@" > "$WHP_TEST_LD_CAPTURE"
+            exit 0
+        fi
+    done
 fi
 exec "$WHP_TEST_REAL_LD" "$@"
 EOF
@@ -73,6 +77,7 @@ for name in fake-gnu-bfd fake-gnu-gold fake-llvm-elf fake-llvm-ignored \
     cp "$tmp/driver" "$tmp/$name"
 done
 export WHP_TEST_REAL_LD="$selected"
+export WHP_TEST_FORWARD_OBJECT="$tmp/object.o"
 
 for entry in \
     fake-gnu-bfd:gnu-bfd \
@@ -132,7 +137,8 @@ cat > "$tmp/copy-only" <<'EOF'
 case "${1:-}" in
     -r) cp "$4" "$3" ;;
     --whp-ld-adapter-probe) exit 1 ;;
-    *) printf '%s\n' forwarded > "$WHP_TEST_LD_CAPTURE" ;;
+    --version) printf '%s\n' forwarded > "$WHP_TEST_LD_CAPTURE" ;;
+    *) exit 1 ;;
 esac
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$tmp/noop"

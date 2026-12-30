@@ -49,14 +49,11 @@ resolve_executable()
 {
     value=$1
     [ -n "$value" ] || return 1
-    if [ -x "$value" ]; then
-        candidate=$value
-    else
-        case "$value" in
-            */*|*[[:space:]]*) return 1 ;;
-        esac
-        candidate=$(command -v "$value" 2>/dev/null || true)
-    fi
+    case "$value" in
+        */*) candidate=$value ;;
+        *[[:space:]]*) return 1 ;;
+        *) candidate=$(command -v "$value" 2>/dev/null || true) ;;
+    esac
     [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ] || return 1
     # Keep argv[0] (LLD flavor), but make the directory stable across chdir.
     case "$candidate" in
@@ -124,8 +121,8 @@ whp_ld_check_plugin_contract()
 )
 
 # Exercise a cross-object relocation and consume the resulting object
-# through the admitted native compiler. This is not a direct final-link,
-# ASan, LTO, or ARM64e ABI test of the selected linker.
+# through the admitted native compiler using the same linker. This is not
+# an ASan, LTO, or ARM64e-specific ABI test of the selected linker.
 linker_links_native_object()
 (
     candidate=$1
@@ -137,11 +134,20 @@ linker_links_native_object()
     printf '%s\n' 'int whp_ld_seed_value(void) { return 7; }' > "$tmp_dir/value.c" || exit 1
     printf '%s\n' 'int whp_ld_seed_value(void); int whp_ld_seed_probe(void) { return whp_ld_seed_value(); }' > "$tmp_dir/probe.c" || exit 1
     printf '%s\n' 'int whp_ld_seed_probe(void); int main(void) { return whp_ld_seed_probe() != 7; }' > "$tmp_dir/main.c" || exit 1
-    /bin/sh "$compiler_seed" -c "$tmp_dir/value.c" -o "$tmp_dir/value.o" >/dev/null 2>&1 || exit 1
-    /bin/sh "$compiler_seed" -c "$tmp_dir/probe.c" -o "$tmp_dir/probe.o" >/dev/null 2>&1 || exit 1
-    "$candidate" -r -o "$tmp_dir/reloc.o" "$tmp_dir/probe.o" "$tmp_dir/value.o" >/dev/null 2>&1 || exit 1
+    /bin/sh "$compiler_seed" -c "$tmp_dir/value.c" -o "$tmp_dir/value.o" >/dev/null 2>&1 || exit "$?"
+    /bin/sh "$compiler_seed" -c "$tmp_dir/probe.c" -o "$tmp_dir/probe.o" >/dev/null 2>&1 || exit "$?"
+    "$candidate" -r -o "$tmp_dir/reloc.o" "$tmp_dir/probe.o" "$tmp_dir/value.o" >/dev/null 2>&1 || exit "$?"
     [ -s "$tmp_dir/reloc.o" ] || exit 1
-    /bin/sh "$compiler_seed" "$tmp_dir/main.c" "$tmp_dir/reloc.o" -o "$tmp_dir/probe" >/dev/null 2>&1 || exit 1
+    # The consumer link must use the candidate too. Otherwise a broken
+    # default ld on PATH vetoes every working alternate.
+    if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
+        set -- "--ld-path=$candidate"
+    else
+        mkdir "$tmp_dir/linker" || exit 1
+        ln -s "$candidate" "$tmp_dir/linker/ld" || exit 1
+        set -- "-B$tmp_dir/linker/"
+    fi
+    /bin/sh "$compiler_seed" "$@" "$tmp_dir/main.c" "$tmp_dir/reloc.o" -o "$tmp_dir/probe" >/dev/null 2>&1 || exit "$?"
     "$tmp_dir/probe" >/dev/null 2>&1
 )
 
@@ -149,7 +155,7 @@ try_candidate()
 {
     value=$1
     candidate=$(resolve_executable "$value") || return $?
-    linker_links_native_object "$candidate" || return 1
+    linker_links_native_object "$candidate" || return "$?"
     printf '%s\n' "$candidate"
 }
 
@@ -171,6 +177,9 @@ select_seed()
         if seed=$(try_candidate "$value"); then
             printf '%s\n' "$seed"
             return 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || return "$status"
         fi
         printf 'error: %s is not a usable native relocatable linker: %s\n' \
             "$setting" "$value" >&2
@@ -180,26 +189,65 @@ select_seed()
     if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
         # Never auto-select ld64.lld here: QEMU's ASan/arm64e policy is
         # checked separately before artifact linker promotion.
-        # xcrun --sdk macosx --find ld selects the Apple developer linker.
-        # Its /usr/bin/ld shim is valid, but a failed Xcode/CLT lookup must
-        # never silently fall back to a different linker from PATH.
         . "$whp_ld_root/scripts/whp-build/macos-developer-tools.sh"
-        value=$(whp_apple_find_tool ld system) || return 1
-        if seed=$(try_candidate "$value"); then
-            printf '%s\n' "$seed"
-            return 0
+        # A missing developer installation or wrong SDK is not a linker
+        # failure; do not leave the admitted developer root.
+        whp_apple_developer_root >/dev/null || return 1
+        if [ -n "${SDKROOT:-}" ]; then
+            whp_apple_select_sdk >/dev/null || return 1
         fi
-        printf 'error: selected Apple linker cannot link native objects: %s\n' "$value" >&2
-        return 1
+        for name in ld ld-classic ld64; do
+            if [ "$name" = ld ]; then
+                value=$(whp_apple_find_tool ld system) || continue
+            else
+                value=$(whp_apple_find_tool "$name" developer 2>/dev/null) || continue
+            fi
+            if [ "$(whp_ld_family "$value")" != apple-macho ]; then
+                printf 'warning: rejecting non-Apple linker from developer tools: %s\n' "$value" >&2
+                continue
+            fi
+            if seed=$(try_candidate "$value"); then
+                printf '%s\n' "$seed"
+                return 0
+            else
+                status=$?
+                [ "$status" -lt 129 ] || return "$status"
+            fi
+            printf 'warning: Apple linker failed native relocation probe: %s\n' "$value" >&2
+        done
     else
-        candidates='/usr/bin/ld ld ld.lld'
-    fi
-    for value in $candidates; do
-        if seed=$(try_candidate "$value"); then
+        # The first PATH match may itself be broken. Enumerate explicit
+        # directories without executing a same-named file from the cwd.
+        # Keep native ld first, then the other compatible driver flavours.
+        if seed=$(try_candidate /usr/bin/ld); then
             printf '%s\n' "$seed"
             return 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || return "$status"
         fi
-    done
+        for name in ld ld.lld ld.bfd ld.gold; do
+            search=${PATH:-}
+            while [ -n "$search" ]; do
+                case "$search" in
+                    *:*) directory=${search%%:*}; search=${search#*:} ;;
+                    *) directory=$search; search= ;;
+                esac
+                [ -n "$directory" ] || continue
+                value=$directory/$name
+                [ "$value" != /usr/bin/ld ] || continue
+                [ -f "$value" ] && [ -x "$value" ] || continue
+                if seed=$(try_candidate "$value"); then
+                    printf '%s\n' "$seed"
+                    return 0
+                else
+                    status=$?
+                    [ "$status" -lt 129 ] || return "$status"
+                fi
+                printf 'warning: linker failed native relocation probe: %s\n' "$value" >&2
+            done
+        done
+    fi
     printf '%s\n' 'error: no native linker passed the WHP QEMU linker seed probe' >&2
     return 1
 }

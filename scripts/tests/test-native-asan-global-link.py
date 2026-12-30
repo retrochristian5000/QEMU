@@ -262,6 +262,7 @@ class NativeASanGlobalsTests(unittest.TestCase):
         shell_code = (
             'whp_apple_find_tool() { test "$1:$2" = ld:system || return 1; '
             'printf "%s\\n" "$WHP_TEST_APPLE_LD"; }\n'
+            'whp_native_macho_link_probe() { case "$1" in lld) return "${WHP_TEST_LLD_STATUS:-0}";; apple) return "${WHP_TEST_APPLE_STATUS:-0}";; esac; }\n'
             + build[start:end]
         ) + (
             '\nprintf "%s|%s|%s\\n" "$LD" "$NATIVE_LLVM_LDFLAG" "$LDFLAGS"\n'
@@ -302,6 +303,22 @@ class NativeASanGlobalsTests(unittest.TestCase):
                     )
                     self.assertEqual(proc.returncode, 0, proc.stderr)
                     self.assertEqual(proc.stdout.splitlines()[-1], expected)
+            # Auto falls back before injecting any LLD flags.
+            for choice, status, accepted in (
+                ("auto", "1", True), ("lld", "1", False),
+                ("auto", "137", False),
+            ):
+                local = dict(env, QEMU_HOST_LINKER=choice, QEMU_ASAN="n",
+                             WHP_MACOS_ARCH="arm64", WHP_ARM64E_USE_LLD="0",
+                             WHP_TEST_LLD_STATUS=status)
+                proc = subprocess.run(["sh", "-c", shell_code], env=local,
+                                      text=True, capture_output=True)
+                self.assertEqual(proc.returncode == 0, accepted, proc.stderr)
+                if accepted:
+                    self.assertEqual(proc.stdout.splitlines()[-1], apple_result)
+                elif status == "137":
+                    self.assertEqual(proc.returncode, 137)
+
             # The arm64e Mach-O LLD path is explicitly opt-in. This tests
             # the POSIX selection logic; a separate probe checks actual
             # authenticated relocations before the macOS wrapper links QEMU.

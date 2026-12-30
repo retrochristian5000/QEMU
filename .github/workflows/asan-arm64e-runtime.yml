@@ -7,6 +7,7 @@ on:
     paths:
       - 'scripts/verify-native-asan-darwin.py'
       - 'scripts/tests/test-native-asan-global-link.py'
+      - 'scripts/whp-build/native-macho-linker.sh'
       - 'scripts/bootstrap-native-clang.bash'
       - 'scripts/macos-builder.bash'
       - '.github/workflows/asan-arm64e-runtime.yml'

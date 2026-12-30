@@ -1141,6 +1141,7 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
     whp_archive_toolchain_smoke "$CC" "$AR" "$RANLIB" "$BUILD_DIR" "$NM" || exit $?
     WHP_ARCHIVE_TOOL_SIGNATURE="$AR|$RANLIB|$NM"
 
+    . "$SOURCE_DIR/scripts/whp-build/native-macho-linker.sh"
     # Keep Clang, compiler-rt, and Mach-O linker selection coherent. ARM64e
     # LLD is an opt-in development lane: ASan still requires the Apple linker.
     # Never silently promote arm64e just because an LLD executable exists.
@@ -1167,6 +1168,23 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
                 fi
                 ;;
         esac
+        # Probe the exact installed LLD before mutating global flags. An
+        # automatic failure may select Apple ld; an explicit request cannot.
+        if [ "$whp_use_apple_linker" = 0 ]; then
+            if whp_native_macho_link_probe lld "$NATIVE_LLVM_DIR/bin/ld64.lld"; then
+                :
+            else
+                whp_link_status=$?
+                [ "$whp_link_status" -lt 129 ] || exit "$whp_link_status"
+                if [ "${QEMU_HOST_LINKER:-auto}" = lld ]; then
+                    printf 'error: requested Mach-O LLD failed its native ABI/link probe\n' >&2
+                    exit 1
+                fi
+                printf 'warning: automatic Mach-O LLD failed its native ABI/link probe; trying Apple ld\n' >&2
+                whp_use_apple_linker=1
+                unset whp_link_status
+            fi
+        fi
         if [ "$whp_use_apple_linker" = 1 ]; then
             # Reuse the SDK/developer-root verified by the initial native
             # compiler seeds; bypassing the shared resolver can select a
@@ -1190,7 +1208,8 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
                 esac
             done
             unset whp_link_input whp_link_name whp_link_value
-            printf 'QEMU native Mach-O linker: Apple ld (ASan/default arm64e)\n'
+            whp_native_macho_link_probe apple "$LD" || exit $?
+            printf 'QEMU native Mach-O linker: Apple ld (system/ABI policy or fallback)\n'
         else
             LD="$NATIVE_LLVM_DIR/bin/ld64.lld"
             if [ ! -x "$LD" ]; then

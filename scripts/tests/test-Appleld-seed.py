@@ -195,6 +195,23 @@ exit 37
         self.assertEqual(self.args.read_text().splitlines(), args)
         self.assertFalse(self.log.exists())
 
+    def test_automatic_fallback_stays_in_selected_developer_root(self):
+        classic = self.apple.with_name("ld-classic")
+        self.linker(classic, "@(#)PROGRAM:ld-classic PROJECT:ld64-951.9")
+        self.linker(self.apple, "broken linker")
+        self.script(self.tools / "xcrun", """
+case "$4" in
+    ld) printf '%s\n' "$WHP_TEST_LD" ;;
+    ld-classic) printf '%s\n' "${WHP_TEST_LD%/*}/ld-classic" ;;
+    *) exit 1 ;;
+esac
+""")
+        result = self.run_seed("--print-ld")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(classic))
+        result = self.run_seed("--print-ld", WHP_APPLE_LD_SEED=str(self.apple))
+        self.assertNotEqual(result.returncode, 0)
+
     def test_non_darwin_is_not_an_apple_provider(self):
         self.script(self.tools / "uname", 'printf "Linux\\n"\n')
         result = self.run_seed("--check")

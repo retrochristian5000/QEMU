@@ -57,6 +57,8 @@ on:
       - 'scripts/tests/test-native-llvm-wiring.py'
       - 'docs/devel/whp-qemu-repository-profile.rst'
       - 'scripts/tests/test-linker-family.sh'
+      - 'scripts/tests/test-linker-fallback.py'
+      - 'scripts/whp-build/native-macho-linker.sh'
       - 'scripts/macos-builder.bash'
       - 'scripts/whp-build/prepare-build.bash'
       - 'build.sh'
@@ -129,6 +131,8 @@ on:
       - 'scripts/tests/test-native-llvm-wiring.py'
       - 'docs/devel/whp-qemu-repository-profile.rst'
       - 'scripts/tests/test-linker-family.sh'
+      - 'scripts/tests/test-linker-fallback.py'
+      - 'scripts/whp-build/native-macho-linker.sh'
       - 'scripts/macos-builder.bash'
       - 'scripts/whp-build/prepare-build.bash'
       - 'build.sh'
@@ -251,6 +255,7 @@ jobs:
           /bin/sh -n seeds/ld.sh
           /bin/sh -n scripts/tests/test-linker-family.sh
           /bin/sh scripts/tests/test-linker-family.sh
+          python3 scripts/tests/test-linker-fallback.py
 
       - name: Verify independent Apple Mach-O linker seed
         run: |
