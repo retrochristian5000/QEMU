@@ -38,7 +38,7 @@ NONEXECUTABLE_PROBES = {
     "re2c.sh": ("--whp-re2c-adapter-probe", "whp-qemu-re2c-seed-adapter"),
 }
 
-# Critical downstream edges: each 100644 seed must be executed via /bin/sh,
+# Critical downstream edges: each 100644 seed must use an explicit POSIX interpreter,
 # never directly because its shebang does not grant executable permission.
 SHELL_CALL_CONTRACTS = {
     "scripts/ensure-ninja.py": (
@@ -71,12 +71,12 @@ SHELL_CALL_CONTRACTS = {
         "/bin/sh \"$root/seeds/ranlib.sh\"",
     ),
     "scripts/whp-build/host-tools.sh": (
-        '/bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed',
-        "/bin/sh \"$SEEDS_DIR/automake.sh\"",
-        "/bin/sh \"$SEEDS_DIR/aclocal.sh\"",
-        "/bin/sh \"$SEEDS_DIR/autoconf.sh\"",
-        "/bin/sh \"$SEEDS_DIR/autom4te.sh\"",
-        "/bin/sh \"$SEEDS_DIR/perl.sh\"",
+        'whp_run_posix "$SEEDS_DIR/autoreconf.sh" --print-seed',
+        "whp_run_posix \"$SEEDS_DIR/automake.sh\"",
+        "whp_run_posix \"$SEEDS_DIR/aclocal.sh\"",
+        "whp_run_posix \"$SEEDS_DIR/autoconf.sh\"",
+        "whp_run_posix \"$SEEDS_DIR/autom4te.sh\"",
+        "whp_run_posix \"$SEEDS_DIR/perl.sh\"",
     ),
     "build.sh": (
         "/bin/sh \"$SEEDS_DIR/make.sh\"",

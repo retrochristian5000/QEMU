@@ -89,6 +89,58 @@ class ShellRouting(unittest.TestCase):
         result = self.run_shell('whp_run_posix -c "exit 0"', **settings)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_admitted_system_bash_is_not_replaced_by_sh(self):
+        # A deliberate system Bash choice is still a verified interpreter;
+        # /bin/sh may be a different implementation or an older dispatcher.
+        result = self.run_shell(
+            '''whp_run_posix -c 'test -n "${BASH_VERSION:-}" && shopt -oq posix && printf "%s" "$BASH"' ''',
+            WHP_HOST_OS="macos", WHP_BUILD_BASH="/bin/bash",
+            WHP_BUILD_BASH_ADMITTED="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "/bin/bash")
+
+    def test_host_metadata_seed_uses_admitted_shell(self):
+        # Execute the actual host-tools preparation entry with a readable
+        # non-executable seed, not a source-text-only assertion.
+        seeds = self.root / "seed directory"
+        seeds.mkdir()
+        seed = seeds / "pkg-config.sh"
+        seed.write_text(
+            '#!/bin/sh\n'
+            'test -n "${BASH_VERSION:-}" && shopt -oq posix || exit 91\n'
+            '[ -z "${BASH_ENV:-}${ENV:-}" ] || exit 92\n'
+            'printf "/fixture/pkgconf\n"\n'
+        )
+        seed.chmod(0o600)
+        env = dict(clean_env(), SOURCE_DIR=str(ROOT),
+                   BUILD_SEEDS_DIR=str(seeds), HOST_OS="Darwin",
+                   WHP_HOST_OS="macos", WHP_BUILD_BASH=self.bash,
+                   WHP_BUILD_BASH_ADMITTED="1",
+                   DEVELOPER_DIR="/fixture/developer", SDKROOT="/fixture/sdk",
+                   MACOS_SDK_VERSION="15.0", MACOS_ARCH_FLAGS="0",
+                   CC="cc", CXX="c++", OBJC="cc",
+                   CC_FOR_BUILD="cc", CXX_FOR_BUILD="c++", OBJC_FOR_BUILD="cc",
+                   STRIP_FOR_BUILD="strip", WHP_MACOS_DEPENDENCY_PROVIDER="system",
+                   PKG_CONFIG_FOR_BUILD="pkgconf")
+        prepare = ROOT / "scripts/whp-build/prepare-build.bash"
+        result = subprocess.run(
+            [self.bash, "-c", 'source "$1"; export BASH_ENV="$2" ENV="$2"; '
+             'whp_prepare_host_tools && printf "%s" "$PKG_CONFIG_FOR_BUILD"',
+             "fixture", str(prepare), str(self.hook)], env=env,
+            capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "/fixture/pkgconf")
+
+    @unittest.skipUnless(shutil.which("zsh"), "optional native Zsh unavailable")
+    def test_selected_zsh_is_retained_if_bash_not_admitted(self):
+        result = self.run_shell(
+            '''whp_run_posix -c 'test -n "${ZSH_VERSION:-}" && printf zsh' ''',
+            WHP_HOST_OS="macos", WHP_BUILD_BASH_ADMITTED="0",
+            WHP_BUILD_FRONTEND_KIND="zsh",
+            WHP_BUILD_FRONTEND_SHELL=shutil.which("zsh"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "zsh")
+
     @unittest.skipUnless(shutil.which("zsh"), "optional native Zsh unavailable")
     def test_zsh_selects_sh_emulation_before_parsing(self):
         # The selected Zsh must parse the POSIX wrapper in sh emulation,

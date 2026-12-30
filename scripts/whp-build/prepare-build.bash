@@ -495,9 +495,9 @@ whp_prepare_host_tools()
             if [[ -n "${WHP_BREW_SEED:-}" || -n "${WHP_HOMEBREW_BREW:-}" ||
                   -n "${HOMEBREW_PREFIX:-}" ]]; then
                 # An explicit Homebrew selection must not fall back to MacPorts.
-                selected_brew="$(/bin/sh "$SEEDS_DIR/brew.sh" --print-seed)" || return 1
+                selected_brew="$(whp_run_posix "$SEEDS_DIR/brew.sh" --print-seed)" || return 1
                 WHP_MACOS_DEPENDENCY_PROVIDER=homebrew
-            elif selected_brew="$(/bin/sh "$SEEDS_DIR/brew.sh" --print-seed 2>/dev/null)"; then
+            elif selected_brew="$(whp_run_posix "$SEEDS_DIR/brew.sh" --print-seed 2>/dev/null)"; then
                 WHP_MACOS_DEPENDENCY_PROVIDER=homebrew
             elif [[ -x "${MACPORTS_PREFIX:-/opt/local}/bin/port" ]]; then
                 WHP_MACOS_DEPENDENCY_PROVIDER=macports
@@ -509,7 +509,7 @@ whp_prepare_host_tools()
         case "$WHP_MACOS_DEPENDENCY_PROVIDER" in
             homebrew)
                 if [[ -z "$selected_brew" ]]; then
-                    selected_brew="$(/bin/sh "$SEEDS_DIR/brew.sh" --print-seed)" || return 1
+                    selected_brew="$(whp_run_posix "$SEEDS_DIR/brew.sh" --print-seed)" || return 1
                 fi
                 WHP_HOMEBREW_BREW="$selected_brew"
                 HOMEBREW_PREFIX="$("$selected_brew" --prefix)" || return 1
@@ -567,7 +567,7 @@ whp_prepare_host_tools()
             /*) ;;
             */*)
                 PKG_CONFIG="$(WHP_PKG_CONFIG_SEED= PKG_CONFIG_FOR_BUILD= \
-                    PKG_CONFIG="$PKG_CONFIG" /bin/sh "$SEEDS_DIR/pkg-config.sh" --print-seed)" || return 1
+                    PKG_CONFIG="$PKG_CONFIG" whp_run_posix "$SEEDS_DIR/pkg-config.sh" --print-seed)" || return 1
                 export PKG_CONFIG
                 ;;
         esac
@@ -598,7 +598,7 @@ whp_prepare_host_tools()
           -n "${PKG_CONFIG:-}" ]] ||
        command -v pkg-config >/dev/null 2>&1 ||
        command -v pkgconf >/dev/null 2>&1; then
-        PKG_CONFIG_FOR_BUILD="$(/bin/sh "$SEEDS_DIR/pkg-config.sh" --print-seed)" || return 1
+        PKG_CONFIG_FOR_BUILD="$(whp_run_posix "$SEEDS_DIR/pkg-config.sh" --print-seed)" || return 1
     else
         PKG_CONFIG_FOR_BUILD=pkg-config
     fi

@@ -38,6 +38,25 @@ assert_missing_role NM "$cc" "$ar_tool" "$ranlib_tool" "$tmp" ""
 # Historical four-argument archive-only callers remain supported.
 whp_archive_toolchain_smoke "$cc" "$ar_tool" "$ranlib_tool" "$tmp"
 
+# Real archive/link/run operations must work when tool names or paths
+# contain spaces. Preserve each executable's invocation name via wrappers.
+mkdir "$tmp/native tool paths"
+for role in cc ar_tool ranlib_tool nm_tool; do
+    provider="$(command -v "${!role}")"
+    wrapper="$tmp/native tool paths/$role"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$provider" >"$wrapper"
+    chmod +x "$wrapper"
+done
+whp_archive_toolchain_smoke "$tmp/native tool paths/cc" \
+    "$tmp/native tool paths/ar_tool" "$tmp/native tool paths/ranlib_tool" \
+    "$tmp" "$tmp/native tool paths/nm_tool"
+if whp_archive_toolchain_smoke "cc -bad-flag" "$ar_tool" "$ranlib_tool" "$tmp" \
+    >"$tmp/multiword.log" 2>&1; then
+    printf '%s\n' 'error: multiword compiler command was accepted' >&2
+    exit 1
+fi
+grep -Fq 'requires one executable for CC' "$tmp/multiword.log"
+
 # The shared Libtool marker parser must reject missing, ambiguous, malformed,
 # relative, and non-executable tool paths without erasing valid selections.
 marker="$tmp/libtool-marker"

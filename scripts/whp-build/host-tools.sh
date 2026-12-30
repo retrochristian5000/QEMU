@@ -66,7 +66,7 @@ WHP_MANAGED_BASH_ALLOWED=0
 if [ "$WHP_BUILD_BASH_EXPLICIT" = 1 ]; then
     # Resolve executable names as well as absolute paths, and reject broken
     # overrides before any downstream dependency can consume them.
-    WHP_BUILD_BASH=$(WHP_BUILD_BASH="$WHP_BUILD_BASH" /bin/sh "$SEEDS_DIR/bash.sh" --print-bash) || exit 1
+    WHP_BUILD_BASH=$(WHP_BUILD_BASH="$WHP_BUILD_BASH" whp_run_frontend_posix "$SEEDS_DIR/bash.sh" --print-bash) || exit 1
 elif [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
      [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
      [ "${WHP_FORCE_PORTABLE_CORE:-0}" != 1 ] &&
@@ -102,7 +102,7 @@ fi
 # Root Bash is only needed for the fallback lane. A missing or obsolete seed
 # must not veto a working pinned shell, and the root is never promoted over it.
 if [ -z "$WHP_BUILD_BASH" ]; then
-    WHP_HOST_BASH=$(/bin/sh "$SEEDS_DIR/bash.sh" --print-seed 2>/dev/null) || WHP_HOST_BASH=
+    WHP_HOST_BASH=$(whp_run_frontend_posix "$SEEDS_DIR/bash.sh" --print-seed 2>/dev/null) || WHP_HOST_BASH=
     if [ -z "$WHP_HOST_BASH" ] && [ -n "${WHP_BASH_SEED:-}" ]; then
         printf 'error: invalid independent WHP_BASH_SEED: %s\n' "$WHP_BASH_SEED" >&2
         exit 1
@@ -186,7 +186,7 @@ if [ "$BOOTSTRAP_PERL" != 0 ] &&
        [ -d "$BUILD_DIR/bootstrap/perl-previous-install" ]; then
         WHP_PERL_ROOT=$(
             WHP_PERL_SEED="${WHP_PERL_BOOTSTRAP_SEED:-${WHP_PERL_SEED:-}}" \
-                /bin/sh "$SEEDS_DIR/perl.sh" --print-seed
+                whp_run_posix "$SEEDS_DIR/perl.sh" --print-seed
         ) || WHP_PERL_ROOT=
         if [ -z "$WHP_PERL_ROOT" ]; then
             if [ "$BOOTSTRAP_PERL" = 1 ]; then
@@ -284,7 +284,7 @@ whp_automake_pair_usable()
     # A version-correct Homebrew/managed aclocal can still point at a missing
     # share/aclocal-* directory. Reject it before attempting Autoconf.
     WHP_AUTOMAKE_PREFIX= WHP_AUTOMAKE_SEED=$1 WHP_ACLOCAL_SEED=$2 \
-        /bin/sh "$SEEDS_DIR/automake.sh" --check-macros >/dev/null 2>&1
+        whp_run_posix "$SEEDS_DIR/automake.sh" --check-macros >/dev/null 2>&1
 }
 
 # The native Automake seed resolves a coherent automake/aclocal pair and
@@ -309,7 +309,7 @@ if [ "$WHP_AUTOMAKE_MANAGED_REQUIRED" = 1 ]; then
 elif [ -n "${WHP_AUTOMAKE_SEED:-}" ] || [ -n "${WHP_ACLOCAL_SEED:-}" ]; then
     if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
         # Both paths come from one complete pair admission.
-        whp_pair=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-pair) || exit 1
+        whp_pair=$(whp_run_posix "$SEEDS_DIR/automake.sh" --print-pair) || exit 1
         AUTOMAKE=${whp_pair%%'
 '*}
         ACLOCAL=${whp_pair#*'
@@ -317,8 +317,8 @@ elif [ -n "${WHP_AUTOMAKE_SEED:-}" ] || [ -n "${WHP_ACLOCAL_SEED:-}" ]; then
         unset whp_pair
     else
         # Custom seed directories retain the single-tool adapter contract.
-        AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed) || exit 1
-        ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
+        AUTOMAKE=$(whp_run_posix "$SEEDS_DIR/automake.sh" --print-seed) || exit 1
+        ACLOCAL=$(whp_run_posix "$SEEDS_DIR/aclocal.sh" --print-seed) || exit 1
     fi
 fi
 
@@ -350,7 +350,7 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
     if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
         WHP_HOST_AUTOMAKE=
         WHP_HOST_ACLOCAL=
-        if whp_pair=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-pair 2>/dev/null); then
+        if whp_pair=$(whp_run_posix "$SEEDS_DIR/automake.sh" --print-pair 2>/dev/null); then
             WHP_HOST_AUTOMAKE=${whp_pair%%'
 '*}
             WHP_HOST_ACLOCAL=${whp_pair#*'
@@ -358,10 +358,10 @@ if [ "$WHP_AUTOMAKE_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOMAKE" = 1 ] ||
         fi
         unset whp_pair
     else
-        WHP_HOST_AUTOMAKE=$(/bin/sh "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
+        WHP_HOST_AUTOMAKE=$(whp_run_posix "$SEEDS_DIR/automake.sh" --print-seed 2>/dev/null || true)
         WHP_HOST_ACLOCAL=
         if [ -n "$WHP_HOST_AUTOMAKE" ]; then
-            WHP_HOST_ACLOCAL=$(/bin/sh "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
+            WHP_HOST_ACLOCAL=$(whp_run_posix "$SEEDS_DIR/aclocal.sh" --print-seed 2>/dev/null || true)
         fi
     fi
     WHP_NEED_AUTOMAKE=0
@@ -512,15 +512,15 @@ if [ "$WHP_AUTOCONF_MANAGED_REQUIRED" = 1 ]; then
     unset AUTOCONF AUTOM4TE AUTORECONF WHP_AUTOCONF_SEED WHP_AUTOM4TE_SEED WHP_AUTORECONF_SEED
 elif [ -n "${WHP_AUTOM4TE_SEED:-}" ] || [ -n "${WHP_AUTOCONF_SEED:-}" ]; then
     if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
-        whp_pair=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-pair) || exit 1
+        whp_pair=$(whp_run_posix "$SEEDS_DIR/autom4te.sh" --print-pair) || exit 1
         AUTOM4TE=${whp_pair%%'
 '*}
         AUTOCONF=${whp_pair#*'
 '}
         unset whp_pair
     else
-        AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed) || exit 1
-        AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
+        AUTOCONF=$(whp_run_posix "$SEEDS_DIR/autoconf.sh" --print-seed) || exit 1
+        AUTOM4TE=$(whp_run_posix "$SEEDS_DIR/autom4te.sh" --print-seed) || exit 1
     fi
 fi
 
@@ -551,7 +551,7 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
     if [ "$SEEDS_DIR" = "$WHP_SEED_DIR" ]; then
         WHP_HOST_AUTOM4TE=
         WHP_HOST_AUTOCONF=
-        if whp_pair=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-pair 2>/dev/null); then
+        if whp_pair=$(whp_run_posix "$SEEDS_DIR/autom4te.sh" --print-pair 2>/dev/null); then
             WHP_HOST_AUTOM4TE=${whp_pair%%'
 '*}
             WHP_HOST_AUTOCONF=${whp_pair#*'
@@ -559,10 +559,10 @@ if [ "$WHP_AUTOCONF_EXPLICIT" != 1 ] || [ "$BOOTSTRAP_AUTOCONF" = 1 ] ||
         fi
         unset whp_pair
     else
-        WHP_HOST_AUTOM4TE=$(/bin/sh "$SEEDS_DIR/autom4te.sh" --print-seed 2>/dev/null || true)
+        WHP_HOST_AUTOM4TE=$(whp_run_posix "$SEEDS_DIR/autom4te.sh" --print-seed 2>/dev/null || true)
         WHP_HOST_AUTOCONF=
         if [ -n "$WHP_HOST_AUTOM4TE" ]; then
-            WHP_HOST_AUTOCONF=$(/bin/sh "$SEEDS_DIR/autoconf.sh" --print-seed 2>/dev/null || true)
+            WHP_HOST_AUTOCONF=$(whp_run_posix "$SEEDS_DIR/autoconf.sh" --print-seed 2>/dev/null || true)
         fi
     fi
     WHP_NEED_AUTOCONF=0
@@ -668,7 +668,7 @@ if [ -n "${AUTOCONF:-}" ]; then
     # A successful managed bootstrap already validated its recorded M4.
     if [ -z "${WHP_AUTOCONF_PREFIX:-}" ] ||
        [ "$AUTOCONF" != "$WHP_AUTOCONF_PREFIX/bin/autoconf" ]; then
-        M4=$(/bin/sh "$SEEDS_DIR/gnum4.sh" --print-seed) || {
+        M4=$(whp_run_posix "$SEEDS_DIR/gnum4.sh" --print-seed) || {
             printf '%s\n' \
                 'error: selected Autoconf requires a validated GNU M4 provider.' >&2
             exit 1
@@ -686,7 +686,7 @@ if [ -n "${AUTOCONF:-}" ]; then
     if [ -n "${WHP_AUTOCONF_PREFIX:-}${WHP_AUTORECONF_SEED:-}${AUTORECONF:-}" ] ||
        [ -x "$WHP_AUTOCONF_BIN_DIR/autoreconf" ]; then
         AUTORECONF=$(WHP_AUTOCONF_SEED="$AUTOCONF" WHP_AUTOM4TE_SEED="$AUTOM4TE" \
-            /bin/sh "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
+            whp_run_posix "$SEEDS_DIR/autoreconf.sh" --print-seed) || exit 1
         WHP_AUTORECONF_SEED=$AUTORECONF
         export WHP_AUTORECONF_SEED
     fi
@@ -726,7 +726,7 @@ whp_sed_is_gnu()
 # installation, otherwise retains a GNU host sed or tries the pinned fork.
 # Export the validated result via SED and PATH so literal calls agree.
 if [ -n "${SED:-}" ] && [ "$BOOTSTRAP_SED" != 1 ]; then
-    SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
+    SED=$(WHP_SED_SEED="$SED" whp_run_posix "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
 else
     # The launcher admitted the root sed before Python; do not run a
     # second provider search after other host-tool PATH promotions.

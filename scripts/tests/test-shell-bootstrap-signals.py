@@ -79,12 +79,17 @@ with tempfile.TemporaryDirectory(prefix="whp-signal-") as tmp:
                            capture_output=True, text=True, timeout=5)
         assert r.returncode == code and not r.stdout, (name, r)
     # Test the actual archive smoke entry as well as the trap helper.
+    # macOS has /usr/bin/true, not necessarily /bin/true. The dummy archiver
+    # must be executable but must never be reached after a killed compiler.
+    archive = root / "archive tool"
+    archive.write_text("#!/bin/sh\nexit 93\n")
+    archive.chmod(0o755)
     for shell in shells:
         for name in ("BUS", "KILL", "TERM"):
             driver.write_text(f"#!/bin/sh\nulimit -c 0\nkill -s {name} $$\n")
             r = subprocess.run(
-                [*shell, "-c", SOURCE + 'whp_archive_toolchain_smoke "$1" /bin/true /bin/true "$2"',
-                 "probe", str(driver), str(root)],
+                [*shell, "-c", SOURCE + 'whp_archive_toolchain_smoke "$1" "$2" "$2" "$3"',
+                 "probe", str(driver), str(archive), str(root)],
                 capture_output=True, text=True, timeout=5)
             assert r.returncode == 128 + getattr(signal, "SIG" + name), (shell, name, r)
             assert "possible wrapped SIG" + name in r.stderr, r

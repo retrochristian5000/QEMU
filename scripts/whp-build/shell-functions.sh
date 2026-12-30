@@ -520,18 +520,29 @@ whp_archive_toolchain_smoke()
                 "$whp_tool_role" >&2
             return 1
         fi
+        # A path is one quoted argument even when its directory contains
+        # spaces. Only ambiguous bare command strings are rejected.
         case "$whp_tool" in
+            */*)
+                if [ ! -f "$whp_tool" ] || [ ! -x "$whp_tool" ]; then
+                    printf 'error: archive-tool %s executable is unavailable: %s\n' \
+                        "$whp_tool_role" "$whp_tool" >&2
+                    return 1
+                fi
+                ;;
             *[[:space:]]*)
                 printf 'error: archive-tool smoke requires one executable for %s: %s\n' \
                     "$whp_tool_role" "$whp_tool" >&2
                 return 1
                 ;;
+            *)
+                if ! command -v "$whp_tool" >/dev/null 2>&1; then
+                    printf 'error: archive-tool %s executable is unavailable: %s\n' \
+                        "$whp_tool_role" "$whp_tool" >&2
+                    return 1
+                fi
+                ;;
         esac
-        if ! command -v "$whp_tool" >/dev/null 2>&1; then
-            printf 'error: archive-tool %s executable is unavailable: %s\n' \
-                "$whp_tool_role" "$whp_tool" >&2
-            return 1
-        fi
     done
 
     # Reject invalid logging policy before compiling or touching probe files.
@@ -678,7 +689,7 @@ whp_require_binary_switch()
 )
 
 # Early bootstrap uses the system POSIX shell independently. On macOS, an
-# admitted non-system Bash can run later POSIX launchers in explicit POSIX
+# admitted Bash can run later POSIX launchers in explicit POSIX
 # mode. Bash-only children still enter through whp_exec_bash in native mode.
 whp_exec_posix()
 {
@@ -689,7 +700,6 @@ whp_exec_posix()
     if [ "${WHP_HOST_OS:-}" = macos ] &&
        [ "${WHP_BUILD_BASH_ADMITTED:-0}" = 1 ]; then
         case "${WHP_BUILD_BASH:-}" in
-            /bin/bash|/usr/bin/bash) ;;
             /*)
                 if [ ! -x "$WHP_BUILD_BASH" ]; then
                     printf 'error: admitted POSIX Bash is no longer executable: %s\n' "$WHP_BUILD_BASH" >&2
@@ -701,6 +711,12 @@ whp_exec_posix()
                 printf 'error: admitted Bash path is invalid: %s\n' "${WHP_BUILD_BASH:-<missing>}" >&2
                 return 1 ;;
         esac
+    fi
+    # A Zsh frontend is already selected and works in POSIX emulation.
+    # Do not switch to the system dispatcher just because Bash is absent.
+    if [ "${WHP_BUILD_FRONTEND_KIND:-}" = zsh ]; then
+        whp_exec_zsh_posix "$@"
+        return $?
     fi
     exec env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
         /bin/sh "$@"
