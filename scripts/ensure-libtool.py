@@ -22,14 +22,16 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import (seed_directory, compiler_target_marker,
                            darwin_target_flags, clean_host_environment)
-from bootstrap_env import reconcile_submodule, select_native_sdk
+from bootstrap_env import (reconcile_submodule, select_native_sdk,
+                           select_host_config_shell, probe_timeout,
+                           require_uninterrupted_probe)
 SUBMODULE_REL = pathlib.Path("toolchains/libtool")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NESTED_SUBMODULES = (
     pathlib.Path("gnulib"),
     pathlib.Path("gl-mod/bootstrap"),
 )
-LIBTOOL_BOOTSTRAP_SCHEMA = "16"
+LIBTOOL_BOOTSTRAP_SCHEMA = "17"
 
 # These commands are discovered by Autoconf/Automake for the staged Libtool
 # tree. Do not inherit unrelated caller values; compiler/binutils selections
@@ -662,42 +664,54 @@ def select_linker(cc: str, arch: str) -> str:
     raise RuntimeError("a host linker is required to bootstrap Libtool")
 
 
-def shell_usable(path: str) -> bool:
-    completed = subprocess.run(
-        [path, "-c", "exit 0"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    return completed.returncode == 0
-
-
-def resolve_shell(requested: str, env_name: str) -> str:
-    argv = shlex.split(requested)
-    if len(argv) != 1:
-        raise RuntimeError(f"{env_name} must name exactly one executable")
-    candidate = argv[0]
-    path = (
-        candidate
-        if pathlib.Path(candidate).is_absolute()
-        else shutil.which(candidate)
-    )
-    if not path or not pathlib.Path(path).exists() or not shell_usable(str(path)):
-        raise RuntimeError(f"{env_name} is not a usable shell: {candidate}")
-    return str(path)
-
-
 def select_config_shell() -> str:
-    for env_name in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
-        requested = os.environ.get(env_name, "")
-        if requested:
-            return resolve_shell(requested, env_name)
+    # Explicit managed/seed Bash must be a real native Bash. The shared
+    # adapter also implements Darwin's numerical Homebrew/PATH preference.
+    # An explicit POSIX CONFIG_SHELL without a Bash lock remains authoritative.
+    env = clean_host_environment(os.environ)
+    explicit_bash = env.get("WHP_BUILD_BASH", "")
+    if env.get("CONFIG_SHELL") and not explicit_bash:
+        return select_host_config_shell(env)
 
-    for name in ("bash", "sh"):
-        path = shutil.which(name)
-        if path and shell_usable(path):
-            return path
-    raise RuntimeError("a usable configuration shell is required to bootstrap Libtool")
+    adapter = seed_directory(ROOT) / "bash.sh"
+    completed = subprocess.run(
+        ["/bin/sh", str(adapter), "--print-bash" if explicit_bash else "--print-seed"],
+        env=env, capture_output=True, text=True, check=False, timeout=probe_timeout(),
+    )
+    require_uninterrupted_probe(completed, "Libtool Bash selection")
+    if completed.returncode == 0:
+        selected = completed.stdout.rstrip("\n")
+        if selected and "\n" not in selected and "\r" not in selected:
+            return select_host_config_shell(dict(env, WHP_BUILD_BASH=selected))
+        raise RuntimeError("Libtool Bash seed returned an invalid executable path")
+    if explicit_bash or env.get("WHP_BASH_SEED") or env.get("WHP_BASH_BOOTSTRAP_SEED"):
+        raise RuntimeError(completed.stderr.strip() or "invalid explicit Libtool Bash seed")
+    return select_host_config_shell(env)
+
+
+def configured_libtool_shell(path: pathlib.Path, env: dict[str, str]) -> str:
+    config = run_text([str(path), "--config"], env=env)
+    lines = [line for line in config.splitlines() if line.startswith("SHELL=")]
+    if len(lines) != 1:
+        raise RuntimeError("generated Libtool config has no unique SHELL")
+    values = shlex.split(lines[0].split("=", 1)[1])
+    if len(values) != 1:
+        raise RuntimeError("generated Libtool config has an invalid SHELL")
+    return values[0]
+
+
+def host_pair_matches_shell(pair: tuple[str, str], shell: str) -> bool:
+    """A host pair must not bypass an explicitly selected newer interpreter."""
+    try:
+        for name in pair:
+            with open(name, "rb") as stream:
+                header = stream.readline(4096).decode("utf-8", errors="replace").strip()
+            if not header.startswith("#!") or header[2:].strip() != shell:
+                return False
+        return configured_libtool_shell(pathlib.Path(pair[0]),
+                                        clean_host_environment(os.environ)) == shell
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def shell_identity(path: str) -> str:
@@ -1026,7 +1040,11 @@ def verify_consumer_smoke(prefix: pathlib.Path, tools: dict[str, str],
         run_logged([consumer_env["CONFIG_SHELL"], str(source / "configure"),
                     "--enable-static", "--enable-shared",
                     f"--cache-file={os.devnull}"], cwd=objects, env=consumer_env)
-        run_logged([tools["MAKE"], "-j2"], cwd=objects, env=consumer_env)
+        generated = objects / "libtool"
+        if configured_libtool_shell(generated, consumer_env) != consumer_env["CONFIG_SHELL"]:
+            raise RuntimeError("consumer Libtool changed the selected configuration shell")
+        run_logged([tools["MAKE"], f"SHELL={consumer_env['CONFIG_SHELL']}", "-j2"],
+                   cwd=objects, env=consumer_env)
         for artifact in ("libtool", ".libs/libprobe.a", "libprobe.la", "probe-client"):
             if not (objects / artifact).is_file() or not (objects / artifact).stat().st_size:
                 raise RuntimeError(f"Libtool consumer build missing {artifact}: {objects}")
@@ -1109,7 +1127,11 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         env["ARFLAGS"] = arflags
         env["AR_FLAGS"] = arflags
 
-    tool_dirs: list[str] = [str(pathlib.Path(cc).parent)]
+    # Preserve env-bash invocations alongside explicit CONFIG_SHELL/SHELL.
+    tool_dirs: list[str] = []
+    if pathlib.Path(config_shell).name == "bash" and config_shell not in ("/bin/bash", "/usr/bin/bash"):
+        tool_dirs.append(str(pathlib.Path(config_shell).parent))
+    tool_dirs.append(str(pathlib.Path(cc).parent))
     for path in tools.values():
         parent = str(pathlib.Path(path).parent)
         if parent not in tool_dirs:
@@ -1216,16 +1238,19 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     jobs = str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1))))
     run_logged(
-        [tools["MAKE"], "-j", jobs],
+        [tools["MAKE"], f"SHELL={config_shell}", "-j", jobs],
         cwd=object_dir,
         env=env,
     )
-    run_logged([tools["MAKE"], "install", "DESTDIR="], cwd=object_dir, env=env)
+    run_logged([tools["MAKE"], f"SHELL={config_shell}", "install", "DESTDIR="],
+               cwd=object_dir, env=env)
     verify_install_layout(prefix)
 
     libtool = prefix / "bin" / "libtool"
     libtoolize = prefix / "bin" / "libtoolize"
     gnu_libtool_version(str(libtool))
+    if configured_libtool_shell(libtool, env) != config_shell:
+        raise RuntimeError("installed Libtool changed the selected configuration shell")
     verify_archive_smoke(libtool, cc, env, work_dir)
     verify_darwin_link_smoke(libtool, cc, env, work_dir, arch)
     gnu_libtool_version(str(libtoolize))
@@ -1253,9 +1278,21 @@ def main(argv: List[str]) -> int:
     build_root = pathlib.Path(args.build_dir).expanduser().resolve()
     # A marker is a request to revalidate, not evidence of a valid cache.
     managed_requested = (build_root / "deps/libtool/.whp-libtool-bootstrap").is_file()
+    shell_rebuild_required = False
     try:
         if args.mode == "auto" and not managed_requested:
             pair = system_libtool_pair()
+            if pair and platform.system() == "Darwin":
+                selected_shell = select_config_shell()
+                if (selected_shell not in ("/bin/sh", "/usr/bin/sh", "/bin/bash", "/usr/bin/bash")
+                        and not host_pair_matches_shell(pair, selected_shell)):
+                    if requested_pair:
+                        raise RuntimeError("explicit GNU Libtool pair does not use the selected shell: "
+                                           + selected_shell)
+                    print("WHP Libtool host pair uses a different shell; building pinned Libtool",
+                          file=sys.stderr)
+                    shell_rebuild_required = True
+                    pair = None
             if pair:
                 print(
                     f"WHP Libtool bootstrap: using host GNU Libtool "
@@ -1268,7 +1305,8 @@ def main(argv: List[str]) -> int:
 
         prefix = bootstrap(build_root)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        if args.mode == "auto" and not requested_pair and not managed_requested:
+        if (args.mode == "auto" and not requested_pair and not managed_requested
+                and not shell_rebuild_required):
             print(
                 f"warning: optional WHP Libtool bootstrap skipped: {exc}",
                 file=sys.stderr,

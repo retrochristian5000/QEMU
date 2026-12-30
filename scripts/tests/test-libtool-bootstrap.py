@@ -486,7 +486,8 @@ def test_host_libtool_selection() -> None:
 
         fixture(tool, "2.5.4 distro-one")
         fixture(toolize, "2.5.4 distro-two")
-        selected = {"WHP_LIBTOOL_SEED": str(tool), "WHP_LIBTOOLIZE_SEED": str(toolize)}
+        selected = {"WHP_LIBTOOL_SEED": str(tool), "WHP_LIBTOOLIZE_SEED": str(toolize),
+                    "CONFIG_SHELL": "/bin/sh"}
         with mock.patch.dict(os.environ, selected, clear=True):
             assert helper.system_libtool_pair() == (str(tool), str(toolize))
             out = io.StringIO()
@@ -522,6 +523,51 @@ def test_host_libtool_selection() -> None:
                 assert "versions do not match" in str(exc)
             else:
                 raise AssertionError("accepted mismatched GNU Libtool pair")
+
+
+def test_libtool_shell_selection() -> None:
+    helper = load_helper_module()
+    with tempfile.TemporaryDirectory(prefix="whp-libtool-shell-") as tmp:
+        root = Path(tmp)
+        bash = root / "selected bash"
+        shutil.copy(shutil.which("bash"), bash)
+        bad = root / "not-shell"
+        bad.write_text("#!/bin/sh\nexit 0\n")
+        bad.chmod(0o755)
+        hook = root / "poison"
+        hook.write_text("exit 79\n")
+        base = {"PATH": os.defpath, "BASH_ENV": str(hook), "ENV": str(hook)}
+        with mock.patch.dict(os.environ, dict(base, WHP_BUILD_BASH=str(bash)), clear=True):
+            assert helper.select_config_shell() == str(bash)
+        with mock.patch.dict(os.environ, dict(base, CONFIG_SHELL=str(bash)), clear=True):
+            assert helper.select_config_shell() == str(bash)
+        for setting in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
+            with mock.patch.dict(os.environ, dict(base, **{setting: str(bad)}), clear=True):
+                try:
+                    helper.select_config_shell()
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("accepted exit-only Libtool shell")
+        # Without an explicit shell, ask the shared seed, not the first PATH bash.
+        with mock.patch.dict(os.environ, base, clear=True), \
+             mock.patch.object(helper.subprocess, "run", wraps=subprocess.run) as run:
+            assert helper.select_config_shell()
+            assert any(str(ROOT / "seeds/bash.sh") in call.args[0]
+                       for call in run.call_args_list)
+
+        pair = [root / "libtool", root / "libtoolize"]
+        for path in pair:
+            path.write_text("#!/bin/sh\nprintf 'SHELL=/bin/sh\\n'\n")
+            path.chmod(0o755)
+        with mock.patch.dict(os.environ, base, clear=True), \
+             mock.patch.object(helper.platform, "system", return_value="Darwin"), \
+             mock.patch.object(helper, "select_config_shell", return_value=str(bash)), \
+             mock.patch.object(helper, "system_libtool_pair", return_value=tuple(map(str, pair))), \
+             mock.patch.object(helper, "bootstrap", return_value=root / "managed") as boot:
+            assert helper.main(["--build-dir", tmp]) == 0
+            boot.assert_called_once_with(root.resolve())
+        assert not helper.host_pair_matches_shell(tuple(map(str, pair)), str(bash))
 
 
 def test_managed_libtool_promotion() -> None:
@@ -716,6 +762,7 @@ def main() -> int:
     test_libtool_environment_boundary()
     test_libtool_probe_cache_identity()
     test_host_libtool_selection()
+    test_libtool_shell_selection()
     test_managed_libtool_promotion()
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     config = (ROOT / "scripts/whp-config/config.py").read_text(encoding="utf-8")
@@ -855,7 +902,7 @@ def main() -> int:
     require(helper, '"--skip-po"', "translation download suppression")
     require(helper, 'env.pop(key, None)', "environment isolation")
     require(helper, '"LIBTOOL", "LIBTOOLIZE"', "self-host cycle guard")
-    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "16"', "cache schema")
+    require(helper, 'LIBTOOL_BOOTSTRAP_SCHEMA = "17"', "cache schema")
     require(
         helper,
         'SUBMODULE_DIR / "bootstrap.conf"',
