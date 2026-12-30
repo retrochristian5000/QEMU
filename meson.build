@@ -28,6 +28,11 @@ ss = import('sourceset')
 fs = import('fs')
 
 host_os = host_machine.system()
+# Older cross files use ios instead of Darwin for the kernel family.
+# The compiler SDK determines desktop-only API availability below.
+if host_os == 'ios'
+  host_os = 'darwin'
+endif
 qom_shared = get_option('qom_shared')
 if qom_shared
   if host_os != 'darwin'
@@ -390,10 +395,13 @@ if host_os == 'windows'
   host_dsosuf = '.dll'
 elif host_os == 'darwin'
   coref = dependency('appleframeworks', modules: 'CoreFoundation')
-  iokit = dependency('appleframeworks', modules: 'IOKit', required: false)
+  if host_macos
+    iokit = dependency('appleframeworks', modules: 'IOKit', required: false)
+  endif
   host_dsosuf = '.dylib'
   pvg = dependency('appleframeworks', modules: ['ParavirtualizedGraphics', 'Metal'],
-                   required: get_option('pvg'))
+                   required: get_option('pvg').require(host_macos,
+                     error_message: 'ParavirtualizedGraphics requires macOS'))
 elif host_os == 'sunos'
   socket = [cc.find_library('socket'),
             cc.find_library('nsl'),
@@ -439,7 +447,8 @@ if get_option('whpx').allowed() and host_os == 'windows'
  endif
 
 hvf = not_found
-if get_option('hvf').allowed()
+if get_option('hvf').require(host_macos,
+                             error_message: 'Hypervisor.framework requires macOS').allowed()
   hvf = dependency('appleframeworks', modules: 'Hypervisor',
                    required: get_option('hvf'))
   if hvf.found()
@@ -785,7 +794,8 @@ endif
 
 cocoa = dependency('appleframeworks',
                    modules: ['Cocoa', 'CoreVideo', 'QuartzCore'],
-                   required: get_option('cocoa'))
+                   required: get_option('cocoa').require(host_macos,
+                     error_message: 'Cocoa display requires macOS'))
 if cocoa.found()
   cocoa_usable = false
   if 'objc' in all_languages
@@ -807,7 +817,9 @@ if cocoa.found()
   endif
 endif
 
-vmnet = dependency('appleframeworks', modules: 'vmnet', required: get_option('vmnet'))
+vmnet = dependency('appleframeworks', modules: 'vmnet',
+                   required: get_option('vmnet').require(host_macos,
+                     error_message: 'vmnet.framework requires macOS'))
 if vmnet.found() and not cc.has_header_symbol('vmnet/vmnet.h',
                                               'VMNET_BRIDGED_MODE',
                                               dependencies: vmnet)
@@ -1969,7 +1981,7 @@ config_host_data.set('CONFIG_HAVE_RUST', have_rust)
 subdir('meson/audio-config')
 
 have_host_block_device = (host_os != 'darwin' or
-    cc.has_header('IOKit/storage/IOMedia.h'))
+    (host_macos and iokit.found() and cc.has_header('IOKit/storage/IOMedia.h', dependencies: iokit)))
 
 dbus_display = get_option('dbus_display') \
   .require(gio.version().version_compare('>=2.64'),
@@ -1990,9 +2002,9 @@ have_qemu_vnc = get_option('qemu_vnc') \
   .allowed()
 
 have_virtfs = get_option('virtfs') \
-    .require(host_os == 'linux' or host_os == 'darwin' or host_os == 'freebsd',
+    .require(host_os == 'linux' or host_macos or host_os == 'freebsd',
              error_message: 'virtio-9p (virtfs) requires Linux or macOS or FreeBSD') \
-    .require(host_os != 'darwin' or cc.has_function('pthread_fchdir_np'),
+    .require(not host_macos or cc.has_function('pthread_fchdir_np'),
              error_message: 'virtio-9p (virtfs) on macOS requires the presence of pthread_fchdir_np') \
     .require(host_os != 'linux' or libattr.found(),
              error_message: 'virtio-9p (virtfs) on Linux requires libattr-devel') \
@@ -2092,7 +2104,8 @@ config_host_data.set('CONFIG_FREEBSD', host_os == 'freebsd')
 config_host_data.set('CONFIG_CAPSTONE', capstone.found())
 config_host_data.set('CONFIG_COCOA', cocoa.found())
 config_host_data.set('CONFIG_DARWIN', host_os == 'darwin')
-if host_os == 'darwin'
+config_host_data.set('CONFIG_MACOS', host_macos)
+if host_macos
   config_host_data.set('CONFIG_WHP_BATTERY_IOKIT', iokit.found())
 endif
 config_host_data.set('CONFIG_FDT', fdt.found())
@@ -3965,7 +3978,7 @@ endif
 
 rust_root_crate = find_program('scripts/rust/rust_root_crate.sh')
 
-if host_os == 'darwin'
+if host_macos
   entitlement = find_program('scripts/entitlement.sh')
 endif
 
@@ -4164,7 +4177,7 @@ foreach target : target_dirs
   endif
   foreach exe: execs
     exe_name = exe['name']
-    if host_os == 'darwin'
+    if host_macos
       exe_name += '-unsigned'
     endif
 
@@ -4181,7 +4194,7 @@ foreach target : target_dirs
                export_dynamic: export_module_symbols,
                win_subsystem: exe['win_subsystem'])
 
-    if host_os == 'darwin'
+    if host_macos
       icon = 'pc-bios/qemu.rsrc'
       build_input = [emulator, files(icon)]
       install_input = [

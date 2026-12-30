@@ -85,7 +85,9 @@ elif get_option('fsynth').enabled()
 endif
 
 coreaudio = not_found
-if not get_option('coreaudio').auto() or (host_os == 'darwin' and have_system)
+coreaudio_option = get_option('coreaudio').require(host_macos,
+  error_message: 'The CoreAudio hardware backend requires macOS')
+if coreaudio_option.allowed() and (not coreaudio_option.auto() or have_system)
   coreaudio = dependency('appleframeworks', modules: 'CoreAudio',
-                         required: get_option('coreaudio'))
+                         required: coreaudio_option)
 endif

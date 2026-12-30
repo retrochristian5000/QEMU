@@ -1,4 +1,22 @@
 cc = meson.get_compiler('c', native: false)
+# Darwin is a kernel family, not a desktop SDK. Test the selected compiler
+# and SDK, not the build machine or the CPU architecture.
+host_macos = false
+if host_os == 'darwin'
+  apple_platform_probe = '''
+    #include <TargetConditionals.h>
+    #if !defined(TARGET_OS_OSX) || TARGET_OS_OSX != @0@
+    #error Wrong Apple platform
+    #endif
+    int main(void) { return 0; }
+  '''
+  host_macos = cc.compiles(apple_platform_probe.format('1'),
+                          name: 'Apple desktop target API')
+  if not host_macos and not cc.compiles(apple_platform_probe.format('0'),
+                                       name: 'Apple non-desktop target API')
+    error('Cannot determine Apple target platform from the selected SDK')
+  endif
+endif
 all_languages = ['c']
 enable_cpp = host_os == 'windows' or get_option('plugins')
 if enable_cpp and add_languages('cpp', required: false, native: false)
@@ -25,6 +43,10 @@ if host_os == 'darwin' and \
     int main(void) { return 0; }
   ''', name: 'Darwin Objective-C language mode')
     error('The Darwin Objective-C compiler must compile Objective-C sources in Objective-C mode')
+  endif
+  if not objc.compiles(apple_platform_probe.format(host_macos ? '1' : '0'),
+                       name: 'Matching Apple C and Objective-C target platform')
+    error('The Darwin C and Objective-C compilers disagree on the Apple target platform')
   endif
   if cc.sizeof('void *') != objc.sizeof('void *')
     error('The Darwin C and Objective-C compilers disagree on pointer size')
