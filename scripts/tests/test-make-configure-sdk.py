@@ -102,6 +102,41 @@ def main() -> int:
                 "-arch", "arm64e", "-mmacosx-version-min=15.0", "-O2"]
         assert helper.native_make_cflags("", "-O2") == ("", "", "-O2")
 
+        # The consumer must use the promoted sed, not WHP_SED_SEED.
+        root_sed = shutil.which("sed")
+        assert root_sed
+        selected_sed = tmp / "new-sed"
+        selected_sed.symlink_to(root_sed)
+        with mock.patch.dict(os.environ, {"WHP_SED_SEED": root_sed, "SED": str(selected_sed)}):
+            assert helper.select_make_sed() == str(selected_sed)
+        # A broken explicit active tool must not silently fall back.
+        with mock.patch.dict(os.environ, {"WHP_SED_SEED": root_sed, "SED": "/missing-active-sed"}):
+            try:
+                helper.select_make_sed()
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("accepted broken active sed")
+
+        # Replacing a producer at the same path must change the cache key.
+        sed_fixture = tmp / "sed-content"
+        m4_fixture = tmp / "m4-content"
+        sed_fixture.write_bytes(b"first-sed")
+        m4_fixture.write_bytes(b"first-m4")
+        with mock.patch.object(helper, "first_line", return_value="version"), \
+             mock.patch.object(helper, "shell_identity", return_value="shell"):
+            def marker():
+                return helper.generation_marker_text(
+                    "revision", "automake", "aclocal", "autoconf", "autom4te",
+                    "autoheader", "autoreconf", str(sed_fixture), "autopoint",
+                    "/bin/sh", "1.16.5", "2.72", "", str(m4_fixture))
+            initial = marker()
+            sed_fixture.write_bytes(b"second-sed")
+            after_sed = marker()
+            assert initial != after_sed
+            m4_fixture.write_bytes(b"second-m4")
+            assert after_sed != marker()
+
         # Thin executable subtype checks apply to managed Make, not the seed.
         binary = tmp / "fake-make"
         expected = [(2, 2, True), (0x80000002, 2, True),

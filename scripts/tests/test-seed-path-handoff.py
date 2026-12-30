@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="whp locked aliases ") as tmp:
 # dependencies, with a valid native root and distinct managed installation.
 host_tools = (ROOT / "scripts/whp-build/host-tools.sh").read_text()
 sed_start = host_tools.index("BOOTSTRAP_SED=$(whp_normalize_auto_switch")
-sed_end = host_tools.index("# These are outputs of this build", sed_start)
+sed_end = host_tools.index("BOOTSTRAP_MAKE=$(whp_normalize_auto_switch", sed_start)
 ninja_start = host_tools.index("whp_ninja_command_usable()")
 ninja_end = host_tools.index("# QEMU's normal Meson path", ninja_start)
 with tempfile.TemporaryDirectory(prefix="whp active paths ") as tmp:

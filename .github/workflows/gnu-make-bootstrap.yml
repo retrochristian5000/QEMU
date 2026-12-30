@@ -11,6 +11,12 @@ on:
       - 'scripts/ensure-automake.py'
       - 'scripts/ensure-autoconf.py'
       - 'scripts/ensure-make.py'
+      - 'scripts/ensure-sed.py'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'toolchains/sed'
+      - 'seeds/sed.sh'
+      - 'seeds/gnum4.sh'
+      - 'seeds/pkg-config.sh'
       - 'seeds/make.sh'
       - 'scripts/whp-build/gnu-make.sh'
       - 'build.sh'
@@ -33,6 +39,12 @@ on:
       - 'scripts/ensure-automake.py'
       - 'scripts/ensure-autoconf.py'
       - 'scripts/ensure-make.py'
+      - 'scripts/ensure-sed.py'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'toolchains/sed'
+      - 'seeds/sed.sh'
+      - 'seeds/gnum4.sh'
+      - 'seeds/pkg-config.sh'
       - 'seeds/make.sh'
       - 'scripts/whp-build/gnu-make.sh'
       - 'build.sh'
@@ -135,6 +147,22 @@ jobs:
             echo "PATH=$autoconf_prefix/bin:$automake_prefix/bin:$PATH"
           } >> "$GITHUB_ENV"
 
+      - name: Prepare GNU sed using the independent Make seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          seed_make="$(command -v gmake || command -v make)"
+          seed_sed="$(./seeds/sed.sh --print-seed)"
+          m4="$(./seeds/gnum4.sh --print-seed)"
+          sed="$(MAKE_CMD="$seed_make" MAKE="$seed_make" WHP_SED_SEED="$seed_sed" M4="$m4" \
+            python3 scripts/ensure-sed.py --build-dir "$RUNNER_TEMP/whp-make")"
+          "$sed" --version | grep -Fq 'GNU sed'
+          {
+            echo "WHP_SED_SEED=$seed_sed"
+            echo "SED=$sed"
+            echo "M4=$m4"
+          } >> "$GITHUB_ENV"
+
       - name: Verify static Make bootstrap policy
         shell: bash
         run: |
@@ -232,6 +260,8 @@ jobs:
           test -f "$generated/.whp-make-generated"
           grep -Fxq 'MAKE_GENERATED_SCHEMA=2' "$generated/.whp-make-generated"
           grep -Fq 'ACLOCAL_PATH=' "$generated/.whp-make-generated"
+          grep -Fxq "SED=$SED" "$generated/.whp-make-generated"
+          grep -Fxq "M4=$M4" "$generated/.whp-make-generated"
           test -f "$generated/configure"
           test -f "$generated/Makefile.in"
           test -f "$generated/lib/Makefile.in"

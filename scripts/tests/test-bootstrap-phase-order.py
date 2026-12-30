@@ -250,14 +250,14 @@ if not (
     < automake_hook
     < gawk_hook
     < autoconf_hook
-    < make_hook
     < sed_hook
+    < make_hook
     < git_hook
     < ninja_hook
 ):
     raise SystemExit(
         "error: expected Bash handoff -> bootstrap-zlib -> Automake -> Gawk -> "
-        "Autoconf -> Make -> sed -> managed Git -> Ninja pre-LLVM order"
+        "Autoconf -> sed -> Make -> managed Git -> Ninja pre-LLVM order"
     )
 # The Git-dependent cache stage executes *inside* host-tools, between the
 # final Git selection and the Ninja stage. It is declared in build.sh

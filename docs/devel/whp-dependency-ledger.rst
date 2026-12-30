@@ -2897,7 +2897,7 @@ The host bootstrap is split into phases rather than one flat dependency list.
 **Seed/tool phase:** ``seeds/cc.sh``, ``seeds/cpp.sh``, and ``seeds/cxx.sh``, seed GNU Make, seed AWK,
 seed sed, seed Git, and Python form the bootstrap roots. Without native LLVM, the low-dependency order is
 ``seed Git -> Bash handoff -> bootstrap-zlib -> managed Perl -> Automake ->
-managed Gawk -> Autoconf -> managed Make -> managed sed -> managed Git ->
+managed Gawk -> Autoconf -> managed sed -> managed Make -> managed Git ->
 Ninja``. The root Perl seed is selected before managed Perl and remains
 available for rebuilding it. With ``BOOTSTRAP_GIT=0``, the Git-only zlib
 stage is skipped. With native LLVM enabled, seed Git is used for all initial
@@ -4001,13 +4001,15 @@ The resulting order is therefore::
   seed Git + host compiler + seed GNU Make + seed sed
       |
       +--> Python fallback
-      +--> Automake/aclocal
-              |
-              +--> managed GNU sed
-                      |
-                      +--> managed Git
-                      +--> managed Bash
-                      +--> later Autotools consumers
+      +--> managed Bash / Perl
+      +--> Automake/aclocal -> Gawk -> Autoconf/autom4te
+                              |
+                              +--> managed GNU sed (using seed GNU Make)
+                                      |
+                                      +--> managed GNU Make
+                                              |
+                                              +--> managed Git
+                                              +--> later Autotools consumers
 
 Managed Autoconf/autom4te, M4, Perl, gettext/autopoint, makeinfo, and the pinned
 gnulib checkout are prerequisites of the current maintainer-source sed path.
@@ -4016,10 +4018,10 @@ they remain root/tool prerequisites. A future release-style sed source profile
 could retire some of these maintainer-only edges, but moving managed sed ahead
 of Automake would instead create a bootstrap cycle.
 
-Keeping managed sed before Git and Bash is intentional. Those downstream
-builds may use the promoted GNU sed through ``SED``/``PATH``; moving sed after
-them would throw away the benefit of the managed tool without removing any
-real prerequisite.
+Managed sed precedes managed GNU Make and Git. Its own configure/build uses
+the independent Make seed, not the Make that it helps build. The admitted
+Bash, Perl and Autotools producers remain before sed, and the independent
+root sed stays available for their initial stages.
 
 Bash bootstrap profile
 ----------------------
@@ -4084,8 +4086,14 @@ compile/link path.
 
 The first GNU Make consequently remains an explicit seed rather than being
 silently replaced. Python's POSIX fallback and the managed Automake stage also
-consume that seed upstream. Managed Autoconf is produced after Automake and is
-then used to generate GNU Make's configure machinery.
+consume that seed upstream. Managed Autoconf is produced after Automake,
+then GNU sed may be built using the same independent Make seed. GNU Make
+consumes the admitted active sed and GNU M4, with isolated literal-name
+shims and matching environment variables. The seed sed is retained solely
+for rebuilding sed. The selected pkg-config/pkgconf provider supplies host
+macro discovery even with Guile disabled. The Gettext runtime remains a
+later consumer of native LLVM and Make; its independent autopoint tool and
+macro data are required before Make's source generation, avoiding a cycle.
 
 After those prerequisites are available, ``BOOTSTRAP_MAKE=auto`` prefers the
 pinned fork on macOS, ``BOOTSTRAP_MAKE=1`` forces it, and
@@ -4141,7 +4149,7 @@ under ``BUILD_DIR/cache/gnulib/<commit>``, with its exact Git HEAD and clean
 tracked state verified. Autoconf/Automake-generated Make source is stored
 separately under ``BUILD_DIR/cache/make-generated`` and is keyed by the Make
 revision, pinned gnulib commit, declared Autotools floors, actual generator
-tool identities, autopoint, seed sed, ``ACLOCAL_PATH``, host system, and
+tool identities, autopoint, active sed and GNU M4, ``ACLOCAL_PATH``, host system, and
 configuration shell. Its generation runs with ``--gen --no-git`` and with
 the seed Make, compiler, and pkg-config removed from the generation
 environment. Consequently a compiler or seed-Make change can rerun
@@ -4160,10 +4168,10 @@ declared requirement.
 
 The selected configuration shell is exported through both ``CONFIG_SHELL``
 and ``SHELL`` and participates in the Make bootstrap marker. Make's bootstrap
-library also contains literal ``sed`` calls, so the validated seed sed is
-mirrored as ``bootstrap/make/seed-bin/sed`` and that private directory leads
-``PATH``. The ``SED`` variable and literal command lookup therefore resolve
-to the same implementation.
+library also contains literal ``sed`` and ``m4`` calls, so the validated active
+providers are mirrored as ``bootstrap/make/seed-bin/sed`` and
+``bootstrap/make/seed-bin/m4``; that private directory leads ``PATH``. The
+``SED`` and ``M4`` variables and literal calls resolve to the same producers.
 
 GNU Make's Git documentation warns that ordinary Git-tree VPATH builds are not
 supported. That warning does not mean this WHP path should ignore the
@@ -4176,11 +4184,13 @@ place ``build.sh`` in the configured build directory. WHP therefore runs
 ``config.status`` by reaching back to the source copy.
 
 Because this is a build-host tool, inherited target compiler/linker flags,
-archive tools, pkg-config search roots, ``CONFIG_SITE``, M4 overrides, and
-Autoconf cache variables are removed before configure runs. The fixed WHP
+archive tools, pkg-config search roots, ``CONFIG_SITE``, and
+Autoconf cache variables are removed before configure runs. The validated GNU
+M4 selection is explicitly restored and its executable content, like sed's,
+is included in the generated-source and install cache identities. The fixed WHP
 configure profile disables dependency tracking, NLS, and Guile. The resulting
-binary is promoted through ``MAKE_CMD``, ``MAKE``, and ``PATH`` for GNU sed,
-Git, Bash, Libtool, libisofs, firmware, and the later QEMU build graph. This
+binary is promoted through ``MAKE_CMD``, ``MAKE``, and ``PATH`` for
+Git, Libtool, libisofs, firmware, and the later QEMU build graph. This
 keeps the ``Make -> Make`` edge visible as a seed boundary instead of
 pretending it does not exist.
 

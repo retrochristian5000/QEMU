@@ -38,6 +38,17 @@ with tempfile.TemporaryDirectory(prefix="whp managed handoff ") as name:
     env["PYTHON"] = executable(root / "python", r'''
       tool=${1##*/ensure-}; tool=${tool%.py}
       printf '%s\n' "$tool" >> "$TEST_LOG"
+      if [ "${TEST_ORDER:-0}" = 1 ]; then
+        case "$tool" in
+          sed)
+            [ "$MAKE_CMD" = "$WHP_MAKE_SEED" ] &&
+            [ "$MAKE" = "$WHP_MAKE_SEED" ] || exit 91
+            [ "${TEST_SED_FAIL:-0}" = 0 ] || exit 92 ;;
+          make)
+            [ "$SED" = "$TEST_EXPECT_SED" ] &&
+            [ "$WHP_SED_SEED" = "$TEST_ROOT_SED" ] || exit 93 ;;
+        esac
+      fi
       [ "${TEST_FAIL:-0}" = 0 ] || exit 1
       case "$tool" in
         make) printf '%s\n' "$BUILD_DIR/deps/make" ;;
@@ -75,8 +86,8 @@ with tempfile.TemporaryDirectory(prefix="whp managed handoff ") as name:
     blocks = {
         "perl": (block("BOOTSTRAP_PERL=$(whp_normalize_auto_switch", "# Auto revalidates"), "PERL", native_perl),
         "gawk": (block("BOOTSTRAP_GAWK=$(whp_normalize_auto_switch", "BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch"), "AWK", seed_awk),
-        "make": (block("BOOTSTRAP_MAKE=$(whp_normalize_auto_switch", "BOOTSTRAP_SED=$(whp_normalize_auto_switch"), "MAKE_CMD", seed_make),
-        "sed": (block("BOOTSTRAP_SED=$(whp_normalize_auto_switch", "# These are outputs of this build"), "SED", seed_sed),
+        "make": (block("BOOTSTRAP_MAKE=$(whp_normalize_auto_switch", "# These are outputs of this build"), "MAKE_CMD", seed_make),
+        "sed": (block("BOOTSTRAP_SED=$(whp_normalize_auto_switch", "BOOTSTRAP_MAKE=$(whp_normalize_auto_switch"), "SED", seed_sed),
         "ninja": (block("BOOTSTRAP_NINJA=$(whp_normalize_auto_switch"), "NINJA_CMD", seed_ninja),
     }
     for tool, (code, variable, seed) in blocks.items():
@@ -102,6 +113,28 @@ with tempfile.TemporaryDirectory(prefix="whp managed handoff ") as name:
         finally:
             moved.rename(path)
         print(tool, "cached, disabled, failed and fresh handoffs passed")
+
+    # Joint execution of the real adjacent host-tools blocks. A stale
+    # managed MAKE_CMD must never be used to produce Make's own prerequisite.
+    joint = blocks["sed"][0] + blocks["make"][0]
+    for mode, fail, expected_sed, called in (
+        ("1", "0", managed["sed"], ["sed", "make"]),
+        ("auto", "1", seed_sed, ["sed", "make"]),
+        ("0", "0", seed_sed, ["make"]),
+    ):
+        log.write_text("")
+        result = subprocess.run(
+            ["/bin/sh", "-c", setup + joint + '\nprintf "%s\n" "$MAKE_CMD" "$SED"'],
+            env={**env, "MAKE_CMD": "/stale/managed-make", "MAKE": "/stale/managed-make",
+                 "BOOTSTRAP_MAKE": "1", "BOOTSTRAP_SED": mode,
+                 "TEST_ORDER": "1", "TEST_SED_FAIL": fail,
+                 "TEST_EXPECT_SED": expected_sed, "TEST_ROOT_SED": seed_sed},
+            text=True, capture_output=True, timeout=20,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [managed["make"], expected_sed], result.stdout
+        assert log.read_text().splitlines() == called, log.read_text()
+    print("Sed -> Make order, root Make isolation and explicit fallback passed")
 
     for option, expected in (("--print-seed", seed_sed), ("--print-sed", managed["sed"])):
         result = subprocess.run(["/bin/sh", str(ROOT / "seeds/sed.sh"), option],

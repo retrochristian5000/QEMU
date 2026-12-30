@@ -367,18 +367,29 @@ def shell_identity(path):
     return f"{path}|{first}"
 
 
-def select_seed_sed():
-    requested = explicit_tool("WHP_SED_SEED") or explicit_tool("SED")
-    if requested:
-        return requested
-    completed = subprocess.run(
-        [str(SED_ADAPTER), "--print-seed"], text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
-    )
-    seed = completed.stdout.strip()
-    if completed.returncode != 0 or not seed:
-        raise RuntimeError("QEMU sed.sh could not resolve the GNU Make bootstrap seed")
+def select_make_provider(adapter, option, label):
+    # The shared adapters validate actual capabilities and honor the
+    # already-selected build-machine provider rather than rediscovering it.
+    seed = run_text([str(adapter), option])
+    if not seed or not pathlib.Path(seed).is_file() or not os.access(seed, os.X_OK):
+        raise RuntimeError(f"QEMU could not resolve a usable {label} for GNU Make")
     return seed
+
+
+def select_make_sed():
+    return select_make_provider(SED_ADAPTER, "--print-sed", "sed")
+
+
+def select_make_m4():
+    return select_make_provider(ROOT / "seeds/gnum4.sh", "--print-seed", "GNU M4")
+
+
+def select_make_pkg_config():
+    return select_make_provider(ROOT / "seeds/pkg-config.sh", "--print-seed", "pkg-config")
+
+
+def provider_digest(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
 def select_macos_sdkroot():
@@ -649,7 +660,7 @@ def ensure_gnulib_cache(build_root, git):
 def generation_marker_text(
     revision, automake, aclocal, autoconf, autom4te, autoheader, autoreconf,
     sed, autopoint, config_shell, required_automake, required_autoconf,
-    aclocal_path,
+    aclocal_path, m4,
 ):
     return (
         "MAKE_GENERATED_SCHEMA=2\n"
@@ -665,7 +676,8 @@ def generation_marker_text(
         f"AUTOHEADER={autoheader}: {first_line([autoheader, '--version'])}\n"
         f"AUTORECONF={autoreconf}: {first_line([autoreconf, '--version'])}\n"
         f"CONFIG_SHELL={shell_identity(config_shell)}\n"
-        f"SED={sed}\n"
+        f"SED={sed}\nSED_SHA256={provider_digest(sed)}\n"
+        f"M4={m4}\nM4_SHA256={provider_digest(m4)}\n"
         f"AUTOPOINT={autopoint}: {first_line([autopoint, '--version'])}\n"
         f"ACLOCAL_PATH={aclocal_path}\n"
     )
@@ -770,7 +782,7 @@ def ensure_generated_source(
 def marker_text(revision, seed_make, automake, aclocal, autoconf, autom4te,
                 autoheader, autoreconf, cc, sed, git, autopoint, pkg_config,
                 config_shell, required_automake, required_autoconf,
-                aclocal_path, sdkroot):
+                aclocal_path, sdkroot, m4):
     return (
         f"MAKE_BOOTSTRAP_SCHEMA={MAKE_BOOTSTRAP_SCHEMA}\n"
         f"MAKE_GIT_COMMIT={revision}\n"
@@ -789,7 +801,8 @@ def marker_text(revision, seed_make, automake, aclocal, autoconf, autom4te,
         f"AUTORECONF={autoreconf}: {first_line([autoreconf, '--version'])}\n"
         f"CONFIG_SHELL={shell_identity(config_shell)}\n"
         f"CC={cc}: {first_line([cc, '--version'])}\n"
-        f"SED={sed}\n"
+        f"SED={sed}\nSED_SHA256={provider_digest(sed)}\n"
+        f"M4={m4}\nM4_SHA256={provider_digest(m4)}\n"
         f"GIT={git}: {first_line([git, '--version'])}\n"
         f"AUTOPOINT={autopoint}: {first_line([autopoint, '--version'])}\n"
         f"PKG_CONFIG={pkg_config}: {first_line([pkg_config, '--version'])}\n"
@@ -912,10 +925,11 @@ def _bootstrap_locked(build_root):
     bootstrap_ldflags = select_bootstrap_ldflags(
         "make", cc, cflags=bootstrap_cflags
     )
-    sed = select_seed_sed()
+    sed = select_make_sed()
+    m4 = select_make_m4()
     git = tool("git")
     autopoint = tool("autopoint", "AUTOPOINT")
-    pkg_config = tool("pkg-config", "PKG_CONFIG", ("pkgconf",))
+    pkg_config = select_make_pkg_config()
     inherited_aclocal_path = os.environ.get("ACLOCAL_PATH", "")
     pkg_aclocal_dir = pkg_config_aclocal_dir(
         pkg_config, aclocal=aclocal, inherited=inherited_aclocal_path
@@ -934,7 +948,7 @@ def _bootstrap_locked(build_root):
         revision, seed_make, automake, aclocal, autoconf, autom4te,
         autoheader, autoreconf, cc, sed, git, autopoint, pkg_config,
         config_shell, required_automake, required_autoconf, aclocal_path,
-        sdkroot,
+        sdkroot, m4,
     )
     if arch:
         marker += f"MACOS_ARCH={arch}\nMACOS_DEPLOYMENT={deployment}\n"
@@ -955,11 +969,12 @@ def _bootstrap_locked(build_root):
     seed_bin = work / "seed-bin"
     seed_bin.mkdir(parents=True, exist_ok=True)
     seed_sed = seed_bin / "sed"
-    try:
-        seed_sed.symlink_to(sed)
-    except OSError:
-        shutil.copy2(sed, seed_sed)
-        seed_sed.chmod(seed_sed.stat().st_mode | 0o111)
+    for target, provider in ((seed_sed, sed), (seed_bin / "m4", m4)):
+        try:
+            target.symlink_to(provider)
+        except OSError:
+            shutil.copy2(provider, target)
+            target.chmod(target.stat().st_mode | 0o111)
 
     env = os.environ.copy()
     for key in (
@@ -992,6 +1007,7 @@ def _bootstrap_locked(build_root):
         "AUTOPOINT": autopoint,
         "PKG_CONFIG": pkg_config,
         "SED": sed,
+        "M4": m4,
         "GNULIB_URL": GNULIB_URL,
         "GNULIB_SRCDIR": str(gnulib_source),
         "CONFIG_SHELL": config_shell,
@@ -1019,7 +1035,7 @@ def _bootstrap_locked(build_root):
     generation_marker = generation_marker_text(
         revision, automake, aclocal, autoconf, autom4te, autoheader,
         autoreconf, sed, autopoint, config_shell, required_automake,
-        required_autoconf, aclocal_path,
+        required_autoconf, aclocal_path, m4,
     )
     generated_source = ensure_generated_source(
         build_root, revision, gnulib_source, env, config_shell,

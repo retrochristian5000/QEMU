@@ -42,29 +42,37 @@ def main():
     inputs = {
         "gnulib": gnulib,
         "pins": {name: output("git", "rev-parse", "HEAD:toolchains/" + name)
-                 for name in ("make", "autoconf", "automake")},
+                 for name in ("make", "autoconf", "automake", "sed")},
         "files": {
             name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
             for name in ("scripts/ensure-make.py", "scripts/ensure-autoconf.py",
-                         "scripts/ensure-automake.py", "scripts/bootstrap_env.py",
+                         "scripts/ensure-automake.py", "scripts/ensure-sed.py",
+                         "scripts/bootstrap_env.py",
+                         "seeds/sed.sh", "seeds/gnum4.sh", "seeds/pkg-config.sh",
                          "scripts/ci/make-cache-keys.py")
         },
         "environment": {name: os.environ.get(name, "") for name in (
             "ImageOS", "ImageVersion", "RUNNER_TEMP", "SDKROOT",
-            "PATH", "ACLOCAL_PATH", "DEVELOPER_DIR")},
+            "PATH", "ACLOCAL_PATH", "DEVELOPER_DIR", "SED", "M4",
+            "WHP_SED_SEED", "WHP_GNUM4_SEED", "WHP_PKG_CONFIG_SEED")},
         "tools": {},
     }
     if not inputs["environment"]["ImageVersion"]:
         # Unknown runner image: do not reuse generated source across runs.
         inputs["run"] = os.environ["GITHUB_RUN_ID"]
     for name in ("automake", "aclocal", "autoconf", "autom4te",
-                 "autoheader", "autoreconf", "autopoint", "m4", "perl"):
+                 "autoheader", "autoreconf", "autopoint", "perl"):
         path = shutil.which(name)
         if not path:
             raise RuntimeError("missing source-generation tool: " + name)
         inputs["tools"][name] = [path, output(path, "--version")]
-    sed = output("/bin/sh", str(ROOT / "seeds/sed.sh"), "--print-seed")
-    inputs["tools"]["sed"] = [sed, hashlib.sha256(Path(sed).read_bytes()).hexdigest()]
+    for name, adapter, option in (
+        ("sed", "sed.sh", "--print-sed"),
+        ("m4", "gnum4.sh", "--print-seed"),
+        ("pkg-config", "pkg-config.sh", "--print-seed"),
+    ):
+        path = output("/bin/sh", str(ROOT / "seeds" / adapter), option)
+        inputs["tools"][name] = [path, hashlib.sha256(Path(path).read_bytes()).hexdigest()]
     inputs["tools"]["sh"] = hashlib.sha256(Path("/bin/sh").read_bytes()).hexdigest()
     print("gnulib_commit=" + pin)
     print("gnulib=" + gnulib)

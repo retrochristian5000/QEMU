@@ -703,11 +703,102 @@ fi
 unset WHP_AUTOCONF_EXPLICIT WHP_AUTOCONF_CACHED WHP_AUTOCONF_MANAGED_REQUIRED
 
 
+# GNU sed consumes the independent GNU Make seed after Autotools, then
+# supplies both literal sed and SED during the managed Make source generation.
+BOOTSTRAP_SED=$(whp_normalize_auto_switch BOOTSTRAP_SED "${BOOTSTRAP_SED:-auto}") || exit 1
+export BOOTSTRAP_SED
+
+whp_sed_usable()
+{
+    [ -n "${1:-}" ] || return 1
+    [ -x "$1" ] || return 1
+    [ "$(printf 'alpha\n' | "$1" -n 's/^alpha$/beta/p' 2>/dev/null)" = beta ]
+}
+
+whp_sed_is_gnu()
+{
+    whp_sed_usable "$1" || return 1
+    "$1" --version 2>/dev/null | grep -q 'GNU sed'
+}
+
+# GNU sed's Git bootstrap itself uses sed.  Therefore the system sed is a
+# deliberately small seed boundary: auto revalidates an existing managed
+# installation, otherwise retains a GNU host sed or tries the pinned fork.
+# Export the validated result via SED and PATH so literal calls agree.
+if [ -n "${SED:-}" ] && [ "$BOOTSTRAP_SED" != 1 ]; then
+    SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
+else
+    # The launcher admitted the root sed before Python; do not run a
+    # second provider search after other host-tool PATH promotions.
+    WHP_HOST_SED=${WHP_SED_SEED:-}
+    if [ -z "$WHP_HOST_SED" ]; then
+        WHP_HOST_SED=$("$SEEDS_DIR/sed.sh" --print-seed 2>/dev/null || true)
+    fi
+    if ! whp_sed_usable "$WHP_HOST_SED"; then
+        printf 'error: QEMU sed.sh could not resolve a working host sed seed\n' >&2
+        exit 1
+    fi
+    # build.sh published the seed before Python. Do not erase that identity
+    # merely because the managed GNU sed executable was promoted for $SED.
+    if [ -z "${WHP_SED_SEED:-}" ]; then
+        WHP_SED_SEED=$WHP_HOST_SED
+        export WHP_SED_SEED
+    fi
+
+    SED=
+    if [ "$BOOTSTRAP_SED" != 0 ] &&
+       [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+       [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+       { [ "$BOOTSTRAP_SED" = 1 ] ||
+         [ -f "$BUILD_DIR/deps/sed/.whp-sed-bootstrap" ] ||
+         [ -f "$BUILD_DIR/deps/sed/bin/sed" ] ||
+         ! whp_sed_is_gnu "$WHP_HOST_SED"; }; then
+        SED=$(
+            MAKE_CMD="${WHP_MAKE_SEED:-}" MAKE="${WHP_MAKE_SEED:-}" \
+                "$PYTHON" "$SOURCE_DIR/scripts/ensure-sed.py" --build-dir "$BUILD_DIR"
+        ) || SED=
+        if [ -n "$SED" ]; then
+            if ! whp_sed_is_gnu "$SED"; then
+                printf '%s\n' 'error: managed sed did not pass GNU sed validation' >&2
+                exit 1
+            fi
+            whp_publish_tool_path "$(whp_command_dir "$SED")" managed || exit 1
+            GNUSED=$SED
+            GSED=$SED
+            WHP_GNU_SED_SEED=$SED
+            export GNUSED GSED WHP_GNU_SED_SEED
+        fi
+    fi
+
+    if [ -z "$SED" ]; then
+        if [ "$BOOTSTRAP_SED" = 1 ]; then
+            printf '%s\n'                 'error: BOOTSTRAP_SED=1 requested the pinned GNU sed, but its bootstrap failed.' >&2
+            exit 1
+        fi
+        SED=$WHP_HOST_SED
+        if [ "$BOOTSTRAP_SED" = auto ] && ! whp_sed_is_gnu "$SED"; then
+            printf 'WHP GNU sed bootstrap unavailable; retaining host seed sed: %s\n'                 "$SED" >&2
+        fi
+    fi
+    unset WHP_HOST_SED
+fi
+
+WHP_SED_DIR=$(whp_command_dir "$SED")
+whp_publish_tool_path "$WHP_SED_DIR" || exit 1
+export SED PATH
+if whp_sed_is_gnu "$SED"; then
+    WHP_SED_KIND=GNU
+else
+    WHP_SED_KIND=host
+fi
+printf 'QEMU sed: %s (%s)\n' "$SED" "$WHP_SED_KIND" >&2
+unset WHP_SED_DIR WHP_SED_KIND
+
 BOOTSTRAP_MAKE=$(whp_normalize_auto_switch BOOTSTRAP_MAKE "${BOOTSTRAP_MAKE:-auto}") || exit 1
 export BOOTSTRAP_MAKE
 
 # Keep the first GNU Make as an explicit seed through Python and the
-# maintainer Automake/Autoconf stages. Auto prefers managed Make on macOS
+# maintainer Automake/Autoconf and GNU sed stages. Auto prefers managed Make on macOS
 # and revalidates existing installations on other hosts; force requires it.
 WHP_PROMOTE_MAKE=0
 if [ "$BOOTSTRAP_MAKE" = 1 ]; then
@@ -759,94 +850,6 @@ if [ "$WHP_PROMOTE_MAKE" = 1 ] &&
     fi
 fi
 unset WHP_PROMOTE_MAKE
-
-BOOTSTRAP_SED=$(whp_normalize_auto_switch BOOTSTRAP_SED "${BOOTSTRAP_SED:-auto}") || exit 1
-export BOOTSTRAP_SED
-
-whp_sed_usable()
-{
-    [ -n "${1:-}" ] || return 1
-    [ -x "$1" ] || return 1
-    [ "$(printf 'alpha\n' | "$1" -n 's/^alpha$/beta/p' 2>/dev/null)" = beta ]
-}
-
-whp_sed_is_gnu()
-{
-    whp_sed_usable "$1" || return 1
-    "$1" --version 2>/dev/null | grep -q 'GNU sed'
-}
-
-# GNU sed's Git bootstrap itself uses sed.  Therefore the system sed is a
-# deliberately small seed boundary: auto revalidates an existing managed
-# installation, otherwise retains a GNU host sed or tries the pinned fork.
-# Export the validated result via SED and PATH so literal calls agree.
-if [ -n "${SED:-}" ] && [ "$BOOTSTRAP_SED" != 1 ]; then
-    SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
-else
-    # The launcher admitted the root sed before Python; do not run a
-    # second provider search after other host-tool PATH promotions.
-    WHP_HOST_SED=${WHP_SED_SEED:-}
-    if [ -z "$WHP_HOST_SED" ]; then
-        WHP_HOST_SED=$("$SEEDS_DIR/sed.sh" --print-seed 2>/dev/null || true)
-    fi
-    if ! whp_sed_usable "$WHP_HOST_SED"; then
-        printf 'error: QEMU sed.sh could not resolve a working host sed seed\n' >&2
-        exit 1
-    fi
-    # build.sh published the seed before Python. Do not erase that identity
-    # merely because the managed GNU sed executable was promoted for $SED.
-    if [ -z "${WHP_SED_SEED:-}" ]; then
-        WHP_SED_SEED=$WHP_HOST_SED
-        export WHP_SED_SEED
-    fi
-
-    SED=
-    if [ "$BOOTSTRAP_SED" != 0 ] &&
-       [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-       [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
-       { [ "$BOOTSTRAP_SED" = 1 ] ||
-         [ -f "$BUILD_DIR/deps/sed/.whp-sed-bootstrap" ] ||
-         [ -f "$BUILD_DIR/deps/sed/bin/sed" ] ||
-         ! whp_sed_is_gnu "$WHP_HOST_SED"; }; then
-        SED=$(
-            "$PYTHON" "$SOURCE_DIR/scripts/ensure-sed.py" --build-dir "$BUILD_DIR"
-        ) || SED=
-        if [ -n "$SED" ]; then
-            if ! whp_sed_is_gnu "$SED"; then
-                printf '%s\n' 'error: managed sed did not pass GNU sed validation' >&2
-                exit 1
-            fi
-            whp_publish_tool_path "$(whp_command_dir "$SED")" managed || exit 1
-            GNUSED=$SED
-            GSED=$SED
-            WHP_GNU_SED_SEED=$SED
-            export GNUSED GSED WHP_GNU_SED_SEED
-        fi
-    fi
-
-    if [ -z "$SED" ]; then
-        if [ "$BOOTSTRAP_SED" = 1 ]; then
-            printf '%s\n'                 'error: BOOTSTRAP_SED=1 requested the pinned GNU sed, but its bootstrap failed.' >&2
-            exit 1
-        fi
-        SED=$WHP_HOST_SED
-        if [ "$BOOTSTRAP_SED" = auto ] && ! whp_sed_is_gnu "$SED"; then
-            printf 'WHP GNU sed bootstrap unavailable; retaining host seed sed: %s\n'                 "$SED" >&2
-        fi
-    fi
-    unset WHP_HOST_SED
-fi
-
-WHP_SED_DIR=$(whp_command_dir "$SED")
-whp_publish_tool_path "$WHP_SED_DIR" || exit 1
-export SED PATH
-if whp_sed_is_gnu "$SED"; then
-    WHP_SED_KIND=GNU
-else
-    WHP_SED_KIND=host
-fi
-printf 'QEMU sed: %s (%s)\n' "$SED" "$WHP_SED_KIND" >&2
-unset WHP_SED_DIR WHP_SED_KIND
 
 # These are outputs of this build, not caller overrides. A prior late Git
 # prefix must never be mistaken for the independent early bootstrap profile.

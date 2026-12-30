@@ -45,7 +45,7 @@ def main():
     end = source.index("# AWK is a pre-Python root.", start)
     am = source[start:end]
     start = source.index("whp_autoconf_pair_usable()\n")
-    end = source.index("BOOTSTRAP_MAKE=$(whp_normalize_auto_switch", start)
+    end = source.index("BOOTSTRAP_SED=$(whp_normalize_auto_switch", start)
     ac = source[start:end]
     shell = """
 set -eu

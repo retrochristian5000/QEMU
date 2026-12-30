@@ -563,6 +563,7 @@ def marker_text(
     deployment: str,
     aclocal_path: str,
     autopoint: str,
+    make: str,
 ) -> str:
     return (
         f"SED_BOOTSTRAP_SCHEMA={SED_BOOTSTRAP_SCHEMA}\n"
@@ -573,6 +574,7 @@ def marker_text(
         f"CC={cc}\n"
         f"CC_VERSION={compiler_version(cc)}\n"
         f"SEED_SED={seed_identity(seed)}\n"
+        f"MAKE={make}: {run_text([make, '--version']).splitlines()[0]}\n"
         f"SDKROOT={sdkroot}\n"
         f"WHP_MACOS_ARCH={arch}\n"
         f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
@@ -614,6 +616,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         if key.startswith(("ac_cv_", "gl_cv_", "sed_cv_")):
             env.pop(key, None)
     env["CC"] = cc
+    env["MAKE"] = make
+    env["MAKE_CMD"] = make
     env["WHP_SED_SEED"] = seed
     env["SED"] = str(SED_ADAPTER)
     # --skip-po still needs autopoint, but a system-wide gettext.m4 is
@@ -646,7 +650,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     # actual rebuilds must validate the final sanitized configure flags.
     marker = marker_text(
         revision, nested_revision, cc, seed, sdkroot, arch, deployment,
-        env["ACLOCAL_PATH"], autopoint,
+        env["ACLOCAL_PATH"], autopoint, make,
     )
     if bootstrap_cflags:
         marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"

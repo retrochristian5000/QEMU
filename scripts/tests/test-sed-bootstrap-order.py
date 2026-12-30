@@ -67,12 +67,13 @@ def main() -> int:
     automake_pos = host_tools.index("BOOTSTRAP_AUTOMAKE=$(whp_normalize_auto_switch")
     autoconf_pos = host_tools.index("BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch")
     sed_pos = host_tools.index("BOOTSTRAP_SED=$(whp_normalize_auto_switch")
+    make_pos = host_tools.index("scripts/ensure-make.py")
     git_pos = host_tools.index("scripts/ensure-git.py")
     bash_pos = host_tools.index("BOOTSTRAP_BASH=$(whp_normalize_auto_switch")
-    if not bash_pos < automake_pos < autoconf_pos < sed_pos < git_pos:
+    if not bash_pos < automake_pos < autoconf_pos < sed_pos < make_pos < git_pos:
         raise SystemExit(
             "error: expected host-tool order is "
-            "Bash -> Automake -> Autoconf -> GNU sed -> Git"
+            "Bash -> Automake -> Autoconf -> GNU sed -> GNU Make -> Git"
         )
 
     require(
