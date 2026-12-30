@@ -49,6 +49,24 @@ def main() -> int:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
+    # A standalone consumer may not silently diverge from the QEMU pin.
+    with tempfile.TemporaryDirectory() as td:
+        source = pathlib.Path(td)
+        config = source / "bootstrap.conf"
+        expected = "GNULIB_REVISION=" + module.GNULIB_COMMIT + "\n"
+        config.write_text(expected, encoding="utf-8")
+        module.verify_gnulib_pin(source)
+        assert config.read_text(encoding="utf-8") == expected
+        for bad in ("GNULIB_REVISION=stable-202507\n",
+                    expected + "GNULIB_REVISION=master\n", ""):
+            config.write_text(bad, encoding="utf-8")
+            try:
+                module.verify_gnulib_pin(source)
+            except RuntimeError:
+                pass
+            else:
+                raise SystemExit("error: divergent Gnulib pin was accepted")
+
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         origin = root / "origin"

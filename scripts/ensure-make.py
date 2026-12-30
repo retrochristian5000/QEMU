@@ -29,7 +29,7 @@ SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = ROOT / "seeds" / "sed.sh"
 
 MAKE_BOOTSTRAP_SCHEMA = "6"
-GNULIB_COMMIT = "b22f5a3037712a3c957a03071ce0b219cef4d65b"
+GNULIB_COMMIT = "88b0d9a521afa02caf9bcd04a7b8e64a644179c2"
 GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"
 
 MAKE_CONFIGURE_ARGS = (
@@ -532,13 +532,13 @@ def copy_source(revision, destination):
         shutil.copytree(SUBMODULE_DIR, destination, ignore=shutil.ignore_patterns(".git"))
 
 
-def pin_gnulib(source):
-    path = source / "bootstrap.conf"
-    text = path.read_text(encoding="utf-8")
-    old = "GNULIB_REVISION=stable-202507"
-    if text.count(old) != 1:
-        raise RuntimeError("GNU Make gnulib branch reference changed; audit before updating")
-    path.write_text(text.replace(old, "GNULIB_REVISION=" + GNULIB_COMMIT), encoding="utf-8")
+def verify_gnulib_pin(source):
+    # The fork's standalone bootstrap and QEMU must import the same source.
+    # Never silently rewrite a different revision in the consumer.
+    lines = (source / "bootstrap.conf").read_text(encoding="utf-8").splitlines()
+    revisions = [line for line in lines if line.startswith("GNULIB_REVISION=")]
+    if revisions != ["GNULIB_REVISION=" + GNULIB_COMMIT]:
+        raise RuntimeError("GNU Make's gnulib pin differs from QEMU's audited revision")
 
 
 def gnulib_cache_usable(path, git):
@@ -675,7 +675,7 @@ def ensure_generated_source(
 
     try:
         copy_source(revision, staging)
-        pin_gnulib(staging)
+        verify_gnulib_pin(staging)
 
         generation_env = env.copy()
         for key in ("MAKE", "MAKE_CMD", "CC", "PKG_CONFIG"):

@@ -4090,17 +4090,18 @@ then used to generate GNU Make's configure machinery.
 After those prerequisites are available, ``BOOTSTRAP_MAKE=auto`` prefers the
 pinned fork on macOS, ``BOOTSTRAP_MAKE=1`` forces it, and
 ``BOOTSTRAP_MAKE=0`` retains the seed. ``scripts/ensure-make.py`` stages the
-exact QEMU gitlink and replaces GNU Make's moving ``stable-202507`` gnulib
-branch reference with the audited commit
-``b22f5a3037712a3c957a03071ce0b219cef4d65b``.
+exact QEMU gitlink and verifies that GNU Make's standalone bootstrap
+declares the same audited Gnulib commit as QEMU:
+``88b0d9a521afa02caf9bcd04a7b8e64a644179c2``. The Make fork retains
+lightweight import overlays for the new Gnulib string comparisons, avoiding
+a generated string header dependency in its independent shell build.
 
 WHP gnulib source provider
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 GNU Make's immutable cache and the sed and Libtool forks' nested
 gnulib gitlinks now obtain their respective pinned revisions from
-https://github.com/retrochristian5000/gnulib. The provider change leaves
-each consumer's module selection and pinned gnulib revision intact:
+https://github.com/retrochristian5000/gnulib. Each consumer retains its own module selection and audited gnulib revision:
 Make uses the revision above, sed uses
 ``eb72eb6f75f5621c5d648acd11467fd124584617``, and Libtool uses
 ``491f1bb7d3049f3ab7825f3ee665c209658e9965``.
