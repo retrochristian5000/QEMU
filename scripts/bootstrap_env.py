@@ -300,7 +300,19 @@ def select_host_config_shell(source: Mapping[str, str] | None = None) -> str:
             if result:
                 return result
             raise RuntimeError(f"{name} is not a usable POSIX configuration shell: {requested!r}")
-    for candidate in ("/bin/sh", "dash", "bash", "sh"):
+    # Prefer available PATH shells over a fixed system directory. On macOS
+    # an independently installed Bash may be newer than Apple's /bin/sh.
+    # Other hosts prefer dash for configure when it is available. Probe each
+    # PATH entry, so an earlier obsolete executable cannot hide a usable one.
+    host = source.get("WHP_HOST_OS", platform.system()).lower()
+    names = ("bash", "dash", "sh") if host in {"darwin", "macos"} else ("dash", "bash", "sh")
+    for name in names:
+        for directory in os.get_exec_path(source):
+            candidate = os.path.abspath(os.path.join(directory, name))
+            result = usable(candidate)
+            if result:
+                return result
+    for candidate in ("/bin/sh", "/usr/bin/sh"):
         result = usable(candidate)
         if result:
             return result

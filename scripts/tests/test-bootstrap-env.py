@@ -59,7 +59,27 @@ with tempfile.TemporaryDirectory(prefix="whp config shell ") as td:
                 assert key in str(exc)
             else:
                 raise AssertionError("invalid explicit shell silently fell back")
-    assert module.select_host_config_shell({"PATH": os.defpath,
+    # Automatic lookup must not let /bin/sh or the first broken executable
+    # hide the newer compatible shell deliberately placed on PATH.
+    first, second = root / "old tools", root / "new tools"
+    first.mkdir()
+    second.mkdir()
+    for directory, program in ((first, bad), (second, selected)):
+        (directory / "bash").symlink_to(program)
+    source = {"PATH": os.pathsep.join(map(str, (first, second))),
+              "WHP_HOST_OS": "macos", "SHELL": str(bad)}
+    # The fixture selected shell invokes /bin/sh explicitly; it works even
+    # with a PATH that contains no other system executables.
+    assert module.select_host_config_shell(source) == str(second / "bash")
+    # Explicit bare override must still name the first PATH entry.
+    try:
+        module.select_host_config_shell(dict(source, CONFIG_SHELL="bash"))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("invalid explicit named shell fell back")
+    # With no eligible PATH shell, system sh is an independent fallback.
+    assert module.select_host_config_shell({"PATH": str(root / "absent"),
                                             "SHELL": str(bad)}) == "/bin/sh"
     zsh = shutil.which("zsh")
     if zsh:
