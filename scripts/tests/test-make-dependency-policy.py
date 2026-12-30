@@ -187,7 +187,7 @@ def main() -> int:
     require(shell_menu, "BOOTSTRAP_MAKE|Host features|Bootstrap/use WHP GNU Make", "GNU Make shell menu option")
 
     make_bootstrap = (ROOT / "scripts/ensure-make.py").read_text(encoding="utf-8")
-    require(make_bootstrap, 'MAKE_BOOTSTRAP_SCHEMA = "6"', "GNU Make bootstrap schema")
+    require(make_bootstrap, 'MAKE_BOOTSTRAP_SCHEMA = "7"', "GNU Make bootstrap schema")
     require(make_bootstrap, "GNULIB_COMMIT", "pinned gnulib revision")
     require(make_bootstrap, 'GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"',
             "shared WHP gnulib source provider")
@@ -212,13 +212,12 @@ def main() -> int:
     require(make_bootstrap, 'f"SDKROOT={sdkroot}', "SDK in Make cache identity")
     require(make_bootstrap, "validate_configure_compiler(cc, env, work, arch)",
             "configure compiler link-and-run preflight")
-    require(make_bootstrap, '"build_alias", "host_alias", "target_alias"', "configure environment isolation")
-    require(make_bootstrap, 'key.startswith(("ac_cv_", "gl_cv_", "make_cv_"))', "Autoconf cache isolation")
+    require(make_bootstrap, "env = clean_host_environment(source)", "shared configure and cache isolation")
     require(make_bootstrap, 'configured_build = objects / "build.sh"', "configured build.sh handoff")
     require(make_bootstrap, 'objects / "config.status"', "configure output validation")
     require(make_bootstrap, 'build_root / "cache" / "gnulib" / GNULIB_COMMIT', "persistent gnulib cache")
     require(make_bootstrap, 'build_root / "cache" / "make-generated"', "generated-source cache")
-    require(make_bootstrap, '"MAKE_GENERATED_SCHEMA=2', "generated-source schema")
+    require(make_bootstrap, '"MAKE_GENERATED_SCHEMA=3', "generated-source schema")
     require(make_bootstrap, "def pkg_config_aclocal_dir", "pkg-config macro directory resolver")
     require(make_bootstrap, 'macro_dir / "pkg.m4"', "pkg.m4 availability guard")
     require(make_bootstrap, '"ACLOCAL_PATH": aclocal_path', "pkg.m4 aclocal handoff")

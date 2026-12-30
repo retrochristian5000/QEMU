@@ -29,13 +29,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
-from bootstrap_env import reconcile_submodule
+from bootstrap_env import (reconcile_submodule, clean_host_environment, clean_git_environment,
+                           select_host_config_shell, bind_host_config_shell)
 from bootstrap_env import select_bootstrap_cflags, select_bootstrap_ldflags
 SUBMODULE_REL = pathlib.Path("toolchains/sed")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NESTED_REL = pathlib.Path("gnulib")
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-SED_BOOTSTRAP_SCHEMA = "6"
+SED_BOOTSTRAP_SCHEMA = "7"
 
 
 def run_text(
@@ -333,13 +334,13 @@ def ensure_source() -> tuple[str, str]:
     run_logged([
         "git", "-C", str(SUBMODULE_DIR), "submodule", "sync", "--",
         str(NESTED_REL),
-    ])
+    ], env=clean_git_environment(os.environ))
     nested_revision = reconcile_submodule(SUBMODULE_DIR, NESTED_REL)
 
     dirty = run_text([
         "git", "-C", str(SUBMODULE_DIR), "status", "--porcelain",
         "--untracked-files=no",
-    ])
+    ], env=clean_git_environment(os.environ))
     if dirty:
         raise RuntimeError(
             "GNU sed submodule has tracked changes; commit them in the sed fork "
@@ -353,6 +354,7 @@ def extract_git_archive(
 ) -> None:
     completed = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", revision],
+        env=clean_git_environment(os.environ),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -419,7 +421,7 @@ def live_checkout_version(revision: str) -> str:
             str(version_helper),
             str(SUBMODULE_DIR / ".tarball-version"),
         ],
-        cwd=SUBMODULE_DIR,
+        cwd=SUBMODULE_DIR, env=clean_git_environment(os.environ),
     ).strip()
 
     # A shallow submodule may not carry a reachable release tag, in which
@@ -619,6 +621,8 @@ def marker_text(
     aclocal_path: str,
     autopoint: str,
     make: str,
+    m4: str,
+    config_shell: str,
 ) -> str:
     return (
         f"SED_BOOTSTRAP_SCHEMA={SED_BOOTSTRAP_SCHEMA}\n"
@@ -634,8 +638,44 @@ def marker_text(
         f"WHP_MACOS_ARCH={arch}\n"
         f"MACOSX_DEPLOYMENT_TARGET={deployment}\n"
         f"ACLOCAL_PATH={aclocal_path}\n"
+        f"M4={m4}: {run_text([m4, '--version']).splitlines()[0]}\n"
+        f"CONFIG_SHELL={config_shell}\n"
         f"AUTOPOINT={autopoint}: {run_text([autopoint, '--version']).splitlines()[0]}\n"
     )
+
+
+def select_sed_m4() -> str:
+    # The selected GNU M4 is a dependency, not an arbitrary macro override.
+    # Preserve explicit admitted seed identity but scrub foreign macro data
+    # paths even while verifying its behavior.
+    env = clean_host_environment(os.environ)
+    if os.environ.get("M4"):
+        env["M4"] = os.environ["M4"]
+    return run_text([str(seed_directory(ROOT) / "gnum4.sh"), "--print-seed"], env=env)
+
+
+def sed_bootstrap_environment(source: dict[str, str], cc: str, make: str,
+                              seed: str, m4: str, config_shell: str,
+                              autopoint: str, gettext_m4: str) -> dict[str, str]:
+    env = clean_host_environment(source)
+    env.pop("GNULIB_SRCDIR", None)
+    env.update(CC=cc, CC_FOR_BUILD=cc, MAKE=make, MAKE_CMD=make, M4=m4)
+    env["WHP_SED_SEED"] = seed
+    env["SED"] = str(SED_ADAPTER)
+    env["AUTOPOINT"] = autopoint
+    # Ordinary ACLOCAL_PATH may point into an already completed dependency.
+    # The admitted gettext provider is the default; extra directories must
+    # be scoped to sed rather than inherited from a different project.
+    dirs = [gettext_m4] if gettext_m4 else []
+    if source.get("WHP_SED_ACLOCAL_PATH"):
+        for item in source["WHP_SED_ACLOCAL_PATH"].split(os.pathsep):
+            path = pathlib.Path(item)
+            if not item or not path.is_absolute() or not path.is_dir() or "\n" in item or "\r" in item:
+                raise RuntimeError(f"invalid GNU sed WHP_SED_ACLOCAL_PATH: {item!r}")
+            dirs.append(str(path))
+    env["ACLOCAL_PATH"] = os.pathsep.join(dict.fromkeys(dirs))
+    bind_host_config_shell(env, config_shell)
+    return env
 
 
 def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
@@ -651,39 +691,14 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     sed_path = prefix / "bin" / "sed"
     marker_path = prefix / ".whp-sed-bootstrap"
 
-    env = os.environ.copy()
-    # Keep target-toolchain, inherited make, and Autoconf cache settings
-    # out of this native host-tool bootstrap. Managed Autotools stay on PATH.
-    for key in (
-        "BASH_ENV", "ENV", "POSIXLY_CORRECT",
-        "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES",
-        "MAKEOVERRIDES", "MAKELEVEL",
-        "CC", "CXX", "CPP", "CXXCPP",
-        "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
-        "OBJCFLAGS", "OBJCXXFLAGS", "LIBS",
-        "AR", "ARFLAGS", "AS", "LD", "NM", "RANLIB", "STRIP",
-        "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
-        "CONFIG_SITE", "build_alias", "host_alias", "target_alias",
-        "GNULIB_SRCDIR",
-    ):
-        env.pop(key, None)
-    for key in tuple(env):
-        if key.startswith(("ac_cv_", "gl_cv_", "sed_cv_")):
-            env.pop(key, None)
-    env["CC"] = cc
-    env["MAKE"] = make
-    env["MAKE_CMD"] = make
-    env["WHP_SED_SEED"] = seed
-    env["SED"] = str(SED_ADAPTER)
-    # --skip-po still needs autopoint, but a system-wide gettext.m4 is
-    # optional: autopoint stages its own macros in the isolated sed source.
+    # The stage owns its process environment; do not reuse another
+    # dependency's cached compiler answers, include paths or macro directories.
     autopoint = command_path("autopoint", "AUTOPOINT")
-    env["AUTOPOINT"] = autopoint
     gettext_m4 = gettext_aclocal_dir(autopoint)
-    inherited_aclocal = env.get("ACLOCAL_PATH", "")
-    env["ACLOCAL_PATH"] = os.pathsep.join(
-        part for part in (gettext_m4, inherited_aclocal) if part
-    )
+    m4 = select_sed_m4()
+    config_shell = select_host_config_shell()
+    env = sed_bootstrap_environment(os.environ, cc, make, seed, m4,
+                                    config_shell, autopoint, gettext_m4)
     sdkroot, arch, deployment = macos_environment(env)
     bootstrap_cflags = select_bootstrap_cflags("sed", cc)
     bootstrap_ldflags = select_bootstrap_ldflags(
@@ -705,7 +720,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     # actual rebuilds must validate the final sanitized configure flags.
     marker = marker_text(
         revision, nested_revision, cc, seed, sdkroot, arch, deployment,
-        env["ACLOCAL_PATH"], autopoint, make,
+        env["ACLOCAL_PATH"], autopoint, make, m4, config_shell,
     )
     if bootstrap_cflags:
         marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"
@@ -742,9 +757,14 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     except OSError:
         shutil.copy2(SED_ADAPTER, seed_link)
         seed_link.chmod(seed_link.stat().st_mode | 0o111)
+    m4_link = seed_bin / "m4"
+    try:
+        m4_link.symlink_to(m4)
+    except OSError:
+        shutil.copy2(m4, m4_link)
+        m4_link.chmod(m4_link.stat().st_mode | 0o111)
     env["PATH"] = str(seed_bin) + os.pathsep + env.get("PATH", "")
 
-    config_shell = executable(os.environ.get("CONFIG_SHELL", "")) or "/bin/sh"
     print(
         f"WHP GNU sed bootstrap: {revision} -> {prefix} "
         f"(seed {seed})",

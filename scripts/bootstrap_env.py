@@ -61,6 +61,12 @@ GIT_REPOSITORY_ENV = (
 )
 
 
+def clean_git_environment(source: Mapping[str, str]) -> dict[str, str]:
+    """Retain transport/authentication but never inherit another Git checkout."""
+    return {key: value for key, value in source.items()
+            if key not in GIT_REPOSITORY_ENV and key != "GIT_EXEC_PATH"}
+
+
 def reconcile_submodule(parent: pathlib.Path, relpath: pathlib.Path,
                         *, git: str = "git") -> str:
     """Initialize or fast-forward one submodule; never rewind local history.
@@ -78,9 +84,7 @@ def reconcile_submodule(parent: pathlib.Path, relpath: pathlib.Path,
 
     def run(repo: pathlib.Path, *args: str, check: bool = True):
         command = [git, "-C", str(repo), *map(str, args)]
-        env = os.environ.copy()
-        for key in GIT_REPOSITORY_ENV:
-            env.pop(key, None)
+        env = clean_git_environment(os.environ)
         result = subprocess.run(
             command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, check=False, env=env,
@@ -210,6 +214,8 @@ LIBRARY_PATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
 PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
 CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH
 CONFIG_SITE CONFIG_CACHE CACHE_FILE ACLOCAL_PATH
+GCC_COMPARE_DEBUG
+GREP_OPTIONS SED_OPTIONS PKG_CONFIG_ALLOW_CROSS
 M4PATH AC_MACRODIR autom4te_perllibdir trailer_m4 AUTOM4TE_NO_FATAL
 AUTOMAKE_UNINSTALLED AUTOMAKE_LIBDIR ACLOCAL_AUTOMAKE_DIR
 CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_FIND_ROOT_PATH
@@ -259,6 +265,7 @@ def clean_host_environment(source: Mapping[str, str]) -> dict[str, str]:
         key: val for key, val in source.items()
         if key not in DROP and not key.startswith(DROP_PREFIXES)
         and not is_libtool_environment(key)
+        and key not in GIT_REPOSITORY_ENV and key != "GIT_EXEC_PATH"
     }
 
 

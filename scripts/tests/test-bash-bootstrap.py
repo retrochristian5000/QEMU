@@ -367,7 +367,7 @@ def main() -> int:
     require(helper, "toolchains/bash", "pinned Bash source")
     require(helper, "reconcile_submodule(ROOT, SUBMODULE_REL)",
             "non-rollback Bash submodule reconciliation")
-    require(helper, 'BASH_BOOTSTRAP_SCHEMA = "4"', "Bash cache schema")
+    require(helper, 'BASH_BOOTSTRAP_SCHEMA = "5"', "Bash cache schema")
     require(helper, "def bootstrap_job_limit()", "Bash bounded build jobs")
     require(helper, 'run_logged([make, "-j", str(jobs)]', "Bash make job handoff")
     require(helper, "def publish_bash(", "atomic lean Bash publication")

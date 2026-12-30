@@ -237,6 +237,8 @@ with tempfile.TemporaryDirectory(prefix="whp-sed-cc-reuse-") as td:
         "select_gnu_make": "/native/make",
         "command_path": "/native/autopoint",
         "gettext_aclocal_dir": "",
+        "select_sed_m4": "/native/m4",
+        "select_host_config_shell": "/bin/sh",
         "macos_environment": ("", "", ""),
         "marker_text": "locked-producer\n",
         "gnu_sed_usable": True,

@@ -22,11 +22,11 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import seed_directory, clean_host_environment, clean_git_environment
 from bootstrap_env import reconcile_submodule, select_native_sdk, darwin_target_flags
 SUBMODULE_REL = pathlib.Path("toolchains/bash")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-BASH_BOOTSTRAP_SCHEMA = "4"
+BASH_BOOTSTRAP_SCHEMA = "5"
 BASH_CONFIGURE_ARGS = (
     "--without-bash-malloc",
     "--disable-nls",
@@ -138,6 +138,7 @@ def copy_bash_source(revision: str, destination: pathlib.Path) -> None:
                 ],
                 stdout=subprocess.PIPE,
                 stderr=errors,
+                env=clean_git_environment(os.environ),
             )
             try:
                 destination.mkdir(parents=True, exist_ok=True)
@@ -195,7 +196,7 @@ def ensure_bash_source() -> str:
     dirty = run_text([
         "git", "-C", str(SUBMODULE_DIR), "status", "--porcelain",
         "--untracked-files=no",
-    ])
+    ], env=clean_git_environment(os.environ))
     if dirty:
         print(
             "WHP Bash bootstrap: tracked submodule changes are preserved "
@@ -505,16 +506,17 @@ def marker_text(
 
 def bash_bootstrap_environment(cc: str, config_shell: str = "/bin/sh") -> dict[str, str]:
     """Keep Bash's own build independent from the shell it will replace."""
-    env = os.environ.copy()
+    env = clean_host_environment(os.environ)
     env.pop("INSTALL", None)
-    for key in (*BASH_PROBE_ENV_VARS, "CFLAGS", "CPPFLAGS", "LDFLAGS",
-                "WHP_BUILD_BASH", "WHP_BUILD_BASH_ADMITTED", "ZDOTDIR", "MAKE_SHELL"):
+    for key in ("WHP_BUILD_BASH", "WHP_BUILD_BASH_ADMITTED",
+                "MAKE_SHELL"):
         env.pop(key, None)
     # Autoconf can re-exec CONFIG_SHELL even when started as /bin/sh.
     # Never let an inherited stale or currently replaced Bash bootstrap itself.
     env["CONFIG_SHELL"] = config_shell
     env["SHELL"] = config_shell
     env["CC"] = cc
+    env["CC_FOR_BUILD"] = cc
     return env
 
 
@@ -612,6 +614,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     with bash_configure_shell(source_copy) as config_shell:
         print(f"WHP Bash configure shell: {config_shell}", file=sys.stderr)
         env = bash_bootstrap_environment(cc, config_shell)
+        env["MAKE"] = make
+        env["MAKE_CMD"] = make
 
         if sdkroot:
             flags = shlex.join(

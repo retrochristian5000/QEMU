@@ -157,7 +157,7 @@ def main() -> int:
             raise SystemExit(f"error: {path} independently rewrites SDKROOT")
 
     sed = (ROOT / "scripts/ensure-sed.py").read_text(encoding="utf-8")
-    require(sed, 'SED_BOOTSTRAP_SCHEMA = "6"', "sed compiler/SDK/gettext cache schema")
+    require(sed, 'SED_BOOTSTRAP_SCHEMA = "7"', "sed compiler/SDK/gettext cache schema")
     require(sed, "validate_configure_compiler(cc, env, work, arch)", "sed configured CC probe")
     require(sed, 'env["SDKROOT"] = sdkroot', "sed pinned native SDK")
     require(sed, 'gettext_aclocal_dir(autopoint)', "optional external gettext macros")
@@ -167,7 +167,7 @@ def main() -> int:
             "selected autopoint propagated to source bootstrap")
     require(sed, 'report_configure_failure(objects / "config.log")',
             "sed configure failure diagnostics")
-    require(sed, '"CONFIG_SITE"', "sed inherited site cache isolation")
+    require(sed, "env = clean_host_environment(source)", "sed shared inherited site/cache isolation")
 
     for relpath in (
         "scripts/ensure-git.py",

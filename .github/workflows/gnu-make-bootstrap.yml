@@ -258,7 +258,7 @@ jobs:
 
           generated="$build_root/cache/make-generated"
           test -f "$generated/.whp-make-generated"
-          grep -Fxq 'MAKE_GENERATED_SCHEMA=2' "$generated/.whp-make-generated"
+          grep -Fxq 'MAKE_GENERATED_SCHEMA=3' "$generated/.whp-make-generated"
           grep -Fq 'ACLOCAL_PATH=' "$generated/.whp-make-generated"
           grep -Fxq "SED=$SED" "$generated/.whp-make-generated"
           grep -Fxq "M4=$M4" "$generated/.whp-make-generated"

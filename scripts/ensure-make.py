@@ -23,14 +23,14 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import reconcile_submodule, seed_directory
+from bootstrap_env import reconcile_submodule, seed_directory, clean_host_environment, clean_git_environment
 from bootstrap_env import darwin_bootstrap_arch, darwin_target_flags
 from bootstrap_env import select_bootstrap_cflags, select_bootstrap_ldflags
 SUBMODULE_REL = pathlib.Path("toolchains/make")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = ROOT / "seeds" / "sed.sh"
 
-MAKE_BOOTSTRAP_SCHEMA = "6"
+MAKE_BOOTSTRAP_SCHEMA = "7"
 GNULIB_COMMIT = "88b0d9a521afa02caf9bcd04a7b8e64a644179c2"
 GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"
 
@@ -42,6 +42,8 @@ MAKE_CONFIGURE_ARGS = (
 
 
 def run_text(command, *, cwd=None, env=None):
+    if pathlib.Path(command[0]).name == "git":
+        env = clean_git_environment(os.environ if env is None else env)
     completed = subprocess.run(
         command, cwd=cwd, env=env, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
@@ -56,6 +58,8 @@ def run_text(command, *, cwd=None, env=None):
 
 
 def run_logged(command, *, cwd=None, env=None):
+    if pathlib.Path(command[0]).name == "git":
+        env = clean_git_environment(os.environ if env is None else env)
     completed = subprocess.run(
         command, cwd=cwd, env=env,
         stdout=sys.stderr, stderr=sys.stderr, check=False,
@@ -567,6 +571,7 @@ def copy_source(revision, destination):
     if git_checkout_available() and (SUBMODULE_DIR / ".git").exists():
         completed = subprocess.run(
             ["git", "-C", str(SUBMODULE_DIR), "archive", "--format=tar", revision],
+            env=clean_git_environment(os.environ),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
         )
         if completed.returncode != 0:
@@ -618,6 +623,7 @@ def ensure_gnulib_cache(build_root, git):
         fetched = subprocess.run(
             [git, "-C", str(staging), "fetch", "--depth", "1",
              "origin", GNULIB_COMMIT],
+            env=clean_git_environment(os.environ),
             stdout=sys.stderr,
             stderr=sys.stderr,
             check=False,
@@ -663,7 +669,7 @@ def generation_marker_text(
     aclocal_path, m4,
 ):
     return (
-        "MAKE_GENERATED_SCHEMA=2\n"
+        "MAKE_GENERATED_SCHEMA=3\n"
         f"MAKE_GIT_COMMIT={revision}\n"
         f"GNULIB_COMMIT={GNULIB_COMMIT}\n"
         f"REQUIRED_AUTOMAKE={required_automake}\n"
@@ -902,6 +908,14 @@ def bootstrap(build_root):
         return _bootstrap_locked(build_root)
 
 
+def make_bootstrap_environment(source):
+    env = clean_host_environment(source)
+    # Guile and nested Gnulib source choices are explicitly owned by Make.
+    for key in ("GUILE_CFLAGS", "GUILE_LIBS", "GNULIB_SRCDIR", "GNULIB_URL"):
+        env.pop(key, None)
+    return env
+
+
 def _bootstrap_locked(build_root):
     revision = ensure_source()
     validate_autoconf_contract()
@@ -976,28 +990,13 @@ def _bootstrap_locked(build_root):
             shutil.copy2(provider, target)
             target.chmod(target.stat().st_mode | 0o111)
 
-    env = os.environ.copy()
-    for key in (
-        "BASH_ENV", "ENV", "POSIXLY_CORRECT",
-        "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES",
-        "MAKEOVERRIDES", "MAKELEVEL",
-        "CC", "CXX", "CPP", "CXXCPP",
-        "AR", "ARFLAGS", "AS", "LD", "NM", "RANLIB", "STRIP",
-        "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "OBJCFLAGS",
-        "LIBS", "GUILE_CFLAGS", "GUILE_LIBS",
-        "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
-        "CONFIG_SITE", "M4", "WARNINGS",
-        "build_alias", "host_alias", "target_alias",
-    ):
-        env.pop(key, None)
-    for key in tuple(env):
-        if key.startswith(("ac_cv_", "gl_cv_", "make_cv_")):
-            env.pop(key, None)
+    env = make_bootstrap_environment(os.environ)
 
     env.update({
         "MAKE": seed_make,
         "MAKE_CMD": seed_make,
         "CC": cc,
+        "CC_FOR_BUILD": cc,
         "AUTOMAKE": automake,
         "ACLOCAL": aclocal,
         "AUTOCONF": autoconf,

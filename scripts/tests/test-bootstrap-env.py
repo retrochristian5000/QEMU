@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="whp config shell ") as td:
     hook.write_text("exit 79\n")
     selected = root / "selected shell"
     selected.write_text(
-        '#!/bin/sh\n'
+        '#!/bin/bash\n'
         '[ -z "${BASH_ENV:-}${ENV:-}${ZDOTDIR:-}${POSIXLY_CORRECT:-}" ] || exit 88\n'
         'exec /bin/sh "$@"\n')
     selected.chmod(0o755)

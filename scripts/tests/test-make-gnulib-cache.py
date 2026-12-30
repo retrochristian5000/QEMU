@@ -111,7 +111,7 @@ def main() -> int:
     # gettext macro exists alongside configure and Makefile.in.
     with tempfile.TemporaryDirectory(prefix="whp-make-gettext-cache-") as td:
         generated = pathlib.Path(td)
-        marker = "MAKE_GENERATED_SCHEMA=2\n"
+        marker = "MAKE_GENERATED_SCHEMA=3\n"
         (generated / ".whp-make-generated").write_text(
             marker, encoding="utf-8"
         )
