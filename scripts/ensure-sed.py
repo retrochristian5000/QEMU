@@ -18,6 +18,7 @@ import platform
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -34,7 +35,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/sed")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NESTED_REL = pathlib.Path("gnulib")
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-SED_BOOTSTRAP_SCHEMA = "5"
+SED_BOOTSTRAP_SCHEMA = "6"
 
 
 def run_text(
@@ -140,6 +141,46 @@ def gnu_sed_usable(path: str) -> bool:
         check=False,
     )
     return completed.returncode == 0 and "GNU sed" in completed.stdout
+
+
+def darwin_binary_matches(path: pathlib.Path, arch: str, kind: int = 2) -> bool:
+    """Inspect the actual thin Mach-O, ignoring subtype capability bits."""
+    if not arch:
+        return True
+    try:
+        with pathlib.Path(path).open("rb") as binary:
+            header = binary.read(32)
+        if len(header) != 32:
+            return False
+        magic, cpu, subtype, filetype = struct.unpack_from("<IIII", header)
+    except (OSError, struct.error):
+        return False
+    if magic != 0xFEEDFACF or filetype != kind:
+        return False
+    subtype &= 0x00FFFFFF
+    if arch == "arm64e":
+        return cpu == 0x0100000C and subtype == 2
+    if arch == "arm64":
+        return cpu == 0x0100000C and subtype in (0, 1)
+    return arch == "x86_64" and cpu == 0x01000007
+
+
+def managed_sed_usable(path: pathlib.Path, arch: str) -> bool:
+    return darwin_binary_matches(path, arch) and gnu_sed_usable(str(path))
+
+
+def configure_host_args(source: pathlib.Path, config_shell: str, arch: str,
+                        env: dict[str, str]) -> list[str]:
+    if arch != "arm64e":
+        return []
+    host = "arm64e-apple-darwin" + platform.release()
+    canonical = run_text([config_shell, str(source / "build-aux/config.sub"), host],
+                         cwd=source, env=env)
+    if canonical != host:
+        raise RuntimeError(f"GNU sed config.sub changed arm64e host: {host} -> {canonical}")
+    # The compiler probe proved this selected ABI runs on the build machine.
+    # Equal aliases retain Autoconf's native runtime feature checks.
+    return [f"--build={host}", f"--host={host}"]
 
 
 def seed_sed() -> str:
@@ -258,6 +299,8 @@ def archive_source_signature() -> tuple[str, str]:
         SUBMODULE_DIR / "bootstrap.conf",
         SUBMODULE_DIR / "configure.ac",
         SUBMODULE_DIR / "Makefile.am",
+        SUBMODULE_DIR / "m4/whp-arm64e.m4",
+        SUBMODULE_DIR / "build-aux/whp-arm64e-macho.sh",
     )
     for path in required:
         if not path.is_file():
@@ -274,7 +317,11 @@ def archive_source_signature() -> tuple[str, str]:
     for path in required:
         digest.update(path.read_bytes())
         digest.update(b"\0")
-    digest.update((nested / "gnulib-tool").read_bytes())
+    for path in (nested / "gnulib-tool", nested / "build-aux/config.guess", nested / "build-aux/config.sub"):
+        if not path.is_file():
+            raise RuntimeError(f"bundled GNU sed gnulib input is unavailable: {path}")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
     return f"archive-{digest.hexdigest()}", "archive-nested"
 
 
@@ -516,7 +563,7 @@ def macos_environment(env: dict[str, str]) -> tuple[str, str, str]:
 
 
 def validate_configure_compiler(
-    cc: str, env: dict[str, str], work: pathlib.Path
+    cc: str, env: dict[str, str], work: pathlib.Path, arch: str = ""
 ) -> None:
     """Compile/link/run with exactly the sanitized sed configure flags."""
     work.mkdir(parents=True, exist_ok=True)
@@ -529,15 +576,23 @@ def validate_configure_compiler(
             'int main(void) { return puts("whp-sed-native-cc") < 0; }\n',
             encoding="utf-8",
         )
-        command = [
-            cc,
-            *shlex.split(env.get("CPPFLAGS", "")),
-            *shlex.split(env.get("CFLAGS", "")),
-            str(source), "-o", str(output),
-            *shlex.split(env.get("LDFLAGS", "")),
-        ]
+        cflags = shlex.split(env.get("CFLAGS", ""))
+        cppflags = shlex.split(env.get("CPPFLAGS", ""))
+        ldflags = shlex.split(env.get("LDFLAGS", ""))
         try:
-            run_text(command, cwd=directory, env=env)
+            if arch:
+                obj = directory / "probe.o"
+                run_text([cc, *cppflags, *cflags, "-c", str(source), "-o", str(obj)],
+                         cwd=directory, env=env)
+                if not darwin_binary_matches(obj, arch, kind=1):
+                    raise RuntimeError(f"GNU sed compiler did not produce a thin {arch} Mach-O object")
+                run_text([cc, *cflags, *ldflags, str(obj), "-o", str(output)],
+                         cwd=directory, env=env)
+                if not darwin_binary_matches(output, arch):
+                    raise RuntimeError(f"GNU sed linker did not produce a thin {arch} Mach-O executable")
+            else:
+                run_text([cc, *cppflags, *cflags, str(source), "-o", str(output), *ldflags],
+                         cwd=directory, env=env)
             message = run_text([str(output)], cwd=directory, env=env)
             if message != "whp-sed-native-cc":
                 raise RuntimeError(
@@ -659,14 +714,14 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     if (
         marker_path.is_file()
         and marker_path.read_text(encoding="utf-8", errors="replace") == marker
-        and gnu_sed_usable(str(sed_path))
+        and managed_sed_usable(sed_path, arch)
     ):
         return sed_path
 
     # The seed admission probe does not validate sed's final configure flags.
     # Test only on a cache miss, BEFORE deleting any prior installation or
     # staging directory. An unusable compiler cannot destroy the cached sed.
-    validate_configure_compiler(cc, env, work)
+    validate_configure_compiler(cc, env, work, arch)
 
     shutil.rmtree(prefix, ignore_errors=True)
     shutil.rmtree(work, ignore_errors=True)
@@ -719,6 +774,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
                 config_shell,
                 str(configure),
                 f"--prefix={prefix}",
+                *configure_host_args(source, config_shell, arch, env),
                 "--disable-gcc-warnings",
                 "--disable-nls",
             ],
@@ -733,9 +789,11 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         cwd=objects,
         env=env,
     )
+    if not managed_sed_usable(objects / "sed/sed", arch):
+        raise RuntimeError(f"GNU sed build did not produce a usable {arch or 'native'} executable")
     run_logged([make, "install"], cwd=objects, env=env)
 
-    if not gnu_sed_usable(str(sed_path)):
+    if not managed_sed_usable(sed_path, arch):
         raise RuntimeError(
             f"bootstrapped GNU sed failed semantic/version checks: {sed_path}"
         )

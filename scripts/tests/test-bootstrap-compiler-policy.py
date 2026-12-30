@@ -157,8 +157,8 @@ def main() -> int:
             raise SystemExit(f"error: {path} independently rewrites SDKROOT")
 
     sed = (ROOT / "scripts/ensure-sed.py").read_text(encoding="utf-8")
-    require(sed, 'SED_BOOTSTRAP_SCHEMA = "5"', "sed compiler/SDK/gettext cache schema")
-    require(sed, "validate_configure_compiler(cc, env, work)", "sed configured CC probe")
+    require(sed, 'SED_BOOTSTRAP_SCHEMA = "6"', "sed compiler/SDK/gettext cache schema")
+    require(sed, "validate_configure_compiler(cc, env, work, arch)", "sed configured CC probe")
     require(sed, 'env["SDKROOT"] = sdkroot', "sed pinned native SDK")
     require(sed, 'gettext_aclocal_dir(autopoint)', "optional external gettext macros")
     require(sed, "require_staged_gettext_macro(source)",

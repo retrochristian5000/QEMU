@@ -16,6 +16,7 @@ on:
       - 'scripts/ensure-sed.py'
       - 'scripts/tests/test-sed-bootstrap-order.py'
       - 'scripts/tests/test-sed-version-staging.py'
+      - 'scripts/tests/test-sed-arm64e.py'
       - 'scripts/ensure-automake.py'
       - 'scripts/ensure-autoconf.py'
       - 'scripts/bootstrap-python.sh'
@@ -35,6 +36,7 @@ on:
       - 'scripts/ensure-sed.py'
       - 'scripts/tests/test-sed-bootstrap-order.py'
       - 'scripts/tests/test-sed-version-staging.py'
+      - 'scripts/tests/test-sed-arm64e.py'
       - 'scripts/ensure-automake.py'
       - 'scripts/ensure-autoconf.py'
       - 'scripts/bootstrap-python.sh'
@@ -59,7 +61,9 @@ jobs:
         run: python3 scripts/tests/test-sed-bootstrap-order.py
 
       - name: Verify sed version staging policy
-        run: python3 scripts/tests/test-sed-version-staging.py
+        run: |
+          python3 scripts/tests/test-sed-version-staging.py
+          python3 scripts/tests/test-sed-arm64e.py
 
       - name: Install GNU sed bootstrap prerequisites
         shell: bash
@@ -99,8 +103,15 @@ jobs:
             exit 1
           fi
 
+          if [ "$(uname -m)" = arm64 ] || [ "$(uname -m)" = arm64e ]; then
+            export WHP_MACOS_ARCH=arm64e
+          fi
           sed_path="$(WHP_SED_SEED="$seed" \
             python3 scripts/ensure-sed.py --build-dir "$RUNNER_TEMP/whp-sed")"
+          if [ "${WHP_MACOS_ARCH:-}" = arm64e ]; then
+            sh "$RUNNER_TEMP/whp-sed/bootstrap/sed/source/build-aux/whp-arm64e-macho.sh" "$sed_path" executable
+            grep -E "^host_alias='?arm64e-apple-darwin" "$RUNNER_TEMP/whp-sed/bootstrap/sed/build/config.log"
+          fi
           test -x "$sed_path"
           "$sed_path" --version | grep -q 'GNU sed'
           # A built GNU sed is eligible for the GNU-only seed role, without
@@ -125,7 +136,9 @@ jobs:
         run: python3 scripts/tests/test-sed-bootstrap-order.py
 
       - name: Verify sed version staging policy
-        run: python3 scripts/tests/test-sed-version-staging.py
+        run: |
+          python3 scripts/tests/test-sed-version-staging.py
+          python3 scripts/tests/test-sed-arm64e.py
 
       - name: Install GNU sed bootstrap prerequisites
         run: |
