@@ -41,6 +41,11 @@ binutils_is_usable "$1"
     subprocess.run(["bash", "-c", harness, "fixture", str(p)], check=True)
 
 launcher = (root / "build.sh").read_text()
-assert launcher.index('scripts/bootstrap-native-binutils.bash') < launcher.index('NATIVE_LLVM_DIR=$(WHP_AR_SEED=')
-assert 'WHP_RANLIB_SEED="$whp_binutils_prefix/bin/ranlib"' in launcher
+early = launcher.index('whp_native_binutils_promote "$HOST_PYTHON"')
+python = launcher.index('PYTHON=$(/bin/sh "$SOURCE_DIR/scripts/bootstrap-python.sh")')
+late = launcher.index('whp_native_binutils_promote "$PYTHON"')
+host_tools = launcher.index('. "$SOURCE_DIR/scripts/whp-build/host-tools.sh"')
+llvm = launcher.index('NATIVE_LLVM_DIR=$(whp_run_frontend_posix')
+assert early < python < late < host_tools < llvm
+assert launcher.index("unset WHP_NATIVE_BINUTILS_EARLY", llvm) > llvm
 print("All nine firmware Binutils host ABI mismatches rejected; promotion order verified")

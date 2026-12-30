@@ -60,7 +60,11 @@ verify_tools()
     # Plain arm64 build hosts may link but not execute third-party arm64e
     # programs. The arm64e promotion path always requires native run success.
     [[ "$arch" == arm64e ]] || probe+=(--link-only)
-    "${PYTHON:-python3}" "$root/scripts/tests/test-llvm-ar-arm64e.py" "${probe[@]}" >&2
+    "${PYTHON:-python3}" "$root/scripts/tests/test-llvm-ar-arm64e.py" "${probe[@]}" >&2 || return 1
+    WHP_CC_SEED="$cc" WHP_AR_SEED="$dir/bin/ar" AR_FOR_BUILD= \
+        /bin/sh "$root/seeds/ar.sh" --print-seed >/dev/null || return 1
+    WHP_CC_SEED="$cc" WHP_AR_SEED="$dir/bin/ar" WHP_RANLIB_SEED="$dir/bin/ranlib" \
+        AR_FOR_BUILD= RANLIB_FOR_BUILD= /bin/sh "$root/seeds/ranlib.sh" --print-seed >/dev/null || return 1
 }
 replace_owned=0
 if [[ -e "$prefix" || -L "$prefix" ]]; then

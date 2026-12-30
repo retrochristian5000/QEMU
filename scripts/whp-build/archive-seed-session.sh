@@ -4,6 +4,18 @@
 # Export absolute executable names, never a PATH rediscovery or target AR.
 whp_archive_session_begin()
 {
+    # PGO/source-refresh re-entry may inherit the last managed pair.
+    # Restore the independent root before trying to build Binutils again;
+    # a new explicit caller override remains authoritative.
+    if [ "${WHP_NATIVE_BINUTILS_ADMITTED:-0}" = 1 ] &&
+       [ -n "${WHP_NATIVE_BINUTILS_PREFIX:-}" ] &&
+       [ "${AR_FOR_BUILD:-}" = "$WHP_NATIVE_BINUTILS_PREFIX/bin/ar" ] &&
+       [ "${RANLIB_FOR_BUILD:-}" = "$WHP_NATIVE_BINUTILS_PREFIX/bin/ranlib" ]; then
+        AR_FOR_BUILD=${WHP_ARCHIVE_ROOT_AR:-}
+        RANLIB_FOR_BUILD=${WHP_ARCHIVE_ROOT_RANLIB:-}
+        export AR_FOR_BUILD RANLIB_FOR_BUILD
+    fi
+    unset WHP_NATIVE_BINUTILS_ADMITTED WHP_NATIVE_BINUTILS_PREFIX WHP_NATIVE_BINUTILS_EARLY
     whp_archive_auto=0
     if [ -z "${WHP_AR_SEED:-}${WHP_RANLIB_SEED:-}" ] &&
        { [ -z "${AR_FOR_BUILD:-}${RANLIB_FOR_BUILD:-}" ] ||

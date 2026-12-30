@@ -1291,7 +1291,17 @@ the already admitted independent CC/CXX, ar/ranlib and GNU Make, and
 builds only the Binutils component for the generic AArch64 Mach-O
 reader. Its ar and ranlib must preserve authenticated ARM64e member
 bytes, rebuild the Darwin symbol index, link and run an ARM64e
-executable with the selected SDK before promotion to the LLVM producer.
+executable with the selected SDK before promotion. The launcher also
+validates the ordinary build-machine archive/link path before other
+consumers receive the pair. When a validated independent Python exists
+and the pinned CPython bootstrap is requested, Binutils is admitted
+before that bootstrap. Otherwise Python must be built using the root
+pair first because the authenticated archive verifier requires Python.
+After Python, admission precedes managed Bash, Perl, Autotools, Make,
+Ninja, CMake and sccacher; the configured host environments receive
+the exact native archive paths, and CMake receives explicit cache
+arguments. Re-entry restores the independent root pair for rebuilding
+Binutils, while the final LLVM artifact tools remain separate.
 It does not replace the Apple linker or publish GNU GAS, strip or
 objcopy on PATH. The plain arm64 host build can independently verify
 ARM64e archive contents and linking without claiming ARM64e execution.

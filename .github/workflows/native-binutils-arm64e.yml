@@ -8,6 +8,12 @@ on:
       - 'scripts/bootstrap-powerpc-toolchain.bash'
       - 'scripts/tests/test-llvm-ar-arm64e.py'
       - 'scripts/tests/test-native-binutils-host.py'
+      - 'scripts/tests/test-native-binutils-handoff.py'
+      - 'scripts/whp-build/native-binutils-handoff.sh'
+      - 'scripts/whp-build/archive-seed-session.sh'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/ensure-cmake.py'
+      - 'build.sh'
       - '.github/workflows/native-binutils-arm64e.yml'
   workflow_dispatch:
 
@@ -19,7 +25,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - run: python3 scripts/tests/test-native-binutils-host.py
+      - run: |
+          python3 scripts/tests/test-native-binutils-host.py
+          python3 scripts/tests/test-native-binutils-handoff.py
+          python3 scripts/tests/test-bootstrap-env.py
+          python3 scripts/tests/test-bootstrap-phase-order.py
   mach-o-archive:
     runs-on: macos-15
     timeout-minutes: 45

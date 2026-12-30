@@ -605,6 +605,38 @@ export WHP_PYTHON_TCLTK
 WHP_PYTHON_HOMEBREW_MPDEC="${WHP_PYTHON_HOMEBREW_MPDEC-$(whp_config_python_setting WHP_PYTHON_HOMEBREW_MPDEC || printf 'n\n')}"
 export WHP_PYTHON_HOMEBREW_MPDEC
 
+# If a usable independent Python already exists, admit the optional Binutils
+# producer before a requested bundled CPython build. Otherwise CPython must
+# use the root archive pair: the authenticated archive verifier needs Python,
+# and requiring the managed pair here would create a dependency cycle.
+BOOTSTRAP_NATIVE_BINUTILS=$(whp_require_binary_switch BOOTSTRAP_NATIVE_BINUTILS "${BOOTSTRAP_NATIVE_BINUTILS:-0}") || exit 1
+export BOOTSTRAP_NATIVE_BINUTILS
+if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ]; then
+    . "$SOURCE_DIR/scripts/whp-build/native-binutils-handoff.sh"
+    whp_early_llvm=${BOOTSTRAP_NATIVE_LLVM-$(whp_config_python_setting BOOTSTRAP_NATIVE_LLVM || printf 'n\n')}
+    case "$whp_early_llvm" in y) whp_early_llvm=1 ;; n) whp_early_llvm=0 ;; esac
+    if [ "$WHP_HOST_OS" != macos ] || [ "$whp_early_llvm" != 1 ]; then
+        printf '%s\n' 'error: native Binutils archive bootstrap requires macOS and native LLVM' >&2
+        exit 1
+    fi
+    unset whp_early_llvm
+    if [ -n "$HOST_PYTHON" ] && [ "$BOOTSTRAP_PYTHON" = 1 ] &&
+       [ "$PYTHON_EXPLICIT" = 0 ] &&
+       [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+       [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+       [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ]; then
+        # Resolve and claim exactly the same build directory as the later
+        # public launcher. Do not let an early bootstrap write unowned paths.
+        BUILD_DIR=$("$HOST_PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --print-build-dir) || exit 1
+        export BUILD_DIR
+        "$HOST_PYTHON" "$WHP_PORTABLE_BUILD_TOOL" --claim-build-dir || exit 1
+        if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
+            whp_select_seed_git || exit 1
+        fi
+        whp_native_binutils_promote "$HOST_PYTHON" || exit 1
+    fi
+fi
+
 # Explicit PYTHON remains authoritative. Otherwise BOOTSTRAP_PYTHON follows the
 # same auto/force/disable policy as the other WHP-managed dependencies:
 # auto uses a usable host Python and falls back to the pinned fork, 1 selects
@@ -705,13 +737,11 @@ fi
 # been merged with explicit environment overrides at this point.
 BOOTSTRAP_NATIVE_LLVM=$(whp_require_binary_switch BOOTSTRAP_NATIVE_LLVM "${BOOTSTRAP_NATIVE_LLVM:-0}") || exit 1
 export BOOTSTRAP_NATIVE_LLVM
-BOOTSTRAP_NATIVE_BINUTILS=$(whp_require_binary_switch BOOTSTRAP_NATIVE_BINUTILS "${BOOTSTRAP_NATIVE_BINUTILS:-0}") || exit 1
 if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] &&
    { [ "$WHP_HOST_OS" != macos ] || [ "$BOOTSTRAP_NATIVE_LLVM" != 1 ]; }; then
     printf '%s\n' 'error: native Binutils archive bootstrap requires macOS and native LLVM' >&2
     exit 1
 fi
-export BOOTSTRAP_NATIVE_BINUTILS
 # Resolve the C++ seed before optional host libraries and caches consume it.
 # Keep Windows PCbuild and the managed LLVM toolchain paths independent.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
@@ -917,6 +947,15 @@ export BOOTSTRAP_SCCACHE
 # Never select a second root Git during the same launcher invocation.
 if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
     whp_select_seed_git || exit 1
+fi
+# Earliest remaining admission boundary: Python, the independent compiler,
+# Git and seed Make are ready, but managed Bash/Perl/Autotools/Git/Ninja and
+# the compiler-cache build have not started. A previous early promotion is
+# reused without running the producer again.
+if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] &&
+   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ]; then
+    whp_native_binutils_promote "$PYTHON" || exit 1
 fi
 # Run once after selecting a verified Git, before Ninja and LLVM. In the
 # native LLVM lane this is the seed, not the deferred managed Git.
@@ -1139,28 +1178,10 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
         printf 'WHP ABI selections: LLVM host=%s; QEMU host=%s (independent; WHP_MACOS_ARCH governs QEMU)\n' \
             "$NATIVE_LLVM_MACOS_ARCH" "${WHP_MACOS_ARCH:-auto}" >&2
     fi
-    if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ]; then
-        if [ "${WHP_ARCHIVE_ROOT_AUTOMATIC:-0}" != 1 ] ||
-           [ -n "${WHP_GNU_AR_SEED:-}${WHP_LLVM_AR_SEED:-}${WHP_LLVM_RANLIB_SEED:-}" ] ||
-           { [ "${WHP_NATIVE_LLVM_ARCHIVE_PROVIDER:-auto}" != auto ] &&
-             [ "$WHP_NATIVE_LLVM_ARCHIVE_PROVIDER" != native ]; }; then
-            printf '%s\n' 'error: managed native Binutils conflicts with an explicit archive provider' >&2
-            exit 1
-        fi
-        whp_binutils_prefix=$(env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
-            "$WHP_BUILD_BASH" --noprofile --norc \
-            "$SOURCE_DIR/scripts/bootstrap-native-binutils.bash") || exit $?
-        # Only the subsequent LLVM producer receives this admitted pair.
-        # Do not publish GNU Mach-O tools onto PATH or change artifact AR.
-        NATIVE_LLVM_DIR=$(WHP_AR_SEED="$whp_binutils_prefix/bin/ar" \
-            WHP_RANLIB_SEED="$whp_binutils_prefix/bin/ranlib" \
-            AR_FOR_BUILD="$whp_binutils_prefix/bin/ar" \
-            RANLIB_FOR_BUILD="$whp_binutils_prefix/bin/ranlib" \
-            whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
-        unset whp_binutils_prefix
-    else
-        NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
-    fi
+    NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
+    # The installed LLVM owns the artifact archive pair. Stop restoring the
+    # pre-LLVM admission into host-only configure environments.
+    unset WHP_NATIVE_BINUTILS_EARLY
     CC="$NATIVE_LLVM_DIR/bin/clang"
     CXX="$NATIVE_LLVM_DIR/bin/clang++"
     AR="${AR:-$NATIVE_LLVM_DIR/bin/llvm-ar}"

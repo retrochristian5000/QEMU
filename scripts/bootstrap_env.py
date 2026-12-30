@@ -261,12 +261,26 @@ def is_libtool_environment(name: str) -> bool:
 
 
 def clean_host_environment(source: Mapping[str, str]) -> dict[str, str]:
-    return {
+    env = {
         key: val for key, val in source.items()
         if key not in DROP and not key.startswith(DROP_PREFIXES)
         and not is_libtool_environment(key)
         and key not in GIT_REPOSITORY_ENV and key != "GIT_EXEC_PATH"
     }
+    # Before LLVM is built, actual native configure/Make consumers need AR
+    # and RANLIB, not just their *_FOR_BUILD aliases. Rebind only the exact
+    # pair admitted by the managed Binutils producer, never target AR.
+    if source.get("WHP_NATIVE_BINUTILS_EARLY") == "1":
+        prefix = source.get("WHP_NATIVE_BINUTILS_PREFIX", "")
+        if source.get("WHP_NATIVE_BINUTILS_ADMITTED") != "1" or not os.path.isabs(prefix):
+            raise RuntimeError("native Binutils handoff is not admitted")
+        for name in ("AR", "RANLIB"):
+            expected = os.path.join(prefix, "bin", name.lower())
+            if (source.get(name + "_FOR_BUILD") != expected
+                    or not os.path.isfile(expected) or not os.access(expected, os.X_OK)):
+                raise RuntimeError(f"admitted native Binutils {name} unavailable: {expected}")
+            env[name] = expected
+    return env
 
 
 def select_host_config_shell(source: Mapping[str, str] | None = None) -> str:

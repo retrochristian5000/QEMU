@@ -140,9 +140,20 @@ def identity(revision: str, cc: str, cxx: str, make: str,
                     "DEVELOPER_DIR", "MACOS_SDK_VERSION",
                     "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION",
                 )) if sdk else ())
+    archive_args = managed_archive_cmake_args(clean_host_environment(os.environ))
+    if archive_args:
+        evidence += (tuple(archive_args),)
     return hashlib.sha256(
         json.dumps(evidence).encode("utf-8")
     ).hexdigest()
+
+
+def managed_archive_cmake_args(environment: dict[str, str]) -> list[str]:
+    """CMake's generated graph needs cache arguments, not only env AR."""
+    if environment.get("WHP_NATIVE_BINUTILS_EARLY") != "1":
+        return []
+    return ["-DCMAKE_AR:FILEPATH=" + environment["AR"],
+            "-DCMAKE_RANLIB:FILEPATH=" + environment["RANLIB"]]
 
 
 def host_environment(cc: str, cxx: str, make: str,
@@ -295,7 +306,8 @@ def build(build_dir: Path) -> Path:
         commands = [
             [config_shell, str(source / "bootstrap"),
              f"--prefix={lane / 'install'}", f"--parallel={jobs}",
-             "--no-qt-gui", "--no-debugger", "--", *features],
+             "--no-qt-gui", "--no-debugger", "--", *features,
+             *managed_archive_cmake_args(environment)],
             [make, "-j", jobs],
             [make, "install"],
         ]
