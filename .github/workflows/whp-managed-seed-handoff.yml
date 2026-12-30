@@ -1,0 +1,28 @@
+name: WHP managed seed handoff
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'seeds/perl.sh'
+      - 'seeds/sed.sh'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'scripts/tests/test-managed-seed-handoff.py'
+      - '.github/workflows/whp-managed-seed-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify managed promotion and independent seed fallback
+        run: |
+          python3 scripts/tests/test-managed-seed-handoff.py
+          python3 scripts/tests/test-perl-seed.py
+          python3 scripts/tests/test-GNUsed-seed.py

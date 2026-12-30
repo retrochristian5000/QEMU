@@ -1,0 +1,37 @@
+name: Darwin TCG Mach VM aliases
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'tcg/region.c'
+      - 'scripts/tests/test-darwin-tcg-remap.py'
+      - '.github/workflows/tcg-darwin-remap.yml'
+  pull_request:
+    paths:
+      - 'tcg/region.c'
+      - 'scripts/tests/test-darwin-tcg-remap.py'
+      - '.github/workflows/tcg-darwin-remap.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remap:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+      - name: Fault-inject each TCG alias allocation stage
+        run: python3 scripts/tests/test-darwin-tcg-remap.py
+      - name: Exercise the actual macOS SDK and Mach VM alias
+        if: runner.os == 'macOS'
+        run: python3 scripts/tests/test-darwin-tcg-remap.py --native
+      - name: Check arm64e SDK compilation and linkage
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: python3 scripts/tests/test-darwin-tcg-remap.py --native --arm64e-link-only

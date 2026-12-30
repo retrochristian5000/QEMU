@@ -1,0 +1,6 @@
+# 256 KiB PC BIOS with i386 ISA and independent CPU tuning.
+# for qemu machine types 2.0 + newer
+CONFIG_QEMU=y
+CONFIG_ROM_SIZE=256
+CONFIG_ATA_DMA=y
+CONFIG_ATA_PIO32=y

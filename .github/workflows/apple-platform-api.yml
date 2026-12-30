@@ -1,0 +1,28 @@
+name: Apple platform API boundaries
+on:
+  push:
+    paths:
+      - 'meson.build'
+      - 'meson/compiler/languages/meson.build'
+      - 'meson/audio-deps/meson.build'
+      - 'scripts/tests/test-apple-platform-api.py'
+      - '.github/workflows/apple-platform-api.yml'
+      - 'toolchains/glib'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check compiler SDK policy
+        run: |
+          python3 -m venv "$RUNNER_TEMP/whp-api-tools"
+          . "$RUNNER_TEMP/whp-api-tools/bin/activate"
+          python -m pip install 'meson>=1.5' ninja
+          python scripts/tests/test-apple-platform-api.py

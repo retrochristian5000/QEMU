@@ -1,0 +1,526 @@
+name: WHP configuration tests
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.gitmodules'
+      - 'toolchains/aften'
+      - 'toolchains/jack'
+      - 'toolchains/zlib'
+      - 'toolchains/make'
+      - 'toolchains/sccacher'
+      - 'toolchains/wine'
+      - 'toolchains/xen'
+      - 'toolchains/sdl'
+      - 'docs/devel/whp-dependency-ledger.rst'
+      - 'docs/devel/whp-darwin-user.rst'
+      - 'darwin-user/include/target_macho.h'
+      - 'darwin-user/include/macho_probe.h'
+      - 'darwin-user/macho_probe.c'
+      - 'darwin-user/ppc/target_abi.h'
+      - 'docs/devel/index-internals.rst'
+      - 'docs/devel/index-build.rst'
+      - 'docs/user/main.rst'
+      - 'toolchains/python-runtime'
+      - 'build.sh'
+      - 'configure'
+      - 'block/vmdk.c'
+      - 'builder.sh'
+      - 'scripts/job-budget.py'
+      - 'configs/meson/darwin.txt'
+      - 'scripts/macos-builder.bash'
+      - 'scripts/tests/test-macos-sdk-selection.bash'
+      - 'scripts/verify-macos-lto.bash'
+      - 'configs/devices/**'
+      - 'hw/pcmcia/**'
+      - 'include/hw/pcmcia/**'
+      - 'hw/pci-host/uninorth.c'
+      - 'include/hw/pci-host/uninorth.h'
+      - 'hw/ppc/mac_newworld.c'
+      - 'tests/qtest/macio-timer-test.c'
+      - 'scripts/tests/test-uninorth-cpu-number.py'
+      - 'tests/qtest/i82092aa-test.c'
+      - 'tests/qtest/meson.build'
+      - 'hw/audio/gameblaster.c'
+      - 'meson.build'
+      - 'audio/meson.build'
+      - 'audio/audio.c'
+      - 'scripts/tests/test-audiodev-backends.py'
+      - 'hw/audio/gameblaster-saa1099.h'
+      - 'tests/unit/gameblaster-saa1099-test.c'
+      - 'scripts/tests/test-gameblaster-saa1099.py'
+      - 'docs/system/devices/gameblaster.rst'
+      - 'ui/cocoa.m'
+      - 'ui/console.c'
+      - 'accel/tcg/tcg-accel-ops-rr.c'
+      - 'hw/timer/i8254.c'
+      - 'hw/timer/i8254_common.c'
+      - 'include/hw/timer/i8254_internal.h'
+      - 'scripts/tests/test-i8254-irq-timing.py'
+      - 'scripts/tests/test-tcg-rr-idle.py'
+      - 'accel/tcg/tcg-accel-ops.c'
+      - 'scripts/tests/test-tcg-interrupt-target.py'
+      - 'hw/i386/x86-cpu.c'
+      - 'scripts/tests/test-x86-tcg-tsc.py'
+      - 'hw/intc/i8259.c'
+      - 'scripts/tests/test-i8259-cascade.py'
+      - 'scripts/tests/test-ui-startup-delay.py'
+      - 'scripts/ensure-ninja.py'
+      - 'scripts/ensure-sccache.py'
+      - 'scripts/ensure-sdl.py'
+      - 'scripts/ensure-zlib.py'
+      - 'scripts/ensure-libisofs.py'
+      - 'scripts/qapi/common.py'
+      - 'scripts/modinfo-collect.py'
+      - 'scripts/modinfo-generate.py'
+      - 'scripts/tests/test-modinfo-memory.py'
+      - 'scripts/bootstrap-native-clang.bash'
+      - 'scripts/bootstrap-python.sh'
+      - 'scripts/bootstrap-i386-efi-grub.bash'
+      - 'scripts/whp-config/**'
+      - 'scripts/whp-build/common.bash'
+      - 'scripts/whp-build/shell-functions.sh'
+      - 'scripts/whp-build/configure.bash'
+      - 'scripts/whp-build/portable-build.py'
+      - 'scripts/whp-build/x86-family-alias.py'
+      - 'scripts/whp-build/portable-build-entry.py'
+      - 'scripts/whp-build/prepare-build.bash'
+      - 'scripts/macos-build-hygiene.bash'
+      - 'scripts/tests/test-macos-homebrew-prefix-policy.bash'
+      - 'scripts/whp-build/build-targets.bash'
+      - 'scripts/whp-build/post-build.bash'
+      - 'scripts/whp-build/verify-arm64e-artifacts.py'
+      - 'scripts/tests/test-post-build-artifacts.py'
+      - 'scripts/whp-build/host-cpu-tuning.py'
+      - 'scripts/whp-build/host-cpu-tuning.bash'
+      - 'scripts/whp-build/select-tests.py'
+      - 'scripts/tests/test-qapi-c23-keywords.py'
+      - 'scripts/tests/test-vof-property-format.py'
+      - 'hw/ppc/vof.c'
+      - 'scripts/tests/test-cxx-standard-config.py'
+      - 'scripts/whp-build/sccache-policy.sh'
+      - 'docs/devel/sccache-build-memory.rst'
+      - 'scripts/tests/test-compiler-cache-policy.py'
+      - 'seeds/pkg-config.sh'
+      - 'scripts/tests/test-pkg-config-seed.py'
+      - 'scripts/tests/test-sccache-bootstrap.py'
+      - 'scripts/tests/test-autotools-version-pairs.py'
+      - 'scripts/tests/test-darwin-lto-threads.py'
+      - 'scripts/tests/test-macos-power-budget.py'
+      - 'scripts/tests/test-darwin-user-recovery.py'
+      - 'scripts/tests/test-darwin-macho-abi.py'
+      - 'scripts/tests/test-darwin-ppc-abi.py'
+      - 'scripts/tests/test-darwin-ppc-macho-format.py'
+      - 'scripts/tests/test-darwin-ppc-exec.bash'
+      - 'darwin-user/include/macho_exec.h'
+      - 'darwin-user/macho_exec.c'
+      - 'tests/unit/test-darwin-ppc-exec.c'
+      - 'scripts/tests/test-darwin-ppc-stdin.bash'
+      - 'darwin-user/ppc/stdio.c'
+      - 'darwin-user/ppc/stdio.h'
+      - 'tests/unit/test-darwin-ppc-stdin.c'
+      - 'scripts/tests/test-macos-api-policy.py'
+      - 'scripts/tests/test-menuconfig-scroll.py'
+      - 'scripts/tests/test-python-menu-fallback.py'
+      - 'scripts/tests/test-menuconfig-shell-contract.py'
+      - 'scripts/tests/test-awk-legacy-callers.py'
+      - 'scripts/tests/test-python-menu-fallback.bash'
+      - 'scripts/tests/test-native-llvm-build-entry.py'
+      - 'scripts/tests/test-native-llvm-wiring.py'
+      - 'scripts/tests/test-native-asan-global-link.py'
+      - 'scripts/tests/test-native-llvm-shared.py'
+      - 'scripts/verify-native-asan-darwin.py'
+      - 'scripts/tests/test-archive-tool-policy.bash'
+      - 'scripts/tests/test-vmdk-overflow.py'
+      - 'scripts/tests/test-host-cpu-tuning.py'
+      - 'scripts/tests/test-host-cpu-tuning.bash'
+      - 'scripts/tests/test-host-optimization.py'
+      - 'scripts/tests/test-test-policy.py'
+      - 'scripts/tests/test-test-selection.py'
+      - 'scripts/tests/test-x87-trig-upgrade.py'
+      - 'scripts/tests/test-mold-config.py'
+      - 'scripts/tests/test-seabios-config.py'
+      - 'scripts/tests/test-sdl-bootstrap.py'
+      - 'scripts/tests/test-zlib-bootstrap.py'
+      - 'scripts/tests/test-libisofs-bootstrap.py'
+      - 'scripts/ensure-libtool.py'
+      - 'scripts/ensure-make.py'
+      - 'scripts/tests/test-libtool-bootstrap.py'
+      - 'seeds/libtoolize.sh'
+      - 'seeds/libtool.sh'
+      - 'seeds/Applelibtool.sh'
+      - 'scripts/tests/test-apple-libtool-seed.py'
+      - 'scripts/whp-build/python-libffi.sh'
+      - 'scripts/whp-build/gcc-host-math.bash'
+      - 'toolchains/mpfr'
+      - 'toolchains/mpc'
+      - 'scripts/tests/test-gcc-gmp-metadata.sh'
+      - 'scripts/tests/test-math-m4-expansion.sh'
+      - 'scripts/tests/test-math-configure-quoting.sh'
+      - 'scripts/tests/test-libtool-fortran-boundary.py'
+      - 'toolchains/libtool'
+      - 'scripts/tests/test-make-dependency-policy.py'
+      - 'scripts/tests/test-make-gnulib-cache.py'
+      - 'scripts/tests/test-wine-dependency-policy.py'
+      - 'scripts/tests/test-xen-dependency-policy.py'
+      - 'scripts/tests/test-whp-dependency-ledger.py'
+      - 'scripts/ensure-bash.py'
+      - 'scripts/whp-build/install-runtime-bash.py'
+      - 'scripts/tests/test-bash-bootstrap.py'
+      - 'scripts/tests/test-runtime-bash-install.py'
+      - 'scripts/tests/test-whp-config.py'
+      - 'scripts/tests/test-whp-config-integration.bash'
+      - 'scripts/tests/test-whp-hardware-menu.py'
+      - 'scripts/tests/test-pcmcia-config.py'
+      - 'scripts/tests/test-whp-i386-audio-menu.py'
+      - 'scripts/tests/test-qtest-meson.py'
+      - 'scripts/tests/test-whp-incremental.py'
+      - 'scripts/tests/test-x86-family-alias.py'
+      - 'scripts/tests/test-whp-sparc-menu.py'
+      - 'target/i386/helper.h'
+      - 'target/i386/tcg/helper-tcg.h'
+      - 'target/i386/tcg/fpu_trig_helper.c'
+      - 'target/i386/tcg/meson.build'
+      - '.github/workflows/whp-config.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: whp-config-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos-external-prefix-policy:
+    name: External Homebrew prefix policy (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Validate custom external paths and opposite-ABI guards
+        shell: bash
+        run: |
+          bash -n scripts/whp-build/prepare-build.bash
+          bash -n scripts/macos-build-hygiene.bash
+          bash -n scripts/tests/test-macos-homebrew-prefix-policy.bash
+          bash scripts/tests/test-macos-homebrew-prefix-policy.bash
+
+      - name: Verify Apple libtool seed isolation
+        run: python3 scripts/tests/test-apple-libtool-seed.py
+
+      - name: Verify native Apple libtool archive creation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/sh seeds/Applelibtool.sh --check
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' 'int whp_apple_libtool(void) { return 0; }' > "$work/probe.c"
+          xcrun --sdk macosx clang -c "$work/probe.c" -o "$work/probe.o"
+          /bin/sh seeds/Applelibtool.sh -static -o "$work/libprobe.a" "$work/probe.o"
+          xcrun --sdk macosx ar -t "$work/libprobe.a" | grep -Fx probe.o
+
+  test-config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Test post-build artifact verification
+        run: python3 scripts/tests/test-post-build-artifacts.py
+
+      - name: Test GNU Make bootstrap policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/ensure-make.py
+          /bin/sh -n build.sh
+          bash -n scripts/whp-build/host-tools.sh
+          python3 scripts/tests/test-make-dependency-policy.py
+          python3 scripts/tests/test-make-gnulib-cache.py
+
+      - name: Test bounded VOF trace formatting with native C11 compiler
+        run: python3 scripts/tests/test-vof-property-format.py
+
+      - name: Test incremental planning
+        run: python3 scripts/tests/test-whp-incremental.py
+
+      - name: Audit QEMU audio backends and macOS fallback priority
+        run: python3 scripts/tests/test-audiodev-backends.py
+
+      - name: Test initial display notification without resize delay
+        run: python3 scripts/tests/test-ui-startup-delay.py
+
+      - name: Test single-threaded TCG idle CPU preemption
+        run: python3 scripts/tests/test-tcg-rr-idle.py
+
+      - name: Test TCG interrupt target and shared-thread wakeup
+        run: python3 scripts/tests/test-tcg-interrupt-target.py
+
+      - name: Test configured x86 TCG TSC frequency
+        run: python3 scripts/tests/test-x86-tcg-tsc.py
+
+      - name: Test PIC cascade acknowledgement and pending interrupts
+        run: python3 scripts/tests/test-i8259-cascade.py
+
+      - name: Test PIT IRQ timing and single elapsed-tick calculation
+        run: python3 scripts/tests/test-i8254-irq-timing.py
+
+      - name: Test verified x86 emulator alias replacement
+        run: |
+          python3 -m py_compile scripts/whp-build/x86-family-alias.py
+          bash -n scripts/whp-build/configure.bash
+          bash -n scripts/whp-build/build-targets.bash
+          python3 scripts/tests/test-x86-family-alias.py
+
+      - name: Test configuration model
+        # An unrelated incremental-planning failure must not hide menu regressions.
+        if: ${{ !cancelled() }}
+        run: |
+          # Verify the menu contract first: unrelated build regressions must
+          # not prevent configuration UI checks from reporting their result.
+          python3 -m py_compile scripts/whp-config/menuconfig.py
+          /bin/sh -n scripts/whp-config/menuconfig.sh
+          python3 scripts/tests/test-menuconfig-scroll.py
+          python3 scripts/tests/test-python-menu-fallback.py
+          python3 scripts/tests/test-menuconfig-shell-contract.py
+          python3 scripts/tests/test-awk-legacy-callers.py
+          bash scripts/tests/test-python-menu-fallback.bash
+          python3 scripts/tests/test-whp-sparc-menu.py
+          # Fail early on Python syntax errors before running config or Meson tests.
+          python3 -m py_compile scripts/tests/test-whp-hardware-menu.py
+          python3 scripts/tests/test-qapi-c23-keywords.py
+          python3 scripts/tests/test-modinfo-memory.py
+          python3 scripts/tests/test-cxx-standard-config.py
+          python3 scripts/tests/test-bash-bootstrap.py
+          python3 scripts/tests/test-runtime-bash-install.py
+          python3 scripts/tests/test-whp-config.py
+          # Verify retired-setting migrations before unrelated hardware tests.
+          python3 scripts/tests/test-compiler-cache-policy.py
+          python3 scripts/tests/test-whp-hardware-menu.py
+          python3 scripts/tests/test-pcmcia-config.py
+          python3 scripts/tests/test-uninorth-cpu-number.py
+          printf '#include "hw/pcmcia/i365.h"\n_Static_assert(I365_IO(1) == 0x0c, "I/O map");\n_Static_assert(I365_MEM(4) == 0x30, "memory map");\n_Static_assert(I365_ENA_IO(1) == 0x80, "I/O enable");\n_Static_assert(I365_ENA_MEM(4) == 0x10, "memory enable");\n_Static_assert(I365_IOCTL_16BIT(1) == 0x10, "I/O width");\n' | cc -std=c11 -Wall -Wextra -Werror -fsyntax-only -x c -Iinclude -
+          python3 scripts/tests/test-whp-i386-audio-menu.py
+          python3 scripts/tests/test-qtest-meson.py
+          python3 scripts/tests/test-gameblaster-saa1099.py
+          python3 scripts/tests/test-pkg-config-seed.py
+          python3 scripts/tests/test-sccache-bootstrap.py
+          python3 scripts/tests/test-autotools-version-pairs.py
+          python3 scripts/tests/test-darwin-lto-threads.py
+          python3 scripts/tests/test-macos-power-budget.py
+          python3 scripts/tests/test-darwin-user-recovery.py
+          python3 scripts/tests/test-darwin-macho-abi.py
+          python3 scripts/tests/test-darwin-ppc-abi.py
+          python3 scripts/tests/test-darwin-ppc-macho-format.py
+          bash scripts/tests/test-darwin-ppc-exec.bash
+          bash scripts/tests/test-darwin-ppc-stdin.bash
+          python3 scripts/tests/test-macos-api-policy.py
+          python3 scripts/tests/test-mold-config.py
+          python3 scripts/tests/test-seabios-config.py
+          python3 scripts/tests/test-sdl-bootstrap.py
+          python3 scripts/tests/test-zlib-bootstrap.py
+          python3 scripts/tests/test-libisofs-bootstrap.py
+          python3 scripts/tests/test-libtool-bootstrap.py
+          python3 scripts/tests/test-make-dependency-policy.py
+          python3 scripts/tests/test-make-gnulib-cache.py
+          python3 scripts/tests/test-wine-dependency-policy.py
+          python3 scripts/tests/test-xen-dependency-policy.py
+          python3 scripts/tests/test-whp-dependency-ledger.py
+          python3 scripts/tests/test-native-llvm-build-entry.py
+          python3 scripts/tests/test-native-llvm-wiring.py
+          python3 scripts/tests/test-native-asan-global-link.py
+          python3 scripts/tests/test-native-llvm-shared.py
+          bash scripts/tests/test-macos-sdk-selection.bash
+          bash scripts/tests/test-macos-homebrew-prefix-policy.bash
+          bash scripts/tests/test-archive-tool-policy.bash
+          python3 scripts/tests/test-vmdk-overflow.py
+          python3 scripts/tests/test-test-policy.py
+          python3 scripts/tests/test-test-selection.py
+          bash scripts/tests/test-whp-config-integration.bash
+
+      - name: Test host CPU tuning policy
+        run: |
+          python3 scripts/tests/test-host-cpu-tuning.py
+          bash scripts/tests/test-host-cpu-tuning.bash
+
+      - name: Test host optimization policy
+        run: python3 scripts/tests/test-host-optimization.py
+
+      - name: Test x87 trig upgrade contract
+        run: python3 scripts/tests/test-x87-trig-upgrade.py
+
+      - name: Check configuration syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            scripts/job-budget.py \
+            scripts/ensure-ninja.py \
+            scripts/ensure-sccache.py \
+            scripts/ensure-sdl.py \
+            scripts/ensure-zlib.py \
+            scripts/ensure-libisofs.py \
+            scripts/ensure-make.py \
+            scripts/qapi/common.py \
+            scripts/whp-config/config.py \
+            scripts/whp-config/menuconfig.py \
+            scripts/whp-build/portable-build.py \
+            scripts/whp-build/install-runtime-bash.py \
+            scripts/whp-build/portable-build-entry.py \
+            scripts/whp-build/host-cpu-tuning.py \
+            scripts/whp-build/select-tests.py \
+            scripts/tests/test-qapi-c23-keywords.py \
+            scripts/tests/test-cxx-standard-config.py \
+            scripts/tests/test-compiler-cache-policy.py \
+            scripts/tests/test-autotools-version-pairs.py \
+            scripts/tests/test-darwin-lto-threads.py \
+            scripts/tests/test-macos-power-budget.py \
+            scripts/tests/test-darwin-user-recovery.py \
+            scripts/tests/test-darwin-macho-abi.py \
+            scripts/tests/test-darwin-ppc-abi.py \
+            scripts/tests/test-darwin-ppc-macho-format.py \
+            scripts/tests/test-macos-api-policy.py \
+            scripts/tests/test-menuconfig-scroll.py \
+            scripts/tests/test-python-menu-fallback.py \
+            scripts/tests/test-menuconfig-shell-contract.py \
+            scripts/tests/test-native-llvm-build-entry.py \
+            scripts/tests/test-native-llvm-wiring.py \
+            scripts/tests/test-native-asan-global-link.py \
+            scripts/tests/test-native-llvm-shared.py \
+            scripts/verify-native-asan-darwin.py \
+            scripts/tests/test-vmdk-overflow.py \
+            scripts/tests/test-host-cpu-tuning.py \
+            scripts/tests/test-host-optimization.py \
+            scripts/tests/test-test-policy.py \
+            scripts/tests/test-test-selection.py \
+            scripts/tests/test-x87-trig-upgrade.py \
+            scripts/tests/test-mold-config.py \
+            scripts/tests/test-seabios-config.py \
+            scripts/tests/test-sdl-bootstrap.py \
+            scripts/tests/test-libisofs-bootstrap.py \
+            scripts/tests/test-libtool-bootstrap.py \
+            scripts/tests/test-make-dependency-policy.py \
+            scripts/tests/test-make-gnulib-cache.py \
+            scripts/tests/test-wine-dependency-policy.py \
+            scripts/tests/test-xen-dependency-policy.py \
+            scripts/tests/test-whp-dependency-ledger.py \
+            scripts/tests/test-whp-config.py \
+            scripts/tests/test-runtime-bash-install.py \
+            scripts/tests/test-whp-hardware-menu.py \
+            scripts/tests/test-pcmcia-config.py \
+            scripts/tests/test-whp-i386-audio-menu.py \
+            scripts/tests/test-whp-incremental.py \
+            scripts/tests/test-whp-sparc-menu.py
+          /bin/sh -n build.sh
+          /bin/sh -n scripts/whp-config/menuconfig.sh
+          /bin/sh -n builder.sh
+          bash -n builder.sh
+          bash -n scripts/bootstrap-native-clang.bash
+          bash -n scripts/bootstrap-i386-efi-grub.bash
+          bash -n scripts/whp-build/common.bash
+          bash -n scripts/whp-build/configure.bash
+          bash -n scripts/whp-build/prepare-build.bash
+          bash -n scripts/macos-builder.bash
+          bash -n scripts/bootstrap-native-clang.bash
+          bash -n scripts/tests/test-macos-sdk-selection.bash
+          bash -n scripts/verify-macos-lto.bash
+          bash -n scripts/whp-build/build-targets.bash
+          bash -n scripts/whp-build/host-cpu-tuning.bash
+          bash -n scripts/tests/test-host-cpu-tuning.bash
+          bash -n scripts/tests/test-python-menu-fallback.bash
+          bash -n scripts/tests/test-archive-tool-policy.bash
+          bash -n scripts/tests/test-whp-config-integration.bash
+
+
+  test-libtool-bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CC: clang
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify native Libtool Fortran environment isolation
+        run: python3 scripts/tests/test-libtool-fortran-boundary.py
+
+      - name: Install Libtool bootstrap seeds
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake build-essential clang help2man libtool llvm m4 make perl texinfo xz-utils
+
+      - name: Verify pinned MPFR and MPC compiler metadata probes
+        run: |
+          git submodule update --init --depth 1 -- toolchains/mpfr toolchains/mpc
+          /bin/sh scripts/tests/test-gcc-gmp-metadata.sh
+          /bin/sh scripts/tests/test-math-m4-expansion.sh
+          /bin/sh scripts/tests/test-math-configure-quoting.sh
+
+      - name: Bootstrap pinned WHP Libtool
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_root="$RUNNER_TEMP/whp-libtool"
+          # An inherited QEMU guest Fortran toolchain must not be used by
+          # native Libtool's optional Fortran 77/Fortran language probes.
+          # This is a real first-build smoke, not a cache-only assertion.
+          prefix="$(FC=/unavailable/guest-gfortran \
+            F77=/unavailable/guest-f77 \
+            F90=/unavailable/guest-f90 \
+            FCFLAGS=-fguest-only FFLAGS=-fguest-only \
+            GNU_FC=/unavailable/guest-gfortran \
+            GNU_F77=/unavailable/guest-f77 \
+            python3 scripts/ensure-libtool.py \
+            --build-dir "$build_root" --mode force)"
+          test "$prefix" = "$build_root/deps/libtool"
+          test -x "$prefix/bin/libtool"
+          test -x "$prefix/bin/libtoolize"
+          test -s "$prefix/.whp-libtool-data-sha256"
+          python3 -c 'import runpy; t = runpy.run_path("scripts/tests/test-libtool-bootstrap.py"); t["test_serial_decision_isolation"](); t["test_native_loader_guard"](); t["test_linker_platform_boundary"]()'
+          "$prefix/bin/libtool" --version | grep -Fq 'GNU libtool'
+          "$prefix/bin/libtoolize" --version | grep -Fq 'GNU libtool'
+          schema="$(python3 -c 'import runpy; print(runpy.run_path("scripts/ensure-libtool.py")["LIBTOOL_BOOTSTRAP_SCHEMA"])')"
+          grep -Fxq "LIBTOOL_BOOTSTRAP_SCHEMA=$schema" \
+            "$prefix/.whp-libtool-bootstrap"
+          expected="$(git rev-parse --verify HEAD:toolchains/libtool)"
+          grep -Fq "LIBTOOL_GIT_COMMIT=$expected" \
+            "$prefix/.whp-libtool-bootstrap"
+          grep -Fq '/llvm-ar|' "$prefix/.whp-libtool-bootstrap"
+          grep -Fq '/llvm-ranlib|' "$prefix/.whp-libtool-bootstrap"
+          grep -Fxq 'ARFLAGS=cr' "$prefix/.whp-libtool-bootstrap"
+          macro="$prefix/share/aclocal/libtool.m4"
+          test -f "$macro"
+          grep -Fq '[llvm-ar ar]' "$macro"
+          grep -Fq 'whether $AR accepts $AR_FLAGS to create an archive' "$macro"
+          grep -Fq 'ARFLAGS:-' "$macro"
+          grep -Fq '[llvm-ranlib ranlib]' "$macro"
+          grep -Fq '[llvm-strip strip]' "$macro"
+          grep -Fq '[llvm-objdump objdump]' "$macro"
+          grep -Fq '[llvm-lipo lipo]' "$macro"
+          grep -Fq '[llvm-dsymutil dsymutil]' "$macro"
+          grep -Fq '[llvm-dlltool dlltool]' "$macro"
+
+      - name: Verify Libtool bootstrap cache reuse
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_root="$RUNNER_TEMP/whp-libtool"
+          first="$build_root/deps/libtool/.whp-libtool-bootstrap"
+          before="$(cksum "$first")"
+          prefix="$(python3 scripts/ensure-libtool.py \
+            --build-dir "$build_root" --mode force)"
+          test "$prefix" = "$build_root/deps/libtool"
+          after="$(cksum "$first")"
+          test "$before" = "$after"

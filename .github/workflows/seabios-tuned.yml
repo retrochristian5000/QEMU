@@ -1,0 +1,65 @@
+name: WHP SeaBIOS tune-only ROMs
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'roms/seabios'
+      - 'roms/Makefile'
+      - 'roms/config.seabios-256k*'
+      - 'roms/seabios-toolchain-id.py'
+      - 'scripts/tests/test-seabios-tuned.py'
+      - '.github/workflows/seabios-tuned.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tune: [i486, pentium, k6-2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: false
+          persist-credentials: false
+      - name: Verify tune-only target wiring and cache identity
+        run: python3 scripts/tests/test-seabios-tuned.py
+      - name: Fetch pinned SeaBIOS and GNU tools
+        run: |
+          git submodule update --init --depth 1 roms/seabios
+          test "$(git -C roms/seabios rev-parse HEAD)" = "$(git rev-parse HEAD:roms/seabios)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential binutils nasm python3
+      - name: Verify independent CPU tuning
+        run: python3 roms/seabios/scripts/test-cpu-profile.py
+      - name: Build tuned 256 KiB ROM with i386 baseline
+        env:
+          TUNE: ${{ matrix.tune }}
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/seabios-tuned"
+          out="$RUNNER_TEMP/seabios-output"
+          make -C roms -j2 "seabios-tuned-$TUNE" SEABIOS_CROSS_PREFIX= \
+            "SEABIOS_BUILD_ROOT=$root" "SEABIOS_OUTPUT_DIR=$out"
+          rom="$out/bios-tuned-$TUNE-256k.bin"
+          profile="$root/seabios-256k-tuned-$TUNE/bios-cpu.profile"
+          test "$(wc -c < "$rom")" -eq 262144
+          grep -Fx "BIOS_CPU=i386" "$profile"
+          grep -Fx "BIOS_TUNE=$TUNE" "$profile"
+          grep -Fx "BIOS_CPU_CFLAGS=-march=i386 -mtune=$TUNE" "$profile"
+          printf '%s\n' "QEMU source: $GITHUB_SHA" \
+            "SeaBIOS source: $(git rev-parse HEAD:roms/seabios)" \
+            "ISA: i386; tuning: $TUNE" > "$out/source.txt"
+          (cd "$out" && sha256sum "bios-tuned-$TUNE-256k.bin" > SHA256SUMS)
+      - name: Upload optional tuned ROM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: seabios-tuned-${{ matrix.tune }}-i386
+          path: ${{ runner.temp }}/seabios-output/
+          if-no-files-found: error

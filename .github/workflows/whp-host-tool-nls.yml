@@ -1,0 +1,35 @@
+name: WHP optional host-tool NLS
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'toolchains/bash'
+      - 'toolchains/gawk'
+      - 'toolchains/make'
+      - 'scripts/tests/test-host-tool-nls.py'
+      - '.github/workflows/whp-host-tool-nls.yml'
+  pull_request:
+    paths:
+      - 'toolchains/bash'
+      - 'toolchains/gawk'
+      - 'toolchains/make'
+      - 'scripts/tests/test-host-tool-nls.py'
+      - '.github/workflows/whp-host-tool-nls.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nls-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Initialize pinned host-tool sources
+        run: git submodule update --init --depth 1 -- toolchains/bash toolchains/gawk toolchains/make
+      - name: Install configure and gettext tools
+        run: sudo apt-get update && sudo apt-get install -y autoconf automake gettext autopoint
+      - name: Verify default-off and explicit-on/off NLS policies
+        run: python3 scripts/tests/test-host-tool-nls.py

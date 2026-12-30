@@ -1,0 +1,169 @@
+name: bootstrap phase ordering
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'build.sh'
+      - 'configure'
+      - 'scripts/whp-build/prepare-build.bash'
+      - 'scripts/whp-build/configure.bash'
+      - 'scripts/tests/test-build-launcher-permissions.sh'
+      - 'scripts/tests/test-configure-source-path.py'
+      - 'scripts/tests/test-configure-pkg-config-changeover.py'
+      - 'toolchains/meson'
+      - 'seeds/git.sh'
+      - 'seeds/sed.sh'
+      - 'scripts/tests/test-seed-path-handoff.py'
+      - 'seeds/cmake.sh'
+      - 'scripts/whp-build/update-source.sh'
+      - 'scripts/tests/test-build-source-update.py'
+      - 'scripts/whp-build/shell-functions.sh'
+      - 'scripts/tests/test-submodule-ancestor-status.py'
+      - 'scripts/whp-build/host-libraries.sh'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'scripts/ensure-zlib.py'
+      - 'scripts/ensure-git.py'
+      - 'scripts/ensure-cmake.py'
+      - 'scripts/cmake_producer.py'
+      - 'scripts/ensure-sdl.py'
+      - 'scripts/ensure-jack.py'
+      - 'scripts/ensure-libtool.py'
+      - 'scripts/ensure-gettext.py'
+      - 'scripts/tests/test-gettext-target-macros.py'
+      - 'toolchains/gettext'
+      - 'scripts/ensure-libisofs.py'
+      - 'scripts/bootstrap-native-clang.bash'
+      - 'scripts/tests/test-bootstrap-phase-order.py'
+      - 'scripts/tests/test-cmake-bootstrap.py'
+      - 'scripts/tests/test-cmake-fortran-policy.py'
+      - 'toolchains/cmake'
+      - 'scripts/tests/test-git-dependency-policy.py'
+      - 'scripts/tests/test-zlib-bootstrap.py'
+      - 'docs/devel/whp-dependency-ledger.rst'
+      - '.github/workflows/compiler-seed-adapter.yml'
+      - '.github/workflows/git-bootstrap.yml'
+      - '.github/workflows/windows-python-launcher.yml'
+      - '.github/workflows/bundled-ninja-fallback.yml'
+      - '.github/workflows/sdl-bootstrap.yml'
+      - 'scripts/tests/test-make-dependency-policy.py'
+      - 'scripts/tests/test-sdl-bootstrap.py'
+      - '.github/workflows/bootstrap-phase-order.yml'
+  pull_request:
+    paths:
+      - 'build.sh'
+      - 'configure'
+      - 'scripts/whp-build/prepare-build.bash'
+      - 'scripts/whp-build/configure.bash'
+      - 'scripts/tests/test-build-launcher-permissions.sh'
+      - 'scripts/tests/test-configure-source-path.py'
+      - 'scripts/tests/test-configure-pkg-config-changeover.py'
+      - 'toolchains/meson'
+      - 'seeds/git.sh'
+      - 'seeds/sed.sh'
+      - 'scripts/tests/test-seed-path-handoff.py'
+      - 'seeds/cmake.sh'
+      - 'scripts/whp-build/update-source.sh'
+      - 'scripts/tests/test-build-source-update.py'
+      - 'scripts/whp-build/shell-functions.sh'
+      - 'scripts/tests/test-submodule-ancestor-status.py'
+      - 'scripts/whp-build/host-libraries.sh'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'scripts/ensure-zlib.py'
+      - 'scripts/ensure-git.py'
+      - 'scripts/ensure-cmake.py'
+      - 'scripts/cmake_producer.py'
+      - 'scripts/ensure-sdl.py'
+      - 'scripts/ensure-jack.py'
+      - 'scripts/ensure-libtool.py'
+      - 'scripts/ensure-gettext.py'
+      - 'scripts/tests/test-gettext-target-macros.py'
+      - 'toolchains/gettext'
+      - 'scripts/ensure-libisofs.py'
+      - 'scripts/bootstrap-native-clang.bash'
+      - 'scripts/tests/test-bootstrap-phase-order.py'
+      - 'scripts/tests/test-cmake-bootstrap.py'
+      - 'scripts/tests/test-cmake-fortran-policy.py'
+      - 'toolchains/cmake'
+      - 'scripts/tests/test-git-dependency-policy.py'
+      - 'scripts/tests/test-zlib-bootstrap.py'
+      - 'docs/devel/whp-dependency-ledger.rst'
+      - '.github/workflows/compiler-seed-adapter.yml'
+      - '.github/workflows/git-bootstrap.yml'
+      - '.github/workflows/windows-python-launcher.yml'
+      - '.github/workflows/bundled-ninja-fallback.yml'
+      - '.github/workflows/sdl-bootstrap.yml'
+      - 'scripts/tests/test-make-dependency-policy.py'
+      - 'scripts/tests/test-sdl-bootstrap.py'
+      - '.github/workflows/bootstrap-phase-order.yml'
+
+permissions:
+  contents: read
+
+# Supersede obsolete automatic runs without canceling manual diagnostics.
+concurrency:
+  group: whp-ci-bootstrap-phase-order-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Verify public build launcher permissions
+        run: sh scripts/tests/test-build-launcher-permissions.sh
+      - name: Verify Git and sed seed path handoffs
+        run: python3 scripts/tests/test-seed-path-handoff.py
+      - name: Verify out-of-tree configure source path
+        run: python3 scripts/tests/test-configure-source-path.py
+      - name: Verify pkg-config provider changeovers
+        run: |
+          git submodule update --init --depth 1 toolchains/meson
+          python3 scripts/tests/test-configure-pkg-config-changeover.py
+      - name: Verify bootstrap phase order
+        run: python3 scripts/tests/test-bootstrap-phase-order.py
+      - name: Verify gettext compiler target admission
+        run: python3 scripts/tests/test-gettext-target-macros.py
+      - name: Validate CMake seed and real downstream configure
+        run: |
+          sh -n seeds/cmake.sh
+          python3 scripts/tests/test-cmake-bootstrap.py
+      - name: Verify pinned CMake optional packaging target graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule update --init --depth 1 toolchains/cmake
+          build="$RUNNER_TEMP/whp-cmake-optional-cpack"
+          options=(-G Ninja -DBUILD_TESTING=OFF -DBUILD_CursesDialog=OFF
+                   -DBUILD_QtDialog=OFF -DCMake_ENABLE_DEBUGGER=OFF
+                   -DCMAKE_USE_OPENSSL=OFF)
+          cmake -S toolchains/cmake -B "$build" "${options[@]}" -DCMake_BUILD_CPACK=OFF
+          ninja -C "$build" -t targets all > "$build/targets-lean.txt"
+          grep -Eq '^cmake:' "$build/targets-lean.txt"
+          grep -Eq '^ctest:' "$build/targets-lean.txt"
+          if grep -Eq '^(cpack|CPackLib|ccmake):' "$build/targets-lean.txt"; then
+            echo 'Unexpected packaging or curses target in lean CMake build' >&2
+            exit 1
+          fi
+          cmake -S toolchains/cmake -B "$build" "${options[@]}" -DCMake_BUILD_CPACK=ON
+          ninja -C "$build" -t targets all > "$build/targets-full.txt"
+          grep -Eq '^cpack:' "$build/targets-full.txt"
+          grep -Eq '^CPackLib:' "$build/targets-full.txt"
+      - name: Verify pinned CMake Fortran compiler detection
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The previous packaging check already checked out the pinned CMake
+          # source. Test those exact bytes, without a second network fetch.
+          revision="$(git ls-tree HEAD toolchains/cmake | awk '{print $3}')"
+          test -n "$revision"
+          test "$(git -C toolchains/cmake rev-parse HEAD)" = "$revision"
+          WHP_CMAKE_FORTRAN_MODULES="$PWD/toolchains/cmake/Modules" python3 scripts/tests/test-cmake-fortran-policy.py
+
+      - name: Check public and host-tool shell syntax
+        run: |
+          sh -n build.sh seeds/git.sh scripts/whp-build/update-source.sh
+          sh -n scripts/whp-build/host-tools.sh
+          sh -n scripts/whp-build/shell-functions.sh
+      - name: Verify Git ancestry conditionals fail closed
+        run: python3 scripts/tests/test-submodule-ancestor-status.py -v

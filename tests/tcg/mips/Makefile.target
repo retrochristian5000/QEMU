@@ -1,0 +1,29 @@
+# -*- Mode: makefile -*-
+#
+# MIPS - included from tests/tcg/Makefile.target
+#
+
+MIPS_SRC=$(SRC_PATH)/tests/tcg/mips
+
+# Set search path for all sources
+VPATH 		+= $(MIPS_SRC)
+
+# hello-mips is 32 bit only
+ifeq ($(findstring 64,$(TARGET_NAME)),)
+MIPS_TESTS=hello-mips
+
+TESTS += $(MIPS_TESTS)
+
+# Use the pre-R6 integer ISA and soft-float ABI for CPUs without an FPU.
+hello-mips: CFLAGS+=-march=mips32 -msoft-float -mno-abicalls -fno-PIC
+hello-mips: CFLAGS+=-fno-stack-protector -mabi=32
+hello-mips: LDFLAGS+=-nostdlib
+
+MIPS32_MODELS = 4Kc 24Kc 74Kf
+MIPS32_MODEL_RUNS = $(addprefix run-hello-mips-,$(MIPS32_MODELS))
+EXTRA_RUNS += $(MIPS32_MODEL_RUNS)
+
+.PHONY: $(MIPS32_MODEL_RUNS)
+$(MIPS32_MODEL_RUNS): run-hello-mips-%: hello-mips
+	$(call run-test,$@, $(QEMU) $(QEMU_OPTS) -cpu $* $<)
+endif

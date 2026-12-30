@@ -1,0 +1,37 @@
+name: PowerMac3,1 Open Firmware contract
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'hw/ppc/powermac3_1.c'
+      - 'hw/ppc/mac_newworld.c'
+      - 'roms/openbios'
+      - 'scripts/tests/test-powermac3_1-open-firmware.py'
+      - '.github/workflows/powermac3_1-open-firmware.yml'
+  pull_request:
+    paths:
+      - 'hw/ppc/powermac3_1.c'
+      - 'hw/ppc/mac_newworld.c'
+      - 'roms/openbios'
+      - 'scripts/tests/test-powermac3_1-open-firmware.py'
+      - '.github/workflows/powermac3_1-open-firmware.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Verify PowerMac3,1 OpenBIOS identity ABI
+        run: python3 scripts/tests/test-powermac3_1-open-firmware.py
+      - name: Fetch pinned OpenBIOS and verify USB and ATA discovery
+        run: |
+          git submodule update --init --depth 1 roms/openbios
+          test "$(git -C roms/openbios rev-parse HEAD)" = "$(git ls-tree HEAD roms/openbios | awk '{print $3}')"
+          python3 roms/openbios/tests/test-ppc-sawtooth-usb.py
+          python3 roms/openbios/tests/test-ppc-sawtooth-ata-aliases.py
