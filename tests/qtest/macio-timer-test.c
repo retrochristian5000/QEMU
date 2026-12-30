@@ -150,6 +150,45 @@ static uint32_t uninorth_read_cfa1(QTestState *qts, unsigned bus,
     return read_le32(qts, UNINORTH_CONFIG_DATA + (reg & 7));
 }
 
+static uint32_t sawtooth_dec_read(QTestState *qts, unsigned reg)
+{
+    uninorth_select(qts, SAWTOOTH_BRIDGE_SLOT, reg);
+    return read_le32(qts, UNINORTH_CONFIG_DATA + (reg & 7));
+}
+
+static void sawtooth_dec_write(QTestState *qts, unsigned reg, uint32_t val)
+{
+    uninorth_select(qts, SAWTOOTH_BRIDGE_SLOT, reg);
+    write_le32(qts, UNINORTH_CONFIG_DATA + (reg & 7), val);
+}
+
+static void test_sawtooth_dec_config(void)
+{
+    QTestState *qts = qtest_init("-M powermac3_1 -nodefaults -vga none");
+
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_VENDOR_ID), ==, 0x00261011);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_COMMAND) >> 16, ==, 0x02b0);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_IO_BASE), ==, 0x02a00101);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_IO_BASE_UPPER16), ==, 0);
+    g_assert_cmphex(sawtooth_dec_read(qts, 0x40) >> 16, ==, 0x0200);
+
+    /* The guest can program all ten priority bits, but not reserved bits. */
+    uninorth_select(qts, SAWTOOTH_BRIDGE_SLOT, 0x42);
+    write_le16(qts, UNINORTH_CONFIG_DATA + 2, 0xffff);
+    g_assert_cmphex(sawtooth_dec_read(qts, 0x40) >> 16, ==, 0x03ff);
+    sawtooth_dec_write(qts, PCI_IO_BASE_UPPER16, 0x12345678);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_IO_BASE_UPPER16),
+                    ==, 0x12345678);
+    sawtooth_dec_write(qts, 0x44, 0xffffffff);
+    g_assert_cmphex(sawtooth_dec_read(qts, 0x44), ==, 0);
+
+    qtest_system_reset(qts);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_IO_BASE_UPPER16), ==, 0);
+    g_assert_cmphex(sawtooth_dec_read(qts, 0x40) >> 16, ==, 0x0200);
+    g_assert_cmphex(sawtooth_dec_read(qts, PCI_IO_BASE), ==, 0x02a00101);
+    qtest_quit(qts);
+}
+
 static void map_sawtooth_keylargo(QTestState *qts)
 {
     /*
@@ -1494,6 +1533,8 @@ int main(int argc, char **argv)
                        test_mac99_uninorth_boot_cpu);
     }
     if (qtest_has_machine("powermac3_1")) {
+        qtest_add_func("/ppc/uninorth/sawtooth-dec-config",
+                       test_sawtooth_dec_config);
         qtest_add_func("/ppc/uninorth/sawtooth-registers",
                        test_sawtooth_uninorth_registers);
         qtest_add_func("/ppc/uninorth/sawtooth-native-config",

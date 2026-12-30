@@ -139,10 +139,7 @@ static void pci_unin_main_realize(DeviceState *dev, Error **errp)
     memory_region_add_subregion(get_system_memory(), 0xf3000000,
                                 &s->pci_hole_high);
 
-    /*
-     * DEC 21154 bridge was unused for many years, this comment is
-     * a placeholder for whoever wishes to resurrect it
-     */
+    /* The Sawtooth machine adds its DEC 21154 below this host bridge. */
 }
 
 static void pci_unin_main_init(Object *obj)

@@ -226,6 +226,11 @@ has completed its mode set.
 Apple reference documents:
 
 * https://leopard-adc.pepas.com/documentation/Hardware/Developer_Notes/Macintosh_CPUs-G4/PowerMac_G4_16Feb00/PowerMacG4.pdf
+
+Intel 21154 datasheet, July 1999 (document 278108-002), sections 15.1,
+15.2.3 and table 36 specify the bridge configuration and reset values:
+
+* https://www.bitsavers.org/components/intel/pci/278108-002_21154_PCI-PCI_Bridge_199907.pdf
 * https://leopard-adc.pepas.com/technotes/tn/tn2001.html
 
 After building both QEMU and its pinned OpenBIOS firmware, compare these
@@ -806,8 +811,10 @@ hardware behaviors that firmware and operating systems can observe:
   treating the AGP side only as a PCI-compatible bus with fixed apertures;
 * extend the Rage 128 Pro model beyond its current basic framebuffer/2D subset
   and verify the Apple firmware/driver-visible register defaults;
-* implement DEC 21154-66-specific arbitration, buffering, interrupt and power
-  behavior instead of relying only on the generic PCI-bridge core;
+* the DEC 21154-66 now exposes medium DEVSEL timing, 32-bit I/O bridge
+  windows and the ten-bit arbiter priority register with its documented
+  reset value; cycle-level arbitration, buffering, interrupt and board
+  power behavior remain to be modeled;
 * map QEMU's two PMAC IDE interfaces to the Sawtooth Ultra DMA/66 and EIDE
   channels at the transfer-mode, DMA and Open Firmware-node levels;
 * implement the Apple 56K modem-controller datapump/DAA, K56flex/V.90
@@ -925,11 +932,11 @@ The original note is also available as individual archived HTML sections:
 * https://leopard-adc.pepas.com/documentation/Hardware/Developer_Notes/Macintosh_CPUs-G4/Original_PowerMac_G4/G4Rev2-81.html
 * https://leopard-adc.pepas.com/documentation/Hardware/Developer_Notes/Macintosh_CPUs-G4/Original_PowerMac_G4/G4Rev2-89.html
 
-A later UniNorth Power Mac G4 developer note is useful as a control for shared
-hardware details that the original note leaves unnamed, including the explicit
-DEC 21154-66 bridge identity and its two-tier arbiter.  Later Power Mac G4
-revisions must not otherwise be silently treated as evidence for the 1999
-PowerMac3,1 when their logic-board design changed:
+The original PowerMac3,1 developer note (PCI Buses and Bridge, page 31)
+identifies the DEC 21154-66 and its two-tier arbiter.  The February 2000
+UniNorth developer note corroborates that arrangement; later Power Mac G4
+revisions must not be treated as evidence for the 1999 PowerMac3,1 when
+their logic-board design changed:
 
 * https://leopard-adc.pepas.com/documentation/Hardware/Developer_Notes/Macintosh_CPUs-G4/PowerMac_G4_16Feb00/PowerMacG4.pdf
 
