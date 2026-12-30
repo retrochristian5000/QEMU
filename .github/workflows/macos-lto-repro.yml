@@ -37,6 +37,8 @@ jobs:
       QEMU_HOST_OPTIMIZATION: '3'
       QEMU_HOST_LTO: '1'
       COMPILER_CACHE: ccache
+      WHP_COMPILER_CACHE_ROOT: ${{ github.workspace }}/.whp-compiler-cache
+      CCACHE_DIR: ${{ github.workspace }}/.whp-compiler-cache/ccache-Darwin-arm64
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_MAXSIZE: 300M
       CCACHE_COMPRESS: 'true'

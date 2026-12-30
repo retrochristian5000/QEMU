@@ -336,15 +336,10 @@ fi
 
 if [ -n "${WHP_PYTHON_BOOTSTRAP_DIR:-}" ]; then
     TOOLCHAIN_DIR=$WHP_PYTHON_BOOTSTRAP_DIR
-elif [ -n "${XDG_CACHE_HOME:-}" ]; then
-    TOOLCHAIN_DIR="$XDG_CACHE_HOME/whp-qemu/python-$host_tag"
-elif [ -n "${HOME:-}" ]; then
-    case "$host_kernel" in
-        Darwin) TOOLCHAIN_DIR="$HOME/Library/Caches/whp-qemu/python-$host_tag" ;;
-        *) TOOLCHAIN_DIR="$HOME/.cache/whp-qemu/python-$host_tag" ;;
-    esac
 else
-    TOOLCHAIN_DIR="$SOURCE_DIR/build/toolchains/python-runtime/$host_tag"
+    whp_python_cache_root=$(whp_user_cache_root "$host_kernel") || exit 1
+    TOOLCHAIN_DIR="$whp_python_cache_root/python-$host_tag"
+    unset whp_python_cache_root
 fi
 case "$TOOLCHAIN_DIR" in
     /*) ;;

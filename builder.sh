@@ -58,8 +58,8 @@ compiler_cache_wrapper_name()
     esac
 }
 
-# Compiler caches are build accelerators only. Keep their storage beside the
-# build tree and never under PREFIX, so ccache/sccache state cannot become part
+# Compiler caches are build accelerators only. Keep their storage in the
+# machine user-cache root and never under PREFIX, so ccache/sccache state cannot become part
 # of an installed or packaged QEMU deliverable.
 COMPILER_CACHE=${COMPILER_CACHE:-auto}
 case "$COMPILER_CACHE" in
@@ -132,31 +132,15 @@ if [ -n "$cache_cmd" ]; then
     esac
 
     WHP_COMPILER_CACHE_CMD=$cache_cmd
-    cache_build_dir=${BUILD_DIR:-$script_dir/build}
-    case "$cache_build_dir" in
-        */*) cache_parent=${cache_build_dir%/*}; [ -n "$cache_parent" ] || cache_parent=/ ;;
-        *) cache_parent=. ;;
-    esac
-    WHP_COMPILER_CACHE_ROOT=${WHP_COMPILER_CACHE_ROOT:-$cache_parent/.whp-compiler-cache}
-    unset cache_parent
-    cache_tag=$(uname -s 2>/dev/null || printf unknown)-$(uname -m 2>/dev/null || printf unknown)
     cache_base=${cache_cmd##*/}
-    case "$cache_base" in
-        ccache)
-            CCACHE_DIR=${CCACHE_DIR:-$WHP_COMPILER_CACHE_ROOT/ccache-$cache_tag}
-            export CCACHE_DIR
-            ;;
-        sccache)
-            SCCACHE_DIR=${SCCACHE_DIR:-$WHP_COMPILER_CACHE_ROOT/sccache-$cache_tag}
-            export SCCACHE_DIR
-            . "$script_dir/scripts/whp-build/sccache-policy.sh"
-            whp_sccache_memory_policy
-            ;;
-        *)
-            printf 'error: unsupported compiler cache command: %s\n' "$cache_cmd" >&2
-            exit 1
-            ;;
-    esac
+    . "$script_dir/scripts/whp-build/shell-functions.sh"
+    whp_configure_compiler_cache "$cache_base" \
+        "$(uname -s 2>/dev/null || printf unknown)" \
+        "$(uname -m 2>/dev/null || printf unknown)" || exit 1
+    if [ "$cache_base" = sccache ]; then
+        . "$script_dir/scripts/whp-build/sccache-policy.sh"
+        whp_sccache_memory_policy || exit 1
+    fi
 
     . "$script_dir/scripts/whp-build/compiler-cache-policy.sh"
     whp_compiler_cache_budget "$cache_base" || exit 1

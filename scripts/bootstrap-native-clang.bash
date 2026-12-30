@@ -565,28 +565,14 @@ if [[ -n "$compiler_cache_cmd" ]]; then
     esac
 
     cache_build_dir="${BUILD_DIR:-$SOURCE_DIR/build}"
-    WHP_COMPILER_CACHE_ROOT="${WHP_COMPILER_CACHE_ROOT:-$(dirname -- "$cache_build_dir")/.whp-compiler-cache}"
-    cache_tag="$host_kernel-$host_arch"
     cache_base="${compiler_cache_cmd##*/}"
     source "$SCRIPT_DIR/whp-build/compiler-cache-policy.sh"
+    whp_configure_compiler_cache "$cache_base" "$host_kernel" "$host_arch" || exit 1
     whp_compiler_cache_budget "$cache_base" || exit 1
-    case "$cache_base" in
-        ccache)
-            CCACHE_DIR="${CCACHE_DIR:-$WHP_COMPILER_CACHE_ROOT/ccache-$cache_tag}"
-            export CCACHE_DIR
-            ;;
-        sccache)
-            SCCACHE_DIR="${SCCACHE_DIR:-$WHP_COMPILER_CACHE_ROOT/sccache-$cache_tag}"
-            export SCCACHE_DIR
-            source "$SCRIPT_DIR/whp-build/sccache-policy.sh"
-            whp_sccache_memory_policy
-            ;;
-        *)
-            printf 'error: unsupported compiler cache command: %s\n' \
-                "$compiler_cache_cmd" >&2
-            exit 1
-            ;;
-    esac
+    if [[ "$cache_base" == sccache ]]; then
+        source "$SCRIPT_DIR/whp-build/sccache-policy.sh"
+        whp_sccache_memory_policy || exit 1
+    fi
     WHP_COMPILER_CACHE_CMD="$compiler_cache_cmd"
     export WHP_COMPILER_CACHE_CMD WHP_COMPILER_CACHE_ROOT
     # Direct bootstrap invocations can inherit a stale success flag even

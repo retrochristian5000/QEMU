@@ -10,6 +10,8 @@ on:
       - 'build.sh'
       - 'builder.sh'
       - 'scripts/ensure-ninja.py'
+      - 'scripts/bootstrap_env.py'
+      - 'scripts/whp-build/shell-functions.sh'
       - 'seeds/re2c.sh'
       - 'scripts/tests/test-re2c-seed.py'
       - 'scripts/whp-config/config.py'
@@ -83,6 +85,7 @@ jobs:
           chmod +x "$fake_cache_bin/ccache"
           export PATH="$fake_cache_bin:$PATH"
           export COMPILER_CACHE=ccache
+          export WHP_COMPILER_CACHE_ROOT="$RUNNER_TEMP/.whp-compiler-cache"
 
           # Reproduce the macOS failure mode: QEMU's target CXX can be a
           # self-built aarch64-apple-darwin Clang without an SDK sysroot. It

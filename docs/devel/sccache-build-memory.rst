@@ -235,11 +235,19 @@ check environment and wrapper conflicts without a full LLVM rebuild.
   the QEMU and native LLVM wrappers. This avoids accidental cache-path
   differences due only to capitalization of the host OS tag.
 
-* Both ccache and sccache use the same provider-specific local directory
-  across Ninja, native LLVM and QEMU. Ninja honors ``CCACHE_DIR`` as well as
-  ``SCCACHE_DIR``, and uses ``WHP_COMPILER_CACHE_ROOT`` with the raw host
-  OS/architecture tag when no provider directory is specified. Existing
-  directories created with the old Ninja-specific tag are left untouched.
+* Ninja, native LLVM and QEMU share a stable per-user machine cache root
+  independent of checkout or build directory. The default is
+  ``$HOME/Library/Caches/whp-qemu`` on macOS and
+  ``$HOME/.cache/whp-qemu`` elsewhere; an absolute ``XDG_CACHE_HOME``
+  or ``WHP_CACHE_ROOT`` overrides this. Compiler caches live in its
+  ``compiler`` subdirectory with separate provider and raw host
+  OS/architecture tags. The Python bootstrap and portable read-only-source
+  build fallback share the top-level root but retain their own identities.
+  Explicit absolute ``WHP_COMPILER_CACHE_ROOT``, ``CCACHE_DIR`` or
+  ``SCCACHE_DIR`` remain authoritative. Relative overrides are rejected
+  because their meaning changes with the working directory.
+  Old build-local cache directories are not moved or deleted, and an
+  already-running sccache server is not restarted while it may be busy.
 
 * ``WHP_COMPILER_CACHE_SIZE=4G`` is an optional common disk budget for
   the selected cache provider. Use a positive integer followed by M or G.

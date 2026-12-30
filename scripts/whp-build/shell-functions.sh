@@ -787,3 +787,70 @@ whp_select_seed_directory()
     fi
     export WHP_SEED_DIR SEEDS_DIR
 }
+
+# One per-user machine cache root, independent of a checkout or BUILD_DIR.
+# Component/provider identities are separate children; never share mutable
+# build trees or install prefixes merely because their host is the same.
+whp_cache_absolute_path()
+(
+    value=$1
+    case "$value" in
+        "~/"*) value=${HOME:?HOME required for tilde cache path}/${value#\~/} ;;
+    esac
+    case "$value" in
+        *'
+'*|*"$(printf '\r')"*) exit 1 ;;
+        /*) printf '%s\n' "$value" ;;
+        *) printf 'error: cache directory must be absolute: %s\n' "$value" >&2; exit 1 ;;
+    esac
+)
+
+whp_user_cache_root()
+(
+    kernel=$1
+    if [ -n "${WHP_CACHE_ROOT:-}" ]; then
+        root=$WHP_CACHE_ROOT
+    elif [ -n "${XDG_CACHE_HOME:-}" ]; then
+        root=$XDG_CACHE_HOME/whp-qemu
+    elif [ -n "${HOME:-}" ]; then
+        case "$kernel" in
+            Darwin) root=$HOME/Library/Caches/whp-qemu ;;
+            *) root=$HOME/.cache/whp-qemu ;;
+        esac
+    else
+        printf '%s\n' 'error: select WHP_CACHE_ROOT when HOME and XDG_CACHE_HOME are unavailable' >&2
+        exit 1
+    fi
+    whp_cache_absolute_path "$root"
+)
+
+whp_configure_compiler_cache()
+{
+    whp_cache_provider=$1
+    whp_cache_kernel=$2
+    whp_cache_arch=$3
+    case "$whp_cache_provider" in
+        ccache) whp_cache_requested=${CCACHE_DIR:-} ;;
+        sccache) whp_cache_requested=${SCCACHE_DIR:-} ;;
+        *) printf 'error: unsupported cache provider: %s\n' "$whp_cache_provider" >&2; return 1 ;;
+    esac
+    if [ -n "${WHP_COMPILER_CACHE_ROOT:-}" ]; then
+        WHP_COMPILER_CACHE_ROOT=$(whp_cache_absolute_path "$WHP_COMPILER_CACHE_ROOT") || return 1
+    else
+        whp_cache_base=$(whp_user_cache_root "$whp_cache_kernel") || return 1
+        WHP_COMPILER_CACHE_ROOT=$whp_cache_base/compiler
+    fi
+    whp_cache_tag=$whp_cache_provider-$whp_cache_kernel-$whp_cache_arch
+    whp_cache_dir=$(whp_cache_absolute_path "${whp_cache_requested:-$WHP_COMPILER_CACHE_ROOT/$whp_cache_tag}") || return 1
+    # Only create the selected directory. Preserve old caches and existing
+    # permissions; neither migration nor restarting a busy daemon is safe.
+    (umask 077; mkdir -p -- "$whp_cache_dir") || return 1
+    whp_cache_dir=$(CDPATH= cd -P -- "$whp_cache_dir" && pwd -P) || return 1
+    case "$whp_cache_provider" in
+        ccache) CCACHE_DIR=$whp_cache_dir; export CCACHE_DIR ;;
+        sccache) SCCACHE_DIR=$whp_cache_dir; export SCCACHE_DIR ;;
+    esac
+    export WHP_COMPILER_CACHE_ROOT
+    unset whp_cache_provider whp_cache_kernel whp_cache_arch whp_cache_requested \
+        whp_cache_base whp_cache_tag whp_cache_dir
+}

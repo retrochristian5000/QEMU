@@ -251,6 +251,7 @@ class CompilerCachePolicyTests(unittest.TestCase):
                         'WHP_BUILD_ENTRY_NORMALIZED': '1',
                         'COMPILER_CACHE': 'sccache',
                         'WHP_COMPILER_CACHE_CMD': str(cache),
+                           'WHP_COMPILER_CACHE_ROOT': str(pathlib.Path(directory) / 'compiler-cache'),
                         'WHP_MANAGED_SCCACHE': managed,
                         'CC': cc,
                         'CXX': cxx,
@@ -437,26 +438,60 @@ class CompilerCachePolicyTests(unittest.TestCase):
 
     def test_cache_directory_alignment(self):
         ninja = load_module(NINJA_BOOTSTRAP, 'whp_ninja_cache_directory_test')
+        shell_policy = ROOT / 'scripts/whp-build/shell-functions.sh'
+        shell = ('set -eu; . "$1"; whp_configure_compiler_cache "$2" "$3" "$4"; '
+                 'case "$2" in ccache) printf "%s" "$CCACHE_DIR";; '
+                 'sccache) printf "%s" "$SCCACHE_DIR";; esac')
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory).resolve()
-            build = root / 'build'
+            home = root / 'home'
+            build_a = root / 'checkout-a/build'
+            build_b = root / 'checkout-b/elsewhere/build'
+            for build in (home, build_a, build_b):
+                build.mkdir(parents=True)
             for provider in ('ccache', 'sccache'):
-                with self.subTest(provider=provider), \
-                     mock.patch.object(ninja.platform, 'system', return_value='Darwin'), \
-                     mock.patch.object(ninja.platform, 'machine', return_value='arm64'):
-                    key = provider.upper() + '_DIR'
-                    with mock.patch.dict(os.environ, {}, clear=True):
-                        self.assertEqual(ninja.compiler_cache_directory(provider, build),
-                                         root / '.whp-compiler-cache' /
-                                         (provider + '-Darwin-arm64'))
-                    with mock.patch.dict(os.environ, {
-                            'WHP_COMPILER_CACHE_ROOT': str(root / 'shared')}, clear=True):
-                        self.assertEqual(ninja.compiler_cache_directory(provider, build),
-                                         root / 'shared' / (provider + '-Darwin-arm64'))
-                    with mock.patch.dict(os.environ, {
-                            key: str(root / 'explicit')}, clear=True):
-                        self.assertEqual(ninja.compiler_cache_directory(provider, build),
-                                         root / 'explicit')
+                key = provider.upper() + '_DIR'
+                for system, arch, relative in (
+                    ('Darwin', 'arm64', 'Library/Caches/whp-qemu/compiler'),
+                    ('Darwin', 'arm64e', 'Library/Caches/whp-qemu/compiler'),
+                    ('Linux', 'x86_64', '.cache/whp-qemu/compiler'),
+                ):
+                    tag = provider + '-' + system + '-' + arch
+                    for settings, expected in (
+                        ({}, home / relative / tag),
+                        ({'XDG_CACHE_HOME': str(root / 'xdg')},
+                         root / 'xdg/whp-qemu/compiler' / tag),
+                        ({'WHP_CACHE_ROOT': str(root / 'all-cache')},
+                         root / 'all-cache/compiler' / tag),
+                        ({'WHP_COMPILER_CACHE_ROOT': str(root / 'shared')},
+                         root / 'shared' / tag),
+                        ({key: str(root / 'explicit' / provider)},
+                         root / 'explicit' / provider),
+                    ):
+                        with self.subTest(provider=provider, system=system,
+                                          arch=arch, settings=settings), \
+                             mock.patch.object(ninja.platform, 'system', return_value=system), \
+                             mock.patch.object(ninja.platform, 'machine', return_value=arch):
+                            for build in (build_a, build_b):
+                                env = {**settings, 'HOME': str(home),
+                                       'PATH': os.defpath, 'BUILD_DIR': str(build)}
+                                with mock.patch.dict(os.environ, env, clear=True):
+                                    self.assertEqual(ninja.compiler_cache_directory(provider), expected)
+                                result = subprocess.run(['/bin/sh', '-c', shell, 'sh',
+                                    str(shell_policy), provider, system, arch], cwd=build,
+                                    env=env, text=True, capture_output=True)
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stdout, str(expected))
+            # Relative cache paths would otherwise silently split by cwd.
+            for key in ('WHP_CACHE_ROOT', 'WHP_COMPILER_CACHE_ROOT', 'CCACHE_DIR'):
+                env = {'HOME': str(home), 'PATH': os.defpath, key: 'relative/cache'}
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaisesRegex(RuntimeError, 'must be absolute'):
+                        ninja.compiler_cache_directory('ccache')
+                result = subprocess.run(['/bin/sh', '-c', shell, 'sh',
+                    str(shell_policy), 'ccache', 'Linux', 'x86_64'],
+                    env=env, cwd=build_a, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
 
     def test_compiler_cache_budget_matches_shell(self):
         ninja = load_module(NINJA_BOOTSTRAP, 'whp_ninja_cache_budget_test')
@@ -501,7 +536,7 @@ class CompilerCachePolicyTests(unittest.TestCase):
         for source in (native, wrapper):
             self.assertIn('sccache-policy.sh', source)
             self.assertIn('whp_sccache_memory_policy', source)
-            self.assertIn('sccache-$cache_tag', source)
+            self.assertIn('whp_configure_compiler_cache', source)
         self.assertIn("cache_tag = f'{platform.system()}-{platform.machine()}'", ninja)
         self.assertIn("requested = os.environ.get('CCACHE_DIR')", ninja)
         self.assertIn("requested = os.environ.get('SCCACHE_DIR')", ninja)
@@ -574,6 +609,7 @@ class CompilerCachePolicyTests(unittest.TestCase):
                         **os.environ, 'WHP_BUILD_ENTRY_NORMALIZED': '1',
                         'COMPILER_CACHE': 'sccache',
                         'WHP_COMPILER_CACHE_CMD': str(cache),
+                           'WHP_COMPILER_CACHE_ROOT': str(pathlib.Path(directory) / 'compiler-cache'),
                         'CC': 'qemu-cross-cc', 'CXX': 'qemu-cross-cxx',
                         'CC_FOR_BUILD': 'build-cc' if explicit else '',
                         'CXX_FOR_BUILD': 'build-cxx' if explicit else '',
@@ -596,8 +632,11 @@ class CompilerCachePolicyTests(unittest.TestCase):
         text = BUILD_WRAPPER.read_text(encoding='utf-8')
         self.assertIn('COMPILER_CACHE=${COMPILER_CACHE:-auto}', text)
         self.assertIn('WHP_COMPILER_CACHE_CMD', text)
-        self.assertIn('.whp-compiler-cache', text)
-        self.assertIn('ccache|sccache', text)
+        self.assertIn('whp_configure_compiler_cache', text)
+        policy = (ROOT / 'scripts/whp-build/shell-functions.sh').read_text()
+        self.assertIn('WHP_COMPILER_CACHE_ROOT=$whp_cache_base/compiler', policy)
+        self.assertIn('ccache)', policy)
+        self.assertIn('sccache)', policy)
         self.assertIn('CCACHE_DISABLE=1', text)
         self.assertNotIn('--compiler-cache', text)
         self.assertNotIn('PREFIX/.whp-compiler-cache', text)

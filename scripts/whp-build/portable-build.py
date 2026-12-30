@@ -12,10 +12,12 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 from typing import Dict, List, Tuple
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT / 'scripts') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'scripts'))
+from bootstrap_env import user_cache_root
 CONFIG_TOOL = ROOT / 'scripts' / 'whp-config' / 'config.py'
 SELECTOR_TOOL = ROOT / 'scripts' / 'whp-build' / 'select-tests.py'
 PROJECT_ID = 'retrochristian5000/QEMU'
@@ -183,16 +185,6 @@ def _source_build_root_writable() -> bool:
     return os.access(ROOT, os.W_OK)
 
 
-def _portable_cache_root() -> pathlib.Path:
-    xdg_cache = os.environ.get('XDG_CACHE_HOME')
-    if xdg_cache:
-        return pathlib.Path(xdg_cache).expanduser()
-    home = os.environ.get('HOME')
-    if home:
-        return pathlib.Path(home).expanduser() / '.cache'
-    return pathlib.Path(tempfile.gettempdir())
-
-
 def default_component_dir(component: str) -> pathlib.Path:
     """Return a host-scoped component root, independent of BUILD_DIR."""
     if component not in ('qemu', 'llvm', 'gcc'):
@@ -201,7 +193,8 @@ def default_component_dir(component: str) -> pathlib.Path:
     if _source_build_root_writable():
         return ROOT / 'build' / host / component
     source_key = hashlib.sha256(str(ROOT).encode('utf-8')).hexdigest()[:12]
-    return (_portable_cache_root() / 'whp-qemu' / 'builds' / source_key
+    return (user_cache_root('Darwin' if host_is_macos() else host_kernel())
+            / 'builds' / source_key
             / host / component)
 
 

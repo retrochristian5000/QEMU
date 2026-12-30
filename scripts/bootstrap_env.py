@@ -17,6 +17,40 @@ import sys
 import tempfile
 from collections.abc import Mapping
 
+def cache_absolute_path(value: str, environ: Mapping[str, str]) -> pathlib.Path:
+    if value.startswith("~/"):
+        home = environ.get("HOME") or environ.get("USERPROFILE")
+        if not home:
+            raise RuntimeError("HOME required for tilde cache path")
+        value = str(pathlib.Path(home) / value[2:])
+    if "\n" in value or "\r" in value:
+        raise RuntimeError("cache directory contains a newline")
+    path = pathlib.Path(value)
+    if not path.is_absolute():
+        raise RuntimeError(f"cache directory must be absolute: {value}")
+    return path.resolve()
+
+
+def user_cache_root(system: str, environ: Mapping[str, str] | None = None) -> pathlib.Path:
+    """Same per-user root as whp_user_cache_root in shell-functions.sh."""
+    if environ is None:
+        environ = os.environ
+    if environ.get("WHP_CACHE_ROOT"):
+        value = environ["WHP_CACHE_ROOT"]
+    elif environ.get("XDG_CACHE_HOME"):
+        value = str(pathlib.Path(environ["XDG_CACHE_HOME"]) / "whp-qemu")
+    elif environ.get("HOME"):
+        home = pathlib.Path(environ["HOME"])
+        relative = "Library/Caches/whp-qemu" if system == "Darwin" else ".cache/whp-qemu"
+        value = str(home / relative)
+    elif system == "Windows" and environ.get("USERPROFILE"):
+        home = pathlib.Path(environ["USERPROFILE"])
+        value = str(home / ".cache/whp-qemu")
+    else:
+        raise RuntimeError("select WHP_CACHE_ROOT when HOME and XDG_CACHE_HOME are unavailable")
+    return cache_absolute_path(value, environ)
+
+
 # Git -C is not sufficient when the caller exports repository overrides.
 # Keep connection/authentication settings while clearing only the variables
 # that would redirect Git away from the requested worktree and object store.

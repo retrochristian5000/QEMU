@@ -19,7 +19,7 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from bootstrap_env import seed_directory
+from bootstrap_env import seed_directory, user_cache_root, cache_absolute_path
 from bootstrap_env import clean_host_environment, reconcile_submodule, select_native_sdk
 SUBMODULE_REL = pathlib.Path('toolchains/ninja-builder')
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -246,7 +246,7 @@ def select_compiler_cache() -> str:
     return ''
 
 
-def compiler_cache_directory(cache_name: str, build_dir: pathlib.Path) -> pathlib.Path:
+def compiler_cache_directory(cache_name: str) -> pathlib.Path:
     """Use the same local cache root and raw host tag as the shell wrappers."""
     if cache_name == 'ccache':
         requested = os.environ.get('CCACHE_DIR')
@@ -255,9 +255,10 @@ def compiler_cache_directory(cache_name: str, build_dir: pathlib.Path) -> pathli
     else:
         raise RuntimeError(f'unsupported compiler cache provider: {cache_name}')
     if requested:
-        return pathlib.Path(requested).expanduser().resolve()
-    root = pathlib.Path(os.environ.get('WHP_COMPILER_CACHE_ROOT') or
-                        str(build_dir.parent / '.whp-compiler-cache')).expanduser()
+        return cache_absolute_path(requested, os.environ)
+    override = os.environ.get('WHP_COMPILER_CACHE_ROOT')
+    root = (cache_absolute_path(override, os.environ) if override else
+            user_cache_root(platform.system()) / 'compiler')
     cache_tag = f'{platform.system()}-{platform.machine()}'
     return root.resolve() / f'{cache_name}-{cache_tag}'
 
@@ -680,9 +681,7 @@ def ensure_bundled_ninja(qemu_build_dir: pathlib.Path) -> pathlib.Path:
 
     compiler_cache_dir = None
     if compiler_cache:
-        compiler_cache_dir = compiler_cache_directory(
-            pathlib.Path(compiler_cache).name, qemu_build_dir,
-        )
+        compiler_cache_dir = compiler_cache_directory(pathlib.Path(compiler_cache).name)
         compiler_cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     bootstrap_env = bootstrap_environment(
         cxx,
