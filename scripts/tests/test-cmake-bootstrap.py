@@ -32,10 +32,32 @@ class CMakeBootstrapTests(unittest.TestCase):
         self.assertIn("reconcile_submodule(ROOT, SUBMODULE, git=git)", code)
         self.assertIn('"-DCMAKE_USE_OPENSSL=OFF"', code)
         self.assertNotIn('"seeds/cmake.sh"', code)
-        self.assertIn('config_shell = select_host_config_shell()', code)
+        self.assertIn('config_shell = select_cmake_config_shell()', code)
+        self.assertIn('config_shell = select_cmake_config_shell()\n    key = identity', code)
         self.assertIn('bind_host_config_shell(environment, config_shell)', code)
         self.assertIn('[config_shell, str(source / "bootstrap"),', code)
         subprocess.run(["/bin/sh", "-n", str(SEED)], check=True)
+
+    def test_selected_shell_and_cache_change(self):
+        with tempfile.TemporaryDirectory(prefix="whp-cmake-shell-") as tmp:
+            shell = Path(tmp) / "selected bash"
+            shutil.copy(shutil.which("bash"), shell)
+            bad = Path(tmp) / "not-shell"
+            bad.write_text("#!/bin/sh\nexit 0\n")
+            bad.chmod(0o755)
+            with mock.patch.dict(os.environ, {"WHP_BUILD_BASH": str(shell),
+                                             "PATH": os.defpath}, clear=True):
+                self.assertEqual(module.select_cmake_config_shell(), str(shell))
+            for setting in ("WHP_BUILD_BASH", "CONFIG_SHELL"):
+                with mock.patch.dict(os.environ, {setting: str(bad), "PATH": os.defpath}, clear=True):
+                    with self.assertRaises(RuntimeError):
+                        module.select_cmake_config_shell()
+            with mock.patch.object(module, "version", return_value="fixture"):
+                args = ("a" * 40, "/cc", "/cxx", "/make", "", "")
+                first = module.identity(*args, config_shell=str(shell))
+                with shell.open("ab") as stream:
+                    stream.write(b"changed")
+                self.assertNotEqual(first, module.identity(*args, config_shell=str(shell)))
 
     def test_managed_git_precedes_root_seed(self):
         for env, expected in (
@@ -377,12 +399,11 @@ class CMakeBootstrapTests(unittest.TestCase):
             (source / "bootstrap").write_text(
                 '#!/bin/sh\n'
                 '[ "$CONFIG_SHELL" = "$SHELL" ] || exit 81\n'
-                '[ "$CONFIG_SHELL" = "$WHP_BUILD_BASH" ] || exit 82\n'
                 'prefix=${1#--prefix=}\nmkdir -p "$prefix/bin"\n'
                 'printf "#!/bin/sh\\nexit 0\\n" > "$prefix/bin/cmake"\n'
                 'chmod +x "$prefix/bin/cmake"\n')
-            env = dict(os.environ, WHP_BUILD_BASH=str(selected),
-                       CONFIG_SHELL="/broken/sh", SHELL="/broken/sh",
+            env = dict(os.environ, WHP_BUILD_BASH="",
+                       CONFIG_SHELL=str(selected), SHELL="/broken/sh",
                        TRACE=str(trace), GIT=str(mock_tool))
             with (
                 mock.patch.dict(os.environ, env, clear=True),

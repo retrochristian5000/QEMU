@@ -19,12 +19,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory
-from bootstrap_env import probe_timeout
+from bootstrap_env import probe_timeout, require_uninterrupted_probe
 from bootstrap_env import (clean_host_environment, reconcile_submodule, select_native_sdk,
                            select_host_config_shell, bind_host_config_shell)
 
 SUBMODULE = Path("toolchains/cmake")
-SCHEMA = "3"
+SCHEMA = "4"
 MINIMUM = (3, 20)
 
 
@@ -95,14 +95,38 @@ def bootstrap_features() -> tuple[str, ...]:
             "-DCMake_BUILD_CPACK=" + ("ON" if cpack == "1" else "OFF"))
 
 
+def select_cmake_config_shell() -> str:
+    env = clean_host_environment(os.environ)
+    explicit = env.get("WHP_BUILD_BASH", "")
+    if env.get("CONFIG_SHELL") and not explicit:
+        return select_host_config_shell(env)
+    adapter = seed_directory(ROOT) / "bash.sh"
+    result = subprocess.run(
+        ["/bin/sh", str(adapter), "--print-bash" if explicit else "--print-seed"],
+        env=env, capture_output=True, text=True, check=False, timeout=probe_timeout(),
+    )
+    require_uninterrupted_probe(result, "CMake Bash selection")
+    if result.returncode == 0:
+        selected = result.stdout.rstrip("\n")
+        if not selected or "\n" in selected or "\r" in selected:
+            raise RuntimeError("CMake Bash seed returned an invalid executable path")
+        return select_host_config_shell(dict(env, WHP_BUILD_BASH=selected))
+    if explicit or env.get("WHP_BASH_SEED") or env.get("WHP_BASH_BOOTSTRAP_SEED"):
+        raise RuntimeError(result.stderr.strip() or "invalid explicit CMake Bash seed")
+    return select_host_config_shell(env)
+
+
 def identity(revision: str, cc: str, cxx: str, make: str,
              sdk: str, deployment: str,
-             features: tuple[str, ...] | None = None) -> str:
+             features: tuple[str, ...] | None = None,
+             config_shell: str = "") -> str:
     if features is None:
         features = bootstrap_features()
     evidence = (SCHEMA, revision, features, platform.system(), platform.machine(),
                 cc, version(cc), cxx, version(cxx), make, version(make),
                 sdk, deployment,
+                (config_shell, hashlib.sha256(Path(config_shell).read_bytes()).hexdigest())
+                if config_shell else (),
                 tuple(os.environ.get(key, "") for key in (
                     "DEVELOPER_DIR", "MACOS_SDK_VERSION",
                     "MACOS_SDK_VERSION_RAW", "MACOS_SDK_BUILD_VERSION",
@@ -232,7 +256,8 @@ def build(build_dir: Path) -> Path:
     if deployment and not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", deployment):
         raise RuntimeError("invalid MACOSX_DEPLOYMENT_TARGET for host CMake")
     features = bootstrap_features()
-    key = identity(revision, cc, cxx, make, sdk, deployment, features)
+    config_shell = select_cmake_config_shell()
+    key = identity(revision, cc, cxx, make, sdk, deployment, features, config_shell)
     home = build_dir.resolve() / ".whp-host-tools"
     home.mkdir(parents=True, exist_ok=True)
     lane = home / f"cmake-{revision[:12]}-{key[:16]}"
@@ -252,7 +277,6 @@ def build(build_dir: Path) -> Path:
         # Validate the C/C++ ABI at the source-build boundary, after a
         # reusable native CMake installation has already been considered.
         verify_native_compiler_pair(cc, cxx, environment, sdk)
-        config_shell = select_host_config_shell()
         bind_host_config_shell(environment, config_shell)
         work = lane / "work"
         work.mkdir(parents=True, exist_ok=True)
