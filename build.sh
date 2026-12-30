@@ -705,6 +705,13 @@ fi
 # been merged with explicit environment overrides at this point.
 BOOTSTRAP_NATIVE_LLVM=$(whp_require_binary_switch BOOTSTRAP_NATIVE_LLVM "${BOOTSTRAP_NATIVE_LLVM:-0}") || exit 1
 export BOOTSTRAP_NATIVE_LLVM
+BOOTSTRAP_NATIVE_BINUTILS=$(whp_require_binary_switch BOOTSTRAP_NATIVE_BINUTILS "${BOOTSTRAP_NATIVE_BINUTILS:-0}") || exit 1
+if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] &&
+   { [ "$WHP_HOST_OS" != macos ] || [ "$BOOTSTRAP_NATIVE_LLVM" != 1 ]; }; then
+    printf '%s\n' 'error: native Binutils archive bootstrap requires macOS and native LLVM' >&2
+    exit 1
+fi
+export BOOTSTRAP_NATIVE_BINUTILS
 # Resolve the C++ seed before optional host libraries and caches consume it.
 # Keep Windows PCbuild and the managed LLVM toolchain paths independent.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
@@ -1132,7 +1139,28 @@ if [ "$BOOTSTRAP_NATIVE_LLVM" = 1 ]; then
         printf 'WHP ABI selections: LLVM host=%s; QEMU host=%s (independent; WHP_MACOS_ARCH governs QEMU)\n' \
             "$NATIVE_LLVM_MACOS_ARCH" "${WHP_MACOS_ARCH:-auto}" >&2
     fi
-    NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
+    if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ]; then
+        if [ "${WHP_ARCHIVE_ROOT_AUTOMATIC:-0}" != 1 ] ||
+           [ -n "${WHP_GNU_AR_SEED:-}${WHP_LLVM_AR_SEED:-}${WHP_LLVM_RANLIB_SEED:-}" ] ||
+           { [ "${WHP_NATIVE_LLVM_ARCHIVE_PROVIDER:-auto}" != auto ] &&
+             [ "$WHP_NATIVE_LLVM_ARCHIVE_PROVIDER" != native ]; }; then
+            printf '%s\n' 'error: managed native Binutils conflicts with an explicit archive provider' >&2
+            exit 1
+        fi
+        whp_binutils_prefix=$(env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
+            "$WHP_BUILD_BASH" --noprofile --norc \
+            "$SOURCE_DIR/scripts/bootstrap-native-binutils.bash") || exit $?
+        # Only the subsequent LLVM producer receives this admitted pair.
+        # Do not publish GNU Mach-O tools onto PATH or change artifact AR.
+        NATIVE_LLVM_DIR=$(WHP_AR_SEED="$whp_binutils_prefix/bin/ar" \
+            WHP_RANLIB_SEED="$whp_binutils_prefix/bin/ranlib" \
+            AR_FOR_BUILD="$whp_binutils_prefix/bin/ar" \
+            RANLIB_FOR_BUILD="$whp_binutils_prefix/bin/ranlib" \
+            whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
+        unset whp_binutils_prefix
+    else
+        NATIVE_LLVM_DIR=$(whp_run_frontend_posix "$SOURCE_DIR/scripts/bootstrap-native-clang.sh") || exit $?
+    fi
     CC="$NATIVE_LLVM_DIR/bin/clang"
     CXX="$NATIVE_LLVM_DIR/bin/clang++"
     AR="${AR:-$NATIVE_LLVM_DIR/bin/llvm-ar}"

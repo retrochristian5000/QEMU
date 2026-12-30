@@ -1282,6 +1282,23 @@ preference and capability checks. Pass exact paths as ``CMAKE_AR`` and
 ``CMAKE_RANLIB``; the CMake argument signature detects changes. LLVM-specific
 admission is not repeated on successful installed-toolchain cache hits.
 
+For an explicitly requested pre-LLVM source-built Mach-O archive pair,
+set ``BOOTSTRAP_NATIVE_BINUTILS=1 BOOTSTRAP_NATIVE_LLVM=1`` on Apple
+Silicon macOS. The default ``WHP_NATIVE_BINUTILS_ARCH=arm64e`` requires
+a native runnable arm64e host compiler and tools. The optional producer
+exports the pinned Binutils-GDB gitlink into a private work tree, uses
+the already admitted independent CC/CXX, ar/ranlib and GNU Make, and
+builds only the Binutils component for the generic AArch64 Mach-O
+reader. Its ar and ranlib must preserve authenticated ARM64e member
+bytes, rebuild the Darwin symbol index, link and run an ARM64e
+executable with the selected SDK before promotion to the LLVM producer.
+It does not replace the Apple linker or publish GNU GAS, strip or
+objcopy on PATH. The plain arm64 host build can independently verify
+ARM64e archive contents and linking without claiming ARM64e execution.
+The separate PowerPC/i386 ELF cross-toolchain still validates its
+guest object format, and each installed tool must be a runnable thin
+ARM64e Mach-O when that host ABI is requested.
+
 On **Darwin**, Apple/Xcode CLT native ``ar``, ``ranlib`` and the
 Clang-selected Mach-O linker satisfy the normal first-stage capability;
 do not substitute ELF ``ld.bfd`` for Apple ``ld``.  The CMake Darwin

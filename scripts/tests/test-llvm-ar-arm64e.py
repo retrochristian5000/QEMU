@@ -222,9 +222,11 @@ def bootstrap_probe(args):
             exe = root / "probe"
             run([args.clang, *flags, str(main), str(lib), "-o", str(exe)])
             check_macos_executable(exe.read_bytes()[:32])
-            run([str(exe)])
-    print("ARM64e bootstrap archive pair: indexed members and replacement verified" +
-          ("; native link/run passed" if args.sdkroot else "; cross objects only"))
+            if not args.link_only:
+                run([str(exe)])
+    outcome = ("; native link passed (execution not requested)" if args.link_only
+               else "; native link/run passed") if args.sdkroot else "; cross objects only"
+    print("ARM64e bootstrap archive pair: indexed members and replacement verified" + outcome)
 
 
 def main():
@@ -239,6 +241,7 @@ def main():
     ap.add_argument("--deployment-target", default="13.0")
     ap.add_argument("--audit-archive", type=Path)
     ap.add_argument("--bootstrap-probe", action="store_true")
+    ap.add_argument("--link-only", action="store_true", help="inspect linked arm64e output without executing it")
     args = ap.parse_args()
     if args.bootstrap_probe:
         bootstrap_probe(args)

@@ -499,6 +499,10 @@ binutils_is_usable()
         [[ -x "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
         [[ "$prefix_dir/$TOOLCHAIN_TARGET/bin/$tool" -ef \
            "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" ]] || return 1
+        if [[ "${toolchain_darwin_arch:-}" == arm64e ]]; then
+            validate_darwin_host_executable \
+                "$prefix_dir/bin/${TOOLCHAIN_TARGET}-${tool}" arm64e --version || return 1
+        fi
     done
 }
 
