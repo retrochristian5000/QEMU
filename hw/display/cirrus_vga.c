@@ -4296,6 +4296,7 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
                           (bustype == CIRRUS_BUSTYPE_VLBFAST ||
                            bustype == CIRRUS_BUSTYPE_VLBSLOW ||
                            s->device_id == CIRRUS_ID_CLGD5434 ||
+                           s->gd5446_revision == CIRRUS_GD5446_REV_A ||
                            s->gd5446_revision == CIRRUS_GD5446_REV_B) ?
                           4 * MiB : s->vga.vram_size_mb * MiB);
     memory_region_set_flush_coalesced(&s->cirrus_linear_io);
@@ -4407,10 +4408,12 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
         return;
     }
     /*
-     * GD5446B: compatibility backing allocations are not physical DRAM.
-     * Scanout must wrap at the same boundary as CPU and BitBLT access.
+     * Explicit GD5446 revisions: compatibility backing allocations are
+     * not physical DRAM. Scanout must wrap at the same boundary as CPU
+     * and BitBLT access.
      */
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_A ||
+        s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         s->vga.vbe_size = 4 * MiB;
     }
     if (s->dram_standard_ras && device_id != CIRRUS_ID_CLGD5446) {
@@ -4483,16 +4486,24 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     memory_region_init_alias(&s->linear_vram_alias, OBJECT(dev),
                              "cirrus-linear-vram", &s->vga.vram, 0,
                              s->real_vram_size);
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
+    /*
+     * TRM 2.4 and 9.2.7.3: both revisions implement native, word-swapped
+     * and DWORD-swapped framebuffer views. Only revision B has the
+     * additional 16 MiB alternate host-source window.
+     */
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_A ||
+        s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         memory_region_init_io(&d->swapped_fb, OBJECT(dev),
                               &cirrus_swapped_fb_ops, s,
                               "cirrus-swapped-fb", 8 * MiB);
+        memory_region_set_flush_coalesced(&d->swapped_fb);
+        memory_region_add_subregion(&s->pci_bar, 4 * MiB, &d->swapped_fb);
+    }
+    if (s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         memory_region_init_io(&d->swapped_blt, OBJECT(dev),
                               &cirrus_swapped_blt_ops, s,
                               "cirrus-swapped-blt", 8 * MiB);
-        memory_region_set_flush_coalesced(&d->swapped_fb);
         memory_region_set_flush_coalesced(&d->swapped_blt);
-        memory_region_add_subregion(&s->pci_bar, 4 * MiB, &d->swapped_fb);
         memory_region_add_subregion(&s->pci_bar, 20 * MiB, &d->swapped_blt);
     }
     /* The YUV planar-assist aperture is still unimplemented. */

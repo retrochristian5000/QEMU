@@ -9,6 +9,7 @@ on:
       - 'hw/display/vga_regs.h'
       - 'hw/display/cirrus_vga*'
       - 'tests/qtest/display-vga-test.c'
+      - 'scripts/tests/test-cirrus-ppc-apertures.py'
       - '.github/workflows/vga-register-contract.yml'
   workflow_dispatch:
 
@@ -20,6 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check Cirrus PowerPC framebuffer apertures
+        run: python3 scripts/tests/test-cirrus-ppc-apertures.py
       - name: Install QEMU build dependencies
         run: |
           sudo apt-get update
@@ -27,6 +30,7 @@ jobs:
             libglib2.0-dev \
             libpixman-1-dev \
             ninja-build \
+            librsvg2-bin \
             pkg-config \
             python3-venv
       - name: Configure x86_64 system emulator
@@ -38,5 +42,7 @@ jobs:
           export QTEST_QEMU_BINARY="$GITHUB_WORKSPACE/build/qemu-system-x86_64"
           build/tests/qtest/display-vga-test -p /x86_64/display/pci/gd5446a-buffered-blt
           build/tests/qtest/display-vga-test -p /x86_64/display/pci/gd5446b-buffered-blt
+          build/tests/qtest/display-vga-test -p /x86_64/display/pci/cirrus-gd5446a-swapped-apertures
+          build/tests/qtest/display-vga-test -p /x86_64/display/pci/cirrus-gd5446b-swapped-apertures
       - name: Check IBM VGA register contract
         run: build/pyvenv/bin/python3 toolchains/meson/meson.py test -C build --print-errorlogs qtest-x86_64/display-vga-test

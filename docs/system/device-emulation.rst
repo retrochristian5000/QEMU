@@ -238,6 +238,31 @@ References:
 * `Microsoft KB175894, Video Adapter Drivers Included with DirectX 5
   <https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/175894>`_.
 
+Cirrus GD5446 PowerPC framebuffer apertures
+-------------------------------------------
+
+The CL-GD5446 Technical Reference Manual (November 1996), section 2.4
+and table 9-6, documents three CPU framebuffer views in the first
+16 MiB window. Offsets 0, 4 MiB and 8 MiB expose the same 4 MiB
+physical VRAM with native, word-swapped and DWORD-swapped byte
+ordering. Both explicit revision A and B profiles now implement
+these views, including active host-source BitBLTs in the first
+window. The separate 16 MiB alternate-source window remains
+revision B only. The generic compatibility profiles retain their
+existing mapping, and the special video aperture remains unimplemented.
+
+These byte-swapped views help big-endian PowerPC guests access a
+PCI framebuffer. They do not establish that a PC VGA option ROM
+provides Macintosh Open Firmware FCode or a native Macintosh
+graphics driver. The contemporary MacPicasso 540 PCI board used
+a different Cirrus GD5480 accelerator; do not identify it as a
+GD5446 merely because the cards share a vendor.
+
+References:
+
+* https://bitsavers.org/components/cirrusLogic/_dataSheets/385446-002_CL-GD5446_Technical_Reference_199611.pdf
+* https://macsonly.com/article/1998/review-mac-picasso-540
+
 Cirrus GD5446 indexed-color palette
 ------------------------------------
 

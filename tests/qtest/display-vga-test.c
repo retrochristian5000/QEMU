@@ -1843,7 +1843,8 @@ static void test_gd5446_framebuffer_alias(gconstpointer opaque)
     const char *model = opaque;
     const uint32_t lfb = 0xe0000000;
     const uint32_t config = 0x80002000;
-    bool rev_b = !strcmp(model, "gd5446b-pci");
+    bool swapped = !strcmp(model, "gd5446a-pci") ||
+                   !strcmp(model, "gd5446b-pci");
 
     for (unsigned mb = 8; mb <= 16; mb *= 2) {
         QTestState *qts = qtest_initf("-M pc -nodefaults -vga none "
@@ -1871,7 +1872,7 @@ static void test_gd5446_framebuffer_alias(gconstpointer opaque)
             g_assert_cmphex(qtest_readl(qts, lfb + 0x100), ==, value);
             g_assert_cmphex(qtest_readl(qts, VGA_LEGACY_MEM_BASE + 0x100),
                             ==, value);
-            if (rev_b) {
+            if (swapped) {
                 g_assert_cmphex(qtest_readl(qts, lfb + 0x400000 + 0x100),
                                 ==, slow ? 0x77885566 : 0x33441122);
                 qtest_writel(qts, lfb + 0x400000 + 0x100, 0x77885566);
@@ -1889,15 +1890,18 @@ static void test_gd5446_framebuffer_alias(gconstpointer opaque)
     }
 }
 
-static void test_gd5446b_swapped_apertures(void)
+static void test_gd5446_swapped_apertures(gconstpointer opaque)
 {
+    const char *model = opaque;
+    bool rev_b = !strcmp(model, "gd5446b-pci");
     const uint32_t config = 0x80002000U;
     const uint32_t lfb = 0xe0000000U;
     const uint32_t word = lfb + 0x400000;
     const uint32_t dword = lfb + 0x800000;
     const uint32_t blt_word = lfb + 0x1400000;
     const uint32_t blt_dword = lfb + 0x1800000;
-    QTestState *qts = qtest_init("-M pc -device gd5446b-pci,addr=4,romfile=");
+    QTestState *qts = qtest_initf("-M pc -device %s,addr=4,romfile=",
+                                 model);
 
     cirrus_pci_command(qts, config, 0);
     qtest_outl(qts, 0xcf8, config | 0x10);
@@ -1925,22 +1929,26 @@ static void test_gd5446b_swapped_apertures(void)
     qtest_writel(qts, dword + 0x3ffffc, 0x12345678);
     g_assert_cmphex(qtest_readl(qts, lfb + 0x3ffffc), ==, 0x78563412);
 
-    /* Dedicated swapped source apertures are independent of VRAM. */
+    /* Revision A uses the first window for host data; B can use the second. */
     vga_gfx_write(qts, 0x20, 7);
     vga_gfx_write(qts, 0x22, 0);
     vga_gfx_write(qts, 0x24, 8);
     vga_gfx_write(qts, 0x29, 1);
     vga_gfx_write(qts, 0x30, 4);
     vga_gfx_write(qts, 0x32, 0x0d);
-    vga_gfx_write(qts, 0x31, 0x42);
-    qtest_writel(qts, blt_word, 0x44332211);
+    vga_gfx_write(qts, 0x31, rev_b ? 0x42 : 0x02);
+    qtest_writel(qts, rev_b ? blt_word : word, 0x44332211);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 1);
-    qtest_writel(qts, lfb + 0x200, 0xaabbccdd);
-    qtest_writel(qts, blt_dword, 0x88776655);
+    if (rev_b) {
+        qtest_writel(qts, lfb + 0x200, 0xaabbccdd);
+    }
+    qtest_writel(qts, rev_b ? blt_dword : dword, 0x88776655);
     g_assert_cmphex(vga_gfx_read(qts, 0x31) & 1, ==, 0);
     g_assert_cmphex(qtest_readl(qts, lfb + 0x100), ==, 0x33441122);
     g_assert_cmphex(qtest_readl(qts, lfb + 0x104), ==, 0x55667788);
-    g_assert_cmphex(qtest_readl(qts, lfb + 0x200), ==, 0xaabbccdd);
+    if (rev_b) {
+        g_assert_cmphex(qtest_readl(qts, lfb + 0x200), ==, 0xaabbccdd);
+    }
     qtest_quit(qts);
 }
 
@@ -5325,6 +5333,8 @@ int main(int argc, char **argv)
                                 "gd5446a-pci", test_gd5446_fifo);
             qtest_add_data_func("/display/pci/gd5446a-buffered-blt",
                                 "gd5446a-pci", test_gd5446_buffered_blt);
+            qtest_add_data_func("/display/pci/cirrus-gd5446a-swapped-apertures",
+                                "gd5446a-pci", test_gd5446_swapped_apertures);
             qtest_add_data_func("/display/pci/gd5446a-default-timing",
                                 "gd5446a-pci", test_cirrus_pci_timing);
             qtest_add_data_func("/display/pci/cirrus-gd5446a-revision",
@@ -5369,8 +5379,8 @@ int main(int argc, char **argv)
                                 "gd5446b-pci", test_gd5446_palette_reload);
             qtest_add_data_func("/display/pci/gd5446b-palette-scanout",
                                 "gd5446b-pci", test_gd5446_palette_scanout);
-            qtest_add_func("/display/pci/cirrus-gd5446b-swapped-apertures",
-                           test_gd5446b_swapped_apertures);
+            qtest_add_data_func("/display/pci/cirrus-gd5446b-swapped-apertures",
+                                "gd5446b-pci", test_gd5446_swapped_apertures);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-native",
                                 GUINT_TO_POINTER(0), test_gd5446b_source_padding);
             qtest_add_data_func("/display/pci/cirrus-gd5446b-padding-banked",
