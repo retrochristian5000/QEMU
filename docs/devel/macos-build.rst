@@ -19,7 +19,7 @@ Use the normal launcher::
 
   ./build.sh
 
-Or use the native Zsh public entry (with ``/bin/zsh`` available)::
+Or use the native Zsh public entry (with Zsh on PATH)::
 
   ./build.zsh menuconfig
   ./build.zsh qemu-system-ppc
@@ -27,9 +27,9 @@ Or use the native Zsh public entry (with ``/bin/zsh`` available)::
 The Zsh launcher executes the shared first-stage build policy under Zsh's
 sh emulation instead of asking ``/bin/sh`` to parse it. It resolves its
 own checkout even through a symbolic link, preserves arguments and re-enters
-the same launcher after source refresh or PGO generation. Its shebang uses
-``-f`` to skip user startup files; when calling Zsh explicitly, also use
-``zsh -f build.zsh``. The system-wide ``/etc/zshenv`` remains Zsh's own
+the same launcher after source refresh or PGO generation. Its shebang uses ``/usr/bin/env -S zsh -f`` to select Zsh from PATH
+and skip user startup files. On hosts with an older env lacking -S,
+invoke ``zsh -f build.zsh`` explicitly. The system-wide ``/etc/zshenv`` remains Zsh's own
 startup policy.
 
 All build options, dependency ordering, target selection and cache identities

@@ -14,7 +14,7 @@ ARGS = ["qemu-system-ppc", "two words", "literal;command", "*", "-n"]
 BUILD = (ROOT / "build.sh").read_text()
 
 
-@unittest.skipUnless(ZSH and Path("/bin/zsh").is_file(), "native /bin/zsh unavailable")
+@unittest.skipUnless(ZSH, "native Zsh unavailable")
 class ZshLauncherTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="whp-zsh-launcher-")
@@ -86,6 +86,26 @@ printf '%s\\n' "$@"
                 self.assert_entry(self.run_entry(
                     [str(self.checkout / ("build." + kind))],
                     TEST_REENTRY=mode), kind)
+
+    def test_direct_entry_uses_path_zsh_and_preserves_f(self):
+        selected = self.work / "selected shell"
+        selected.mkdir()
+        wrapper = selected / "zsh"
+        log = self.work / "zsh-argv"
+        wrapper.write_text('#!/bin/sh\n'
+                           'printf "%s\\n" "$@" > "$WHP_TEST_ZSH_LOG"\n'
+                           'exec "$WHP_TEST_REAL_ZSH" "$@"\n')
+        wrapper.chmod(0o755)
+        dotdir = self.work / "poison startup"
+        dotdir.mkdir()
+        (dotdir / ".zshenv").write_text("exit 72\n")
+        self.assert_entry(self.run_entry(
+            [str(self.checkout / "build.zsh")],
+            PATH=f"{selected}:{os.environ['PATH']}",
+            ZDOTDIR=str(dotdir), WHP_TEST_ZSH_LOG=str(log),
+            WHP_TEST_REAL_ZSH=ZSH), "zsh")
+        self.assertEqual(log.read_text().splitlines(),
+                         ["-f", str(self.checkout / "build.zsh"), *ARGS])
 
     def test_startup_hooks_not_loaded(self):
         hook = self.work / "hook"

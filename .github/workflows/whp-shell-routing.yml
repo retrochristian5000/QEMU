@@ -6,6 +6,10 @@ on:
     paths:
       - 'build.sh'
       - 'build.zsh'
+      - 'scripts/archive-source.sh'
+      - 'scripts/extract-vsssdk-headers'
+      - 'scripts/make-release'
+      - 'scripts/refresh-pxe-roms.sh'
       - 'scripts/tests/test-build-launcher-permissions.sh'
       - 'builder.sh'
       - 'scripts/bootstrap-python.sh'
@@ -57,6 +61,7 @@ jobs:
           python3 scripts/tests/test-shell-bootstrap-signals.py
           python3 scripts/tests/test-downstream-triple-cache.py
           python3 scripts/tests/test-shell-zsh-launcher.py
+          python3 scripts/tests/test-shell-public-shebangs.py
           /bin/sh scripts/tests/test-build-launcher-permissions.sh
           python3 scripts/tests/test-bash-seed.py
           python3 scripts/tests/test-bash-bootstrap.py

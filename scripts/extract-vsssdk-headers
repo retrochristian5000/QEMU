@@ -1,4 +1,4 @@
-#! /bin/bash
+#!/usr/bin/env bash
 
 # extract-vsssdk-headers
 # Author: Paolo Bonzini <pbonzini@redhat.com>

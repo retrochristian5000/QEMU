@@ -65,7 +65,7 @@ for script in bash_scripts:
 for script in zsh_scripts:
     assert script.suffix == ".zsh", f"Zsh launcher has non-.zsh extension: {script}"
     assert script.is_file(), f"missing Zsh launcher: {script}"
-    assert script.read_text(encoding="utf-8").splitlines()[0] == "#!/bin/zsh -f"
+    assert script.read_text(encoding="utf-8").splitlines()[0] == "#!/usr/bin/env -S zsh -f"
 
 for script in powershell_scripts:
     assert script.suffix == ".ps1", f"PowerShell launcher has non-.ps1 extension: {script}"

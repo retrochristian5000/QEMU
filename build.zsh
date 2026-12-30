@@ -1,4 +1,4 @@
-#!/bin/zsh -f
+#!/usr/bin/env -S zsh -f
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Native Zsh public launcher. Share the portable build policy without
 # depending on /bin/sh to parse the first-stage launcher.

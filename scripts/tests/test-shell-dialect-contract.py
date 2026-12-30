@@ -186,9 +186,7 @@ def main() -> int:
         if not path.is_file() or path.suffix != ".bash":
             raise RuntimeError(f"missing/non-bash Bash implementation: {path}")
         first = path.read_text(encoding="utf-8").splitlines()[0]
-        if first.startswith("#!") and not (
-            first == "#!/bin/bash" or first == "#!/usr/bin/env bash"
-        ):
+        if first.startswith("#!") and first != "#!/usr/bin/env bash":
             raise RuntimeError(
                 f"{path.relative_to(ROOT)} declares a non-Bash interpreter: {first}"
             )
@@ -197,7 +195,7 @@ def main() -> int:
     for path in zsh_files:
         if not path.is_file() or path.suffix != ".zsh":
             raise RuntimeError(f"missing/non-Zsh build launcher: {path}")
-        if path.read_text(encoding="utf-8").splitlines()[0] != "#!/bin/zsh -f":
+        if path.read_text(encoding="utf-8").splitlines()[0] != "#!/usr/bin/env -S zsh -f":
             raise RuntimeError(f"{path} must select native Zsh without user startup")
         if zsh:
             syntax_check(zsh, path, "-f")
