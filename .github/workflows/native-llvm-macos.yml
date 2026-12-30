@@ -55,6 +55,7 @@ on:
       - 'scripts/tests/test-native-llvm-wiring.py'
       - 'seeds/cmake.sh'
       - 'scripts/ensure-cmake.py'
+      - 'scripts/cmake_producer.py'
       - 'scripts/tests/test-cmake-bootstrap.py'
       - 'toolchains/cmake'
       - '.gitmodules'

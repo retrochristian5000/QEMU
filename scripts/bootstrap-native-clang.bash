@@ -2443,6 +2443,7 @@ llvm_python_cmake_arg="-DPython3_EXECUTABLE:FILEPATH=$llvm_python"
 # Obtain one validated independent CMake executable after the installed-toolchain cache miss.
 cmake_cmd=$(whp_run_frontend_posix "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
+cmake_producer_identity="$("$llvm_python" "$SOURCE_DIR/scripts/cmake_producer.py" "$cmake_cmd")" || exit 1
 if [[ "$ninja_cmd" == */* ]]; then
     [[ -f "$ninja_cmd" && -x "$ninja_cmd" ]] || {
         printf 'error: native LLVM Ninja is not executable: %s\n' "$ninja_cmd" >&2
@@ -2736,6 +2737,7 @@ cmake_config_identity="$(
     printf 'LLVM_GIT_COMMIT=%q\n' "$llvm_revision"
     printf 'LLVM_SOURCE_DIR=%q\n' "$LLVM_SOURCE_DIR"
     printf 'CMAKE=%q\n' "$cmake_cmd"
+    printf 'CMAKE_PRODUCER=%q\n' "${cmake_producer_identity:-}"
     printf 'NINJA_VERSION=%q\n' "$ninja_version"
     "$cmake_cmd" --version | sed -n '1p'
     printf 'CC_VERSION=%q\n' "$bootstrap_cc_version"
@@ -2820,13 +2822,15 @@ native_llvm_cmake_cache_clean()
     # Compare actual cached values using the already admitted native Python.
     # This avoids awk dialect/escaping differences and accepts CMake's
     # equivalent representations without accepting a different ABI.
-    if ! "$llvm_python" - "$cache" ${cmake_args[@]+"${cmake_args[@]}"} <<'PY'
+    if ! WHP_CMAKE_PRODUCER_IDENTITY="${cmake_producer_identity:-}" \
+        "$llvm_python" - "$cache" ${cmake_args[@]+"${cmake_args[@]}"} <<'PY'
+import json
 import os
 import re
 import sys
 
 protected = set("""
-CMAKE_GENERATOR CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
+CMAKE_GENERATOR CMAKE_COMMAND CMAKE_ROOT CMAKE_BUILD_TYPE CMAKE_C_COMPILER CMAKE_CXX_COMPILER
 CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER CMAKE_AR CMAKE_RANLIB
 CMAKE_MAKE_PROGRAM Python3_EXECUTABLE CMAKE_OSX_SYSROOT
 CMAKE_OSX_ARCHITECTURES LLVM_MACOS_HOST_EXPECTED_TARGETCONDITIONALS_SHA256
@@ -2855,7 +2859,7 @@ bool_values = {
 }
 path_keys = {
     "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_AR", "CMAKE_RANLIB",
-    "CMAKE_MAKE_PROGRAM", "Python3_EXECUTABLE", "CMAKE_OSX_SYSROOT",
+    "CMAKE_MAKE_PROGRAM", "CMAKE_COMMAND", "CMAKE_ROOT", "Python3_EXECUTABLE", "CMAKE_OSX_SYSROOT",
     "CMAKE_INSTALL_PREFIX", "LLVM_USE_LINKER_PATH",
     "CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER",
     "LLVM_JEMALLOC_LIBRARY",
@@ -2895,7 +2899,7 @@ def equivalent(name, kind, actual, expected):
         try:
             if not os.path.samefile(actual, expected):
                 return False
-            if name in {"CMAKE_OSX_SYSROOT", "CMAKE_INSTALL_PREFIX"}:
+            if name in {"CMAKE_OSX_SYSROOT", "CMAKE_INSTALL_PREFIX", "CMAKE_ROOT"}:
                 return True
             # Executables may dispatch by argv[0] (clang vs clang++, clang-cl)
             # or discover a virtual environment/resources beside their path.
@@ -2933,6 +2937,14 @@ except (OSError, UnicodeError) as exc:
     sys.exit(f"WHP native LLVM: cannot read CMake cache: {exc}")
 
 wanted = {"CMAKE_GENERATOR": "Ninja"}
+producer = os.environ.get("WHP_CMAKE_PRODUCER_IDENTITY")
+if producer:
+    try:
+        identity = json.loads(producer)
+        for key in ("CMAKE_COMMAND", "CMAKE_ROOT"):
+            wanted[key] = identity[key]
+    except (ValueError, TypeError, KeyError) as exc:
+        sys.exit(f"WHP native LLVM: invalid CMake producer identity: {exc}")
 for arg in sys.argv[2:]:
     if not arg.startswith("-D"):
         continue

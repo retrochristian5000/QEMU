@@ -18,6 +18,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from cmake_producer import CMakeProducerError, inspect_cmake
 from bootstrap_env import seed_directory
 from bootstrap_env import probe_timeout, require_uninterrupted_probe
 from bootstrap_env import (clean_host_environment, reconcile_submodule, select_native_sdk,
@@ -64,21 +65,29 @@ def usable(binary: Path) -> bool:
         return False
     banner = subprocess.run(
         [str(binary), "--version"], capture_output=True, text=True,
-        check=False,
+        check=False, timeout=probe_timeout(),
     )
+    require_uninterrupted_probe(banner, "cached CMake version")
     match = (re.match(r"^cmake version ([0-9]+)\.([0-9]+)", banner.stdout)
              if banner.returncode == 0 else None)
     if not match or tuple(map(int, match.groups())) < MINIMUM:
         return False
     features = subprocess.run(
         [str(binary), "-E", "capabilities"], capture_output=True,
-        text=True, check=False,
+        text=True, check=False, timeout=probe_timeout(),
     )
+    require_uninterrupted_probe(features, "cached CMake capabilities")
     if features.returncode:
         return False
     try:
-        return isinstance(json.loads(features.stdout).get("generators"), list)
-    except (ValueError, AttributeError):
+        generators = json.loads(features.stdout).get("generators")
+        if not isinstance(generators, list) or not any(
+                isinstance(item, dict) and item.get("name") == "Ninja"
+                for item in generators):
+            return False
+        inspect_cmake(binary)
+        return True
+    except (ValueError, AttributeError, CMakeProducerError):
         return False
 
 
@@ -274,6 +283,9 @@ def build(build_dir: Path) -> Path:
         if marker.is_file() and marker.read_text(encoding="utf-8") == key + "\n":
             if usable(binary):
                 return binary
+            # A missing module tree can survive --version and capabilities.
+            # Clear only the stale success marker; keep interrupted objects.
+            marker.unlink()
         # Validate the C/C++ ABI at the source-build boundary, after a
         # reusable native CMake installation has already been considered.
         verify_native_compiler_pair(cc, cxx, environment, sdk)
@@ -305,7 +317,8 @@ def main() -> int:
     os.umask(0o077)
     try:
         binary = build(args.build_dir)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+    except (OSError, RuntimeError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired) as exc:
         print(f"error: native CMake source bootstrap failed: {exc}", file=sys.stderr)
         return 1
     print(binary)
