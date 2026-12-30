@@ -948,6 +948,25 @@ Rage 128 PF/PRO at AGP ``0x10``:
 * https://lists.debian.org/debian-powerpc/2004/07/msg00216.html
 
 
+UniNorth device-select signals
+------------------------------
+
+The native MacRISC Type 0 configuration cycle selects a single root
+device using an IDSEL line on AD[31:11], with the function encoded
+separately in AD[10:8]. An inactive select or multiple asserted
+selects must not silently address another PCI device. The emulated
+CFA0 decoder now returns absent-device data and discards writes for
+these invalid selections, rather than aliasing slot 31 or the lowest
+asserted slot. Native Type 1 cycles and the historical OpenBIOS BDF
+encoding are unchanged. Native AD31 remains ambiguous with that
+legacy bit-31 encoding; resolving it requires a coordinated firmware
+and controller contract, not a guess about a physical pin.
+
+References:
+
+* https://github.com/torvalds/linux/blob/master/arch/powerpc/platforms/powermac/pci.c
+* https://ics.uci.edu/~iharris/ics216/pci/PCI_22.pdf (configuration transactions)
+
 DEC PCI-to-PCI bridge family
 ---------------------------
 

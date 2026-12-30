@@ -51,7 +51,8 @@ static void pci_unin_set_irq(void *opaque, int irq_num, int level)
     qemu_set_irq(s->irqs[irq_num], level);
 }
 
-static uint32_t unin_get_config_reg(uint32_t reg, uint32_t addr)
+static bool unin_get_config_reg(uint32_t reg, uint32_t addr,
+                                uint32_t *decoded)
 {
     uint32_t retval;
 
@@ -63,12 +64,22 @@ static uint32_t unin_get_config_reg(uint32_t reg, uint32_t addr)
         retval = (reg & ~7u) | (addr & 7);
     } else {
         uint32_t slot, func;
+        uint32_t idsel = reg & 0xfffff800;
 
-        /* Grab CFA0 style values */
-        slot = ctz32(reg & 0xfffff800);
-        if (slot == 32) {
-            slot = -1; /* XXX: should this be 0? */
+        /*
+         * CFA0 selects a device using exactly one IDSEL address line.
+         * A missing select used to alias slot 31; multiple selects used
+         * to alias the lowest-numbered slot.  Neither can select a
+         * single PCI function unambiguously.
+         *
+         * Bit 31 is reserved above for the existing OpenBIOS BDF
+         * compatibility encoding.  Do not change that encoding here.
+         */
+        if (!idsel || (idsel & (idsel - 1))) {
+            trace_unin_get_config_reg(reg, addr, UINT32_MAX);
+            return false;
         }
+        slot = ctz32(idsel);
         func = PCI_FUNC(reg >> 8);
 
         /* ... and then convert them to x86 format */
@@ -80,7 +91,8 @@ static uint32_t unin_get_config_reg(uint32_t reg, uint32_t addr)
 
     trace_unin_get_config_reg(reg, addr, retval);
 
-    return retval;
+    *decoded = retval;
+    return true;
 }
 
 static void unin_data_write(void *opaque, hwaddr addr,
@@ -88,10 +100,12 @@ static void unin_data_write(void *opaque, hwaddr addr,
 {
     UNINHostState *s = opaque;
     PCIHostState *phb = PCI_HOST_BRIDGE(s);
+    uint32_t decoded;
+
     trace_unin_data_write(addr, len, val);
-    pci_data_write(phb->bus,
-                   unin_get_config_reg(phb->config_reg, addr),
-                   val, len);
+    if (unin_get_config_reg(phb->config_reg, addr, &decoded)) {
+        pci_data_write(phb->bus, decoded, val, len);
+    }
 }
 
 static uint64_t unin_data_read(void *opaque, hwaddr addr,
@@ -99,11 +113,12 @@ static uint64_t unin_data_read(void *opaque, hwaddr addr,
 {
     UNINHostState *s = opaque;
     PCIHostState *phb = PCI_HOST_BRIDGE(s);
-    uint32_t val;
+    uint32_t decoded;
+    uint32_t val = UINT32_MAX;
 
-    val = pci_data_read(phb->bus,
-                        unin_get_config_reg(phb->config_reg, addr),
-                        len);
+    if (unin_get_config_reg(phb->config_reg, addr, &decoded)) {
+        val = pci_data_read(phb->bus, decoded, len);
+    }
     trace_unin_data_read(addr, len, val);
     return val;
 }

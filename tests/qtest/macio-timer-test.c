@@ -410,6 +410,21 @@ static void check_uninorth_native_config(QTestState *qts, uint64_t config_addr,
     write_le32(qts, config_addr, of_bdf | PCI_CACHE_LINE_SIZE);
     g_assert_cmphex(qtest_readb(qts, config_data), ==, 0x20);
 
+    /*
+     * An inactive or multiply asserted IDSEL must not select a device.
+     * In particular, the second case previously reached the lower slot.
+     */
+    write_le32(qts, config_addr, 0);
+    g_assert_cmphex(read_le32(qts, config_data), ==, UINT32_MAX);
+    write_le32(qts, config_addr, cfa0 | (1U << (slot + 1)));
+    g_assert_cmphex(read_le32(qts, config_data), ==, UINT32_MAX);
+    write_le32(qts, config_addr,
+               cfa0 | (1U << (slot + 1)) | (PCI_CACHE_LINE_SIZE & ~7U));
+    qtest_writeb(qts, config_data + (PCI_CACHE_LINE_SIZE & 7U), 0x40);
+    write_le32(qts, config_addr, cfa0 | (PCI_CACHE_LINE_SIZE & ~7U));
+    g_assert_cmphex(qtest_readb(qts, config_data + (PCI_CACHE_LINE_SIZE & 7U)),
+                    ==, 0x20);
+
     /* The existing OpenBIOS selector still finds the same device. */
     write_le32(qts, config_addr, of_bdf);
     g_assert_cmphex(read_le32(qts, config_data), ==, expected_id);

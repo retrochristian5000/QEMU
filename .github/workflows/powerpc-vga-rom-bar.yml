@@ -18,6 +18,8 @@ on:
       - 'hw/misc/tsb12lv23.c'
       - 'hw/pci/pci.c'
       - 'hw/pci-bridge/dec.c'
+      - 'hw/pci-host/uninorth.c'
+      - 'scripts/tests/test-uninorth-idsel.py'
       - 'hw/pci-bridge/Kconfig'
       - 'hw/pci-bridge/meson.build'
       - 'hw/pci-host/Kconfig'
@@ -56,6 +58,8 @@ on:
       - 'hw/misc/tsb12lv23.c'
       - 'hw/pci/pci.c'
       - 'hw/pci-bridge/dec.c'
+      - 'hw/pci-host/uninorth.c'
+      - 'scripts/tests/test-uninorth-idsel.py'
       - 'hw/pci-bridge/Kconfig'
       - 'hw/pci-bridge/meson.build'
       - 'hw/pci-host/Kconfig'
@@ -107,6 +111,8 @@ jobs:
         run: python3 scripts/tests/test-powermac3_1-firewire.py
       - name: Verify Sawtooth generic AGP + PCI multi-display wiring
         run: python3 scripts/tests/test-powermac3_1-multi-display.py
+      - name: Verify UniNorth native IDSEL selection
+        run: python3 scripts/tests/test-uninorth-idsel.py
       - name: Verify DEC 21154 configuration and reset
         run: python3 scripts/tests/test-dec21154-config.py
       - name: Verify Sawtooth DEC 21154 power-management contract
