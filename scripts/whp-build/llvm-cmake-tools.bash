@@ -11,7 +11,7 @@ whp_llvm_select_cmake_ninja()
 
     # LLVM cannot use itself to bootstrap CMake. Reuse the independent seed
     # contract (including explicit overrides and the minimum CMake version).
-    whp_llvm_cmake_cmd="$(/bin/sh "$SEEDS_DIR/cmake.sh" --print-cmake)" || return 1
+    whp_llvm_cmake_cmd="$(whp_run_frontend_posix "$SEEDS_DIR/cmake.sh" --print-cmake)" || return 1
 
     # The public QEMU build selects one Ninja. Standalone firmware calls use
     # the same choice if exported, or the native PATH fallback.
@@ -56,16 +56,31 @@ whp_llvm_select_cmake_ninja()
         "$whp_llvm_cmake_cmd" "$whp_llvm_ninja_cmd" >&2
 }
 
-# CMake's Ninja generator stores CMAKE_MAKE_PROGRAM in the build cache.
-# Changing it after generator initialization is unsupported: reject an
-# incompatible tool handoff before CMake touches the existing object graph.
+# CMake owns the cache. A relocated/upgraded Ninja is not a reason to discard
+# compiled objects or to reject an admitted replacement. The callers reset
+# CMAKE_MAKE_PROGRAM with -U before explicitly setting it during configure.
+# Reject ambiguous or non-Ninja graphs, and verify the resulting cache before
+# calling --build. Never edit CMakeCache.txt or .ninja_log by hand.
 whp_llvm_verify_ninja_cache()
 {
-    local build_dir="$1" cache_file cache_line cached_ninja
+    local build_dir="$1" phase="${2:-before}" cache_file cache_line cached_ninja generator
     cache_file="$build_dir/CMakeCache.txt"
-    [[ -f "$cache_file" ]] || return 0
+    if [[ ! -f "$cache_file" ]]; then
+        [[ "$phase" == before ]]
+        return
+    fi
+    generator="$(grep '^CMAKE_GENERATOR:' "$cache_file" || true)"
+    if [[ "$generator" == *$'\n'* ||
+          ( -n "$generator" && "$generator" != CMAKE_GENERATOR:*=Ninja ) ]]; then
+        printf 'error: incompatible LLVM CMake generator in %s\n' "$cache_file" >&2
+        return 1
+    fi
     cache_line="$(grep '^CMAKE_MAKE_PROGRAM:' "$cache_file" || true)"
-    [[ -n "$cache_line" ]] || return 0
+    if [[ -z "$cache_line" ]]; then
+        [[ "$phase" == before ]] && return 0
+        printf 'error: CMake did not record the selected LLVM Ninja\n' >&2
+        return 1
+    fi
     case "$cache_line" in
         *$'\n'*)
             printf 'error: multiple CMAKE_MAKE_PROGRAM entries in %s\n' "$cache_file" >&2
@@ -73,18 +88,19 @@ whp_llvm_verify_ninja_cache()
             ;;
     esac
     cached_ninja="${cache_line#*=}"
-    # CMake can record an alias for the same Ninja executable.  On macOS
-    # and Linux, Bash -ef compares file identity without relying on GNU
-    # readlink -f or rewriting CMake's already generated Ninja graph.
-    # Only tolerate an alias of the *same file*, never a different Ninja
-    # release just because its version string happens to match.
-    if [[ "$cached_ninja" != "$whp_llvm_ninja_cmd" &&
-          ! "$cached_ninja" -ef "$whp_llvm_ninja_cmd" ]]; then
-        printf '%s\n' \
-            'error: existing LLVM Ninja graph was generated with a different build tool.' \
-            "cached:   $cached_ninja" \
-            "selected: $whp_llvm_ninja_cmd" \
-            'Select the cached Ninja or choose a separate LLVM work directory; existing objects were preserved.' >&2
+    # Accept physical spellings of the same invocation, e.g. /var vs
+    # /private/var, but don't retain a different installation directory.
+    if [[ "$cached_ninja" == "$whp_llvm_ninja_cmd" ]] ||
+       [[ "$cached_ninja" -ef "$whp_llvm_ninja_cmd" &&
+          "${cached_ninja##*/}" == "${whp_llvm_ninja_cmd##*/}" &&
+          "${cached_ninja%/*}" -ef "${whp_llvm_ninja_cmd%/*}" ]]; then
+        return 0
+    fi
+    if [[ "$phase" == after ]]; then
+        printf 'error: CMake retained Ninja %s instead of %s\n' \
+            "$cached_ninja" "$whp_llvm_ninja_cmd" >&2
         return 1
     fi
+    printf 'WHP LLVM: refreshing cached Ninja path %s -> %s\n' \
+        "$cached_ninja" "$whp_llvm_ninja_cmd" >&2
 }

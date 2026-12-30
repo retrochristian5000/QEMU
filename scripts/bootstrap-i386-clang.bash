@@ -309,6 +309,7 @@ else
         -S "$LLVM_SOURCE_DIR/llvm"
         -B "$LLVM_BUILD_DIR"
         -G Ninja
+        -UCMAKE_MAKE_PROGRAM
         "-DCMAKE_MAKE_PROGRAM=$whp_llvm_ninja_cmd"
         -DCMAKE_BUILD_TYPE=Release
         # i386 is an LLVM output target, not a host linker ABI.
@@ -394,6 +395,7 @@ else
         unset i386_host_sdk i386_host_arch
     fi
     "$whp_llvm_cmake_cmd" "${cmake_args[@]}"
+    whp_llvm_verify_ninja_cache "$LLVM_BUILD_DIR" after || exit 1
     
     if [[ "$TOOLCHAIN_FORCE_REBUILD" == 1 ]]; then
         "$whp_llvm_cmake_cmd" --build "$LLVM_BUILD_DIR" --target clean "${cmake_parallel_args[@]}"

@@ -611,6 +611,7 @@ with tempfile.TemporaryDirectory(prefix='whp-llvm-cmake-reuse-') as scratch:
         probe = (
             'set -euo pipefail\n'
             'cmake_cmd=cmake\n'
+            'ninja_version=1.12.1\n'
             'cmake_args=(-S test -B "$LLVM_BUILD_DIR" ' + args + ')\n'
             'bootstrap_cc_version="clang test"\n'
             'bootstrap_cxx_version="clang++ test"\n'
@@ -860,7 +861,8 @@ identity_body = bootstrap.split('cmake_config_identity="$(', 1)[1].split(
 )[0]
 
 
-def native_cmake_identity(revision: str, source_dir: str, linker: str = "seed-linker") -> str:
+def native_cmake_identity(revision: str, source_dir: str, linker: str = "seed-linker",
+                          ninja_version: str = "1.12.1", shell: str = "/bin/bash") -> str:
     script = (
         'set -euo pipefail\n'
         'llvm_revision="$1"\n'
@@ -869,12 +871,15 @@ def native_cmake_identity(revision: str, source_dir: str, linker: str = "seed-li
         'bootstrap_cc_version=seed-cc\n'
         'bootstrap_cxx_version=seed-cxx\n'
         'cmake_cmd=cmake\n'
+        'ninja_version="$4"\n'
+        'export WHP_BUILD_BASH="$5"\n'
         'cmake_args=(-S /test/llvm -B /test/build -G Ninja)\n'
         'cmake_config_identity="$(\n' + identity_body + '\n)"\n'
         'printf "%s\n" "$cmake_config_identity"\n'
     )
     return subprocess.run(
-        ['bash', '-c', script, 'native-llvm-cmake-test', revision, source_dir, linker],
+        ['bash', '-c', script, 'native-llvm-cmake-test', revision, source_dir, linker,
+         ninja_version, shell],
         text=True, capture_output=True, check=True,
     ).stdout
 
@@ -889,6 +894,13 @@ assert baseline_identity != native_cmake_identity(
 assert baseline_identity != native_cmake_identity(
     'a' * 40, '/checkout/llvm-project', 'upgraded-seed-linker'
 ), 'Linker identity drift reused the native CMake graph'
+assert baseline_identity != native_cmake_identity(
+    'a' * 40, '/checkout/llvm-project', ninja_version="1.13.0"
+), 'Ninja version drift reused the native CMake graph'
+assert baseline_identity != native_cmake_identity(
+    'a' * 40, '/checkout/llvm-project', shell="/new toolchain/bin/bash"
+), 'Selected shell path drift reused the native CMake graph'
+
 
 # Run the exact host CMake environment filter with adversarial toolchain and
 # generator settings. Host library discovery prefixes must remain unchanged.

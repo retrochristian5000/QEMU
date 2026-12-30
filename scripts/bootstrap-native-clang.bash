@@ -2444,7 +2444,7 @@ llvm_python_cmake_arg="-DPython3_EXECUTABLE:FILEPATH=$llvm_python"
 cmake_cmd=$(whp_run_frontend_posix "$SEEDS_DIR/cmake.sh" --print-cmake) || exit 1
 printf 'WHP native LLVM CMake: %s\n' "$cmake_cmd" >&2
 if [[ "$ninja_cmd" == */* ]]; then
-    [[ -x "$ninja_cmd" ]] || {
+    [[ -f "$ninja_cmd" && -x "$ninja_cmd" ]] || {
         printf 'error: native LLVM Ninja is not executable: %s\n' "$ninja_cmd" >&2
         exit 1
     }
@@ -2456,6 +2456,19 @@ else
     }
     ninja_cmd="$resolved_ninja"
     unset resolved_ninja
+fi
+# Freeze relative selections before CMake or Ninja enters the build directory.
+if [[ "$ninja_cmd" != /* ]]; then
+    ninja_dir="$(CDPATH= cd -P -- "${ninja_cmd%/*}" && pwd -P)" || exit 1
+    ninja_cmd="$ninja_dir/${ninja_cmd##*/}"
+    unset ninja_dir
+fi
+if ninja_version="$("$ninja_cmd" --version 2>/dev/null)"; then
+    :
+else
+    ninja_status=$?
+    printf 'error: selected native LLVM Ninja does not report a version: %s\n' "$ninja_cmd" >&2
+    exit "$ninja_status"
 fi
 printf 'WHP native LLVM Ninja: %s\n' "$ninja_cmd" >&2
 
@@ -2516,6 +2529,7 @@ cmake_args=(
     -S "$LLVM_SOURCE_DIR/llvm"
     -B "$LLVM_BUILD_DIR"
     -G Ninja
+    -UCMAKE_MAKE_PROGRAM
     "-DCMAKE_MAKE_PROGRAM=$ninja_cmd"
     "$llvm_python_cmake_arg"
     # Do not allow PATH or stale CMake cache entries to switch between
@@ -2722,11 +2736,14 @@ cmake_config_identity="$(
     printf 'LLVM_GIT_COMMIT=%q\n' "$llvm_revision"
     printf 'LLVM_SOURCE_DIR=%q\n' "$LLVM_SOURCE_DIR"
     printf 'CMAKE=%q\n' "$cmake_cmd"
+    printf 'NINJA_VERSION=%q\n' "$ninja_version"
     "$cmake_cmd" --version | sed -n '1p'
     printf 'CC_VERSION=%q\n' "$bootstrap_cc_version"
     printf 'CXX_VERSION=%q\n' "$bootstrap_cxx_version"
     printf 'BOOTSTRAP_LINKER_IDENTITY=%q\n' "$bootstrap_linker_identity"
     for env_name in PATH AR RANLIB PKG_CONFIG \
+                    WHP_BUILD_BASH WHP_BUILD_FRONTEND_KIND WHP_BUILD_FRONTEND_SHELL \
+                    CONFIG_SHELL LLVM_CONFIG_GUESS_SHELL CMAKE_WHP_BUILD_SHELL \
                     CMAKE_PREFIX_PATH CMAKE_LIBRARY_PATH CMAKE_INCLUDE_PATH \
                     CMAKE_TOOLCHAIN_FILE CMAKE_FIND_ROOT_PATH \
                     PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \

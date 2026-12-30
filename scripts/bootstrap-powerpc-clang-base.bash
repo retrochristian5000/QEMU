@@ -488,6 +488,7 @@ llvm_distribution_components='clang;clang-resource-headers;llvm-ar;llvm-ranlib;l
 # The PowerPC backend is a cross target, but this compiler runs natively.
 # Clear old host linker cache options without discarding the Ninja graph.
 "$whp_llvm_cmake_cmd" -S "$LLVM_SOURCE_DIR/llvm" -B "$LLVM_BUILD_DIR" -G Ninja \
+    -UCMAKE_MAKE_PROGRAM \
     "-DCMAKE_MAKE_PROGRAM=$whp_llvm_ninja_cmd" \
     -DCMAKE_BUILD_TYPE=Release \
     -UCMAKE_TOOLCHAIN_FILE \
@@ -552,6 +553,7 @@ llvm_distribution_components='clang;clang-resource-headers;llvm-ar;llvm-ranlib;l
     -DLLVM_ENABLE_ZLIB=OFF \
     -DLLVM_ENABLE_ZSTD=OFF \
     -DLLVM_ENABLE_LIBXML2=OFF
+whp_llvm_verify_ninja_cache "$LLVM_BUILD_DIR" after || exit 1
 
 if [[ "$TOOLCHAIN_FORCE_REBUILD" == 1 ]]; then
     bootstrap_stage="cleaning requested LLVM outputs"
