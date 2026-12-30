@@ -22,7 +22,10 @@ subprocess.run(['bash', '-n', str(BOOTSTRAP_PATH)], check=True)
 python_handoff = bootstrap.split(
     '# WHP_NATIVE_LLVM_BUILD_PYTHON_BEGIN\n', 1
 )[1].split('# WHP_NATIVE_LLVM_BUILD_PYTHON_END', 1)[0]
-assert bootstrap.index('exit 0\nfi\n\n# Rebuild-only tools') < bootstrap.index(
+cache_hit = bootstrap.split('native_llvm_installed_marker_matches && usable', 1)[1].split(
+    '# Rebuild-only tools', 1)[0]
+assert 'exit 0' in cache_hit and 'exit "$cache_probe_status"' in cache_hit
+assert bootstrap.index('# Rebuild-only tools') < bootstrap.index(
     '# WHP_NATIVE_LLVM_BUILD_PYTHON_BEGIN')
 cmake_args = bootstrap.split('\ncmake_args=(\n', 1)[1].split('\n)\n', 1)[0]
 assert '"$llvm_python_cmake_arg"' in cmake_args

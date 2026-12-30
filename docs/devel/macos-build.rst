@@ -1019,8 +1019,11 @@ Native LLVM lean tool profile
 
 The managed native LLVM build defaults to ``NATIVE_LLVM_LEAN_TOOLS=1``
 (``LLVM_WHP_LEAN_TOOLS=ON`` in CMake). It skips llvm-stress, llvm-reduce,
-opt-viewer, clang-diff and clang-import-test, which are not part of the
-managed compiler distribution. It also skips opt-viewer's Python package
+opt-viewer, clang-diff, clang-import-test, llvm-exegesis, llvm-diff,
+llvm-cfi-verify, llubi and llvm-ir2vec (including their tool-private libraries),
+which are not part of the managed compiler distribution. Explicitly named
+components in a custom LLVM distribution remain available; a requested
+ir2vec Python binding is also retained. It also skips opt-viewer's Python package
 probes. Clang, LLD, the selected target backends, TableGen, archive tools,
 profile tools, and the required compiler runtimes are not removed.
 
