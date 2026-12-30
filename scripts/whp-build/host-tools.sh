@@ -180,9 +180,13 @@ if [ "$BOOTSTRAP_PERL" != 0 ] &&
    [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
    [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ] &&
    [ "$WHP_HOST_OS" != windows ]; then
-    if [ "$BOOTSTRAP_PERL" = 1 ] || [ "$WHP_HOST_OS" = macos ]; then
+    if [ "$BOOTSTRAP_PERL" = 1 ] || [ "$WHP_HOST_OS" = macos ] ||
+       [ -f "$BUILD_DIR/deps/perl/.whp-perl-bootstrap" ] ||
+       [ -f "$BUILD_DIR/deps/perl/bin/perl" ] ||
+       [ -d "$BUILD_DIR/bootstrap/perl-previous-install" ]; then
         WHP_PERL_ROOT=$(
-            /bin/sh "$SEEDS_DIR/perl.sh" --print-seed
+            WHP_PERL_SEED="${WHP_PERL_BOOTSTRAP_SEED:-${WHP_PERL_SEED:-}}" \
+                /bin/sh "$SEEDS_DIR/perl.sh" --print-seed
         ) || WHP_PERL_ROOT=
         if [ -z "$WHP_PERL_ROOT" ]; then
             if [ "$BOOTSTRAP_PERL" = 1 ]; then
@@ -445,7 +449,9 @@ if [ "$BOOTSTRAP_GAWK" != 0 ] &&
    [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
    [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ] &&
    [ "$WHP_HOST_OS" != windows ]; then
-    if [ "$BOOTSTRAP_GAWK" = 1 ] || [ "$WHP_HOST_OS" = macos ]; then
+    if [ "$BOOTSTRAP_GAWK" = 1 ] || [ "$WHP_HOST_OS" = macos ] ||
+       [ -f "$BUILD_DIR/deps/gawk/.whp-gawk-bootstrap" ] ||
+       [ -f "$BUILD_DIR/deps/gawk/bin/gawk" ]; then
         WHP_GAWK_CMD=$(
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-gawk.py" --build-dir "$BUILD_DIR"
         ) || WHP_GAWK_CMD=
@@ -701,12 +707,16 @@ BOOTSTRAP_MAKE=$(whp_normalize_auto_switch BOOTSTRAP_MAKE "${BOOTSTRAP_MAKE:-aut
 export BOOTSTRAP_MAKE
 
 # Keep the first GNU Make as an explicit seed through Python and the
-# maintainer Automake/Autoconf stages. After those inputs exist, macOS auto
-# mode prefers the pinned WHP Make while force mode requires it everywhere.
+# maintainer Automake/Autoconf stages. Auto prefers managed Make on macOS
+# and revalidates existing installations on other hosts; force requires it.
 WHP_PROMOTE_MAKE=0
 if [ "$BOOTSTRAP_MAKE" = 1 ]; then
     WHP_PROMOTE_MAKE=1
-elif [ "$BOOTSTRAP_MAKE" = auto ] && [ "$WHP_HOST_OS" = macos ]; then
+elif [ "$BOOTSTRAP_MAKE" = auto ] &&
+     { [ "$WHP_HOST_OS" = macos ] ||
+       [ -f "$BUILD_DIR/deps/make/.whp-make-bootstrap" ] ||
+       [ -f "$BUILD_DIR/deps/make/bin/make" ] ||
+       [ -d "$BUILD_DIR/deps/.whp-make-previous" ]; }; then
     WHP_PROMOTE_MAKE=1
 fi
 
@@ -767,9 +777,9 @@ whp_sed_is_gnu()
 }
 
 # GNU sed's Git bootstrap itself uses sed.  Therefore the system sed is a
-# deliberately small seed boundary: once Python is available, auto keeps an
-# existing GNU sed or tries the pinned WHP fork.  The validated result is then
-# exported through both SED and PATH so literal 'sed' calls and Autoconf agree.
+# deliberately small seed boundary: auto revalidates an existing managed
+# installation, otherwise retains a GNU host sed or tries the pinned fork.
+# Export the validated result via SED and PATH so literal calls agree.
 if [ -n "${SED:-}" ] && [ "$BOOTSTRAP_SED" != 1 ]; then
     SED=$(WHP_SED_SEED="$SED" /bin/sh "$SEEDS_DIR/sed.sh" --print-seed) || exit 1
 else
@@ -791,11 +801,13 @@ else
     fi
 
     SED=
-    if [ "$BOOTSTRAP_SED" != 1 ] && whp_sed_is_gnu "$WHP_HOST_SED"; then
-        SED=$WHP_HOST_SED
-    elif [ "$BOOTSTRAP_SED" != 0 ] &&
-         [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-         [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ]; then
+    if [ "$BOOTSTRAP_SED" != 0 ] &&
+       [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+       [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+       { [ "$BOOTSTRAP_SED" = 1 ] ||
+         [ -f "$BUILD_DIR/deps/sed/.whp-sed-bootstrap" ] ||
+         [ -f "$BUILD_DIR/deps/sed/bin/sed" ] ||
+         ! whp_sed_is_gnu "$WHP_HOST_SED"; }; then
         SED=$(
             "$PYTHON" "$SOURCE_DIR/scripts/ensure-sed.py" --build-dir "$BUILD_DIR"
         ) || SED=
@@ -988,9 +1000,19 @@ whp_consider_host_ninja()
     return 1
 }
 
+whp_bundled_ninja_present()
+(
+    host_tag=$(printf '%s-%s' "${WHP_HOST_KERNEL:-$(uname -s)}" \
+        "${WHP_HOST_ARCH:-$(uname -m)}" | tr '[:upper:]' '[:lower:]')
+    host_tools="$(whp_command_dir "$BUILD_DIR")/.whp-host-tools/ninja-$host_tag"
+    [ -f "$host_tools/.whp-ninja-tool" ] ||
+    [ -f "$host_tools/ninja" ] || [ -f "$host_tools/ninja.exe" ]
+)
+
 # QEMU's normal Meson path and LLVM CMake generator use the same executable.
-# macOS auto prefers the pinned fork; other hosts prefer a current native
-# candidate. A failed auto bootstrap falls back to a validated host tool.
+# Auto prefers the pinned fork on macOS or when a managed installation
+# exists; otherwise other hosts prefer a current native candidate.
+# A failed auto bootstrap falls back to a validated host tool.
 # Force mode is never allowed to silently fall back.
 if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
     WHP_NINJA_EXPLICIT=0
@@ -1008,7 +1030,8 @@ if [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ]; then
         fi
     elif [ "$BOOTSTRAP_NINJA" = 1 ]; then
         whp_try_bundled_ninja || NINJA_CMD=
-    elif [ "$BOOTSTRAP_NINJA" = auto ] && [ "$WHP_HOST_OS" = macos ]; then
+    elif [ "$BOOTSTRAP_NINJA" = auto ] &&
+         { [ "$WHP_HOST_OS" = macos ] || whp_bundled_ninja_present; }; then
         whp_try_bundled_ninja || NINJA_CMD=
     fi
 

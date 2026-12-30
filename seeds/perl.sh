@@ -19,8 +19,8 @@ perl_resolve()
     value=$1
     [ -n "$value" ] || exit 1
     case "$value" in
-        *[[:space:]]*) exit 1 ;;
         */*) candidate=$value ;;
+        *[[:space:]]*) exit 1 ;;
         *) candidate=$(command -v "$value" 2>/dev/null) || exit 1 ;;
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1

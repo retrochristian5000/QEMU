@@ -128,18 +128,44 @@ select_seed()
     return 1
 }
 
-seed=$(select_seed)
+select_active_sed()
+{
+    if [ -n "${SED:-}" ]; then
+        if active=$(resolve_candidate "$SED"); then
+            printf '%s\n' "$active"
+            return 0
+        else
+            rc=$?
+        fi
+        # Preserve the supported generic adapter indirection without
+        # accepting another adapter in place of an actual active executable.
+        if [ "$rc" -ne 3 ] ||
+           [ "$("$SED" --whp-sed-adapter-probe 2>/dev/null || true)" != "$WHP_SED_ADAPTER_MARKER" ]; then
+            printf 'error: SED is not a usable active sed: %s\n' "$SED" >&2
+            return 1
+        fi
+    fi
+    select_seed
+}
 
 case "${1:-}" in
     --print-seed)
+        seed=$(select_seed) || exit 1
         printf '%s\n' "$seed"
         exit 0
         ;;
+    --print-sed)
+        select_active_sed
+        exit $?
+        ;;
     --check)
+        seed=$(select_seed) || exit 1
         printf 'WHP sed seed: %s\n' "$seed"
         exit 0
         ;;
 esac
+
+seed=$(select_active_sed) || exit 1
 
 # Keep the normal hot path as an exec.  Only opt-in failure tracing keeps
 # the adapter alive to report the actual argv handed to the seed sed.  This
