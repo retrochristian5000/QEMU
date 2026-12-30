@@ -487,6 +487,16 @@ case "$WHP_HOST_OS" in
         ;;
 esac
 
+# Admit native archive tools before Python and the host-tool stages can
+# change PATH. Keep cross-target AR/RANLIB separate and skip dry probes.
+if [ "$WHP_HOST_OS" != windows ] &&
+   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ]; then
+    . "$SOURCE_DIR/scripts/whp-build/archive-seed-session.sh"
+    whp_archive_session_begin || exit 1
+fi
+
 # Lock the native C preprocessor before Python and managed LLVM can replace
 # toolchain selections. CPP_FOR_BUILD is a callable bridge; CPP (the target
 # preprocessor, including firmware cross-CPP) remains untouched.

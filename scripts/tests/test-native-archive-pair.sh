@@ -13,6 +13,7 @@ unset WHP_AR_SEED AR_FOR_BUILD WHP_RANLIB_SEED RANLIB_FOR_BUILD
 unset WHP_GNU_AR_SEED WHP_LLVM_AR_SEED WHP_LLVM_RANLIB_SEED
 unset WHP_NATIVE_LLVM_ARCHIVE_PROVIDER
 real_cc=$(/bin/sh "$root/seeds/cc.sh" --print-seed)
+export WHP_TEST_NATIVE_CC="$real_cc"
 real_ar=$(/bin/sh "$root/seeds/ar.sh" --print-seed)
 real_ranlib=$(WHP_AR_SEED="$real_ar" /bin/sh "$root/seeds/ranlib.sh" --print-seed)
 
@@ -30,7 +31,7 @@ if [ "${1:-}" = --version ]; then
     printf '%s\n' 'Some other compiler 1.0'
     exit 0
 fi
-exit 12
+exec "$WHP_TEST_NATIVE_CC" "$@"
 SH
 chmod +x "$tmp/unknown-cc"
 [ "$(/bin/sh "$selector" "$tmp/unknown-cc" 2>"$tmp/unknown.err")" = "$native" ]
@@ -75,8 +76,11 @@ grep -Fq 'provider: gnu' "$tmp/gnu-auto.err"
 # but admission still validates its actual archive and index operations.
 cat > "$tmp/gcc-version" <<'SH'
 #!/bin/sh
-[ "${1:-}" = --version ] || exit 1
-printf '%s\n' 'gcc (GCC) 14.2.0'
+if [ "${1:-}" = --version ]; then
+    printf '%s\n' 'gcc (GCC) 14.2.0'
+    exit 0
+fi
+exec "$WHP_TEST_NATIVE_CC" "$@"
 SH
 chmod +x "$tmp/gcc-version"
 automatic_gnu=$(PATH="$tmp/gnu:$PATH" /bin/sh "$selector" "$tmp/gcc-version" \

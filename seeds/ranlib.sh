@@ -58,10 +58,11 @@ whp_ranlib_probe_step()
 }
 
 marker=whp-qemu-ranlib-seed-adapter
-if [ "${1:-}" = --whp-ranlib-adapter-probe ]; then
-    printf '%s\n' "$marker"
-    exit 0
-fi
+case "${1:-}" in
+    --whp-ranlib-adapter-probe|--whp-ar-adapter-probe)
+        printf '%s\n' "$marker"
+        exit 0 ;;
+esac
 
 entry=$0
 case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
@@ -94,12 +95,11 @@ resolve()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
-        /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
         *) exit 1 ;;
     esac
     identity=$("$candidate" --whp-ranlib-adapter-probe 2>/dev/null || true)
-    [ "$identity" != "$marker" ] || exit 1
+    case "$identity" in whp-qemu-*-seed-adapter) exit 1 ;; esac
     printf '%s\n' "$candidate"
 )
 
@@ -220,6 +220,7 @@ case "${1:-}" in
     *)
         # Regular invocations must not compile a new probe for each archive.
         probe=no
+        [ -n "${WHP_RANLIB_SEED:-}${RANLIB_FOR_BUILD:-}" ] || probe=yes
         selected=$(select_seed) || exit 1
         # GNU ranlib's --plugin is not a portable LLVM ranlib contract.
         # LLVM's indexer uses its own bitcode reader (llvm-ar s). Never

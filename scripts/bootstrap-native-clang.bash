@@ -2473,9 +2473,9 @@ fi
 printf 'WHP native LLVM Ninja: %s\n' "$ninja_cmd" >&2
 
 # Native LLVM cannot bootstrap its own archive tools. After a cache miss,
-# prefer a coherent *installed* GNU/LLVM pair for the native compiler family
-# and retain the validated generic pair when specialization is unavailable.
-# Explicit provider selections fail closed instead of silently switching.
+# retain the public launcher's admitted host pair unless specialization was
+# explicitly requested. A standalone bootstrap may prefer an installed pair
+# for its compiler family. Explicit selections fail closed.
 bootstrap_archive_args=("$bootstrap_cc")
 if [[ "$host_os" == macos && "$darwin_cmake_arch" == arm64e ]]; then
     bootstrap_archive_args+=("$sdkroot" "$deployment_target")

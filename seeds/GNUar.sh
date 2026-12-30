@@ -6,7 +6,7 @@ set -eu
 
 marker=whp-qemu-gnu-ar-seed-adapter
 case "${1:-}" in
-    --whp-gnu-ar-adapter-probe|--whp-ar-adapter-probe)
+    --whp-gnu-ar-adapter-probe|--whp-ar-adapter-probe|--whp-ranlib-adapter-probe)
         printf '%s\n' "$marker"
         exit 0 ;;
 esac
@@ -45,7 +45,6 @@ resolve_gnu_ar()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
-        /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
         *) exit 1 ;;
     esac
@@ -53,7 +52,7 @@ resolve_gnu_ar()
     # GNUar.sh symlink from recursing and rejects generic ar.sh as a provider.
     identity=$("$candidate" --whp-ar-adapter-probe 2>/dev/null || true)
     case "$identity" in
-        "$marker"|whp-qemu-ar-seed-adapter) exit 1 ;;
+        whp-qemu-*-seed-adapter) exit 1 ;;
     esac
     banner=$(LC_ALL=C "$candidate" --version 2>/dev/null) || exit 1
     first=${banner%%'
@@ -165,6 +164,7 @@ case "${1:-}" in
             "$selected" ;;
     *)
         probe=no
+        [ -n "${WHP_GNU_AR_SEED:-}" ] || probe=yes
         selected=$(select_seed) || exit 1
         if [ "$archive_verbose" = 1 ]; then
             printf 'WHP GNU ar invocation: executable=%s; operation=%s; archive=%s; argument-count=%s; admission=not-repeated\n' \

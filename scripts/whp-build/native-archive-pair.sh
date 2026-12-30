@@ -36,6 +36,22 @@ case "$selection" in
     *) printf 'error: invalid WHP_NATIVE_LLVM_ARCHIVE_PROVIDER: %s\n' "$selection" >&2
        exit 2 ;;
 esac
+# Probe the actual bootstrap compiler, not an unrelated CC from PATH.
+WHP_CC_SEED=$compiler
+export WHP_CC_SEED
+
+# An automatic root pair is the default for subsequent stages. An explicitly
+# requested specialized provider is a deliberate handoff, not a conflict
+# with automatically exported AR_FOR_BUILD/RANLIB_FOR_BUILD.
+if [ "${WHP_ARCHIVE_ROOT_AUTOMATIC:-0}" = 1 ] &&
+   [ -z "${WHP_AR_SEED:-}${WHP_RANLIB_SEED:-}" ] &&
+   [ "${AR_FOR_BUILD:-}" = "${WHP_ARCHIVE_ROOT_AR:-}" ] &&
+   [ "${RANLIB_FOR_BUILD:-}" = "${WHP_ARCHIVE_ROOT_RANLIB:-}" ] &&
+   { [ "$selection" = gnu ] || [ "$selection" = llvm ] ||
+     [ -n "${WHP_GNU_AR_SEED:-}${WHP_LLVM_AR_SEED:-}${WHP_LLVM_RANLIB_SEED:-}" ]; }; then
+    unset AR_FOR_BUILD RANLIB_FOR_BUILD
+fi
+
 # Existing explicit build-machine tools have priority over inferred providers.
 generic_request=no
 [ -z "${WHP_AR_SEED:-}${AR_FOR_BUILD:-}${WHP_RANLIB_SEED:-}${RANLIB_FOR_BUILD:-}" ] ||

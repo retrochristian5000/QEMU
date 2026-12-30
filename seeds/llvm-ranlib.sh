@@ -11,10 +11,11 @@ case "$archive_verbose" in
 esac
 
 marker=whp-qemu-llvm-ranlib-seed-adapter
-if [ "${1:-}" = --whp-llvm-ranlib-adapter-probe ]; then
-    printf '%s\n' "$marker"
-    exit 0
-fi
+case "${1:-}" in
+    --whp-llvm-ranlib-adapter-probe|--whp-ar-adapter-probe|--whp-ranlib-adapter-probe)
+        printf '%s\n' "$marker"
+        exit 0 ;;
+esac
 
 entry=$0
 case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
@@ -44,14 +45,13 @@ resolve()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
-        /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
         *) exit 1 ;;
     esac
     # LLVM's llvm-ar/llvm-ranlib multicall tool selects behavior by argv[0].
     # Preserve the leaf symlink rather than resolving to the shared binary.
     identity=$("$candidate" --whp-llvm-ranlib-adapter-probe 2>/dev/null || true)
-    [ "$identity" != "$marker" ] || exit 1
+    case "$identity" in whp-qemu-*-seed-adapter) exit 1 ;; esac
     printf '%s\n' "$candidate"
 )
 
@@ -116,7 +116,7 @@ select_seed()
 {
     # Resolve the paired ar centrally. The fast candidate path checks LLVM
     # identity only; a full native archive probe runs on admission calls.
-    if [ "${probe:-yes}" = yes ]; then
+    if [ "${probe:-yes}" = yes ] || [ -z "${WHP_LLVM_AR_SEED:-}" ]; then
         llvm_ar=$(/bin/sh "$root/seeds/llvm-ar.sh" --print-seed) || {
             printf '%s\n' 'error: llvm-ranlib requires a validated installed llvm-ar' >&2
             return 1
@@ -218,6 +218,7 @@ case "${1:-}" in
     *)
         reject_gnu_plugin "$@" || exit 2
         probe=no
+        [ -n "${WHP_LLVM_RANLIB_SEED:-}" ] || probe=yes
         selected=$(select_seed) || exit 1
         if [ "$archive_verbose" = 1 ]; then
             printf 'WHP llvm-ranlib invocation: executable=%s; archive=%s; argument-count=%s; admission=not-repeated\n' \

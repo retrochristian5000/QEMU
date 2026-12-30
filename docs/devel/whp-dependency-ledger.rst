@@ -1021,7 +1021,7 @@ graph.  A compact view is::
              |
              +--> installed compiler prefix / marker / ABI smoke
              |      +--> cache hit: reuse Clang, LLD, libLTO and runtimes
-             |      |       (no CMake/Ninja or archive pair needed)
+             |      |       (no LLVM-specific CMake/Ninja/archive admission needed)
              |      |
              |      +--> cache miss / changed compiler or CMake identity
              |             +--> independent host CC/CXX + SDK + system linker
@@ -1074,7 +1074,7 @@ The pinned LLVM fork is an optional QEMU compiler producer, not a mandatory
 root dependency for Git, GNU Make, Python, or QEMU's Meson configuration.
 An existing installation must pass its marker, C/C++ target checks,
 resource-header probes, native backends and compiler-rt ABI validation.
-Only a cache miss needs CMake, Ninja and the coherent host ar/ranlib pair.
+Only a cache miss needs LLVM-specific CMake, Ninja and archive admission.
 Never bootstrap the first LLVM build using its own unfinished Clang or ar.
 
 ``toolchains/cmake`` is a pinned fork with an independent source bootstrap.
@@ -1266,11 +1266,21 @@ needs an archive-creation/indexing capability **before** LLVM can
 compile its own ``llvm-ar``/``llvm-ranlib``.  Its existing QEMU
 ``seeds/ar.sh`` and ``seeds/ranlib.sh`` already test actual native
 objects, archive contents, symbol indexes and linked executables.
-After an installed LLVM cache miss, the bootstrap now selects both
-tools, keeps the archiver consistent during ranlib admission and passes
-their paths as ``CMAKE_AR`` and ``CMAKE_RANLIB``.  The existing CMake
-argument signature detects changes.  No extra probes or source builds
-are added to the successful installed-toolchain cache-hit path.
+The public build launcher admits one native pair before Python and
+other compiled bootstraps can alter PATH, exporting ``AR_FOR_BUILD`` and
+``RANLIB_FOR_BUILD`` separately from target ``AR`` and ``RANLIB``.
+The executable's parent directory is resolved physically (for example
+a Homebrew opt link), but the leaf name is preserved for multicall
+tools. A failed locked provider does not silently fall back. Independent
+standalone automatic forwarding also applies the native admission test.
+
+After an installed LLVM cache miss, reuse the admitted root pair by
+default and validate it with the actual bootstrap compiler. Only a
+deliberate specialized provider request changes that pair. Standalone
+LLVM bootstraps without a root admission still use compiler-family
+preference and capability checks. Pass exact paths as ``CMAKE_AR`` and
+``CMAKE_RANLIB``; the CMake argument signature detects changes. LLVM-specific
+admission is not repeated on successful installed-toolchain cache hits.
 
 On **Darwin**, Apple/Xcode CLT native ``ar``, ``ranlib`` and the
 Clang-selected Mach-O linker satisfy the normal first-stage capability;

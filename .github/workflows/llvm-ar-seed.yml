@@ -5,6 +5,9 @@ on:
     branches: [master]
     paths:
       - 'seeds/ar.sh'
+      - 'build.sh'
+      - 'scripts/whp-build/archive-seed-session.sh'
+      - 'scripts/tests/test-archive-seed-session.sh'
       - 'seeds/GNUar.sh'
       - 'scripts/tests/test-GNUar-seed.sh'
       - 'seeds/llvm-ar.sh'
@@ -30,6 +33,9 @@ on:
   pull_request:
     paths:
       - 'seeds/ar.sh'
+      - 'build.sh'
+      - 'scripts/whp-build/archive-seed-session.sh'
+      - 'scripts/tests/test-archive-seed-session.sh'
       - 'seeds/GNUar.sh'
       - 'scripts/tests/test-GNUar-seed.sh'
       - 'seeds/llvm-ar.sh'
@@ -98,6 +104,8 @@ jobs:
           /bin/sh -n scripts/whp-build/native-archive-pair.sh
           /bin/sh -n scripts/tests/test-native-archive-pair.sh
           /bin/sh scripts/tests/test-native-archive-pair.sh
+      - name: Verify stable native archive admission and handoff
+        run: /bin/sh scripts/tests/test-archive-seed-session.sh
       - name: Validate GNU and LLVM archive provider diagnostics
         shell: bash
         run: bash scripts/tests/test-archive-tool-policy.bash

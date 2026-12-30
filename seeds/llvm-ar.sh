@@ -35,10 +35,11 @@ whp_llvm_ar_probe_failure()
 }
 
 marker=whp-qemu-llvm-ar-seed-adapter
-if [ "${1:-}" = --whp-llvm-ar-adapter-probe ]; then
-    printf '%s\n' "$marker"
-    exit 0
-fi
+case "${1:-}" in
+    --whp-llvm-ar-adapter-probe|--whp-ar-adapter-probe|--whp-ranlib-adapter-probe)
+        printf '%s\n' "$marker"
+        exit 0 ;;
+esac
 
 entry=$0
 case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
@@ -68,14 +69,13 @@ resolve()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
-        /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
         *) exit 1 ;;
     esac
     # Do not follow the leaf symlink: LLVM tools can use argv[0] to select
     # multicall behavior (llvm-ar vs llvm-ranlib).
     identity=$("$candidate" --whp-llvm-ar-adapter-probe 2>/dev/null || true)
-    [ "$identity" != "$marker" ] || exit 1
+    case "$identity" in whp-qemu-*-seed-adapter) exit 1 ;; esac
     version=$("$candidate" --version 2>/dev/null) || exit 1
     case "$version" in
         *'LLVM version '*|*'LLVM (http'*) ;;
@@ -193,6 +193,7 @@ case "${1:-}" in
     *)
         whp_llvm_ar_reject_ignored_plugin "$@" || exit 2
         probe=no
+        [ -n "${WHP_LLVM_AR_SEED:-}" ] || probe=yes
         selected=$(select_seed) || exit 1
         whp_llvm_ar_invoke "$@"
         exec "$selected" "$@"

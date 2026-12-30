@@ -54,10 +54,11 @@ whp_ar_probe_step()
 }
 
 marker=whp-qemu-ar-seed-adapter
-if [ "${1:-}" = --whp-ar-adapter-probe ]; then
-    printf '%s\n' "$marker"
-    exit 0
-fi
+case "${1:-}" in
+    --whp-ar-adapter-probe|--whp-ranlib-adapter-probe)
+        printf '%s\n' "$marker"
+        exit 0 ;;
+esac
 
 entry=$0
 case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
@@ -84,12 +85,11 @@ resolve()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
-        /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
         *) exit 1 ;;
     esac
     identity=$("$candidate" --whp-ar-adapter-probe 2>/dev/null || true)
-    [ "$identity" != "$marker" ] || exit 1
+    case "$identity" in whp-qemu-*-seed-adapter) exit 1 ;; esac
     printf '%s\n' "$candidate"
 )
 
@@ -246,6 +246,7 @@ case "${1:-}" in
         ;;
     *)
         probe=no
+        [ -n "${WHP_AR_SEED:-}${AR_FOR_BUILD:-}" ] || probe=yes
         selected=$(select_seed) || exit 1
         whp_ar_invoke "$@"
         exec "$selected" "$@"
