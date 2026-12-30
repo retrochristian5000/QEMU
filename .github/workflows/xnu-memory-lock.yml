@@ -1,0 +1,37 @@
+name: XNU whole-process memory locking
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'meson.build'
+      - 'os-posix.c'
+      - 'os-wasm.c'
+      - 'include/system/os-posix.h'
+      - 'include/system/os-wasm.h'
+      - 'system/vl.c'
+      - 'migration/postcopy-ram.c'
+      - 'scripts/tests/test-xnu-memory-lock.py'
+      - '.github/workflows/xnu-memory-lock.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  memory-lock:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install test-only Meson and Ninja
+        run: |
+          python3 -m venv "$RUNNER_TEMP/whp-lock-probe"
+          "$RUNNER_TEMP/whp-lock-probe/bin/python" -m pip install meson==1.11.0 ninja==1.13.2
+          echo "$RUNNER_TEMP/whp-lock-probe/bin" >> "$GITHUB_PATH"
+      - name: Verify actual Meson probes and OS memory-lock helpers
+        run: python3 scripts/tests/test-xnu-memory-lock.py

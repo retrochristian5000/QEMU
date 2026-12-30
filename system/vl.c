@@ -837,8 +837,12 @@ static QemuOptsList qemu_run_with_opts = {
 static void realtime_init(void)
 {
     if (should_mlock(mlock_state)) {
-        if (os_mlock(is_mlock_on_fault(mlock_state)) < 0) {
-            error_report("locking memory failed");
+        bool on_fault = is_mlock_on_fault(mlock_state);
+        int ret = os_mlock(on_fault);
+
+        if (ret < 0) {
+            error_report("locking memory failed (mem-lock=%s): %s",
+                         on_fault ? "on-fault" : "on", strerror(-ret));
             exit(1);
         }
     }

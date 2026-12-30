@@ -2574,13 +2574,16 @@ config_host_data.set('CONFIG_SIGNALFD', cc.links(osdep_prefix + '''
   #include <sys/signalfd.h>
   int main(void) { return signalfd(-1, NULL, SFD_CLOEXEC); }'''))
 
-config_host_data.set('HAVE_MLOCKALL', cc.links(osdep_prefix + '''
+# XNU exports mlockall but its kernel handler returns ENOSYS unconditionally.
+# A successful link is not evidence of process-wide memory locking on Darwin.
+have_mlockall = host_os != 'darwin' and cc.links(osdep_prefix + '''
   #include <sys/mman.h>
   int main(void) {
     return mlockall(MCL_FUTURE);
-  }'''))
+  }''')
+config_host_data.set('HAVE_MLOCKALL', have_mlockall)
 
-config_host_data.set('HAVE_MLOCK_ONFAULT', cc.links(osdep_prefix + '''
+config_host_data.set('HAVE_MLOCK_ONFAULT', have_mlockall and cc.links(osdep_prefix + '''
   #include <sys/mman.h>
   int main(void) {
       return mlockall(MCL_FUTURE | MCL_ONFAULT);

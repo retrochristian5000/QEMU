@@ -846,8 +846,10 @@ int postcopy_ram_incoming_cleanup(MigrationIncomingState *mis)
     }
 
     if (should_mlock(mlock_state)) {
-        if (os_mlock(is_mlock_on_fault(mlock_state)) < 0) {
-            error_report("mlock: %s", strerror(errno));
+        int ret = os_mlock(is_mlock_on_fault(mlock_state));
+
+        if (ret < 0) {
+            error_report("mlock: %s", strerror(-ret));
             /*
              * It doesn't feel right to fail at this point, we have a valid
              * VM state.

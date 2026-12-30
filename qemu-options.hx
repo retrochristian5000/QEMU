@@ -5229,7 +5229,9 @@ SRST
     guest. The on-fault option is better for reducing the memory footprint
     since it makes allocations lazy, but the pages still get locked in place
     once faulted by the guest or QEMU. Note that the two options are mutually
-    exclusive.
+    exclusive. On Darwin, whole-process memory locking is unavailable;
+    explicitly requesting either locking mode fails rather than silently
+    running with unlocked memory.
 
     Guest ability to manage power state of host cpus (increasing latency
     for other processes on the same host cpu, but decreasing latency for

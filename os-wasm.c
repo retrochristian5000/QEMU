@@ -94,24 +94,21 @@ void os_setup_limits(void)
 int os_mlock(bool on_fault)
 {
 #ifdef HAVE_MLOCKALL
-    int ret = 0;
     int flags = MCL_CURRENT | MCL_FUTURE;
 
     if (on_fault) {
 #ifdef HAVE_MLOCK_ONFAULT
         flags |= MCL_ONFAULT;
 #else
-        error_report("mlockall: on_fault not supported");
-        return -EINVAL;
+        return -ENOTSUP;
 #endif
     }
 
-    ret = mlockall(flags);
-    if (ret < 0) {
-        error_report("mlockall: %s", strerror(errno));
+    if (mlockall(flags) < 0) {
+        return -errno;
     }
 
-    return ret;
+    return 0;
 #else
     (void)on_fault;
     return -ENOSYS;

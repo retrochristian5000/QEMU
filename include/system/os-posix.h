@@ -53,6 +53,7 @@ bool os_set_runas(const char *user_id);
 void os_set_chroot(const char *path);
 void os_setup_limits(void);
 void os_setup_post(void);
+/* Return 0 on success or a negative errno on failure. */
 int os_mlock(bool on_fault);
 
 /**

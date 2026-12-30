@@ -50,6 +50,7 @@ void os_set_proc_name(const char *s);
 void os_setup_signal_handling(void);
 void os_setup_limits(void);
 void os_setup_post(void);
+/* Return 0 on success or a negative errno on failure. */
 int os_mlock(bool on_fault);
 static inline int os_set_daemonize(bool d)
 {
