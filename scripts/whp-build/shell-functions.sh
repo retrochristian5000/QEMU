@@ -677,14 +677,30 @@ whp_require_binary_switch()
     printf '%s\n' "$whp_switch_value"
 )
 
-# Run POSIX launchers under the system sh, not the caller's interactive
-# shell or the selected Bash implementation. These launchers own their own
-# later Bash/other interpreter boundary.
+# Early bootstrap uses the system POSIX shell independently. On macOS, an
+# admitted non-system Bash can run later POSIX launchers in explicit POSIX
+# mode. Bash-only children still enter through whp_exec_bash in native mode.
 whp_exec_posix()
 {
     if [ "$#" -eq 0 ]; then
         printf 'error: POSIX shell handoff needs a command or script\n' >&2
         return 2
+    fi
+    if [ "${WHP_HOST_OS:-}" = macos ] &&
+       [ "${WHP_BUILD_BASH_ADMITTED:-0}" = 1 ]; then
+        case "${WHP_BUILD_BASH:-}" in
+            /bin/bash|/usr/bin/bash) ;;
+            /*)
+                if [ ! -x "$WHP_BUILD_BASH" ]; then
+                    printf 'error: admitted POSIX Bash is no longer executable: %s\n' "$WHP_BUILD_BASH" >&2
+                    return 1
+                fi
+                exec env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
+                    "$WHP_BUILD_BASH" --noprofile --norc --posix "$@" ;;
+            *)
+                printf 'error: admitted Bash path is invalid: %s\n' "${WHP_BUILD_BASH:-<missing>}" >&2
+                return 1 ;;
+        esac
     fi
     exec env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
         /bin/sh "$@"

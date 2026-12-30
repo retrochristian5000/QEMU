@@ -35,8 +35,8 @@ class ShellRouting(unittest.TestCase):
         return subprocess.run(
             ["/bin/sh", "-c", '. "$1"; shift\n' + program,
              "whp-fixture", str(HELPERS), *map(str, args)],
-            env=dict(clean_env(), WHP_BUILD_BASH=self.bash,
-                     BASH_ENV=str(self.hook), ENV=str(self.hook), **settings),
+            env={**clean_env(), "WHP_BUILD_BASH": self.bash,
+                 "BASH_ENV": str(self.hook), "ENV": str(self.hook), **settings},
             text=True, capture_output=True, check=False,
         )
 
@@ -60,6 +60,34 @@ class ShellRouting(unittest.TestCase):
         result = self.run_shell('whp_exec_bash "$@"', bash, *self.args)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), self.args)
+
+    def test_admitted_macos_bash_replaces_posix_launcher_only_in_posix_mode(self):
+        candidate = self.root / "brew bash"
+        # Copy the contents, not macOS protected file flags.
+        shutil.copy(self.bash, candidate)
+        program = (
+            'test -n "${BASH_VERSION:-}" && shopt -oq posix && '
+            '[ -z "${BASH_ENV:-}${ENV:-}" ] && printf "%s\\n" "$BASH" "$@"'
+        )
+        settings = dict(WHP_HOST_OS="macos", WHP_BUILD_BASH=str(candidate),
+                        WHP_BUILD_BASH_ADMITTED="1")
+        result = self.run_shell('code=$1; shift; whp_run_posix -c "$code" whp "$@"',
+                                program, *self.args, **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [str(candidate), *self.args])
+
+        result = self.run_shell('whp_exec_bash -c "if shopt -oq posix; then exit 1; fi; printf native"',
+                                **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "native")
+        # Missing admitted shell must not silently switch interpreters.
+        candidate.unlink()
+        result = self.run_shell('whp_run_posix -c "exit 0"', **settings)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("admitted POSIX Bash", result.stderr)
+        settings["WHP_BUILD_BASH_ADMITTED"] = "0"
+        result = self.run_shell('whp_run_posix -c "exit 0"', **settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(shutil.which("zsh"), "optional native Zsh unavailable")
     def test_zsh_selects_sh_emulation_before_parsing(self):

@@ -76,6 +76,9 @@ fi
 # A new launcher (including source-refresh re-exec) always admits anew.
 whp_cc_session_clear
 WHP_ACTIVE_TOOL_DIRS=
+# Never inherit a previous build's shell admission.
+WHP_BUILD_BASH_ADMITTED=0
+export WHP_BUILD_BASH_ADMITTED
 # Derived handoff from this launcher, never an inherited installation claim.
 WHP_LIBTOOL_PREFIX=
 WHP_AUTOMAKE_PREFIX=

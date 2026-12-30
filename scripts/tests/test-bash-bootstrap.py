@@ -242,6 +242,7 @@ def test_invalid_cached_executables_and_seed_environment() -> None:
 
     with mock.patch.dict(os.environ, {
         "WHP_BUILD_BASH": "/stale/bash",
+        "WHP_BUILD_BASH_ADMITTED": "1",
         "CONFIG_SHELL": "/stale/bash",
         "SHELL": "/stale/bash",
         "BASH_ENV": "/stale/hook",
@@ -255,7 +256,7 @@ def test_invalid_cached_executables_and_seed_environment() -> None:
         assert env["SHELL"] == "/bin/sh"
         assert env["CC"] == "native-cc"
         assert env["PATH"] == os.defpath
-        assert not {"WHP_BUILD_BASH", "BASH_ENV", "INSTALL", "CFLAGS"} & set(env)
+        assert not {"WHP_BUILD_BASH", "WHP_BUILD_BASH_ADMITTED", "BASH_ENV", "INSTALL", "CFLAGS"} & set(env)
 
 
 def test_independent_shell_selection() -> None:

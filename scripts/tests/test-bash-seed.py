@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -117,9 +118,77 @@ class BashSeedTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.stdout, "clean")
 
+    def version_fixture(self, path, version):
+        # Run the real Bash capability probe, then substitute only the
+        # reported release. This lets Linux test ordering without installing
+        # multiple Bash builds; macOS separately tests its real system shell.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '#!/bin/sh\n'
+            'if [ "${1:-}" = --noprofile ] && [ "${2:-}" = --norc ] && '
+            '[ "${3:-}" = -c ]; then\n'
+            '  case "$4" in *whp-bash-seed-ok*)\n'
+            f'    {shlex.quote(self.native)} "$@" >/dev/null || exit $?\n'
+            f'    printf "whp-bash-seed-ok {version}\\n"; exit 0 ;;\n'
+            '  esac\nfi\n'
+            f'exec {shlex.quote(self.native)} "$@"\n')
+        path.chmod(0o755)
+        return path
+
+    def test_darwin_prefers_newer_installed_homebrew_even_off_path(self):
+        bin_dir = self.dir / "path"
+        prefix = self.dir / "brew prefix"
+        brew = prefix / "bin/brew"
+        brew.parent.mkdir(parents=True)
+        brew_log = self.dir / "brew.log"
+        brew.write_text(
+            '#!/bin/sh\n'
+            'printf "%s\\n" "$*" >> "$WHP_TEST_BREW_LOG"\n'
+            'case "$*" in\n'
+            '  --version) echo "Homebrew 5.0" ;;\n'
+            '  --prefix) printf "%s\\n" "$HOMEBREW_PREFIX" ;;\n'
+            '  "--prefix --installed bash") printf "%s/opt/bash\\n" "$HOMEBREW_PREFIX" ;;\n'
+            '  *) exit 1 ;;\nesac\n')
+        brew.chmod(0o755)
+        path_bash = self.version_fixture(bin_dir / "bash", "99.2.9")
+        formula = self.version_fixture(prefix / "opt/bash/bin/bash", "99.2.10")
+        uname = bin_dir / "uname"
+        uname.write_text('#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac\n')
+        uname.chmod(0o755)
+        env = dict(self.env, PATH=f"{bin_dir}:/usr/bin:/bin",
+                   HOMEBREW_PREFIX=str(prefix), WHP_BREW_SEED=str(brew),
+                   WHP_HOMEBREW_BREW="", WHP_MACOS_DEPENDENCY_PROVIDER="auto",
+                   WHP_TEST_BREW_LOG=str(brew_log))
+
+        result = self.run_seed("--print-seed", override=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(formula))
+
+        # A stale managed Bash on PATH is not an independent seed.
+        managed = self.version_fixture(self.dir / "build/deps/bash/bin/bash", "100.0.0")
+        managed_env = dict(env, BUILD_DIR=str(self.dir / "build"),
+                           PATH=f"{managed.parent}:{env['PATH']}")
+        self.assertEqual(self.run_seed("--print-seed", override=managed_env).stdout.strip(),
+                         str(formula))
+
+        # Compare numeric patch levels, not lexicographic banners or PATH.
+        self.version_fixture(formula, "99.2.8")
+        result = self.run_seed("--print-seed", override=env)
+        self.assertEqual(result.stdout.strip(), str(path_bash))
+        formula.unlink()
+        result = self.run_seed("--print-seed", override=env)
+        self.assertEqual(result.stdout.strip(), str(path_bash))
+        self.assertTrue(all(line in ("--whp-brew-adapter-probe", "--version",
+                                    "--prefix", "--prefix --installed bash")
+                            for line in brew_log.read_text().splitlines()))
+        # An explicitly selected older Bash is not overridden.
+        result = self.run_seed("--print-seed",
+                               override=dict(env, WHP_BASH_SEED=self.native))
+        self.assertEqual(result.stdout.strip(), self.native)
+
     def run_handoff(self, *, host="linux", mode="auto", cache=True,
                     managed_works=True, seed_works=True, explicit=False,
-                    portable=False):
+                    portable=False, formula_seed=False):
         # Run the production handoff stage in isolation. The expensive
         # bootstrap is represented by a validated copied Bash and a call log.
         source = HOST_TOOLS.read_text(encoding="utf-8")
@@ -129,7 +198,8 @@ class BashSeedTests(unittest.TestCase):
 
         build = self.dir / "build"
         active = build / "deps/bash/bin/bash"
-        root = self.dir / "root-bash"
+        root = self.dir / ("brew/opt/bash/bin/bash" if formula_seed else "root-bash")
+        root.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(self.native, root)
         active.parent.mkdir(parents=True, exist_ok=True)
         if cache or managed_works:
@@ -192,6 +262,13 @@ class BashSeedTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["managed", "seed"])
         self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_keg_only_fallback_is_published_for_env_bash(self):
+        result, calls, root, active = self.run_handoff(
+            host="macos", mode="0", formula_seed=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["seed"])
+        self.assertEqual(result.stdout.strip(), f"{root}|{root}|{root}")
 
     def test_forced_managed_failure_does_not_fall_back(self):
         result, calls, root, active = self.run_handoff(mode="1", managed_works=False)

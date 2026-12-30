@@ -125,12 +125,23 @@ unset WHP_MANAGED_BASH_TRIED WHP_MANAGED_BASH_ALLOWED
 
 # Publish before any managed Autotools or other host dependency is configured.
 # Keep the POSIX fallback independent from stale inherited shell selections.
+WHP_BUILD_BASH_ADMITTED=0
 if [ -n "$WHP_BUILD_BASH" ]; then
     CONFIG_SHELL="$WHP_BUILD_BASH"
+    WHP_BUILD_BASH_ADMITTED=1
+    # A keg-only Bash may not be on PATH. Keep env-bash child scripts on
+    # the selected implementation without changing Apple's /bin symlinks.
+    case "$WHP_BUILD_BASH" in
+        /bin/bash|/usr/bin/bash) ;;
+        */bin/bash)
+            if [ "$WHP_HOST_OS" = macos ]; then
+                whp_publish_tool_path "${WHP_BUILD_BASH%/*}" || exit 1
+            fi ;;
+    esac
 else
     CONFIG_SHELL=/bin/sh
 fi
-export WHP_BUILD_BASH CONFIG_SHELL
+export WHP_BUILD_BASH CONFIG_SHELL WHP_BUILD_BASH_ADMITTED
 
 # Git source acquisition only needs the validated seed. When building native
 # LLVM, defer managed Git and its private zlib until the new compiler is

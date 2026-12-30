@@ -508,7 +508,7 @@ def bash_bootstrap_environment(cc: str, config_shell: str = "/bin/sh") -> dict[s
     env = os.environ.copy()
     env.pop("INSTALL", None)
     for key in (*BASH_PROBE_ENV_VARS, "CFLAGS", "CPPFLAGS", "LDFLAGS",
-                "WHP_BUILD_BASH", "ZDOTDIR", "MAKE_SHELL"):
+                "WHP_BUILD_BASH", "WHP_BUILD_BASH_ADMITTED", "ZDOTDIR", "MAKE_SHELL"):
         env.pop(key, None)
     # Autoconf can re-exec CONFIG_SHELL even when started as /bin/sh.
     # Never let an inherited stale or currently replaced Bash bootstrap itself.
