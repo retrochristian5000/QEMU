@@ -102,13 +102,15 @@ whp_gcc_math_select()
                 return 1
             }
             gitlink=$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpc) || return 1
-            if [[ ! "$gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpc$ ]]; then
+            local mpc_gitlink_re='^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpc$'
+            if [[ ! "$gitlink" =~ $mpc_gitlink_re ]]; then
                 printf 'error: missing pinned MPC gitlink at toolchains/mpc\n' >&2
                 return 1
             fi
             mpc_revision="${BASH_REMATCH[1]}"
             gitlink=$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/mpfr) || return 1
-            if [[ ! "$gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpfr$ ]]; then
+            local mpfr_gitlink_re='^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/mpfr$'
+            if [[ ! "$gitlink" =~ $mpfr_gitlink_re ]]; then
                 printf 'error: missing pinned MPFR gitlink at toolchains/mpfr\n' >&2
                 return 1
             fi

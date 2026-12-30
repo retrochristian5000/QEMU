@@ -345,7 +345,7 @@ cmake -S "$LLVM_SUBMODULE_DIR/lld" -B "$LLD_BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$TOOLCHAIN_HOST_CC" \
     -DCMAKE_CXX_COMPILER="$TOOLCHAIN_HOST_CXX" \
-    "${cmake_host_profile_args[@]}" \
+    ${cmake_host_profile_args[@]+"${cmake_host_profile_args[@]}"} \
     -DCMAKE_INSTALL_PREFIX="$llvm_dir" \
     -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF \
@@ -364,7 +364,7 @@ cmake -S "$LLVM_SUBMODULE_DIR/lld" -B "$LLD_BUILD_DIR" -G Ninja \
     -DLLVM_NO_DEAD_STRIP=ON \
     -DLINKER_SUPPORTS_RELR=FALSE \
     -DLINKER_SUPPORTS_COLOR_DIAGNOSTICS=FALSE \
-    "${cmake_platform_args[@]}"
+    ${cmake_platform_args[@]+"${cmake_platform_args[@]}"}
 
 if [[ "$TOOLCHAIN_FORCE_REBUILD" == 1 ]]; then
     cmake --build "$LLD_BUILD_DIR" --target clean

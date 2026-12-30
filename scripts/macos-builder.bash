@@ -178,7 +178,7 @@ normalize_macho_thread_flags()
     local arg previous='' changed=0
     local -a ld_args=() normalized=()
     read -r -a ld_args <<< "${LDFLAGS:-}"
-    for arg in "${ld_args[@]}"; do
+    for arg in ${ld_args[@]+"${ld_args[@]}"}; do
         case "$arg" in
             -threads|--threads|-threads=*|--threads=*)
                 if [[ "$previous" == -Xlinker ]]; then
@@ -222,7 +222,7 @@ validate_macho_thread_flags()
     local arg
     local -a ld_args=()
     read -r -a ld_args <<< "${LDFLAGS:-}"
-    for arg in "${ld_args[@]}"; do
+    for arg in ${ld_args[@]+"${ld_args[@]}"}; do
         case "$arg" in
             *--read-workers*)
                 printf 'error: --read-workers cannot appear in global LDFLAGS during QEMU configure: %s\n' "$arg" >&2
@@ -432,7 +432,7 @@ sdk_probe_arch=()
 if [[ "$MACOS_EFFECTIVE_COMPILER_FAMILY" == clang ]]; then
     sdk_probe_arch=(-arch "$WHP_MACOS_ARCH")
 fi
-if ! "$CC" "${sdk_probe_arch[@]}" -isysroot "$SDKROOT" \
+if ! "$CC" ${sdk_probe_arch[@]+"${sdk_probe_arch[@]}"} -isysroot "$SDKROOT" \
         "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
         -x c -fsyntax-only - <<'WHP_MACOS_HOST_SDK'
 #include <TargetConditionals.h>
@@ -447,7 +447,7 @@ then
     printf 'error: macOS host SDK header probe failed: %s\n' "$SDKROOT" >&2
     exit 1
 fi
-if ! "$CXX" "${sdk_probe_arch[@]}" -isysroot "$SDKROOT" \
+if ! "$CXX" ${sdk_probe_arch[@]+"${sdk_probe_arch[@]}"} -isysroot "$SDKROOT" \
         "-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
         -std=c++17 -x c++ -fsyntax-only - <<'WHP_MACOS_HOST_CXX_SDK'
 #include <TargetConditionals.h>

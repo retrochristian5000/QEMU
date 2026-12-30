@@ -26,7 +26,7 @@ whp_strip_host_cpu_tuning_from()
     [[ -n "$value" ]] || return 0
 
     read -r -a tokens <<< "${value//$'\n'/ }"
-    for token in "${tokens[@]}"; do
+    for token in ${tokens[@]+"${tokens[@]}"}; do
         if (( keep_value )); then
             kept+=("$token")
             keep_value=0
@@ -51,7 +51,7 @@ whp_strip_host_cpu_tuning_from()
         esac
     done
 
-    printf -v "$variable" '%s' "${kept[*]}"
+    printf -v "$variable" '%s' "${kept[*]-}"
     export "$variable"
 }
 
@@ -76,7 +76,7 @@ whp_strip_host_performance_overrides_from()
     [[ -n "$value" ]] || return 0
 
     read -r -a tokens <<< "${value//$'\n'/ }"
-    for token in "${tokens[@]}"; do
+    for token in ${tokens[@]+"${tokens[@]}"}; do
         if (( keep_value )); then
             kept+=("$token")
             keep_value=0
@@ -110,7 +110,7 @@ whp_strip_host_performance_overrides_from()
         esac
     done
 
-    printf -v "$variable" '%s' "${kept[*]}"
+    printf -v "$variable" '%s' "${kept[*]-}"
     export "$variable"
 }
 
@@ -165,7 +165,7 @@ whp_prepare_host_cpu_tuning()
     QEMU_HOST_NATIVE_CPU=""
     if [[ "$requested" == native && -n "$QEMU_HOST_CPU_FLAGS_RESOLVED" ]]; then
         read -r -a tokens <<< "$QEMU_HOST_CPU_FLAGS_RESOLVED"
-        for token in "${tokens[@]}"; do
+        for token in ${tokens[@]+"${tokens[@]}"}; do
             case "$token" in
                 -mtune=*)
                     tune_cpu="${token#-mtune=}"

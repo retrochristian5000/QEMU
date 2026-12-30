@@ -12,7 +12,7 @@ flag_string_has_lto()
     local tokens=()
 
     read -r -a tokens <<< "$value"
-    for token in "${tokens[@]}"; do
+    for token in ${tokens[@]+"${tokens[@]}"}; do
         case "$token" in
             -flto|-flto=*|-fno-lto|-Wl,*lto*|-Wl,*LTO*|\
             -object_path_lto*|-lto_library*|-cache_path_lto*|\
@@ -30,7 +30,7 @@ flag_string_has_language_standard()
     local token
     local tokens=()
     read -r -a tokens <<< "$value"
-    for token in "${tokens[@]}"; do
+    for token in ${tokens[@]+"${tokens[@]}"}; do
         case "$token" in
             -std|-std=*|-ansi|/std:*) return 0 ;;
         esac

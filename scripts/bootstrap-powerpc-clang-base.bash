@@ -508,14 +508,14 @@ llvm_distribution_components='clang;clang-resource-headers;llvm-ar;llvm-ranlib;l
     -DCMAKE_STATIC_LINKER_FLAGS_RELEASE= \
     -DCMAKE_C_COMPILER="$TOOLCHAIN_HOST_CC" \
     -DCMAKE_CXX_COMPILER="$TOOLCHAIN_HOST_CXX" \
-    "${cmake_host_release_args[@]}" \
+    ${cmake_host_release_args[@]+"${cmake_host_release_args[@]}"} \
     ${cmake_host_linker_args[@]+"${cmake_host_linker_args[@]}"} \
     -DCMAKE_INSTALL_PREFIX="$TOOLCHAIN_DIR/llvm" \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=OFF \
     -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF \
     -DCMAKE_SKIP_INSTALL_ALL_DEPENDENCY=ON \
     -DCMAKE_INSTALL_MESSAGE=NEVER \
-    "${cmake_darwin_args[@]}" \
+    ${cmake_darwin_args[@]+"${cmake_darwin_args[@]}"} \
     -DLLVM_ENABLE_PROJECTS=clang \
     -DLLVM_TARGETS_TO_BUILD=PowerPC \
     -DLLVM_DISTRIBUTION_COMPONENTS="$llvm_distribution_components" \

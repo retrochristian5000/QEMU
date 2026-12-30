@@ -65,7 +65,7 @@ whp_linker_driver_probe()
         fi
         output="$temp_dir/$compiler_var"
         if ! PATH="${path_prefix:+$path_prefix:}$PATH" "${command[@]}" \
-            -x "$language" "${preprocessor_flags[@]}" "${compile_flags[@]}" \
+            -x "$language" ${preprocessor_flags[@]+"${preprocessor_flags[@]}"} ${compile_flags[@]+"${compile_flags[@]}"} \
             "$source" -fuse-ld="$selected" \
             ${flags[@]+"${flags[@]}"} -o "$output"; then
             status=1
@@ -318,15 +318,15 @@ EOF_LIB
         # objects and put one in an archive so we validate LLVM/GCC plugin
         # activation, archive indexing/extraction, and mold's final LTO link.
         if ! PATH="$linker_dir:$PATH" "${WHP_MOLD_CC_CMD[@]}" \
-            "${cpp_flags[@]}" "${c_flags[@]}" "$lto_flag" -c "$main_source" -o "$main_object"; then
+            ${cpp_flags[@]+"${cpp_flags[@]}"} ${c_flags[@]+"${c_flags[@]}"} "$lto_flag" -c "$main_source" -o "$main_object"; then
             status=1
         elif ! PATH="$linker_dir:$PATH" "${WHP_MOLD_CC_CMD[@]}" \
-            "${cpp_flags[@]}" "${c_flags[@]}" "$lto_flag" -c "$lib_source" -o "$lib_object"; then
+            ${cpp_flags[@]+"${cpp_flags[@]}"} ${c_flags[@]+"${c_flags[@]}"} "$lto_flag" -c "$lib_source" -o "$lib_object"; then
             status=1
         elif ! "${WHP_MOLD_AR_CMD[@]}" rcs "$archive" "$lib_object"; then
             status=1
         elif ! PATH="$linker_dir:$PATH" "${WHP_MOLD_CC_CMD[@]}" \
-            "${c_flags[@]}" "$lto_flag" -fuse-ld=mold \
+            ${c_flags[@]+"${c_flags[@]}"} "$lto_flag" -fuse-ld=mold \
             "$main_object" "$archive" -o "$output" \
             ${ld_flags[@]+"${ld_flags[@]}"}; then
             status=1
@@ -336,8 +336,8 @@ EOF_LIB
     else
         printf 'int main(void) { return 0; }\n' > "$source"
         if ! PATH="$linker_dir:$PATH" "${WHP_MOLD_CC_CMD[@]}" \
-            "${cpp_flags[@]}" "${c_flags[@]}" "$source" -o "$output" \
-            -fuse-ld=mold "${ld_flags[@]}"; then
+            ${cpp_flags[@]+"${cpp_flags[@]}"} ${c_flags[@]+"${c_flags[@]}"} "$source" -o "$output" \
+            -fuse-ld=mold ${ld_flags[@]+"${ld_flags[@]}"}; then
             status=1
         elif ! "$output"; then
             status=1

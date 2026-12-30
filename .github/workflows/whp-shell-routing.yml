@@ -11,6 +11,10 @@ on:
       - 'scripts/bootstrap-python.sh'
       - 'scripts/bootstrap-native-clang.sh'
       - 'scripts/bootstrap-native-clang.bash'
+      - 'scripts/bootstrap-powerpc-clang-base.bash'
+      - 'scripts/bootstrap-powerpc-clang-core.bash'
+      - 'scripts/bootstrap-powerpc-toolchain.bash'
+      - 'scripts/macos-builder.bash'
       - 'scripts/bootstrap_env.py'
       - 'scripts/tests/test-downstream-triple-cache.py'
       - 'scripts/whp-build/**'
@@ -64,3 +68,22 @@ jobs:
           python3 scripts/tests/test-early-homebrew-selection.py
           python3 scripts/tests/test-python-menu-fallback.py
           python3 scripts/tests/test-bootstrap-phase-order.py
+
+  bash-array-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Test the actual system Bash, not the PATH-selected version
+        run: |
+          /bin/bash --version
+          WHP_TEST_BASH=/bin/bash python3 scripts/tests/test-shell-bash32-arrays.py
+      - name: Exercise PATH-selected Bash independently
+        run: |
+          selected=$(command -v bash)
+          "$selected" --version
+          WHP_TEST_BASH="$selected" python3 scripts/tests/test-shell-bash32-arrays.py

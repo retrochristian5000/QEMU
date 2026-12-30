@@ -410,7 +410,8 @@ for pool_name in COMPILE TABLEGEN; do
         esac
         printf -v "$pool_var" '%s' "$pool_jobs"
     fi
-    if [[ -n "$pool_jobs" && ! "$pool_jobs" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    pool_jobs_re='^(0|[1-9][0-9]*)$'
+    if [[ -n "$pool_jobs" && ! "$pool_jobs" =~ $pool_jobs_re ]]; then
         printf 'error: NATIVE_LLVM_%s_JOBS must be 0 or a positive integer: %s\n' \
             "$pool_name" "$pool_jobs" >&2
         exit 1
@@ -719,7 +720,8 @@ if [[ "$host_os" == macos ]]; then
     # macos-builder policy. Do not pass a pre-Apple-Silicon deployment
     # target into CMake/compiler-rt even if an installed compiler accepts it.
     if [[ "$host_tag" == aarch64 ]]; then
-        if [[ ! "$deployment_target" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
+        deployment_re='^[0-9]+(\.[0-9]+){0,2}$'
+        if [[ ! "$deployment_target" =~ $deployment_re ]] ||
            (( 10#${deployment_target%%.*} < 11 )); then
             printf 'error: native LLVM arm64/arm64e deployment target must be macOS 11.0 or newer: %s\n' \
                 "$deployment_target" >&2
@@ -1368,7 +1370,8 @@ native_target_matches_host()
             # host triple. It is not a deployment target: the selected
             # MacOSX SDK and -mmacosx-version-min control compilation.
             # Reject iOS, Catalyst, simulators and extra target fields.
-            [[ "$target_os" =~ ^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$ ]] || return 1
+            local target_os_re='^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$'
+            [[ "$target_os" =~ $target_os_re ]] || return 1
             ;;
         linux)
             target_abi="$(linux_target_abi_key "$target")" || return 1
@@ -1396,7 +1399,8 @@ native_installed_target_matches_host()
 {
     native_target_matches_host "$1" || return 1
     if [[ "$host_os" == macos ]]; then
-        [[ "$1" =~ ^(arm64|arm64e|aarch64|x86_64|amd64)-apple-(macosx|macos|darwin)[0-9]+(\.[0-9]+){0,2}$ ]] || return 1
+        local installed_target_re='^(arm64|arm64e|aarch64|x86_64|amd64)-apple-(macosx|macos|darwin)[0-9]+(\.[0-9]+){0,2}$'
+        [[ "$1" =~ $installed_target_re ]] || return 1
         # When arm64e is explicitly selected, an ordinary arm64 compiler
         # default is insufficient even if -arch arm64e works in smoke tests.
         if [[ "$darwin_cmake_arch" == arm64e ]]; then
@@ -1572,9 +1576,10 @@ printf 'WHP native LLVM C++ flags: %s\n' "$llvm_bootstrap_cxxflags" >&2
 # after discovering the build compiler and cache launcher. Apple's Clang
 # has its own versioning; upstream LLVM Clang needs >=18 for safe defaults.
 pch_compiler_usable=0
+pch_clang_re='(^|[[:space:]])clang[[:space:]]version[[:space:]]([0-9]+)'
 if [[ "$bootstrap_cxx_version" == Apple\ clang\ version\ * ]]; then
     pch_compiler_usable=1
-elif [[ "$bootstrap_cxx_version" =~ (^|[[:space:]])clang[[:space:]]version[[:space:]]([0-9]+) ]] &&
+elif [[ "$bootstrap_cxx_version" =~ $pch_clang_re ]] &&
      (( 10#${BASH_REMATCH[2]} >= 18 )); then
     pch_compiler_usable=1
 fi
@@ -2460,6 +2465,8 @@ if [[ "$NATIVE_LLVM_ENABLE_LLDB" == 1 ]]; then
     )
 fi
 
+# Bash 3.2 treats empty optional arrays as unset under nounset.
+# Expand only populated argument lists, retaining each argument verbatim.
 cmake_args=(
     -S "$LLVM_SOURCE_DIR/llvm"
     -B "$LLVM_BUILD_DIR"
@@ -2578,12 +2585,12 @@ cmake_args=(
     -DCLANG_INCLUDE_TESTS=OFF
     -DCLANG_ENABLE_STATIC_ANALYZER=OFF
     -DLLD_INCLUDE_TESTS=OFF
-    "${cmake_lldb_args[@]}"
+    ${cmake_lldb_args[@]+"${cmake_lldb_args[@]}"}
     -DLLVM_ENABLE_ZLIB=OFF
     -DLLVM_ENABLE_ZSTD=OFF
     "-DLLVM_ENABLE_LIBXML2=$llvm_enable_libxml2"
-    "${cmake_darwin_runtime_args[@]}"
-    "${cmake_host_args[@]}"
+    ${cmake_darwin_runtime_args[@]+"${cmake_darwin_runtime_args[@]}"}
+    ${cmake_host_args[@]+"${cmake_host_args[@]}"}
 )
 
 # The linker name and path are not enough for an incremental configure:
@@ -2991,9 +2998,9 @@ int whp_arm64e_cxx_smoke(void) {
 }
 EOF
 fi
-"$staged_toolchain/bin/clang" "${smoke_arch_args[@]}" \
+"$staged_toolchain/bin/clang" ${smoke_arch_args[@]+"${smoke_arch_args[@]}"} \
     -c "$smoke_dir/smoke.c" -o "$smoke_dir/smoke.o"
-"$staged_toolchain/bin/clang++" "${smoke_arch_args[@]}" \
+"$staged_toolchain/bin/clang++" ${smoke_arch_args[@]+"${smoke_arch_args[@]}"} \
     -c "$smoke_dir/smoke.cc" -o "$smoke_dir/smoke-cxx.o"
 
 # Do not publish an installation if its SDK changed during compilation.

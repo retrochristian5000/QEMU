@@ -420,7 +420,8 @@ assert 'native_installed_target_matches_host "$target"' in bootstrap
 assert "IFS='-' read -r arch target_vendor target_os _ <<< \"$target\"" in bootstrap
 assert '[[ "$target_vendor" == apple ]] || return 1' in bootstrap
 assert '[[ "$target" == "$arch-$target_vendor-$target_os" ]] || return 1' in bootstrap
-assert '[[ "$target_os" =~ ^(darwin|macosx|macos)' in bootstrap
+assert "target_os_re='^(darwin|macosx|macos)" in bootstrap
+assert '[[ "$target_os" =~ $target_os_re ]] || return 1' in bootstrap
 assert 'native_target_abi_key()' in bootstrap
 assert 'source "$SCRIPT_DIR/whp-build/macos-target-abi.bash"' in bootstrap
 assert 'bootstrap_cc_abi="$(native_target_abi_key "$bootstrap_cc_target_canonical")"' in bootstrap

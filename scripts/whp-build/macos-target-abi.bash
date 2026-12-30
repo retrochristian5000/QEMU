@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Keep grouped EREs in variables: early Bash 3.2 cannot parse inline groups.
 # Read the installed OS, not an SDK or compiler's default deployment target.
 # Disable the Big Sur compatibility spelling and bypass developer-tool PATH.
 macos_system_product_version()
@@ -26,7 +27,8 @@ macos_system_product_version()
         whp_select_seed_directory "$seed_root" || exit 1
         /bin/sh "$SEEDS_DIR/sw_vers.sh" -productVersion
     )" || return 1
-    if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+    local version_re='^[0-9]+(\.[0-9]+){1,2}$'
+    if [[ ! "$version" =~ $version_re ]]; then
         printf 'error: invalid system macOS product version: %s\n' "$version" >&2
         return 1
     fi
@@ -38,7 +40,8 @@ macos_system_product_version()
 macos_default_deployment_version()
 {
     local version="$1"
-    [[ "$version" =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]] || return 1
+    local version_re='^([0-9]+\.[0-9]+)(\.[0-9]+)?$'
+    [[ "$version" =~ $version_re ]] || return 1
     printf '%s\n' "${BASH_REMATCH[1]}"
 }
 
@@ -54,7 +57,8 @@ macos_native_triple()
         x86_64) output_arch=x86_64 ;;
         *) return 1 ;;
     esac
-    [[ "$version" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || return 1
+    local version_re='^[0-9]+(\.[0-9]+){1,2}$'
+    [[ "$version" =~ $version_re ]] || return 1
     if [[ "$output_arch" != x86_64 ]] && (( 10#${version%%.*} < 11 )); then
         return 1
     fi
@@ -83,7 +87,8 @@ darwin_target_identity()
         *) return 1 ;;
     esac
     # Reject iOS, Catalyst, simulator, and additional target components.
-    [[ "$os_name" =~ ^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$ ]] || return 1
+    local os_re='^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$'
+    [[ "$os_name" =~ $os_re ]] || return 1
     printf '%s-%s-%s\n' "$arch" "$vendor" "$os_name"
 }
 
@@ -108,7 +113,8 @@ macos_target_abi_key()
     esac
     os_name="${target#*-apple-}"
     # Reject iOS/simulator/Mac Catalyst and malformed extra target fields.
-    [[ "$os_name" =~ ^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$ ]] || return 1
+    local os_re='^(darwin|macosx|macos)([0-9]+(\.[0-9]+){0,2})?$'
+    [[ "$os_name" =~ $os_re ]] || return 1
     os_kind="${BASH_REMATCH[1]}"
     version="${BASH_REMATCH[2]:-}"
     if [[ -z "$version" ]]; then

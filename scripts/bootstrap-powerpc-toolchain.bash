@@ -112,7 +112,8 @@ gcc_submodule="$SOURCE_DIR/toolchains/gcc"
 case "$gcc_source_mode" in
     fork)
         gcc_gitlink="$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/gcc)"
-        if [[ ! "$gcc_gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/gcc$ ]]; then
+        gcc_gitlink_re='^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/gcc$'
+        if [[ ! "$gcc_gitlink" =~ $gcc_gitlink_re ]]; then
             printf 'error: missing pinned GCC gitlink at toolchains/gcc\n' >&2
             exit 1
         fi
@@ -127,7 +128,8 @@ case "$gcc_source_mode" in
             exit 1
         fi
         binutils_gitlink="$(git -C "$SOURCE_DIR" ls-tree HEAD -- toolchains/binutils-gdb)"
-        if [[ ! "$binutils_gitlink" =~ ^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/binutils-gdb$ ]]; then
+        binutils_gitlink_re='^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/binutils-gdb$'
+        if [[ ! "$binutils_gitlink" =~ $binutils_gitlink_re ]]; then
             printf 'error: missing pinned Binutils-GDB gitlink\n' >&2
             exit 1
         fi
@@ -338,10 +340,10 @@ toolchain_darwin_build_matches_process()
 # from an LLVM macOS triple. The requested ABI stays in the marker and flags.
 toolchain_darwin_arm64e_gnu_host()
 {
-    local abi kernel="$2"
+    local abi kernel="$2" kernel_re='^[0-9]+(\.[0-9]+){0,2}$'
     abi="$(macos_target_abi_key "$1")" || return 1
     [[ "$abi" == arm64e-apple-macosx* &&
-       "$kernel" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || return 1
+       "$kernel" =~ $kernel_re ]] || return 1
     printf 'aarch64-apple-darwin%s\n' "$kernel"
 }
 
@@ -964,7 +966,7 @@ validate_source_triplets()
     target_canonical="$("$source_dir/config.sub" "$TOOLCHAIN_TARGET")" || return 1
     if [[ "$build_canonical" != "$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET" ||
           "$host_canonical" != "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" ]]; then
-        local system requested
+        local system requested linux_target_re='^([^-]+)-(linux-[^-].*)$'
         system="$(uname -s)"
         requested="$TOOLCHAIN_CONFIGURE_BUILD_TRIPLET"
         if [[ "$system" == Darwin ]] &&
@@ -973,7 +975,7 @@ validate_source_triplets()
                "$host_canonical" "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" Darwin; then
             : # Already validated Apple host ABI alias.
         elif [[ "$system" == Linux && "$requested" == "$TOOLCHAIN_CONFIGURE_HOST_TRIPLET" &&
-                "$requested" =~ ^([^-]+)-(linux-[^-].*)$ ]] &&
+                "$requested" =~ $linux_target_re ]] &&
              [[ "$build_canonical" == "${BASH_REMATCH[1]}-pc-${BASH_REMATCH[2]}" ||
                 "$build_canonical" == "${BASH_REMATCH[1]}-unknown-${BASH_REMATCH[2]}" ]]; then
             # A native compiler may omit the vendor in -dumpmachine. Admit

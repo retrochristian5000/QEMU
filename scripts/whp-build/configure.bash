@@ -324,6 +324,8 @@ whp_configure_validate_device_config()
     local number=0
     local symbol
     local seen='|'
+    local comment_re='^[[:space:]]*(#.*)?$'
+    local assignment_re='^[[:space:]]*(CONFIG_[A-Z0-9_]+)[[:space:]]*=[[:space:]]*(y|n)([[:space:]]*#.*)?[[:space:]]*$'
 
     [[ -f "$path" ]] || {
         printf 'error: QEMU device preset does not exist: %s\n' "$path" >&2
@@ -332,11 +334,11 @@ whp_configure_validate_device_config()
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         number=$((number + 1))
-        if [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]]; then
+        if [[ "$line" =~ $comment_re ]]; then
             continue
         fi
 
-        if [[ ! "$line" =~ ^[[:space:]]*(CONFIG_[A-Z0-9_]+)[[:space:]]*=[[:space:]]*(y|n)([[:space:]]*#.*)?[[:space:]]*$ ]]; then
+        if [[ ! "$line" =~ $assignment_re ]]; then
             printf '%s\n' \
                 "error: invalid QEMU device preset syntax at $path:$number" \
                 "expected a CONFIG_<UPPERCASE_SYMBOL>=y|n assignment, blank line, or comment" \
