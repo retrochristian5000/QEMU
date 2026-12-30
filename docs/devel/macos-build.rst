@@ -1032,6 +1032,16 @@ This setting is included in the installed-toolchain marker and the CMake
 cache guard. Standalone LLVM configurations remain unchanged unless the
 profile is explicitly requested.
 
+Nested LLVM runtime builds
+--------------------------
+
+The managed native LLVM build limits each nested Ninja runtime/builtins build
+to one worker, because the parent Ninja already allocates it a scheduler
+slot. This avoids unbounded core usage while the compiler's main build is
+running. Set ``NATIVE_LLVM_EXTERNAL_PROJECT_JOBS`` to a positive integer to
+allow more child workers when explicitly budgeting CPU and RAM. This changes
+build scheduling, not the installed compiler ABI.
+
 Native LLVM CodeGen library size
 --------------------------------
 

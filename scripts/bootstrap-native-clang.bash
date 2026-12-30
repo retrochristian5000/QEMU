@@ -223,6 +223,19 @@ case "$LLVM_LINK_JOBS" in
     *) ;;
 esac
 # WHP_NATIVE_LLVM_MENU_LINK_JOBS_END
+# WHP_NATIVE_LLVM_EXTERNAL_JOBS_BEGIN
+# Each nested Ninja build consumes one parent scheduler slot. Limit its own
+# fan-out to that slot unless the caller explicitly budgets extra workers.
+# In particular compiler-rt's builtins and runtimes must not independently
+# use every host CPU while the main LLVM graph is busy.
+llvm_external_jobs="${NATIVE_LLVM_EXTERNAL_PROJECT_JOBS:-1}"
+case "$llvm_external_jobs" in
+    0|0*|*[!0-9]*)
+        printf 'error: NATIVE_LLVM_EXTERNAL_PROJECT_JOBS must be a positive integer: %s\n' \
+            "$llvm_external_jobs" >&2
+        exit 1 ;;
+esac
+# WHP_NATIVE_LLVM_EXTERNAL_JOBS_END
 case "$LLVM_CXX_STANDARD" in
     17|20|23|26) ;;
     *)
@@ -2620,6 +2633,7 @@ cmake_args=(
     "-DLLVM_PARALLEL_COMPILE_JOBS=$LLVM_COMPILE_JOBS"
     "-DLLVM_PARALLEL_LINK_JOBS=$LLVM_LINK_JOBS"
     "-DLLVM_PARALLEL_TABLEGEN_JOBS=$LLVM_TABLEGEN_JOBS"
+    "-DLLVM_EXTERNAL_PROJECT_BUILD_TOOL_ARGS=-j$llvm_external_jobs"
     -DLLVM_ENABLE_LTO=OFF
     -DLLVM_ENABLE_FATLTO=OFF
     -DLLVM_BUILD_INSTRUMENTED=OFF
@@ -2851,7 +2865,7 @@ LLVM_CCACHE_BUILD LLVM_APPEND_VC_REV LLVM_FORCE_VC_REVISION
 LLVM_FORCE_VC_REPOSITORY LLVM_ENABLE_LLD LLVM_USE_LINKER
 LLVM_USE_LINKER_PATH LLVM_ENABLE_BACKTRACES LLVM_ENABLE_UNWIND_TABLES
 LLVM_BUILD_LLVM_DYLIB LLVM_LINK_LLVM_DYLIB CLANG_LINK_CLANG_DYLIB
-RUNTIMES_CMAKE_ARGS BUILTINS_CMAKE_ARGS
+RUNTIMES_CMAKE_ARGS BUILTINS_CMAKE_ARGS LLVM_EXTERNAL_PROJECT_BUILD_TOOL_ARGS
 """.split())
 bool_values = {
     "ON": True, "TRUE": True, "YES": True, "Y": True, "1": True,

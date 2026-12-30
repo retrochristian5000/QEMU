@@ -709,6 +709,20 @@ assert '"$SCRIPT_DIR/job-budget.py" \\\n                    --llvm-compile-pool'
 assert '[[ -n "${NATIVE_LLVM_TABLEGEN_JOBS:-}" ]] || LLVM_TABLEGEN_JOBS=1' in bootstrap
 assert '"-DLLVM_PARALLEL_COMPILE_JOBS=$LLVM_COMPILE_JOBS"' in bootstrap
 assert '"-DLLVM_PARALLEL_TABLEGEN_JOBS=$LLVM_TABLEGEN_JOBS"' in bootstrap
+assert '"-DLLVM_EXTERNAL_PROJECT_BUILD_TOOL_ARGS=-j$llvm_external_jobs"' in bootstrap
+external_policy = bootstrap.split('# WHP_NATIVE_LLVM_EXTERNAL_JOBS_BEGIN\n', 1)[1].split(
+    '# WHP_NATIVE_LLVM_EXTERNAL_JOBS_END', 1)[0]
+for setting, expected in (("", "1"), ("1", "1"), ("3", "3"),
+                          ("0", None), ("001", None), ("-1", None), ("auto", None)):
+    result = subprocess.run(
+        ["bash", "-eu", "-c", external_policy + '\nprintf "%s" "$llvm_external_jobs"'],
+        env=dict(os.environ, NATIVE_LLVM_EXTERNAL_PROJECT_JOBS=setting),
+        capture_output=True, text=True)
+    if expected is None:
+        assert result.returncode != 0, setting
+    else:
+        assert result.returncode == 0 and result.stdout == expected, result
+
 assert 'if [[ "$pool_jobs" == 0 ]]; then' in bootstrap
 
 # Exercise the extracted pool policy without launching a native LLVM build.
