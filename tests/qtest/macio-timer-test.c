@@ -542,6 +542,36 @@ static void test_sawtooth_rage128_firmware_mmio(void)
                     ati_mmio + 0x2000U);
     g_assert_cmphex(read_le32(qts, ati_mmio + 0x110U), ==, 0x2000U);
 
+    /*
+     * Mac drivers can read the aperture geometry in 8/16/32-bit accesses.
+     * Both mirror views must return the corresponding little-endian lane.
+     */
+    for (unsigned reg = 0xf8; reg <= 0x110; reg += 4) {
+        if (reg == 0xfc) {
+            continue;
+        }
+        uint32_t value = read_le32(qts, ati_mmio + reg);
+
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            g_assert_cmphex(qtest_readb(qts, ati_mmio + reg + lane), ==,
+                            (value >> (8 * lane)) & 0xff);
+            g_assert_cmphex(qtest_readb(qts, ati_mmio + 0x2000 + reg + lane),
+                            ==, (value >> (8 * lane)) & 0xff);
+        }
+    }
+
+    /* Partial interrupt control must not restart or disable VBlank. */
+    qtest_writeb(qts, ati_mmio + 0x40, 1);
+    g_assert_cmphex(qtest_readb(qts, ati_mmio + 0x44) & 1, ==, 1);
+    qtest_writeb(qts, ati_mmio + 0x44, 1);
+    qtest_writeb(qts, ati_mmio + 0x41, 0x04);
+    g_assert_cmphex(read_le32(qts, ati_mmio + 0x40), ==, 0x401);
+    g_assert_cmphex(qtest_readb(qts, ati_mmio + 0x44) & 1, ==, 0);
+    qtest_clock_step(qts, 20000000);
+    g_assert_cmphex(qtest_readb(qts, ati_mmio + 0x44) & 1, ==, 1);
+    qtest_writeb(qts, ati_mmio + 0x44, 1);
+    write_le32(qts, ati_mmio + 0x40, 0);
+
     /* The mirrored PCI configuration window remains read-only. */
     write_le32(qts, ati_mmio + 0x2f18U, 0x98000000U);
     g_assert_cmphex(read_le32(qts, ati_mmio + 0xf18U), ==, ati_mmio);

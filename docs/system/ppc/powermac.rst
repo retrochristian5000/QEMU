@@ -217,6 +217,19 @@ exited early. The local checked installation word now propagates
 the VGA driver's success flag without changing the standard FCode
 word's stack contract.
 
+The ATI Rage 128 Pro register reference manual (1999, pp. 3-12--3-13 and
+3-201--3-202) specifies byte, word and dword accesses to the framebuffer
+size, linear aperture bases/sizes and register aperture geometry.
+Reads now return the correct little-endian lane, including through
+the PowerMac-specific mirror and after BAR relocation. Partial
+interrupt control writes preserve other lanes, and only an enable
+transition starts VBlank; status acknowledgement clears only written
+bits. DAC writes likewise preserve unrelated lanes and the effective
+8-bit color selection. This does not advertise an unimplemented
+AGP bus-master command engine.
+
+Reference: https://manuals.plus/m/6c8dc48c40e690432e7429cf5c288d1e840eb2ae0b79e6aeee6723bed61c4006
+
 The pinned firmware has native Rage 128 CRTC setup and rejects failed
 BAR0/BAR2 mappings, while retaining generic VGA/VBE for other devices.
 The ATI hardware model still lacks complete display behavior, and a

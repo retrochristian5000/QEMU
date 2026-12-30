@@ -348,11 +348,13 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
                                 addr - (BIOS_0_SCRATCH + i * 4), size);
         break;
     }
-    case GEN_INT_CNTL:
-        val = s->regs.gen_int_cntl;
+    case GEN_INT_CNTL ... GEN_INT_CNTL + 3:
+        val = ati_reg_read_offs(s->regs.gen_int_cntl,
+                                addr - GEN_INT_CNTL, size);
         break;
-    case GEN_INT_STATUS:
-        val = s->regs.gen_int_status;
+    case GEN_INT_STATUS ... GEN_INT_STATUS + 3:
+        val = ati_reg_read_offs(s->regs.gen_int_status,
+                                addr - GEN_INT_STATUS, size);
         break;
     case CRTC_GEN_CNTL ... CRTC_GEN_CNTL + 3:
         val = ati_reg_read_offs(s->regs.crtc_gen_cntl,
@@ -362,8 +364,9 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
         val = ati_reg_read_offs(s->regs.crtc_ext_cntl,
                                 addr - CRTC_EXT_CNTL, size);
         break;
-    case DAC_CNTL:
-        val = s->regs.dac_cntl;
+    case DAC_CNTL ... DAC_CNTL + 3:
+        val = ati_reg_read_offs(s->regs.dac_cntl,
+                                addr - DAC_CNTL, size);
         break;
     case GPIO_VGA_DDC ... GPIO_VGA_DDC + 3:
         val = ati_reg_read_offs(s->regs.gpio_vga_ddc,
@@ -391,20 +394,26 @@ static uint64_t ati_mm_read(void *opaque, hwaddr addr, unsigned int size)
     case CNFG_CNTL ... CNFG_CNTL + 3:
         val = ati_reg_read_offs(s->regs.config_cntl, addr - CNFG_CNTL, size);
         break;
-    case CNFG_MEMSIZE:
-        val = s->vga.vram_size;
+    case CNFG_MEMSIZE ... CNFG_MEMSIZE + 3:
+        val = ati_reg_read_offs(s->vga.vram_size, addr - CNFG_MEMSIZE, size);
         break;
-    case CONFIG_APER_0_BASE:
-    case CONFIG_APER_1_BASE:
+    case CONFIG_APER_0_BASE ... CONFIG_APER_0_BASE + 3:
+    case CONFIG_APER_1_BASE ... CONFIG_APER_1_BASE + 3:
+    {
+        unsigned reg = addr & ~3U;
+
         val = pci_default_read_config(&s->dev,
                                       PCI_BASE_ADDRESS_0, 4) & 0xfffffff0;
-        if (addr == CONFIG_APER_1_BASE &&
+        if (reg == CONFIG_APER_1_BASE &&
             s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF) {
             val += s->linear_aper_sz / 2;
         }
+        val = ati_reg_read_offs(val, addr - reg, size);
         break;
-    case CONFIG_APER_SIZE:
-        val = memory_region_size(&s->linear_aper) / 2;
+    }
+    case CONFIG_APER_SIZE ... CONFIG_APER_SIZE + 3:
+        val = ati_reg_read_offs(memory_region_size(&s->linear_aper) / 2,
+                                addr - CONFIG_APER_SIZE, size);
         break;
     case CONFIG_REG_1_BASE ... CONFIG_REG_1_BASE + 3:
         val = pci_default_read_config(&s->dev,
@@ -651,21 +660,34 @@ static void ati_mm_write(void *opaque, hwaddr addr,
                            addr - (BIOS_0_SCRATCH + i * 4), data, size);
         break;
     }
-    case GEN_INT_CNTL:
-        s->regs.gen_int_cntl = data;
-        if (data & CRTC_VBLANK_INT) {
-            ati_vga_vblank_irq(s);
-        } else {
+    case GEN_INT_CNTL ... GEN_INT_CNTL + 3:
+    {
+        uint32_t old = s->regs.gen_int_cntl;
+
+        ati_reg_write_offs(&s->regs.gen_int_cntl,
+                           addr - GEN_INT_CNTL, data, size);
+        if (!(s->regs.gen_int_cntl & CRTC_VBLANK_INT)) {
             timer_del(&s->vblank_timer);
-            ati_vga_update_irq(s);
+        } else if (!(old & CRTC_VBLANK_INT)) {
+            /* Start the timer only on enable, not unrelated lane writes. */
+            ati_vga_vblank_irq(s);
+            break;
         }
-        break;
-    case GEN_INT_STATUS:
-        data &= (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF ?
-                 0x000f040fUL : 0xfc080effUL);
-        s->regs.gen_int_status &= ~data;
         ati_vga_update_irq(s);
         break;
+    }
+    case GEN_INT_STATUS ... GEN_INT_STATUS + 3:
+    {
+        uint32_t ack = 0;
+
+        /* W1C: position only the bytes written by the guest. */
+        ati_reg_write_offs(&ack, addr - GEN_INT_STATUS, data, size);
+        ack &= (s->dev_id == PCI_DEVICE_ID_ATI_RAGE128_PF ?
+                0x000f040fUL : 0xfc080effUL);
+        s->regs.gen_int_status &= ~ack;
+        ati_vga_update_irq(s);
+        break;
+    }
     case CRTC_GEN_CNTL ... CRTC_GEN_CNTL + 3:
     {
         uint32_t val = s->regs.crtc_gen_cntl;
@@ -710,9 +732,10 @@ static void ati_mm_write(void *opaque, hwaddr addr,
         }
         break;
     }
-    case DAC_CNTL:
-        s->regs.dac_cntl = data & 0xffffe3ff;
-        s->vga.dac_8bit = !!(data & DAC_8BIT_EN);
+    case DAC_CNTL ... DAC_CNTL + 3:
+        ati_reg_write_offs(&s->regs.dac_cntl, addr - DAC_CNTL, data, size);
+        s->regs.dac_cntl &= 0xffffe3ff;
+        s->vga.dac_8bit = !!(s->regs.dac_cntl & DAC_8BIT_EN);
         break;
     /*
      * GPIO regs for DDC access. Because some drivers access these via

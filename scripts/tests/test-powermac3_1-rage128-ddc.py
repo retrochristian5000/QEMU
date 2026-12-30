@@ -51,14 +51,23 @@ else:
 
 # Released open-drain DDC lines should be sampled high before the first guest
 # transaction, so firmware/driver read-before-write probes see an idle bus.
-realize_start = ati_c.find("/* ddc, edid */")
-realize_end = ati_c.find("/* mmio register space */", realize_start)
-if realize_start < 0 or realize_end < 0:
-    errors.append("ATI DDC realize block is missing")
+realize_start = ati_c.find("static void ati_vga_realize(")
+realize_end = ati_c.find("static void ati_vga_reset(", realize_start)
+reset_start = ati_c.find("static void ati_ddc_reset(")
+reset_end = ati_c.find("\n}", reset_start)
+if min(realize_start, realize_end, reset_start, reset_end) < 0:
+    errors.append("ATI DDC initialization/reset functions are missing")
 else:
     realize = ati_c[realize_start:realize_end]
-    if "s->regs.gpio_monid = ati_i2c(&s->bbi2c, s->regs.gpio_monid, 1);" not in realize:
+    reset = ati_c[reset_start:reset_end]
+    if ("ati_ddc_reset(s);" not in realize or "qdev_realize(" not in realize or
+            realize.index("ati_ddc_reset(s);") < realize.index("qdev_realize(")):
+        errors.append("ATI DDC idle levels must be set after I2C realization")
+    if "s->regs.gpio_monid = ati_i2c(&s->bbi2c, 0, 1);" not in reset:
         errors.append("Rage128 MONID inputs must be initialized to idle DDC levels")
+    device_reset = ati_c[realize_end:ati_c.find("static void ati_vga_exit(", realize_end)]
+    if "ati_ddc_reset(s);" not in device_reset:
+        errors.append("ATI DDC idle levels must be restored on reset")
 
 if errors:
     for error in errors:
