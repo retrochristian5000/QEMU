@@ -462,6 +462,39 @@ static void cirrus_dac_unlock(QTestState *qts, uint8_t mask)
     }
 }
 
+/* TRM 8.26/B5: MD54's 6.8 kOhm pull-down sets GR17[3] at reset. */
+static void test_gd5446_cf6_strap(gconstpointer opaque)
+{
+    const char *model = opaque;
+    bool pull = strstr(model, "md54-pulldown=on") != NULL;
+    QTestState *qts = qtest_initf("-M pc -vga none -nodefaults "
+                                 "-device %s,addr=4,romfile=,"
+                                 "pci-legacy-decode=on", model);
+
+    for (unsigned boot = 0; boot < 2; boot++) {
+        if (boot) {
+            qtest_system_reset(qts);
+        }
+        cirrus_pci_command(qts, 0x80002000, 3);
+        qtest_outb(qts, VGA_MIS_W, VGA_MIS_COLOR | VGA_MIS_ENB_MEM_ACCESS);
+        vga_seq_write(qts, 6, 0x12);
+        g_assert_cmphex(vga_gfx_read(qts, 0x17) & 0xfc, ==, pull ? 8 : 0);
+
+        /* Read-only counter/interrupt fields cannot be overwritten. */
+        for (unsigned val = 0; val < 256; val++) {
+            uint8_t line = vga_gfx_read(qts, 0x16);
+
+            vga_gfx_write(qts, 0x16, val);
+            vga_gfx_write(qts, 0x17, val);
+            g_assert_cmphex(vga_gfx_read(qts, 0x16), ==, line);
+            g_assert_cmphex(vga_gfx_read(qts, 0x17) & 0xfc, ==, val & 0x6c);
+        }
+        /* Complement the strap latch before reset to test resampling. */
+        vga_gfx_write(qts, 0x17, pull ? 0 : 8);
+    }
+    qtest_quit(qts);
+}
+
 /* TRM 8.6 and Appendix B5: CF9 is sampled at reset, not writable. */
 static void test_gd5446_cf9_strap(gconstpointer opaque)
 {
@@ -5245,6 +5278,11 @@ int main(int argc, char **argv)
                                     test_gd5446_cf9_strap);
             }
             if (qtest_has_device("gd5446a-pci")) {
+                qtest_add_data_func("/display/pci/gd5446a-cf6-pullup",
+                                    "gd5446a-pci", test_gd5446_cf6_strap);
+                qtest_add_data_func("/display/pci/gd5446a-cf6-pulldown",
+                                    "gd5446a-pci,md54-pulldown=on",
+                                    test_gd5446_cf6_strap);
                 qtest_add_data_func("/display/pci/gd5446a-cf9-extended",
                                     "gd5446a-pci", test_gd5446_cf9_strap);
                 qtest_add_data_func("/display/pci/gd5446a-cf9-standard",
@@ -5252,6 +5290,11 @@ int main(int argc, char **argv)
                                     test_gd5446_cf9_strap);
             }
             if (qtest_has_device("gd5446b-pci")) {
+                qtest_add_data_func("/display/pci/gd5446b-cf6-pullup",
+                                    "gd5446b-pci", test_gd5446_cf6_strap);
+                qtest_add_data_func("/display/pci/gd5446b-cf6-pulldown",
+                                    "gd5446b-pci,md54-pulldown=on",
+                                    test_gd5446_cf6_strap);
                 qtest_add_data_func("/display/pci/gd5446b-cf9-extended",
                                     "gd5446b-pci", test_gd5446_cf9_strap);
                 qtest_add_data_func("/display/pci/gd5446b-cf9-standard",

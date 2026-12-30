@@ -1947,9 +1947,25 @@ static void cirrus_vga_write_palette(CirrusVGAState * s, int reg_value)
  *
  ***************************************/
 
+static bool cirrus_gd5446_has_gr17(const CirrusVGAState *s)
+{
+    return s->gd5446_revision == CIRRUS_GD5446_REV_A ||
+           s->gd5446_revision == CIRRUS_GD5446_REV_B;
+}
+
+/* TRM Appendix B5: CF6 reflects the population of the MD54 pull-down. */
+static void cirrus_gd5446_reset_feature_connector(CirrusVGAState *s)
+{
+    if (cirrus_gd5446_has_gr17(s)) {
+        /* GR17[3] is set by a 6.8 kOhm pull-down at hardware reset. */
+        s->vga.gr[0x17] = s->md54_pulldown ?
+                         CIRRUS_VPORT_GR17_FEATURE_INPUT : 0;
+    }
+}
+
 static int cirrus_vga_read_gr(CirrusVGAState * s, unsigned reg_index)
 {
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B &&
+    if (cirrus_gd5446_has_gr17(s) &&
         (reg_index == 0x16 || reg_index == 0x17)) {
         unsigned line = 0;
 
@@ -2020,10 +2036,10 @@ cirrus_vga_write_gr(CirrusVGAState * s, unsigned reg_index, int reg_value)
         cirrus_update_memory_access(s);
         return;
     }
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x16) {
+    if (cirrus_gd5446_has_gr17(s) && reg_index == 0x16) {
         return; /* Read-only vertical line counter. */
     }
-    if (s->gd5446_revision == CIRRUS_GD5446_REV_B && reg_index == 0x17) {
+    if (cirrus_gd5446_has_gr17(s) && reg_index == 0x17) {
         s->vga.gr[reg_index] = reg_value & CIRRUS_VPORT_GR17_CONTROL_MASK;
         return;
     }
@@ -4054,6 +4070,7 @@ static void cirrus_reset(void *opaque)
     s->cirrus_srccounter = 0;
     s->cirrus_blt_host_skip = 0;
     vga_common_reset(&s->vga);
+    cirrus_gd5446_reset_feature_connector(s);
     s->active_display_start = 0;
     s->pending_display_start = 0;
     s->display_start_deadline = 0;
@@ -4416,6 +4433,10 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
         s->gd5446_revision == CIRRUS_GD5446_REV_B) {
         s->vga.vbe_size = 4 * MiB;
     }
+    if (s->md54_pulldown && !cirrus_gd5446_has_gr17(s)) {
+        error_setg(errp, "md54-pulldown requires gd5446a-pci or gd5446b-pci");
+        return;
+    }
     if (s->dram_standard_ras && device_id != CIRRUS_ID_CLGD5446) {
         error_setg(errp, "dram-standard-ras requires a GD5446 profile");
         return;
@@ -4562,6 +4583,9 @@ static const Property pci_vga_cirrus_properties[] = {
     /* Default to the existing extended-RAS/EDO board configuration. */
     DEFINE_PROP_BOOL("dram-standard-ras", PCICirrusVGAState,
                      cirrus_vga.dram_standard_ras, false),
+    /* Populate the documented 6.8 kOhm MD54/CF6 pull-down resistor. */
+    DEFINE_PROP_BOOL("md54-pulldown", PCICirrusVGAState,
+                     cirrus_vga.md54_pulldown, false),
     DEFINE_PROP_BOOL("latch-display-start", PCICirrusVGAState,
                      cirrus_vga.latch_display_start, false),
 };

@@ -34,6 +34,7 @@ static inline uint8_t cirrus_vport_reg_mask(unsigned index)
  * interrupt enable. With no V-Port source, interrupt pending remains
  * clear. Active display line readback is separate from capture.
  */
+#define CIRRUS_VPORT_GR17_FEATURE_INPUT 0x08
 #define CIRRUS_VPORT_GR17_CONTROL_MASK 0x6c
 
 #endif

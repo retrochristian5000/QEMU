@@ -238,6 +238,34 @@ References:
 * `Microsoft KB175894, Video Adapter Drivers Included with DirectX 5
   <https://www.betaarchive.com/wiki/index.php/Microsoft_KB_Archive/175894>`_.
 
+Cirrus GD5446 configuration resistors
+--------------------------------------
+
+The November 1996 CL-GD5446 manual (table 3-3 and appendix B5)
+documents nominal 250 kOhm internal pull-ups on MD[63:48].
+A 6.8 kOhm external pull-down selects the corresponding low CF bit
+at hardware reset. These are board configuration inputs rather
+than software-writable resistance values.
+
+Both explicit silicon revisions now honor MD54/CF6: the
+``md54-pulldown=on`` property represents a populated 6.8 kOhm
+resistor and initializes GR17[3] (feature connector direction) to
+one. Without it the connector control initializes to zero.
+Guest writes can override the latched direction until the next
+hardware reset. Both revisions implement the documented GR16/17
+display-line readback and the writable GR17 control bits. The
+generic compatibility profile stays unchanged. Functional external
+video-connector signaling and analog termination are not modeled.
+
+The same manual specifies 75 Ohm board and monitor terminations
+in parallel on the RGB outputs (37.5 Ohm nominal), and 1 kOhm
+series resistors on the DDC2B connector. These are separate from
+the reset straps. Do not apply the 6.8 kOhm resistor value to
+these circuits.
+
+Reference: https://old.vgamuseum.info/images/stories/doc/cirrus/gd5446trm.pdf
+(sections 8.26, B2.4 and B5).
+
 Cirrus GD5446 PowerPC framebuffer apertures
 -------------------------------------------
 
