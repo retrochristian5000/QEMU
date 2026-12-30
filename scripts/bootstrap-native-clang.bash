@@ -613,8 +613,10 @@ deployment_target=""
 native_llvm_sdk_header_fingerprint()
 {
     local result
-    result=$(/usr/bin/shasum -a 256 "$1/usr/include/TargetConditionals.h") || return 1
-    result="${result%% *}"
+    # The bootstrap already admits a native Python. Hash the same actual
+    # header bytes without assuming an Apple-installed shasum implementation.
+    result=$("${PYTHON:-python3}" -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' \
+        "$1/usr/include/TargetConditionals.h") || return 1
     [[ "$result" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$result"
 }
@@ -1121,10 +1123,51 @@ if [[ "$host_os" == macos && "$darwin_cmake_arch" == arm64e ]]; then
         printf 'warning: previous arm64e ld64.lld failed authenticated relocation probe; using Apple ld for LLVM bootstrap\n' >&2
     fi
 fi
+# Inspect the actual Mach-O output. An explicit inspector is authoritative;
+# otherwise prefer the previous pinned LLVM, a PATH tool, and finally the
+# selected Xcode/CLT lipo. Retry only an unavailable/nonfunctional inspector,
+# never a successful report that disagrees with the requested architecture.
+native_llvm_macho_archs()
+{
+    local file="$1" candidate tool archs status
+    local arch_report='^[[:space:]]*[[:alnum:]_]+([[:space:]]+[[:alnum:]_]+)*[[:space:]]*$'
+    local candidates=()
+    if [[ -n "${LIPO:-}" ]]; then
+        candidates=("$LIPO")
+    else
+        if [[ -n "${TOOLCHAIN_DIR:-}" ]]; then
+            candidates+=("$TOOLCHAIN_DIR/bin/llvm-lipo")
+        fi
+        candidates+=(llvm-lipo lipo whp-xcode-lipo-fallback)
+    fi
+    for candidate in "${candidates[@]}"; do
+        if [[ "$candidate" == whp-xcode-lipo-fallback && -z "${LIPO:-}" ]]; then
+            tool=$(whp_apple_find_tool lipo system 2>/dev/null) || continue
+        else
+            tool=$(command -v "$candidate" 2>/dev/null) || continue
+        fi
+        [[ -f "$tool" && -x "$tool" ]] || continue
+        if archs=$("$tool" -archs "$file" 2>/dev/null); then
+            if [[ "$archs" =~ $arch_report ]]; then
+                printf '%s\n' "$archs"
+                return 0
+            fi
+        else
+            status=$?
+            if whp_wrapped_failure_signal "$status" >/dev/null; then
+                return "$status"
+            fi
+        fi
+    done
+    printf 'error: no usable Mach-O architecture inspector for %s (LIPO=%s)\n' \
+        "$file" "${LIPO:-auto}" >&2
+    return 1
+}
+
 # A successful driver exit is not enough; require a clean native output.
 bootstrap_lld_link_probe()
 {
-    local probe_dir probe_output probe_log probe_lipo probe_archs
+    local probe_dir probe_output probe_log probe_archs
     probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/whp-llvm-lld-probe.XXXXXX")" || return 1
     probe_output="$probe_dir/probe"
     probe_log="$probe_dir/link.log"
@@ -1141,9 +1184,7 @@ bootstrap_lld_link_probe()
         rm -rf -- "$probe_dir"
         return 1
     fi
-    probe_lipo="$TOOLCHAIN_DIR/bin/llvm-lipo"
-    [[ -x "$probe_lipo" ]] || probe_lipo=/usr/bin/lipo
-    if ! probe_archs="$("$probe_lipo" -archs "$probe_output" 2>/dev/null)" ||
+    if ! probe_archs="$(native_llvm_macho_archs "$probe_output")" ||
         ! [[ "$probe_archs" =~ ^[[:space:]]*"$darwin_cmake_arch"[[:space:]]*$ ]] ||
         ! "$probe_output" >/dev/null 2>&1; then
         cat "$probe_log" >&2
@@ -1241,7 +1282,11 @@ macos_neon_codegen_usable()
             printf 'NEON probe produced no object: %s (%s)\n' "$compiler" "$language" >&2
             exit 1
         }
-        archs="$("$lipo" -archs "$work/neon.o")" || exit 1
+        if [[ -n "$lipo" ]]; then
+            archs="$("$lipo" -archs "$work/neon.o")" || exit 1
+        else
+            archs="$(native_llvm_macho_archs "$work/neon.o")" || exit 1
+        fi
         if [[ ! "$archs" =~ ^[[:space:]]*"$darwin_cmake_arch"[[:space:]]*$ ]]; then
             printf 'NEON probe produced %s, expected single %s slice\n' \
                 "$archs" "$darwin_cmake_arch" >&2
@@ -1253,7 +1298,7 @@ macos_neon_codegen_usable()
 macos_seed_has_neon()
 {
     local compiler="$1" language="$2" resource_dir=''
-    local lipo="${3:-/usr/bin/lipo}"
+    local lipo="${3:-}"
 
     # Check the seed's existing resource headers, not the ungenerated LLVM
     # tree or the destination of the compiler currently being bootstrapped.

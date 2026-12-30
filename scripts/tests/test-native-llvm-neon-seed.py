@@ -117,6 +117,60 @@ esac
     (headers / "arm_neon.h").unlink()
     assert run_probe(probe, fake, env).returncode != 0
 
+# A fixed Apple lipo path must not override a functional selected inspector.
+with tempfile.TemporaryDirectory(prefix="whp-native-lipo-") as tmp:
+    root = Path(tmp)
+    obj = root / "object"
+    obj.touch()
+    explicit = root / "selected lipo"
+    explicit.write_text("#!/bin/sh\nprintf 'arm64e\\n'\n")
+    explicit.chmod(0o755)
+    path_tool = root / "llvm-lipo"
+    path_tool.write_text("#!/bin/sh\nprintf 'arm64\\n'\n")
+    path_tool.chmod(0o755)
+    fallback = root / "xcode lipo"
+    fallback.write_text("#!/bin/sh\nprintf 'arm64e\\n'\n")
+    fallback.chmod(0o755)
+    program = (
+        'source "$1"; TOOLCHAIN_DIR="$2"; shift 2\n'
+        'whp_apple_find_tool() { printf "%s\\n" "$WHP_TEST_FALLBACK"; }\n'
+        + function_source("native_llvm_macho_archs") +
+        '\nnative_llvm_macho_archs "$1"'
+    )
+    env = dict(os.environ, PATH=f"{root}:/usr/bin:/bin", WHP_TEST_FALLBACK=str(fallback))
+    env.pop("LIPO", None)
+    def inspect(**settings):
+        return subprocess.run(
+            ["bash", "-c", program, "fixture",
+             str(ROOT / "scripts/whp-build/shell-functions.sh"), str(root / "old"), str(obj)],
+            env=dict(env, **settings), capture_output=True, text=True, check=False)
+    selected = inspect(LIPO=str(explicit))
+    assert selected.returncode == 0 and selected.stdout.strip() == "arm64e", selected
+    # A successful wrong-architecture report is authoritative; do not retry
+    # another provider merely because its answer is more convenient.
+    wrong = inspect()
+    assert wrong.returncode == 0 and wrong.stdout.strip() == "arm64", wrong
+    path_tool.write_text("#!/bin/sh\nexit 1\n")
+    previous = root / "old/bin/llvm-lipo"
+    previous.parent.mkdir(parents=True)
+    previous.write_text("#!/bin/sh\nprintf 'arm64e\\n'\n")
+    previous.chmod(0o755)
+    cached = inspect()
+    assert cached.returncode == 0 and cached.stdout.strip() == "arm64e", cached
+    previous.unlink()
+    failed = inspect(LIPO=str(root / "missing"))
+    assert failed.returncode != 0 and "no usable Mach-O architecture inspector" in failed.stderr
+    # The chosen Python computes the hash, not an assumed /usr/bin/shasum.
+    header = root / "SDK/usr/include/TargetConditionals.h"
+    header.parent.mkdir(parents=True)
+    header.write_bytes(b"fixture")
+    import hashlib
+    result = subprocess.run(
+        ["bash", "-c", function_source("native_llvm_sdk_header_fingerprint") +
+         '\nnative_llvm_sdk_header_fingerprint "$1"', "fixture", str(root / "SDK")],
+        env=dict(os.environ, PYTHON=sys.executable), capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == hashlib.sha256(b"fixture").hexdigest()
+
 bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
 assert bootstrap.index("macos_seed_has_neon()") < bootstrap.index(
     '"$cmake_cmd" --build "$LLVM_BUILD_DIR" --target distribution'
