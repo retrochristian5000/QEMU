@@ -27,16 +27,18 @@ resolve_pkg_config()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
+        *'
+'*|*"$(printf '\r')"*) exit 1 ;;
         /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
-        *) exit 1 ;;
+        *) candidate=$(pwd -P)/$candidate ;;
     esac
     identity=$("$candidate" --whp-pkg-config-adapter-probe 2>/dev/null || true)
     [ "$identity" != "$marker" ] || exit 1
-    version=$("$candidate" --version 2>/dev/null) || exit 1
+    version=$("$candidate" --version 2>/dev/null) || exit "$?"
     [ -n "$version" ] || exit 1
     if [ "$pkgconf_only" = 1 ]; then
-        about=$("$candidate" --about 2>/dev/null) || exit 1
+        about=$("$candidate" --about 2>/dev/null) || exit "$?"
         case "$about" in
             'pkgconf '*) ;;
             *) exit 1 ;;
@@ -45,16 +47,47 @@ resolve_pkg_config()
     printf '%s\n' "$candidate"
 )
 
+# Automatic discovery walks all PATH entries; explicit overrides still use
+# the first named command or exactly the supplied executable path.
+search_pkg_config()
+(
+    name=$1
+    remaining=${PATH-}
+    while :; do
+        case "$remaining" in
+            *:*) directory=${remaining%%:*}; remaining=${remaining#*:}; more=1 ;;
+            *) directory=$remaining; more=0 ;;
+        esac
+        [ -n "$directory" ] || directory=.
+        candidate=$directory/$name
+        if selected=$(resolve_pkg_config "$candidate"); then
+            printf '%s\n' "$selected"
+            exit 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || exit "$status"
+        fi
+        [ "$more" -eq 1 ] || break
+    done
+    exit 1
+)
+
 select_pkg_config()
 {
     if [ "$pkgconf_only" = 1 ]; then
-        candidate=${WHP_PKGCONF_SEED:-pkgconf}
-        if resolve_pkg_config "$candidate"; then
-            return 0
-        fi
         if [ -n "${WHP_PKGCONF_SEED:-}" ]; then
+            candidate=$WHP_PKGCONF_SEED
+            if resolve_pkg_config "$candidate"; then
+                return 0
+            fi
             printf 'error: WHP_PKGCONF_SEED is not a usable pkgconf: %s\n' "$candidate" >&2
         else
+            if search_pkg_config pkgconf; then
+                return 0
+            else
+                status=$?
+                [ "$status" -lt 129 ] || return "$status"
+            fi
             printf 'error: no usable pkgconf found; set WHP_PKGCONF_SEED to a pkgconf executable\n' >&2
         fi
         return 1
@@ -80,9 +113,12 @@ select_pkg_config()
     # The package-manager stage prepends the selected provider's bin directory.
     # Do not use another provider's hard-coded prefix as a fallback.
     for value in pkg-config pkgconf; do
-        if selected=$(resolve_pkg_config "$value"); then
+        if selected=$(search_pkg_config "$value"); then
             printf '%s\n' "$selected"
             return 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || return "$status"
         fi
     done
     printf '%s\n' 'error: no usable host pkg-config or pkgconf found' >&2
@@ -126,13 +162,13 @@ case "${1:-}" in
     --print-seed|--print-pkg-config)
         select_pkg_config ;;
     --check)
-        selected=$(select_pkg_config) || exit 1
+        selected=$(select_pkg_config) || exit "$?"
         if ! check_pkg_config "$selected"; then
             printf 'error: pkg-config metadata probe failed: %s\n' "$selected" >&2
             exit 1
         fi
         printf 'WHP pkg-config seed: %s (metadata probe passed)\n' "$selected" ;;
     *)
-        selected=$(select_pkg_config) || exit 1
+        selected=$(select_pkg_config) || exit "$?"
         exec "$selected" "$@" ;;
 esac

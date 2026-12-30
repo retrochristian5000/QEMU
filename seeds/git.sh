@@ -15,13 +15,6 @@ if [ "${1:-}" = --whp-git-adapter-probe ]; then
     exit 0
 fi
 
-is_self()
-{
-    candidate=$1
-    marker=$("$candidate" --whp-git-adapter-probe 2>/dev/null || true)
-    [ "$marker" = "$WHP_GIT_ADAPTER_MARKER" ]
-}
-
 resolve_candidate()
 {
     value=$1
@@ -37,19 +30,48 @@ resolve_candidate()
 '*|*"$(printf '\r')"*) return 1 ;;
         /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || return 1 ;;
-        *) return 1 ;;
+        *) candidate=$(pwd -P)/$candidate ;;
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || return 1
-    is_self "$candidate" && return 1
+    marker=$("$candidate" --whp-git-adapter-probe 2>/dev/null || true)
+    [ "$marker" != "$WHP_GIT_ADAPTER_MARKER" ] || return 1
     # The early parent updater runs before the grep seed is selected. Parse
     # the Git banner with the POSIX shell, without rediscovering host grep.
-    git_version=$("$candidate" --version 2>/dev/null) || return 1
+    git_version=$("$candidate" --version 2>/dev/null) || return "$?"
     case "$git_version" in
         'git version '*) ;;
         *) return 1 ;;
     esac
     printf '%s\n' "$candidate"
 }
+
+# Automatic discovery walks all PATH entries; explicit overrides still use
+# the first named command or exactly the supplied executable path.
+search_git_path()
+(
+    name=$1
+    remaining=${PATH-}
+    while :; do
+        case "$remaining" in
+            *:*) directory=${remaining%%:*}; remaining=${remaining#*:}; more=1 ;;
+            *) directory=$remaining; more=0 ;;
+        esac
+        [ -n "$directory" ] || directory=.
+        candidate=$directory/$name
+        if selected=$(resolve_candidate "$candidate"); then
+            # Apple's default Git must not hide a later non-system Git.
+            case "${2:-all}:$selected" in
+                non-system:/usr/bin/git|non-system:/bin/git) ;;
+                *) printf '%s\n' "$selected"; exit 0 ;;
+            esac
+        else
+            status=$?
+            [ "$status" -lt 129 ] || exit "$status"
+        fi
+        [ "$more" -eq 1 ] || break
+    done
+    exit 1
+)
 
 select_seed()
 {
@@ -70,16 +92,13 @@ select_seed()
         host_kernel=$(uname -s 2>/dev/null || printf unknown)
     fi
     if [ "$host_kernel" = Darwin ]; then
-        path_git=$(command -v git 2>/dev/null || true)
-        case "$path_git" in
-            /usr/bin/git|/bin/git|'') ;;
-            *)
-                if seed=$(resolve_candidate "$path_git"); then
-                    printf '%s\n' "$seed"
-                    return 0
-                fi
-                ;;
-        esac
+        if seed=$(search_git_path git non-system); then
+            printf '%s\n' "$seed"
+            return 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || return "$status"
+        fi
 
         # No dependency on the brew command: linked and keg-only Git
         # installations work in the standard Apple Silicon/Intel prefixes.
@@ -89,6 +108,9 @@ select_seed()
                 if seed=$(resolve_candidate "$candidate"); then
                     printf '%s\n' "$seed"
                     return 0
+                else
+                    status=$?
+                    [ "$status" -lt 129 ] || return "$status"
                 fi
             done
         fi
@@ -97,18 +119,24 @@ select_seed()
             if seed=$(resolve_candidate "$candidate"); then
                 printf '%s\n' "$seed"
                 return 0
+            else
+                status=$?
+                [ "$status" -lt 129 ] || return "$status"
             fi
         done
     fi
 
     # On non-Darwin hosts, follow PATH first. Apple's Git remains the final
     # Darwin fallback, after any available Homebrew installation.
-    for candidate in git /usr/bin/git; do
-        if seed=$(resolve_candidate "$candidate"); then
-            printf '%s\n' "$seed"
-            return 0
-        fi
-    done
+    if search_git_path git; then
+        return 0
+    else
+        status=$?
+        [ "$status" -lt 129 ] || return "$status"
+    fi
+    if resolve_candidate /usr/bin/git; then
+        return 0
+    fi
     printf '%s\n' \
         'error: no usable host Git is available for the QEMU bootstrap seed' >&2
     return 1

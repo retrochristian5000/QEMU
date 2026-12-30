@@ -24,14 +24,17 @@ cmake_resolve()
     esac
     [ -f "$candidate" ] && [ -x "$candidate" ] || exit 1
     case "$candidate" in
+        *'
+'*|*"$(printf '\r')"*) exit 1 ;;
         /*) ;;
         */*) candidate=$(CDPATH= cd -P -- "${candidate%/*}" && pwd -P)/${candidate##*/} || exit 1 ;;
-        *) exit 1 ;;
+        *) candidate=$(pwd -P)/$candidate ;;
     esac
     identity=$("$candidate" --whp-cmake-adapter-probe 2>/dev/null || true)
     [ "$identity" != "$marker" ] || exit 1
-    banner=$("$candidate" --version 2>/dev/null) || exit 1
-    first=$(printf '%s\n' "$banner" | sed -n '1p')
+    banner=$("$candidate" --version 2>/dev/null) || exit "$?"
+    first=${banner%%'
+'*}
     case "$first" in
         "cmake version "*) version=${first#cmake version } ;;
         *) exit 1 ;;
@@ -45,6 +48,31 @@ cmake_resolve()
     esac
     [ "$major" -gt 3 ] || { [ "$major" -eq 3 ] && [ "$minor" -ge 20 ]; } || exit 1
     printf '%s\n' "$candidate"
+)
+
+# Automatic discovery walks all PATH entries; explicit overrides still use
+# the first named command or exactly the supplied executable path.
+cmake_search_path()
+(
+    name=$1
+    remaining=${PATH-}
+    while :; do
+        case "$remaining" in
+            *:*) directory=${remaining%%:*}; remaining=${remaining#*:}; more=1 ;;
+            *) directory=$remaining; more=0 ;;
+        esac
+        [ -n "$directory" ] || directory=.
+        candidate=$directory/$name
+        if selected=$(cmake_resolve "$candidate"); then
+            printf '%s\n' "$selected"
+            exit 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || exit "$status"
+        fi
+        [ "$more" -eq 1 ] || break
+    done
+    exit 1
 )
 
 cmake_fork_bootstrap()
@@ -112,12 +140,21 @@ cmake_select()
         printf 'error: %s must select host CMake >= 3.20: %s\n' "$variable" "$requested" >&2
         return 1
     done
-    for requested in cmake \
+    if cmake_search_path cmake; then
+        return 0
+    else
+        status=$?
+        [ "$status" -lt 129 ] || return "$status"
+    fi
+    for requested in \
         "${HOMEBREW_PREFIX:-/opt/homebrew}/bin/cmake" \
         /opt/homebrew/bin/cmake /usr/local/bin/cmake; do
         if selected=$(cmake_resolve "$requested"); then
             printf '%s\n' "$selected"
             return 0
+        else
+            status=$?
+            [ "$status" -lt 129 ] || return "$status"
         fi
     done
     if [ "$policy" = auto ]; then
@@ -131,9 +168,9 @@ cmake_select()
 case "${1:-}" in
     --print-seed|--print-cmake) cmake_select ;;
     --check)
-        selected=$(cmake_select) || exit 1
+        selected=$(cmake_select) || exit "$?"
         printf 'WHP CMake seed: %s\n' "$selected" ;;
     *)
-        selected=$(cmake_select) || exit 1
+        selected=$(cmake_select) || exit "$?"
         exec "$selected" "$@" ;;
 esac
