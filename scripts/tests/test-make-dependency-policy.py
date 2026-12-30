@@ -210,7 +210,7 @@ def main() -> int:
     require(make_bootstrap, 'os.environ["SDKROOT"] = sdkroot', "compiler seed SDK")
     require(make_bootstrap, 'env["SDKROOT"] = sdkroot', "Make configure SDK")
     require(make_bootstrap, 'f"SDKROOT={sdkroot}', "SDK in Make cache identity")
-    require(make_bootstrap, "validate_configure_compiler(cc, env, work)",
+    require(make_bootstrap, "validate_configure_compiler(cc, env, work, arch)",
             "configure compiler link-and-run preflight")
     require(make_bootstrap, '"build_alias", "host_alias", "target_alias"', "configure environment isolation")
     require(make_bootstrap, 'key.startswith(("ac_cv_", "gl_cv_", "make_cv_"))', "Autoconf cache isolation")

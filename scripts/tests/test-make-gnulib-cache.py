@@ -118,6 +118,7 @@ def main() -> int:
         for relative in (
             "configure", "Makefile.in", "lib/Makefile.in",
             "build.cfg.in", "src/config.h.in", "build.sh",
+            "scripts/verify-arm64e.sh",
         ):
             item = generated / relative
             item.parent.mkdir(parents=True, exist_ok=True)
@@ -134,6 +135,10 @@ def main() -> int:
             raise SystemExit(
                 "error: GNU Make rejected complete generated gettext source"
             )
+        abi_check = generated / "scripts" / "verify-arm64e.sh"
+        abi_check.unlink()
+        assert not module.generated_source_usable(generated, marker)
+        abi_check.write_text("test\n", encoding="utf-8")
         macro.unlink()
         if module.generated_source_usable(generated, marker):
             raise SystemExit(

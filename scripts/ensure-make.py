@@ -15,6 +15,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import struct
 import sys
 import tarfile
 import tempfile
@@ -23,6 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import reconcile_submodule, seed_directory
+from bootstrap_env import darwin_bootstrap_arch, darwin_target_flags
 from bootstrap_env import select_bootstrap_cflags, select_bootstrap_ldflags
 SUBMODULE_REL = pathlib.Path("toolchains/make")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
@@ -112,6 +114,23 @@ def gnu_make_usable(path):
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
     )
     return completed.returncode == 0 and completed.stdout.startswith("GNU Make ")
+
+
+def mach_o_is_arm64e(path):
+    """Validate the executable's actual thin Mach-O ABI, not its version."""
+    try:
+        with pathlib.Path(path).open("rb") as binary:
+            header = binary.read(16)
+        magic, cpu, subtype, filetype = struct.unpack("<IIII", header)
+        return (magic == 0xFEEDFACF and cpu == 0x0100000C
+                and (subtype & 0x00FFFFFF) == 2 and filetype == 2)
+    except (OSError, struct.error):
+        return False
+
+
+def managed_make_usable(path, arch=""):
+    return ((arch != "arm64e" or mach_o_is_arm64e(path))
+            and gnu_make_usable(path))
 
 
 def select_seed_make():
@@ -382,7 +401,20 @@ def select_macos_sdkroot():
     return sdkroot
 
 
-def validate_configure_compiler(cc, env, work):
+def native_make_cflags(sdkroot, admitted):
+    if not sdkroot:
+        return "", "", admitted
+    arch, deployment = darwin_bootstrap_arch()
+    flags = darwin_target_flags(sdkroot, arch, deployment)
+    # SDKROOT is exported and validated separately. Avoid splitting a
+    # whitespace-containing SDK path in Autoconf's shell flag variables.
+    if any(ch.isspace() for ch in sdkroot):
+        index = flags.index("-isysroot")
+        del flags[index:index + 2]
+    return arch, deployment, shlex.join([*flags, *shlex.split(admitted)])
+
+
+def validate_configure_compiler(cc, env, work, arch=""):
     """Compile, link and execute with the exact sanitized configure env."""
     with tempfile.TemporaryDirectory(prefix="make-cc-probe-", dir=work) as tmp:
         directory = pathlib.Path(tmp)
@@ -395,6 +427,8 @@ def validate_configure_compiler(cc, env, work):
                 str(source), "-o", str(output),
                 *shlex.split(env.get("LDFLAGS", "")),
             ], cwd=directory, env=env)
+            if arch == "arm64e" and not mach_o_is_arm64e(output):
+                raise RuntimeError("linked probe is not a thin arm64e Mach-O executable")
             run_text([str(output)], cwd=directory, env=env)
         except RuntimeError as exc:
             raise RuntimeError(
@@ -425,7 +459,8 @@ def git_checkout_available():
 def archive_source_signature():
     required = (
         "bootstrap", "bootstrap.conf", "configure.ac", "Makefile.am",
-        "build.sh", "build.cfg.in",
+        "build.sh", "build.cfg.in", "scripts/verify-arm64e.sh",
+        "gl/lib/concat-filename.c.diff", "gl/lib/findprog-in.c.diff",
     )
     digest = hashlib.sha256()
     for name in required:
@@ -649,6 +684,7 @@ def generated_source_usable(path, marker):
         path / "build.cfg.in",
         path / "src" / "config.h.in",
         path / "build.sh",
+        path / "scripts" / "verify-arm64e.sh",
         # GNU Make uses AM_GNU_GETTEXT in configure.ac. Autopoint must
         # have staged the macro, or this cache cannot be safely reused.
         path / "m4" / "gettext.m4",
@@ -801,7 +837,7 @@ def recover_make_install(prefix):
         previous.rename(prefix)
 
 
-def publish_make_install(prefix, built, marker):
+def publish_make_install(prefix, built, marker, arch=""):
     """Stage and validate Make before replacing any existing installation."""
     previous = prefix.with_name(".whp-make-previous")
     if prefix.is_symlink() or previous.exists() or previous.is_symlink():
@@ -829,7 +865,7 @@ def publish_make_install(prefix, built, marker):
         (staged / ".whp-make-bootstrap").write_text(
             marker, encoding="utf-8"
         )
-        if not gnu_make_usable(installed) or not gnu_make_usable(gmake):
+        if not managed_make_usable(installed, arch) or not managed_make_usable(gmake, arch):
             raise RuntimeError("staged GNU Make binaries failed validation")
 
         if prefix.exists():
@@ -870,6 +906,9 @@ def _bootstrap_locked(build_root):
         os.environ["SDKROOT"] = sdkroot
     cc = select_cc()
     bootstrap_cflags = select_bootstrap_cflags("make", cc)
+    arch, deployment, bootstrap_cflags = native_make_cflags(
+        sdkroot, bootstrap_cflags
+    )
     bootstrap_ldflags = select_bootstrap_ldflags(
         "make", cc, cflags=bootstrap_cflags
     )
@@ -897,11 +936,13 @@ def _bootstrap_locked(build_root):
         config_shell, required_automake, required_autoconf, aclocal_path,
         sdkroot,
     )
+    if arch:
+        marker += f"MACOS_ARCH={arch}\nMACOS_DEPLOYMENT={deployment}\n"
     if bootstrap_cflags:
         marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"
     if bootstrap_ldflags:
         marker += f"BOOTSTRAP_LDFLAGS={bootstrap_ldflags}\n"
-    if marker_path.is_file() and marker_path.read_text(encoding="utf-8") == marker and gnu_make_usable(prefix / "bin" / "make"):
+    if marker_path.is_file() and marker_path.read_text(encoding="utf-8") == marker and managed_make_usable(prefix / "bin" / "make", arch) and managed_make_usable(prefix / "bin" / "gmake", arch):
         return prefix
 
     # The old managed Make remains available throughout source preparation,
@@ -973,7 +1014,7 @@ def _bootstrap_locked(build_root):
         env.get("PATH", ""),
     ])
 
-    validate_configure_compiler(cc, env, work)
+    validate_configure_compiler(cc, env, work, arch)
 
     generation_marker = generation_marker_text(
         revision, automake, aclocal, autoconf, autom4te, autoheader,
@@ -1023,10 +1064,10 @@ def _bootstrap_locked(build_root):
     run_logged([config_shell, str(configured_build)], cwd=objects, env=env)
 
     built = objects / "make"
-    if not gnu_make_usable(built):
-        raise RuntimeError("GNU Make build.sh did not produce a usable binary")
+    if not managed_make_usable(built, arch):
+        raise RuntimeError(f"GNU Make build.sh did not produce a usable {arch or 'native'} binary")
 
-    publish_make_install(prefix, built, marker)
+    publish_make_install(prefix, built, marker, arch)
     return prefix
 
 

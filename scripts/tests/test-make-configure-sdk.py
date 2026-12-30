@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import struct
 import pathlib
 import shutil
+import shlex
 import sys
 import tempfile
 from unittest import mock
@@ -87,6 +89,41 @@ def main() -> int:
 
         with mock.patch.object(helper.platform, "system", return_value="Linux"):
             assert helper.select_macos_sdkroot() == ""
+
+        with mock.patch.dict(os.environ, {"WHP_MACOS_ARCH": "arm64e",
+                                         "MACOSX_DEPLOYMENT_TARGET": "15.0"}):
+            arch, deployment, flags = helper.native_make_cflags(str(sdk), "-O2")
+            assert (arch, deployment) == ("arm64e", "15.0")
+            assert shlex.split(flags) == [
+                "-arch", "arm64e", "-isysroot", str(sdk),
+                "-mmacosx-version-min=15.0", "-O2"]
+            arch, deployment, flags = helper.native_make_cflags("/SDK space", "-O2")
+            assert shlex.split(flags) == [
+                "-arch", "arm64e", "-mmacosx-version-min=15.0", "-O2"]
+        assert helper.native_make_cflags("", "-O2") == ("", "", "-O2")
+
+        # Thin executable subtype checks apply to managed Make, not the seed.
+        binary = tmp / "fake-make"
+        expected = [(2, 2, True), (0x80000002, 2, True),
+                    (0, 2, False), (2, 1, False)]
+        with mock.patch.object(helper, "gnu_make_usable", return_value=True):
+            for subtype, kind, good in expected:
+                binary.write_bytes(struct.pack("<IIII", 0xFEEDFACF,
+                                               0x0100000C, subtype, kind))
+                assert helper.managed_make_usable(binary, "arm64e") == good
+                assert helper.managed_make_usable(binary, "")
+        # The preflight must reject an executable that runs but is plain arm64.
+        def wrong_link(command, **kwargs):
+            output = pathlib.Path(command[command.index("-o") + 1])
+            output.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 2))
+            return ""
+        with mock.patch.object(helper, "run_text", side_effect=wrong_link):
+            try:
+                helper.validate_configure_compiler(cc, {}, tmp, "arm64e")
+            except RuntimeError as exc:
+                assert "not a thin arm64e" in str(exc)
+            else:
+                raise AssertionError("accepted a plain arm64 link for ARM64e")
 
         # Exercise a native link+run with the environment that configure
         # receives, then prove a failed compiler is not silently accepted.
