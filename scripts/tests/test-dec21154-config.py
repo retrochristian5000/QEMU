@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,3 +115,42 @@ with tempfile.TemporaryDirectory(prefix="dec21154-") as td:
                     str(ROOT / "include"), str(path / "fixture.c"),
                     "-o", str(path / "fixture")], check=True)
     subprocess.run([str(path / "fixture")], check=True)
+
+# Exercise the actual mini-Kconfig selections. The bridge must be available
+# outside UniNorth, without implicitly inserting it on every PCI machine.
+def kconfig_section(path, name):
+    contents = (ROOT / path).read_text()
+    return re.search(r"^config " + name + r"\n(?:[ \t].*\n)*",
+                     contents, re.M).group()
+
+
+with tempfile.TemporaryDirectory(prefix="dec21154-selection-") as td:
+    path = Path(td)
+    (path / "Kconfig").write_text(
+        "config PCI\n    bool\n\nconfig OPENPIC\n    bool\n\n"
+        + kconfig_section("hw/pci-bridge/Kconfig", "DEC_PCI")
+        + kconfig_section("hw/pci-host/Kconfig", "UNIN_PCI")
+        + kconfig_section("hw/pci-host/Kconfig", "GRACKLE_PCI")
+    )
+    meson = (ROOT / "hw/pci-bridge/meson.build").read_text()
+    selector = re.search(
+        r"pci_ss\.add\(when: '(CONFIG_[A-Z_]+)', if_true: files\('dec\.c'\)\)",
+        meson,
+    ).group(1)
+    cases = [
+        (["CONFIG_UNIN_PCI=y"], True),
+        (["CONFIG_GRACKLE_PCI=y", "CONFIG_DEC_PCI=y"], True),
+        (["CONFIG_GRACKLE_PCI=y"], False),
+        (["CONFIG_PCI=y", "CONFIG_DEC_PCI=y"], True),
+        (["CONFIG_PCI=y"], False),
+    ]
+    for selections, expected in cases:
+        (path / "config").write_text("\n".join(selections) + "\n")
+        result = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts/minikconf.py"),
+             str(path / "out"), str(path / "deps"),
+             str(path / "Kconfig"), str(path / "config")],
+            text=True,
+        ).splitlines()
+        assert (selector + "=y" in result) == expected, (selections, result)
+    print("5 DEC bridge build-selection cases passed")

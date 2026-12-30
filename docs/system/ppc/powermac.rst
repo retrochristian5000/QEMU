@@ -946,3 +946,43 @@ functions at ``0x08``/``0x09``, TI TSB12LV23 FireWire at ``0x0a`` and the
 Rage 128 PF/PRO at AGP ``0x10``:
 
 * https://lists.debian.org/debian-powerpc/2004/07/msg00216.html
+
+
+DEC PCI-to-PCI bridge family
+---------------------------
+
+Digital Semiconductor's 1996 PCI developer conference roadmap
+(page 77 of the proceedings) identifies two product generations:
+
+* PCI 2.0: 21050 and its smaller 21052 derivative, both with 32-bit
+  primary and secondary data buses.
+* PCI 2.1: 21150 (32/32-bit), 21152 (32/32-bit, pin-compatible with
+  21052), and 21153 (64/32-bit). This generation adds delayed
+  transactions and separate queues for read, posted write and delayed
+  requests. The 21154 extends the family to 64/64-bit interfaces.
+
+Intel acquired this product line and announced the 66 MHz 21150-BC
+and 21154-BC on May 20, 1998. The 21154 datasheet also covers
+33 MHz versions; the 66 MHz variant permits a 66 MHz primary bus
+with a 33 MHz secondary bus, not the reverse. Bus width and clock
+frequency are independent of the width of the memory address window.
+
+The Blue & White Power Mac G3 developer note (pp. 32, 36) documents
+a DEC/Intel 21154 behind Grackle, rather than UniNorth. The G3's
+primary 32-bit 66 MHz graphics bus and secondary 64-bit 33 MHz I/O
+bus make it an additional candidate for the existing bridge model.
+The model is compiled using ``CONFIG_DEC_PCI``, independently of
+``CONFIG_UNIN_PCI``; Sawtooth still selects it through its UniNorth
+configuration. This does not add a Blue & White machine or implement
+the other bridge variants. Those need their own device IDs, revision,
+register layouts, clock and board-specific wiring, not aliases of
+the 21154. The 21554 embedded bridge is nontransparent and belongs
+in a separate device model.
+
+References:
+
+* https://bitsavers.trailing-edge.com/pdf/pciSIG/1996_PCI_Spring_Developers_Conference.pdf#page=88
+* https://www.intel.com/pressroom/archive/releases/1998/CS052098.HTM
+* https://www.bitsavers.org/components/intel/pci/278108-002_21154_PCI-PCI_Bridge_199907.pdf
+* https://leopard-adc.pepas.com/documentation/Hardware/Developer_Notes/Macintosh_CPUs-G3/PowerMacintosh_G3/PowerMacintosh_G3.pdf
+* https://bitsavers.org/components/intel/pci/278091-00121554_PCI-to-PCI_Bridge_199809.pdf

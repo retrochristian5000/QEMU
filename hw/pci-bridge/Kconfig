@@ -34,6 +34,7 @@ config I82801B11
 
 config DEC_PCI
     bool
+    depends on PCI
 
 config SIMBA
     bool
