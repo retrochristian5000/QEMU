@@ -108,6 +108,12 @@ jobs:
           for role in autopoint gettext gperf; do
             python3 seeds/maintainer-tool.py "$role" --print-seed
           done
+          python3 seeds/maintainer-tool.py autopoint --autopoint-version 0.19.4 --print-seed
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Independently exercise the installed keg path, not merely PATH.
+            installed="$(/bin/sh seeds/brew.sh --formula-bin gettext autopoint)"
+            AUTOPOINT="$installed" python3 seeds/maintainer-tool.py autopoint --print-seed
+          fi
 
       - name: Validate native macOS SDK before bootstrap tools
         if: runner.os == 'macOS'

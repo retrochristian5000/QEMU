@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 import os
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "seeds/maintainer-tool.py"
@@ -81,6 +83,58 @@ case "$1" in
 esac""")
         self.assertEqual(self.seed("autopoint").stdout.strip(), str(self.first / "autopoint"))
         self.assertEqual(self.seed("autopoint", "--autopoint-version", "0.19.4").stdout.strip(), str(good))
+
+    def test_autopoint_absolute_invocation_banner(self):
+        # GNU autopoint.in uses progname=$0, not basename($0).
+        good = self.tool(self.second, "autopoint", """
+case "$1" in
+--version) printf '%s (GNU gettext-tools) 0.23.1\n' "$0";;
+--force) /bin/mkdir m4 && printf 'macro\n' > m4/gettext.m4;;
+esac""")
+        result = self.seed("autopoint")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(good))
+
+    def test_keg_only_homebrew_autopoint(self):
+        prefix = self.root / "Homebrew with spaces"
+        brew_bin = prefix / "bin"
+        brew_bin.mkdir(parents=True)
+        formula_bin = prefix / "opt" / "gettext" / "bin"
+        formula_bin.mkdir(parents=True)
+        good = self.tool(formula_bin, "autopoint", """
+case "$1" in
+--version) printf '%s (GNU gettext-tools) 0.23.1\n' "$0";;
+--force) /bin/mkdir m4 && printf 'macro\n' > m4/gettext.m4;;
+esac""")
+        self.tool(brew_bin, "brew", """
+case "$1" in
+--version) echo "Homebrew 5.2.0";;
+--prefix)
+  if [ "$#" -eq 1 ]; then printf '%s\n' "$HOMEBREW_PREFIX"; exit 0; fi
+  [ "$2" = --installed ] && [ "$3" = gettext ] &&
+    printf '%s\n' "$HOMEBREW_PREFIX/opt/gettext";;
+*) exit 2;;
+esac""")
+        spec = importlib.util.spec_from_file_location("maintainer_tool", ADAPTER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        env = {"PATH": f"{self.first}:{self.second}:/usr/bin:/bin",
+               "HOME": str(self.root), "HOMEBREW_PREFIX": str(prefix)}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(module.platform, "system", return_value="Darwin"):
+            self.assertEqual(module.select("autopoint", "0.19.2"), str(good))
+
+
+    def test_found_but_macro_probe_failed(self):
+        broken = self.tool(self.first, "autopoint", """
+case "$1" in
+--version) printf '%s (GNU gettext-tools) 0.23.1\n' "$0";;
+--force) echo "missing gettext data archive" >&2; exit 1;;
+esac""")
+        result = self.seed("autopoint", AUTOPOINT=str(broken))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(broken), result.stderr)
+        self.assertIn("missing gettext data archive", result.stderr)
 
     def test_killed_probe_does_not_fall_through(self):
         self.tool(self.first, "gperf", 'kill -9 $$')
