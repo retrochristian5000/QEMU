@@ -168,6 +168,46 @@ def main() -> int:
             else str(sdk)
         )
         helper.validate_configure_compiler(cc, native_env, tmp)
+        # Check the same admitted native tools as GNU sed: the archive and
+        # indexer must survive PATH changes and be used for the real preflight.
+        providers = tmp / "native archive tools"
+        providers.mkdir()
+        log = tmp / "tool-calls"
+        for name in ("ar", "ranlib", "ld"):
+            actual = shutil.which(name)
+            assert actual
+            wrapper = providers / name
+            wrapper.write_text("#!/bin/sh\nprintf '%s\\n' " + name + " >> " +
+                               shlex.quote(str(log)) + "\nexec " +
+                               shlex.quote(actual) + ' "$@"\n')
+            wrapper.chmod(0o755)
+        admitted = dict(os.environ, AR="foreign", RANLIB="foreign", LD="foreign",
+                        AR_FOR_BUILD=str(providers / "ar"),
+                        RANLIB_FOR_BUILD=str(providers / "ranlib"),
+                        LD_FOR_BUILD=str(providers / "ld"),
+                        WHP_ARCHIVE_ROOT_AR=str(providers / "ar"),
+                        WHP_ARCHIVE_ROOT_RANLIB=str(providers / "ranlib"))
+        for key in ("WHP_NATIVE_BINUTILS_EARLY", "WHP_NATIVE_BINUTILS_ADMITTED"):
+            admitted.pop(key, None)
+        env = helper.make_bootstrap_environment(admitted)
+        assert env["AR"] == admitted["AR_FOR_BUILD"]
+        assert env["RANLIB"] == admitted["RANLIB_FOR_BUILD"]
+        assert env["LD"] == admitted["LD_FOR_BUILD"]
+        identity = helper.host_linker_identity(env)
+        with (providers / "ar").open("a") as stream:
+            stream.write("# replaced archive provider\n")
+        assert helper.host_linker_identity(env) != identity
+        env["LDFLAGS"] = helper.host_linker_flag(env, tmp / "link-bridge", "GNU Make")
+        helper.validate_configure_compiler(cc, env, tmp)
+        assert {"ar", "ranlib", "ld"} <= set(log.read_text().splitlines())
+        env["AR"] = shutil.which("true")
+        try:
+            helper.validate_configure_compiler(cc, env, tmp)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("accepted an archive program that produced no archive")
+
         invalid_cc = shutil.which("false")
         if invalid_cc:
             try:

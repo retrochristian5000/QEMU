@@ -187,7 +187,7 @@ def main() -> int:
     require(shell_menu, "BOOTSTRAP_MAKE|Host features|Bootstrap/use WHP GNU Make", "GNU Make shell menu option")
 
     make_bootstrap = (ROOT / "scripts/ensure-make.py").read_text(encoding="utf-8")
-    require(make_bootstrap, 'MAKE_BOOTSTRAP_SCHEMA = "7"', "GNU Make bootstrap schema")
+    require(make_bootstrap, 'MAKE_BOOTSTRAP_SCHEMA = "8"', "GNU Make bootstrap schema")
     require(make_bootstrap, "GNULIB_COMMIT", "pinned gnulib revision")
     require(make_bootstrap, 'GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"',
             "shared WHP gnulib source provider")

@@ -26,11 +26,13 @@ if str(ROOT / "scripts") not in sys.path:
 from bootstrap_env import reconcile_submodule, seed_directory, clean_host_environment, clean_git_environment
 from bootstrap_env import darwin_bootstrap_arch, darwin_target_flags
 from bootstrap_env import select_bootstrap_cflags, select_bootstrap_ldflags
+from bootstrap_env import bind_host_archive_tools, bind_host_linker
+from bootstrap_env import host_linker_identity, host_linker_flag
 SUBMODULE_REL = pathlib.Path("toolchains/make")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 SED_ADAPTER = ROOT / "seeds" / "sed.sh"
 
-MAKE_BOOTSTRAP_SCHEMA = "7"
+MAKE_BOOTSTRAP_SCHEMA = "8"
 GNULIB_COMMIT = "f2914281ad756640672cd4e85b9017d208765132"
 GNULIB_URL = "https://github.com/retrochristian5000/gnulib.git"
 
@@ -437,11 +439,26 @@ def validate_configure_compiler(cc, env, work, arch=""):
         output = directory / "probe"
         source.write_text("int main(void) { return 0; }\n", encoding="utf-8")
         try:
-            run_text([
-                cc, *shlex.split(env.get("CFLAGS", "")),
-                str(source), "-o", str(output),
-                *shlex.split(env.get("LDFLAGS", "")),
-            ], cwd=directory, env=env)
+            cflags = shlex.split(env.get("CFLAGS", ""))
+            ldflags = shlex.split(env.get("LDFLAGS", ""))
+            if env.get("AR") and env.get("RANLIB"):
+                # Match shell bootstrap: use a real referenced archive member
+                # and the admitted indexer, not just an empty compiler probe.
+                member = directory / "member.c"
+                member.write_text("int make_probe(void) { return 42; }\n")
+                obj = directory / "member.o"
+                archive = directory / "libprobe.a"
+                source.write_text("int make_probe(void); int main(void) { return make_probe() != 42; }\n")
+                run_text([cc, *cflags, "-c", str(member), "-o", str(obj)],
+                         cwd=directory, env=env)
+                run_text([env["AR"], *shlex.split(env.get("ARFLAGS", "cr")), str(archive), str(obj)],
+                         cwd=directory, env=env)
+                run_text([env["RANLIB"], str(archive)], cwd=directory, env=env)
+                run_text([cc, *cflags, *ldflags, str(source), str(archive), "-o", str(output)],
+                         cwd=directory, env=env)
+            else:
+                run_text([cc, *cflags, str(source), "-o", str(output), *ldflags],
+                         cwd=directory, env=env)
             if arch == "arm64e" and not mach_o_is_arm64e(output):
                 raise RuntimeError("linked probe is not a thin arm64e Mach-O executable")
             run_text([str(output)], cwd=directory, env=env)
@@ -905,7 +922,8 @@ def publish_make_install(prefix, built, marker, arch=""):
 def bootstrap(build_root):
     with make_bootstrap_lock(build_root):
         recover_make_install(build_root / "deps" / "make")
-        return _bootstrap_locked(build_root)
+        with tempfile.TemporaryDirectory(prefix="whp-make-ld-") as bridge:
+            return _bootstrap_locked(build_root, pathlib.Path(bridge))
 
 
 def make_bootstrap_environment(source):
@@ -913,10 +931,12 @@ def make_bootstrap_environment(source):
     # Guile and nested Gnulib source choices are explicitly owned by Make.
     for key in ("GUILE_CFLAGS", "GUILE_LIBS", "GNULIB_SRCDIR", "GNULIB_URL"):
         env.pop(key, None)
+    bind_host_archive_tools(source, env, "GNU Make")
+    bind_host_linker(source, env, "GNU Make")
     return env
 
 
-def _bootstrap_locked(build_root):
+def _bootstrap_locked(build_root, bridge):
     revision = ensure_source()
     validate_autoconf_contract()
     validate_modern_c_prototypes()
@@ -964,6 +984,8 @@ def _bootstrap_locked(build_root):
         config_shell, required_automake, required_autoconf, aclocal_path,
         sdkroot, m4,
     )
+    env = make_bootstrap_environment(os.environ)
+    marker += host_linker_identity(env)
     if arch:
         marker += f"MACOS_ARCH={arch}\nMACOS_DEPLOYMENT={deployment}\n"
     if bootstrap_cflags:
@@ -990,7 +1012,7 @@ def _bootstrap_locked(build_root):
             shutil.copy2(provider, target)
             target.chmod(target.stat().st_mode | 0o111)
 
-    env = make_bootstrap_environment(os.environ)
+    linker_flag = host_linker_flag(env, bridge, "GNU Make")
 
     env.update({
         "MAKE": seed_make,
@@ -1018,8 +1040,8 @@ def _bootstrap_locked(build_root):
         env["SDKROOT"] = sdkroot
     if bootstrap_cflags:
         env["CFLAGS"] = bootstrap_cflags
-    if bootstrap_ldflags:
-        env["LDFLAGS"] = bootstrap_ldflags
+    if bootstrap_ldflags or linker_flag:
+        env["LDFLAGS"] = " ".join(flag for flag in (bootstrap_ldflags, linker_flag) if flag)
     env["PATH"] = os.pathsep.join([
         str(seed_bin),
         str(pathlib.Path(automake).parent),

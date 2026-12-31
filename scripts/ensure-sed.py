@@ -28,6 +28,8 @@ from typing import List
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+from bootstrap_env import bind_host_archive_tools, bind_host_linker
+from bootstrap_env import host_linker_identity, host_linker_flag
 from bootstrap_env import seed_directory
 from bootstrap_env import (reconcile_submodule, clean_host_environment, clean_git_environment,
                            select_host_config_shell, bind_host_config_shell)
@@ -678,79 +680,20 @@ def select_sed_m4() -> str:
     return run_text([str(seed_directory(ROOT) / "gnum4.sh"), "--print-seed"], env=env)
 
 
-def bind_sed_archive_tools(source: dict[str, str], env: dict[str, str]) -> None:
-    """Use one admitted host archive pair; never rediscover it after promotion."""
-    managed = source.get("WHP_NATIVE_BINUTILS_EARLY") == "1"
-    root = any("WHP_ARCHIVE_ROOT_" + name in source for name in ("AR", "RANLIB"))
-    explicit = any(source.get(name + "_FOR_BUILD") for name in ("AR", "RANLIB"))
-    for name in ("AR", "RANLIB"):
-        if managed:
-            # clean_host_environment checked the exact producer contract.
-            path = env[name]
-        elif root and source.get("WHP_NATIVE_BINUTILS_ADMITTED") != "1":
-            path = source.get("WHP_ARCHIVE_ROOT_" + name, "")
-            if source.get(name + "_FOR_BUILD") != path or not os.path.isabs(path):
-                raise RuntimeError(f"GNU sed archive seed {name} changed: {path}")
-        elif explicit:
-            path = source.get(name + "_FOR_BUILD", "")
-            path = executable(path) if path else None
-        else:
-            # A standalone helper has no launcher seed session.
-            path = shutil.which(name.lower(), path=env.get("PATH"))
-        if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
-            raise RuntimeError(f"GNU sed archive tool {name} unavailable: {path}")
-        env[name] = os.path.abspath(path)
-    env["ARFLAGS"] = "cr"
+def bind_sed_archive_tools(source, env):
+    bind_host_archive_tools(source, env, "GNU sed")
 
 
-def sed_linker_identity(env: dict[str, str]) -> str:
-    """Fingerprint tools, including an in-place replacement at the same path."""
-    records = []
-    for name in ("AR", "RANLIB", "LD"):
-        if name in env:
-            path = pathlib.Path(env[name])
-            digest = hashlib.sha256()
-            with path.open("rb") as tool:
-                for block in iter(lambda: tool.read(1024 * 1024), b""):
-                    digest.update(block)
-            records.append(f"{name}={path}|{digest.hexdigest()}\n")
-    records.append(f"ARFLAGS={env.get('ARFLAGS', '')}\n")
-    return "".join(records)
+def sed_linker_identity(env):
+    return host_linker_identity(env)
 
 
-def bind_sed_linker(source: dict[str, str], env: dict[str, str]) -> None:
-    requested = source.get("LD_FOR_BUILD", "")
-    if requested:
-        path = executable(requested)
-        if not path:
-            raise RuntimeError(f"GNU sed selected build linker unavailable: {requested}")
-        env["LD"] = path
+def bind_sed_linker(source, env):
+    bind_host_linker(source, env, "GNU sed")
 
 
-def selected_linker_flag(env: dict[str, str], bridge: pathlib.Path) -> str:
-    """Use the compiler-driver invocation validated by the ld seed adapter."""
-    # Autoconf treats tool variables and flags as shell words. Preserve
-    # the tool's invocation basename (LLVM multicall) and use private
-    # whitespace-free aliases only where the original path needs them.
-    for name in ("AR", "RANLIB", "LD"):
-        if name in env and any(char.isspace() for char in env[name]):
-            tool = pathlib.Path(env[name])
-            directory = bridge / ("alias-" + name.lower())
-            directory.mkdir(parents=True, exist_ok=True)
-            alias = directory / tool.name
-            alias.symlink_to(tool)
-            env[name] = str(alias)
-    if "LD" not in env:
-        return ""
-    if platform.system() == "Darwin":
-        flag = "--ld-path=" + env["LD"]
-    else:
-        bridge.mkdir(parents=True, exist_ok=True)
-        (bridge / "ld").symlink_to(env["LD"])
-        flag = "-B" + str(bridge) + "/"
-    if any(char.isspace() for char in flag):
-        raise RuntimeError(f"GNU sed selected linker flag contains whitespace: {flag}")
-    return flag
+def selected_linker_flag(env, bridge):
+    return host_linker_flag(env, bridge, "GNU sed")
 
 
 def sed_bootstrap_environment(source: dict[str, str], cc: str, make: str,
