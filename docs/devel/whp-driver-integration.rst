@@ -46,11 +46,13 @@ the existing host-side driver checks::
     sh tests/whp-drivers/build test-probe-scope
     sh tests/whp-drivers/build test-usb-pci-hci
     sh tests/whp-drivers/build test-hda-probe
+    sh tests/whp-drivers/build test-pci-piix3-ide
     sh tests/whp-drivers/build test-brother-mfc290c
 
 With a separately built QEMU fork system emulator::
 
     python3 scripts/tests/whp_drivers_qmp.py --qemu build/qemu-system-i386
+    python3 tests/whp-drivers/tools/qemu_piix3_snapshot.py --qemu build/qemu-system-i386
 
 The runtime script creates only three emulated controller instances, suspends
 the VM before guest execution, disables default devices and networking, and
@@ -58,10 +60,18 @@ asks QMP for their PCI identities/class codes.  It terminates the QEMU
 process and removes its temporary Unix socket.  The output status is
 generic-controller-enumeration-only, not a driver pass.
 
-The workflow whp-driver-bridge.yml runs parser and driver host tests on
-relevant pushes.  A manually dispatched workflow additionally builds this
-QEMU fork's i386 system emulator and runs the QMP smoke test.  It intentionally
-does not require a full LLVM/OpenWatcom bootstrap for every CI check.
+The PIIX3 test additionally reads actual PCI config bytes through qtest
+from suspended ``pc`` and ``q35`` machines. It verifies that the former
+exposes 8086:7010 and the latter does not, then passes the saved PC
+snapshot to the same C decoder included in the DOS probe. Its sole I/O
+write is to the virtual configuration address selector (CF8), never the
+configuration data register, ATA ports or DMA. Nominal IRQ and expected
+decode are reported from configuration, not measured on the bus.
+
+The narrow whp-driver-bridge.yml workflow runs parser and driver tests
+and builds the i386 emulator on relevant bridge changes or manual runs.
+The driver source-only gitlink is checked before runtime testing; no
+nested LLVM/OpenWatcom build or guest disk image is needed.
 
 Next gate
 ---------

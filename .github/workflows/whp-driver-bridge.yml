@@ -47,10 +47,10 @@ jobs:
           sh tests/whp-drivers/build test-probe-scope
           sh tests/whp-drivers/build test-usb-pci-hci
           sh tests/whp-drivers/build test-hda-probe
+          sh tests/whp-drivers/build test-pci-piix3-ide
           sh tests/whp-drivers/build test-brother-mfc290c
 
   qemu-controller-smoke:
-    if: github.event_name == 'workflow_dispatch'
     needs: driver-contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -60,6 +60,11 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+
+      - name: Fetch pinned driver snapshot decoder
+        run: |
+          git submodule update --init --depth 1 -- tests/whp-drivers
+          test "$(git -C tests/whp-drivers rev-parse HEAD)" = "$(git rev-parse HEAD:tests/whp-drivers)"
 
       - name: Install minimal QEMU build dependencies
         run: |
@@ -73,6 +78,10 @@ jobs:
           ./configure --target-list=i386-softmmu \
             --disable-docs --disable-gtk --disable-pa --disable-werror
           ninja -C build qemu-system-i386
+
+      - name: Decode real emulated PIIX3 PCI snapshot with WHP-Drivers
+        run: |
+          python3 tests/whp-drivers/tools/qemu_piix3_snapshot.py --qemu build/qemu-system-i386
 
       - name: Read-only QMP PCI controller smoke test
         run: |
