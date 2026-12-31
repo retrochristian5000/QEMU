@@ -474,6 +474,22 @@ def publish_bash(
         shutil.rmtree(staging, ignore_errors=True)
 
 
+def managed_archive_marker() -> str:
+    """Track the approved native tools, excluding target overrides."""
+    env = clean_host_environment(os.environ)
+    records = []
+    for name in ("AR", "RANLIB"):
+        if name not in env:
+            continue
+        path = pathlib.Path(env[name])
+        digest = hashlib.sha256()
+        with path.open("rb") as tool:
+            for block in iter(lambda: tool.read(1024 * 1024), b""):
+                digest.update(block)
+        records.append(f"{name}={path}|{digest.hexdigest()}\n")
+    return "".join(records)
+
+
 def marker_text(
     revision: str,
     cc: str,
@@ -490,6 +506,7 @@ def marker_text(
         f"HOST_MACHINE={platform.machine()}\n"
         f"CC={cc}\n"
         f"CC_VERSION={compiler_version(cc)}\n"
+        f"{managed_archive_marker()}"
         f"SDKROOT={sdkroot}\n"
         f"MACOS_SDK_VERSION_RAW={os.environ.get('WHP_PINNED_MACOS_SDK_VERSION_RAW', '') if sdkroot else ''}\n"
         f"MACOS_SDK_BUILD_VERSION={os.environ.get('WHP_PINNED_MACOS_SDK_BUILD_VERSION', '') if sdkroot else ''}\n"

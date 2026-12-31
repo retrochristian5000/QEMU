@@ -308,6 +308,44 @@ def test_independent_shell_selection() -> None:
                 assert selected == "/bin/sh"
 
 
+def test_native_archive_cache() -> None:
+    helper = load_helper_module()
+    with (
+        tempfile.TemporaryDirectory(prefix="whp-bash-tools-") as tmp,
+        mock.patch.object(helper, "compiler_version", return_value="fixture cc"),
+        mock.patch.dict(os.environ, {"WHP_NATIVE_BINUTILS_EARLY": "0"}),
+    ):
+        def marker() -> str:
+            return helper.marker_text("a" * 40, "cc", "", "", "", "")
+
+        original = marker()
+        os.environ.update(AR="target-ar", RANLIB="target-ranlib", ARFLAGS="t")
+        assert marker() == original
+        prefix = Path(tmp) / "native tools"
+        (prefix / "bin").mkdir(parents=True)
+        tools = [prefix / "bin" / name for name in ("ar", "ranlib")]
+        for tool in tools:
+            tool.write_text("#!/bin/sh\nexit 0\n")
+            tool.chmod(0o755)
+            os.environ[tool.name.upper() + "_FOR_BUILD"] = str(tool)
+        os.environ.update(WHP_NATIVE_BINUTILS_EARLY="1", WHP_NATIVE_BINUTILS_ADMITTED="1",
+                          WHP_NATIVE_BINUTILS_PREFIX=str(prefix))
+        current = marker()
+        assert current != original and marker() == current
+        for tool in tools:
+            tool.write_text("#!/bin/sh\nexit 1\n")
+            changed = marker()
+            assert changed != current
+            current = changed
+        tools[1].unlink()
+        try:
+            marker()
+        except RuntimeError as exc:
+            assert "RANLIB" in str(exc)
+        else:
+            raise AssertionError("missing managed ranlib allowed cache reuse")
+
+
 def test_verified_cache_does_not_rebuild() -> None:
     helper = load_helper_module()
     native = shutil.which("bash")
@@ -435,6 +473,7 @@ def main() -> int:
     test_bash_jobs_and_lean_publication()
     test_invalid_cached_executables_and_seed_environment()
     test_independent_shell_selection()
+    test_native_archive_cache()
     test_verified_cache_does_not_rebuild()
     print("WHP Bash bootstrap wiring: verified")
     return 0
