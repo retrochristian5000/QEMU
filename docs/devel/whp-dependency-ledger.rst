@@ -7132,3 +7132,42 @@ An isolated Python path-policy fixture passed seven tests for host tags,
 Windows environment distinction, cache fallback, explicit overrides,
 component validation, legacy retention and bootstrap-only recovery.
 The full repository test suite and native builds have not been run.
+
+
+Host seed adapter contract
+==========================
+
+Use ``scripts/templates/seed-adapter.sh.in`` for ordinary new POSIX host
+tool adapters. Replace its role, environment names, installed formula and
+capability probe before placing it under ``seeds/``. The shared selector
+in ``scripts/whp-build/seed-selection.sh`` centralizes path discovery,
+recursion detection, explicit overrides, interruption propagation, and
+argument-safe dispatch. The migrated ``seeds/re2c.sh`` is a working
+reference; it validates actual lexer generation with Ninja's CLI flags.
+
+* A required seed prints one absolute executable path on stdout or fails.
+  An optional empty selection is allowed only for a genuinely optional
+  role (for example, Ninja can use checked-in lexer sources).
+* An explicit override is an executable path or a bare name, not a shell
+  command. An invalid override fails rather than silently switching
+  providers. Automatic searches examine later PATH entries and, when
+  allowed, the selected installed Homebrew formula. No install or
+  upgrade is implicit.
+* Tool identity includes its role, supported version/dialect and actual
+  operation; preserve the invocation basename for multicall tools and
+  spaces in directories. Temporary capability outputs must stay isolated.
+* An interrupt is not an ordinary failed capability: propagate wrapped
+  signal exit status instead of trying a different implementation.
+* Respect the existing execution mode and interpreter. Keep pre-Python
+  seeds POSIX; a Python template is not a replacement for early shell
+  roots. Specialized compiler, archive-pair, linker and package-manager
+  selectors keep their own real ABI and provider-specific checks.
+* Promote a built tool only after validation; use its exact recorded
+  identity for consumers and cache invalidation. Do not replace it with
+  a rediscovered seed.
+
+The template regression renders a required adapter and verifies actual
+dispatch, paths with spaces, relative PATH, false matches, cancellation,
+and recursion. The re2c regression additionally rejects no-op lexer
+generators and preserves explicit optional disablement. Linux and macOS
+CI exercise a real installed re2c, not merely fixture output.

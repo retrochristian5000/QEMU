@@ -3,6 +3,11 @@ on:
   push:
     branches: [master]
     paths:
+      - 'scripts/templates/seed-adapter.sh.in'
+      - 'scripts/whp-build/seed-selection.sh'
+      - 'scripts/tests/test-seed-template.py'
+      - 'seeds/re2c.sh'
+      - 'scripts/tests/test-re2c-seed.py'
       - 'seeds/cmake.sh'
       - 'seeds/git.sh'
       - 'seeds/pkg-config.sh'
@@ -11,6 +16,11 @@ on:
       - '.github/workflows/seed-search-order.yml'
   pull_request:
     paths:
+      - 'scripts/templates/seed-adapter.sh.in'
+      - 'scripts/whp-build/seed-selection.sh'
+      - 'scripts/tests/test-seed-template.py'
+      - 'seeds/re2c.sh'
+      - 'scripts/tests/test-re2c-seed.py'
       - 'seeds/cmake.sh'
       - 'seeds/git.sh'
       - 'seeds/pkg-config.sh'
@@ -39,3 +49,13 @@ jobs:
           python3 scripts/tests/test-seed-search-order.py
           python3 scripts/tests/test-pkg-config-seed.py
           python3 scripts/tests/test-seed-path-handoff.py
+          python3 scripts/tests/test-seed-template.py
+          python3 scripts/tests/test-re2c-seed.py
+      - name: Install real re2c (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y re2c
+      - name: Install real re2c (macOS)
+        if: runner.os == 'macOS'
+        run: brew install re2c
+      - name: Verify real lexer generation
+        run: /bin/sh seeds/re2c.sh --check

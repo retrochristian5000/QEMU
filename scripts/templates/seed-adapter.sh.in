@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copy/render as seeds/<role>.sh. Replace all @...@ fields; never enable
+# an optional lane unless the consumer can work without this tool.
+set -eu
+whp_seed_role=@ROLE@
+whp_seed_optional=0
+whp_seed_probe_flag=--whp-@ROLE@-adapter-probe
+if [ "${1:-}" = "$whp_seed_probe_flag" ]; then
+    printf '%s\n' whp-qemu-@ROLE@-seed-adapter
+    exit 0
+fi
+
+entry=$0
+case "$entry" in */*) ;; *) entry=$(command -v "$entry") || exit 1 ;; esac
+depth=0
+while [ -L "$entry" ]; do
+    depth=$((depth + 1))
+    [ "$depth" -le 16 ] || exit 1
+    link=$(readlink "$entry") || exit 1
+    case "$link" in /*) entry=$link ;; *) entry=${entry%/*}/$link ;; esac
+done
+seed_dir=$(CDPATH= cd -P -- "${entry%/*}" && pwd -P) || exit 1
+. "$seed_dir/../scripts/whp-build/seed-selection.sh"
+
+whp_seed_validate()
+(
+    # $1 is the absolute executable filename, even when it contains spaces.
+    # Check the exact role/version AND a small, real operation. Return the
+    # original failed command status (especially 129+) instead of exit 1.
+    @CAPABILITY_PROBE@
+)
+
+whp_seed_select()
+{
+    override= requested=
+    if [ -n "${WHP_@UPPER@_SEED:-}" ]; then
+        override=WHP_@UPPER@_SEED
+        requested=$WHP_@UPPER@_SEED
+    elif [ -n "${@UPPER@:-}" ]; then
+        override=@UPPER@
+        requested=$@UPPER@
+    fi
+    # For no Homebrew formula, replace @FORMULA@ with an empty string.
+    # Ordered names are distinct role-compatible aliases only.
+    whp_seed_select_standard "$1" "$override" "$requested" "@FORMULA@" @ROLE@
+}
+whp_seed_dispatch "$@"

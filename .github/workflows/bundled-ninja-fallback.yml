@@ -12,6 +12,7 @@ on:
       - 'scripts/ensure-ninja.py'
       - 'scripts/bootstrap_env.py'
       - 'scripts/whp-build/shell-functions.sh'
+      - 'scripts/whp-build/seed-selection.sh'
       - 'seeds/re2c.sh'
       - 'scripts/tests/test-re2c-seed.py'
       - 'scripts/whp-config/config.py'

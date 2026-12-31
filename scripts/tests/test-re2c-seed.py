@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix="whp-re2c-") as tmp:
             'case "$1" in\n'
             f'    -V) printf "%s\\n" "{version}"; exit {status} ;;\n'
             '    --whp-re2c-adapter-probe) exit 2 ;;\n'
+            '    -b) printf "%s\\n" "YYCURSOR; return 1;" > "$4"; exit 0 ;;\n'
             'esac\n'
             'printf "forwarded:%s\\n" "$*"\n', encoding="utf-8")
         executable.chmod(0o755)
@@ -53,6 +54,28 @@ with tempfile.TemporaryDirectory(prefix="whp-re2c-") as tmp:
     assert result.returncode != 0
     result = invoke({**env, "PATH": tmp}, "--print-optional")
     assert result.returncode == 0 and result.stdout == ""
+
+    # Search past wrong and nonfunctional providers; explicit selection fails closed.
+    fixture("1503")
+    bad = Path(tmp) / "old tools"
+    bad.mkdir()
+    first = bad / "re2c"
+    first.write_text('#!/bin/sh\ncase "$1" in -V) echo 1502;; *) exit 2;; esac\n')
+    first.chmod(0o755)
+    lookup = {**env, "PATH": f"{bad}:{directory}:{os.defpath}"}
+    result = invoke(lookup, "--print-seed")
+    assert result.returncode == 0 and result.stdout.strip() == str(executable), result
+    assert invoke({**lookup, "RE2C": "re2c"}, "--print-optional").returncode != 0
+    first.write_text('#!/bin/sh\ncase "$1" in -V) echo 1503;; -b) exit 0;; *) exit 2;; esac\n')
+    assert invoke(lookup, "--print-seed").stdout.strip() == str(executable)
+    assert invoke({**lookup, "RE2C": str(first)}, "--print-optional").returncode != 0
+    # A killed probe is not an incompatible provider.
+    first.write_text('#!/bin/sh\ncase "$1" in -V) kill -9 $$;; *) exit 2;; esac\n')
+    result = invoke(lookup, "--print-optional")
+    assert result.returncode == 137 and not result.stdout, result
+    first.unlink()
+    first.symlink_to(SEED)
+    assert invoke(lookup, "--print-seed").stdout.strip() == str(executable)
 
     configure = ROOT / "toolchains/ninja-builder/configure.py"
     if configure.is_file():

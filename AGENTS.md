@@ -33,6 +33,13 @@
 - When a search returns no result, verify repository, branch/default-branch coverage, path, and submodule boundary before broadening the query.
 - Avoid repeating an identical failed search. Change the scope, identifier, path, repository, or search method.
 
+## Host Seed Adapter Contract
+- For a new ordinary POSIX host seed, start with `scripts/templates/seed-adapter.sh.in` and source `scripts/whp-build/seed-selection.sh`. Use `seeds/re2c.sh` as the tested reference.
+- Specify the exact tool role, supported CLI and dependency phase. Use a role/version check and a real, bounded capability operation; a banner or zero exit alone is not sufficient.
+- Keep explicit overrides authoritative, search past incompatible automatic candidates, preserve executable invocation names, quote paths and arguments, and propagate interrupted probes. Only genuinely optional tools may return an empty successful selection.
+- Keep Mach-O versus ELF, host versus target, and Apple versus GNU implementation roles distinct. Do not change existing tracked modes or interpreter boundaries. The shared selector must not install or build providers.
+- Add a regression for the new adapter and wire it into CI; verify at least one real installed implementation where available. See the host seed contract in `docs/devel/whp-dependency-ledger.rst`.
+
 ## Test Execution and Feedback
 - Choose the smallest test set that adequately validates the requested change. High thinking effort does not require exhaustive tests or repeated validation of unchanged components.
 - Announce the test scope before a potentially lengthy run. Report completed checks, failures, unexpected silence, and blockers as they become known, rather than waiting for the entire suite to finish.
