@@ -49,6 +49,31 @@ candidate_path()
     printf '%s\n' "$candidate"
 )
 
+# command -v reports only the first name match, even if that executable
+# belongs to the wrong libtool family. Follow PATH order until the requested
+# GNU role is actually admitted, including directories containing spaces.
+search_role()
+(
+    name=$1
+    case "$name" in
+        */*) candidate_path "$name"; exit $? ;;
+        ''|*[[:space:]]*) exit 1 ;;
+    esac
+    remaining=${PATH-}
+    [ -n "$remaining" ] || exit 1
+    while :; do
+        dir=${remaining%%:*}
+        [ -n "$dir" ] || dir=.
+        if candidate_path "$dir/$name"; then
+            exit 0
+        fi
+        case "$remaining" in
+            *:*) remaining=${remaining#*:} ;;
+            *) exit 1 ;;
+        esac
+    done
+)
+
 select_tool()
 {
     # The current launcher publishes this only after bootstrap validation.
@@ -68,7 +93,7 @@ select_tool()
         libtoolize) requested=${WHP_LIBTOOLIZE_SEED:-${LIBTOOLIZE:-}} ;;
     esac
     if [ -n "$requested" ]; then
-        candidate_path "$requested" || {
+        search_role "$requested" || {
             printf 'error: requested GNU %s is unusable: %s\n' "$role" "$requested" >&2
             return 1
         }
@@ -80,7 +105,7 @@ select_tool()
         set -- "$role" "g$role"
     fi
     for name do
-        if candidate_path "$name"; then
+        if search_role "$name"; then
             return 0
         fi
     done

@@ -93,6 +93,29 @@ esac''')
         assert run("--print-libtoolize", LIBTOOLIZE=tool).returncode != 0
         assert run("--print-seed", LIBTOOL=native,
                    WHP_LIBTOOL_SEED=tool).stdout.strip() == tool
+        # A native/LLVM tool with a GNU-looking filename earlier in PATH
+        # must not hide a real GNU implementation in a later directory.
+        wrong = root / "wrong libtool family"
+        wrong.mkdir()
+        for name in ("glibtool", "glibtoolize"):
+            shim = wrong / name
+            shim.write_text("#!/bin/sh\necho 'LLVM version 24.0.0'\n")
+            shim.chmod(0o755)
+        path = str(wrong) + os.pathsep + tmp
+        assert run("--print-seed", PATH=path).stdout.strip() == tool
+        assert run("--print-libtoolize", PATH=path).stdout.strip() == toolize
+        assert run("--print-seed", PATH=path, WHP_LIBTOOL_SEED="glibtool").stdout.strip() == tool
+        assert run("--print-seed", PATH=path, WHP_LIBTOOL_SEED=str(wrong / "glibtool")).returncode != 0
+        helper = load_helper_module()
+        assert helper.gnu_libtool_version(tool, "libtool").startswith("libtool (GNU libtool)")
+        assert helper.gnu_libtool_version(toolize, "libtoolize").startswith("libtoolize (GNU libtool)")
+        for swapped, role in ((tool, "libtoolize"), (toolize, "libtool")):
+            try:
+                helper.gnu_libtool_version(swapped, role)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("GNU driver and generator roles were blurred")
         alias = root / "tools with spaces"
         (root / "glibtool").rename(alias)
         result = run("--mode=link", "a b", WHP_LIBTOOL_SEED=str(alias))

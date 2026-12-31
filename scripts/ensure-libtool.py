@@ -284,12 +284,20 @@ def command_path(
     raise RuntimeError(f"{name} is required to bootstrap bundled Libtool")
 
 
-def gnu_libtool_version(path: str) -> str:
+def gnu_libtool_version(path: str, role: str | None = None) -> str:
     output = run_text([path, "--version"],
                       env=clean_host_environment(os.environ))
-    if "GNU libtool" not in output:
+    first = output.splitlines()[0] if output else ""
+    if role is not None:
+        names = {
+            "libtool": ("libtool", "glibtool", "ltmain.sh"),
+            "libtoolize": ("libtoolize", "glibtoolize"),
+        }[role]
+        if not any(first.startswith(name + " (GNU libtool) ") for name in names):
+            raise RuntimeError(f"not GNU {role}: {path}")
+    elif "GNU libtool" not in first:
         raise RuntimeError(f"not GNU Libtool: {path}")
-    return output.splitlines()[0] if output else ""
+    return first
 
 
 def select_gnu_make() -> str:
@@ -351,12 +359,12 @@ def system_libtool_pair() -> tuple[str, str] | None:
     tool = resolve("libtool", requested_tool)
     toolize = resolve("libtoolize", requested_toolize)
 
-    def release(path: str) -> str:
+    def release(path: str, role: str) -> str:
         # Distribution suffixes (e.g. Debian-2.5.4-4) are not the GNU release.
-        return gnu_libtool_version(path).split("(GNU libtool)", 1)[1].split()[0]
+        return gnu_libtool_version(path, role).split("(GNU libtool)", 1)[1].split()[0]
 
     if tool and toolize:
-        if release(tool) == release(toolize):
+        if release(tool, "libtool") == release(toolize, "libtoolize"):
             pair = (os.path.abspath(tool), os.path.abspath(toolize))
             if any("\n" in path or "\r" in path for path in pair):
                 raise RuntimeError("GNU Libtool paths must not contain line breaks")
@@ -877,8 +885,8 @@ def cache_valid(prefix: pathlib.Path, marker: str) -> bool:
         recorded = (prefix / ".whp-libtool-data-sha256").read_bytes().strip()
         if recorded != install_data_digest(prefix).encode("ascii"):
             return False
-        gnu_libtool_version(str(libtool))
-        gnu_libtool_version(str(libtoolize))
+        gnu_libtool_version(str(libtool), "libtool")
+        gnu_libtool_version(str(libtoolize), "libtoolize")
     except (OSError, RuntimeError):
         return False
     return True
@@ -1248,12 +1256,12 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     libtool = prefix / "bin" / "libtool"
     libtoolize = prefix / "bin" / "libtoolize"
-    gnu_libtool_version(str(libtool))
+    gnu_libtool_version(str(libtool), "libtool")
     if configured_libtool_shell(libtool, env) != config_shell:
         raise RuntimeError("installed Libtool changed the selected configuration shell")
     verify_archive_smoke(libtool, cc, env, work_dir)
     verify_darwin_link_smoke(libtool, cc, env, work_dir, arch)
-    gnu_libtool_version(str(libtoolize))
+    gnu_libtool_version(str(libtoolize), "libtoolize")
     verify_consumer_smoke(prefix, tools, env, work_dir)
     (prefix / ".whp-libtool-data-sha256").write_text(
         install_data_digest(prefix) + "\n", encoding="ascii")
