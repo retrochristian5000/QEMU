@@ -41,6 +41,7 @@ printf '%s\n' "$SOURCE_DIR/managed"
 set -eu
 SOURCE_DIR=$1; SEEDS_DIR=$1/seeds
 export SOURCE_DIR
+WHP_BUILD_BASH_ADMITTED=0
 . "$2/scripts/whp-build/archive-seed-session.sh"
 . "$2/scripts/whp-build/native-binutils-handoff.sh"
 AR_FOR_BUILD=$SOURCE_DIR/root/bin/ar
@@ -65,7 +66,15 @@ whp_archive_session_begin
 test "$AR_FOR_BUILD" = "$SOURCE_DIR/root/bin/ar"
 test "$RANLIB_FOR_BUILD" = "$SOURCE_DIR/root/bin/ranlib"
 test "${WHP_NATIVE_BINUTILS_ADMITTED:-0}" = 0
+# After Bash selection the independent seed may no longer be available.
+rm "$SEEDS_DIR/bash.sh"
+WHP_BUILD_BASH_ADMITTED=1
+WHP_BUILD_BASH="$SOURCE_DIR/missing"
+if whp_native_binutils_promote "$TEST_PYTHON"; then exit 1; fi
+test "$(cat "$SOURCE_DIR/calls")" = built
+WHP_BUILD_BASH="$TEST_BASH"
 whp_native_binutils_promote "$TEST_PYTHON"
+test "$(wc -l < "$SOURCE_DIR/calls")" -eq 2
 # Fail closed if one tool disappeared; do not reselect a different provider.
 rm "$SOURCE_DIR/managed/bin/ar"
 if whp_native_binutils_promote "$TEST_PYTHON"; then exit 1; fi

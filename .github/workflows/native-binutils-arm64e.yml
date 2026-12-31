@@ -10,6 +10,10 @@ on:
       - 'scripts/tests/test-native-binutils-host.py'
       - 'scripts/tests/test-native-binutils-handoff.py'
       - 'scripts/whp-build/native-binutils-handoff.sh'
+      - 'scripts/whp-build/host-tools.sh'
+      - 'scripts/ensure-bash.py'
+      - 'scripts/tests/test-bash-bootstrap.py'
+      - 'scripts/tests/test-bash-seed.py'
       - 'scripts/whp-build/archive-seed-session.sh'
       - 'scripts/bootstrap_env.py'
       - 'scripts/ensure-cmake.py'
@@ -28,6 +32,8 @@ jobs:
       - run: |
           python3 scripts/tests/test-native-binutils-host.py
           python3 scripts/tests/test-native-binutils-handoff.py
+          python3 scripts/tests/test-bash-bootstrap.py
+          python3 scripts/tests/test-bash-seed.py
           python3 scripts/tests/test-bootstrap-env.py
           python3 scripts/tests/test-bootstrap-phase-order.py
   mach-o-archive:

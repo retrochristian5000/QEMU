@@ -40,9 +40,14 @@ mode=repair
 ensure_pip "$tmp/python"
 [ "$(grep -c '^pip-check$' "$WHP_TEST_TRACE")" = 2 ]
 [ "$(grep -c '^-I -m ensurepip ' "$WHP_TEST_TRACE")" = 1 ]
-# Each validation stage owns one core check and one pip check/repair.
-[ "$(grep -c 'python_core_usable "\$cached_python"' "$bootstrap")" = 1 ]
-[ "$(grep -c 'python_core_usable "\$installed_python"' "$bootstrap")" = 1 ]
-[ "$(grep -c 'python_core_usable "\$staged_python"' "$bootstrap")" = 1 ]
-! grep -q '^python_usable()' "$bootstrap"
+# Count each stage once across the launcher and its cache helper.
+grep -Fq '. "$SOURCE_DIR/scripts/whp-build/python-cache.sh"' "$bootstrap"
+grep -Fq 'if whp_python_cache_reuse; then' "$bootstrap"
+cat "$bootstrap" "$root/scripts/whp-build/python-cache.sh" > "$tmp/stages"
+for stage in cached installed staged; do
+    for check in python_core_usable ensure_pip; do
+        [ "$(grep -Fc "$check \"\$${stage}_python\"" "$tmp/stages")" = 1 ]
+    done
+done
+! grep -q '^python_usable()' "$tmp/stages"
 printf '%s\n' 'Python bootstrap handoff: passed'

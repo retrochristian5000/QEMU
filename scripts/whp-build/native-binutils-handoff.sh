@@ -23,9 +23,17 @@ whp_native_binutils_promote()
         return 1
     fi
     [ -n "${WHP_ARCHIVE_ROOT_AR:-}" ] && [ -n "${WHP_ARCHIVE_ROOT_RANLIB:-}" ] || return 1
-    # Do not bootstrap Bash or Python recursively to construct Binutils.
+    # Only the early CPython path needs an independent Bash seed.
     whp_binutils_python=$1
-    whp_binutils_bash=$(/bin/sh "$SEEDS_DIR/bash.sh" --print-seed) || return 1
+    if [ "${WHP_BUILD_BASH_ADMITTED:-0}" = 1 ]; then
+        whp_binutils_bash=${WHP_BUILD_BASH:-}
+        [ -x "$whp_binutils_bash" ] || {
+            printf '%s\n' 'error: selected Bash unavailable for native Binutils' >&2
+            return 1
+        }
+    else
+        whp_binutils_bash=$(/bin/sh "$SEEDS_DIR/bash.sh" --print-seed) || return 1
+    fi
     whp_binutils_prefix=$(
         PYTHON="$whp_binutils_python" \
         AR_FOR_BUILD="$WHP_ARCHIVE_ROOT_AR" RANLIB_FOR_BUILD="$WHP_ARCHIVE_ROOT_RANLIB" \

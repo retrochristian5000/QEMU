@@ -308,6 +308,37 @@ def test_independent_shell_selection() -> None:
                 assert selected == "/bin/sh"
 
 
+def test_archive_seed_handoff() -> None:
+    helper = load_helper_module()
+    with (
+        tempfile.TemporaryDirectory(prefix="whp-root-tools-") as tmp,
+        mock.patch.dict(os.environ, {"AR": "target-ar", "RANLIB": "target-ranlib",
+                                     "ARFLAGS": "t"}, clear=True),
+    ):
+        for role in ("AR", "RANLIB"):
+            tool = Path(tmp) / ("native " + role.lower())
+            tool.write_text("#!/bin/sh\nexit 0\n")
+            tool.chmod(0o755)
+            os.environ["WHP_ARCHIVE_ROOT_" + role] = str(tool)
+            os.environ[role + "_FOR_BUILD"] = str(tool)
+        env = helper.bash_bootstrap_environment("cc")
+        assert "ARFLAGS" not in env
+        marker = helper.bash_archive_marker()
+        for role in ("AR", "RANLIB"):
+            assert env[role] == os.environ[role + "_FOR_BUILD"]
+            assert f"{role}={env[role]}|" in marker
+        Path(env["AR"]).write_text("#!/bin/sh\nexit 1\n")
+        assert helper.bash_archive_marker() != marker
+        for override in ("", env["AR"]):
+            os.environ["RANLIB_FOR_BUILD"] = override
+            try:
+                helper.bash_archive_marker()
+            except RuntimeError as exc:
+                assert "RANLIB" in str(exc)
+            else:
+                raise AssertionError("changed root indexer allowed cache reuse")
+
+
 def test_native_archive_cache() -> None:
     helper = load_helper_module()
     with (
@@ -330,6 +361,10 @@ def test_native_archive_cache() -> None:
             os.environ[tool.name.upper() + "_FOR_BUILD"] = str(tool)
         os.environ.update(WHP_NATIVE_BINUTILS_EARLY="1", WHP_NATIVE_BINUTILS_ADMITTED="1",
                           WHP_NATIVE_BINUTILS_PREFIX=str(prefix))
+        # An early CPython promotion supersedes the independent roots.
+        os.environ.update(WHP_ARCHIVE_ROOT_AR="/old/ar", WHP_ARCHIVE_ROOT_RANLIB="/old/ranlib")
+        env = helper.bash_bootstrap_environment("cc")
+        assert [env["AR"], env["RANLIB"]] == list(map(str, tools))
         current = marker()
         assert current != original and marker() == current
         for tool in tools:
@@ -473,6 +508,7 @@ def main() -> int:
     test_bash_jobs_and_lean_publication()
     test_invalid_cached_executables_and_seed_environment()
     test_independent_shell_selection()
+    test_archive_seed_handoff()
     test_native_archive_cache()
     test_verified_cache_does_not_rebuild()
     print("WHP Bash bootstrap wiring: verified")

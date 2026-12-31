@@ -188,7 +188,7 @@ class BashSeedTests(unittest.TestCase):
 
     def run_handoff(self, *, host="linux", mode="auto", cache=True,
                     managed_works=True, seed_works=True, explicit=False,
-                    portable=False, formula_seed=False):
+                    portable=False, formula_seed=False, binutils=False):
         # Run the production handoff stage in isolation. The expensive
         # bootstrap is represented by a validated copied Bash and a call log.
         source = HOST_TOOLS.read_text(encoding="utf-8")
@@ -230,6 +230,7 @@ class BashSeedTests(unittest.TestCase):
             WHP_BASH_SEED=str(root if seed_works else self.dir / "missing"),
             BOOTSTRAP_BASH=mode, WHP_FORCE_PORTABLE_CORE="1" if portable else "0",
             WHP_TEST_CALLS=str(log), WHP_TEST_ACTIVE=str(active),
+            BOOTSTRAP_NATIVE_BINUTILS="1" if binutils else "0",
             WHP_ACTIVE_TOOL_DIRS="", CONFIG_SHELL="/unrelated/old-shell",
         )
         for key in ("WHP_NATIVE_TOOL_PREFIX", "WHP_SHELL_PROBE_ONLY",
@@ -239,6 +240,10 @@ class BashSeedTests(unittest.TestCase):
             '. "$SOURCE_DIR/scripts/whp-build/shell-functions.sh"\n'
             '. "$SOURCE_DIR/scripts/whp-build/native-tool-prefix.sh"\n'
             'whp_native_tool_prefix_init || exit 1\n'
+            'whp_native_binutils_promote() {\n'
+            '  test "$WHP_BUILD_BASH_ADMITTED" = 1 && test "$CONFIG_SHELL" = "$WHP_BUILD_BASH" &&\n'
+            '  test "$1" = "$PYTHON" && printf "binutils\\n" >> "$WHP_TEST_CALLS"\n'
+            '}\n'
             + section + '\nprintf "%s|%s|%s\\n" "$WHP_BUILD_BASH" "$CONFIG_SHELL" "$(command -v bash)"\n'
         )
         result = subprocess.run(["/bin/sh", "-c", script], env=env,
@@ -294,6 +299,16 @@ class BashSeedTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls, ["seed"])
         self.assertTrue(result.stdout.startswith(f"{root}|{root}|"))
+
+    def test_bash_before_native_binutils(self):
+        result, calls, _, _ = self.run_handoff(host="macos", mode="1", seed_works=False,
+                                               binutils=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["managed", "binutils"])
+        result, calls, _, _ = self.run_handoff(host="macos", mode="1", managed_works=False,
+                                               binutils=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, ["managed"])
 
     def test_handoff_precedes_autotools_and_other_managed_hosts(self):
         source = HOST_TOOLS.read_text(encoding="utf-8")

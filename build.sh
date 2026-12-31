@@ -948,15 +948,7 @@ export BOOTSTRAP_SCCACHE
 if [ "$WHP_GIT_SEED_SELECTED" != 1 ]; then
     whp_select_seed_git || exit 1
 fi
-# Earliest remaining admission boundary: Python, the independent compiler,
-# Git and seed Make are ready, but managed Bash/Perl/Autotools/Git/Ninja and
-# the compiler-cache build have not started. A previous early promotion is
-# reused without running the producer again.
-if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] &&
-   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
-   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ]; then
-    whp_native_binutils_promote "$PYTHON" || exit 1
-fi
+
 # Run once after selecting a verified Git, before Ninja and LLVM. In the
 # native LLVM lane this is the seed, not the deferred managed Git.
 # Reconciliation does not repeat the selected Git seed.

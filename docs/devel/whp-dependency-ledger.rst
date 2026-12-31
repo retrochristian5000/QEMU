@@ -291,10 +291,11 @@ fork. On macOS the default auto policy continues to try managed Bash and
 Ninja before prefix fallback; the managed Bash bootstrap retains its
 revision/SDK/ABI-keyed cache validation. On other hosts, auto also checks an
 existing managed Bash rather than ignoring it in favor of a usable seed.
-Bash is selected and published before managed host dependencies; an
-independent Bash seed is discovered only if the managed or explicit shell
-cannot be used. Bash's own bootstrap uses the POSIX configure shell and
-preselected C/Make tools, not the implementation shell it is replacing.
+The launcher selects Bash before managed Perl and Autotools. Bash builds
+with a POSIX configure shell, the selected C compiler and Make, and the
+validated native archive pair. The Bash cache records the paths and
+content hashes of both tools. Changing PATH after seed selection cannot
+substitute a different archiver or indexer for that build.
 
 Prefix scanning does not install packages, copy system binaries, change
 ownership, or prepend an unverified prefix to ``PATH``. Reuse the
@@ -1293,15 +1294,18 @@ reader. Its ar and ranlib must preserve authenticated ARM64e member
 bytes, rebuild the Darwin symbol index, link and run an ARM64e
 executable with the selected SDK before promotion. The launcher also
 validates the ordinary build-machine archive/link path before other
-consumers receive the pair. When a validated independent Python exists
-and the pinned CPython bootstrap is requested, Binutils is admitted
-before that bootstrap. Otherwise Python must be built using the root
-pair first because the authenticated archive verifier requires Python.
-After Python, admission precedes managed Bash, Perl, Autotools, Make,
-Ninja, CMake and sccacher; the configured host environments receive
-the exact native archive paths, and CMake receives explicit cache
-arguments. Re-entry restores the independent root pair for rebuilding
-Binutils, while the final LLVM artifact tools remain separate.
+consumers receive the pair. Normally Bash uses the independent archive
+pair first. The selected Bash then runs the native Binutils build before
+managed Perl, Autotools, Make, Ninja, CMake and sccacher.
+
+When a validated independent Python exists and the pinned CPython build
+is explicitly requested, an independent Bash seed runs Binutils before
+CPython. Bash then builds with that promoted pair and the launcher checks
+it again without rebuilding Binutils. Without a host Python, CPython must
+use the root pair because archive verification requires Python.
+Subsequent host tools receive the native archive paths and CMake receives
+explicit cache arguments. Re-entry restores the independent root pair for
+rebuilding Binutils, while the final LLVM artifact tools remain separate.
 It does not replace the Apple linker or publish GNU GAS, strip or
 objcopy on PATH. The plain arm64 host build can independently verify
 ARM64e archive contents and linking without claiming ARM64e execution.
@@ -3004,8 +3008,8 @@ than guessed globally from the selected host tools. The focused
 ``scripts/tests/test-autotools-version-pairs.py`` fixture covers matching
 and conflicting versions and malformed commands.
 
-Managed Autoconf remains after Automake, managed Make after that pair, and
-managed sed after Make. Bash now hands off before those dependencies,
+Managed Automake precedes Gawk and Autoconf. Managed sed follows Autoconf
+and precedes managed Make. Bash hands off before those dependencies,
 using the already selected C and Make seeds. Ninja is prepared after Git
 selection; it needs native C++17 and Python rather than the Autotools
 source-generation chain. The explicit optional

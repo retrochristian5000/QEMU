@@ -474,9 +474,27 @@ def publish_bash(
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def managed_archive_marker() -> str:
-    """Track the approved native tools, excluding target overrides."""
+def bash_host_environment() -> dict[str, str]:
+    """Use the launcher's archive pair before PATH can select a different one."""
     env = clean_host_environment(os.environ)
+    # An early CPython bootstrap may already have promoted native Binutils.
+    # Standalone callers without a seed session retain Autoconf discovery.
+    if env.get("WHP_NATIVE_BINUTILS_ADMITTED") == "1" or not (
+        "WHP_ARCHIVE_ROOT_AR" in env or "WHP_ARCHIVE_ROOT_RANLIB" in env
+    ):
+        return env
+    for name in ("AR", "RANLIB"):
+        path = env.get("WHP_ARCHIVE_ROOT_" + name, "")
+        if (not os.path.isabs(path) or env.get(name + "_FOR_BUILD") != path
+                or not os.path.isfile(path) or not os.access(path, os.X_OK)):
+            raise RuntimeError(f"Bash archive seed {name} unavailable or changed: {path}")
+        env[name] = path
+    return env
+
+
+def bash_archive_marker() -> str:
+    """Track the same native tools passed to configure and Make."""
+    env = bash_host_environment()
     records = []
     for name in ("AR", "RANLIB"):
         if name not in env:
@@ -506,7 +524,7 @@ def marker_text(
         f"HOST_MACHINE={platform.machine()}\n"
         f"CC={cc}\n"
         f"CC_VERSION={compiler_version(cc)}\n"
-        f"{managed_archive_marker()}"
+        f"{bash_archive_marker()}"
         f"SDKROOT={sdkroot}\n"
         f"MACOS_SDK_VERSION_RAW={os.environ.get('WHP_PINNED_MACOS_SDK_VERSION_RAW', '') if sdkroot else ''}\n"
         f"MACOS_SDK_BUILD_VERSION={os.environ.get('WHP_PINNED_MACOS_SDK_BUILD_VERSION', '') if sdkroot else ''}\n"
@@ -523,7 +541,7 @@ def marker_text(
 
 def bash_bootstrap_environment(cc: str, config_shell: str = "/bin/sh") -> dict[str, str]:
     """Keep Bash's own build independent from the shell it will replace."""
-    env = clean_host_environment(os.environ)
+    env = bash_host_environment()
     env.pop("INSTALL", None)
     for key in ("WHP_BUILD_BASH", "WHP_BUILD_BASH_ADMITTED",
                 "MAKE_SHELL"):

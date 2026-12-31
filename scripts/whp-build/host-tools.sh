@@ -143,6 +143,15 @@ else
 fi
 export WHP_BUILD_BASH CONFIG_SHELL WHP_BUILD_BASH_ADMITTED
 
+# The native Binutils producer is a Bash script. Use the selected shell
+# before starting other managed tools, reusing any early CPython promotion.
+if [ "${BOOTSTRAP_NATIVE_BINUTILS:-0}" = 1 ] &&
+   [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_PORTABLE_PROBE_ONLY:-0}" != 1 ] &&
+   [ "${WHP_BUILD_DIR_PROBE_ONLY:-0}" != 1 ]; then
+    whp_native_binutils_promote "$PYTHON" || exit 1
+fi
+
 # Git source acquisition only needs the validated seed. When building native
 # LLVM, defer managed Git and its private zlib until the new compiler is
 # available. The non-LLVM lane still builds Git with its independent seed.
