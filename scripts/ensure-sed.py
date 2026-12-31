@@ -36,7 +36,7 @@ SUBMODULE_REL = pathlib.Path("toolchains/sed")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 NESTED_REL = pathlib.Path("gnulib")
 SED_ADAPTER = seed_directory(ROOT) / "sed.sh"
-SED_BOOTSTRAP_SCHEMA = "7"
+SED_BOOTSTRAP_SCHEMA = "8"
 
 
 def run_text(
@@ -315,7 +315,8 @@ def archive_source_signature() -> tuple[str, str]:
         )
 
     digest = hashlib.sha256()
-    for path in required:
+    for path in dict.fromkeys((*required, *sorted((SUBMODULE_DIR / "m4").glob("whp-*.m4")),
+                               *sorted((SUBMODULE_DIR / "sed").glob("*.mk")))):
         digest.update(path.read_bytes())
         digest.update(b"\0")
     for path in (nested / "gnulib-tool", nested / "build-aux/config.guess", nested / "build-aux/config.sub"):
@@ -582,7 +583,30 @@ def validate_configure_compiler(
         cppflags = shlex.split(env.get("CPPFLAGS", ""))
         ldflags = shlex.split(env.get("LDFLAGS", ""))
         try:
-            if arch:
+            if "AR" in env and "RANLIB" in env:
+                member = directory / "member.c"
+                member.write_text('int whp_sed_archive_member(void) { return 7; }\n')
+                source.write_text(
+                    '#include <stdio.h>\nint whp_sed_archive_member(void);\n'
+                    'int main(void) { return whp_sed_archive_member()!=7 || '
+                    'puts("whp-sed-native-cc") < 0; }\n'
+                )
+                member_obj = directory / "member.o"
+                archive = directory / "probe.a"
+                obj = directory / "probe.o"
+                for cfile, ofile in ((member, member_obj), (source, obj)):
+                    run_text([cc, *cppflags, *cflags, "-c", str(cfile), "-o", str(ofile)],
+                             cwd=directory, env=env)
+                    if arch and not darwin_binary_matches(ofile, arch, kind=1):
+                        raise RuntimeError(f"GNU sed compiler did not produce a thin {arch} Mach-O object")
+                run_text([env["AR"], *shlex.split(env["ARFLAGS"]), str(archive), str(member_obj)],
+                         cwd=directory, env=env)
+                run_text([env["RANLIB"], str(archive)], cwd=directory, env=env)
+                run_text([cc, *cflags, *ldflags, str(obj), str(archive), "-o", str(output)],
+                         cwd=directory, env=env)
+                if arch and not darwin_binary_matches(output, arch):
+                    raise RuntimeError(f"GNU sed linker did not produce a thin {arch} Mach-O executable")
+            elif arch:
                 obj = directory / "probe.o"
                 run_text([cc, *cppflags, *cflags, "-c", str(source), "-o", str(obj)],
                          cwd=directory, env=env)
@@ -654,11 +678,92 @@ def select_sed_m4() -> str:
     return run_text([str(seed_directory(ROOT) / "gnum4.sh"), "--print-seed"], env=env)
 
 
+def bind_sed_archive_tools(source: dict[str, str], env: dict[str, str]) -> None:
+    """Use one admitted host archive pair; never rediscover it after promotion."""
+    managed = source.get("WHP_NATIVE_BINUTILS_EARLY") == "1"
+    root = any("WHP_ARCHIVE_ROOT_" + name in source for name in ("AR", "RANLIB"))
+    explicit = any(source.get(name + "_FOR_BUILD") for name in ("AR", "RANLIB"))
+    for name in ("AR", "RANLIB"):
+        if managed:
+            # clean_host_environment checked the exact producer contract.
+            path = env[name]
+        elif root and source.get("WHP_NATIVE_BINUTILS_ADMITTED") != "1":
+            path = source.get("WHP_ARCHIVE_ROOT_" + name, "")
+            if source.get(name + "_FOR_BUILD") != path or not os.path.isabs(path):
+                raise RuntimeError(f"GNU sed archive seed {name} changed: {path}")
+        elif explicit:
+            path = source.get(name + "_FOR_BUILD", "")
+            path = executable(path) if path else None
+        else:
+            # A standalone helper has no launcher seed session.
+            path = shutil.which(name.lower(), path=env.get("PATH"))
+        if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise RuntimeError(f"GNU sed archive tool {name} unavailable: {path}")
+        env[name] = os.path.abspath(path)
+    env["ARFLAGS"] = "cr"
+
+
+def sed_linker_identity(env: dict[str, str]) -> str:
+    """Fingerprint tools, including an in-place replacement at the same path."""
+    records = []
+    for name in ("AR", "RANLIB", "LD"):
+        if name in env:
+            path = pathlib.Path(env[name])
+            digest = hashlib.sha256()
+            with path.open("rb") as tool:
+                for block in iter(lambda: tool.read(1024 * 1024), b""):
+                    digest.update(block)
+            records.append(f"{name}={path}|{digest.hexdigest()}\n")
+    records.append(f"ARFLAGS={env.get('ARFLAGS', '')}\n")
+    return "".join(records)
+
+
+def bind_sed_linker(source: dict[str, str], env: dict[str, str]) -> None:
+    requested = source.get("LD_FOR_BUILD", "")
+    if requested:
+        path = executable(requested)
+        if not path:
+            raise RuntimeError(f"GNU sed selected build linker unavailable: {requested}")
+        env["LD"] = path
+
+
+def selected_linker_flag(env: dict[str, str], bridge: pathlib.Path) -> str:
+    """Use the compiler-driver invocation validated by the ld seed adapter."""
+    # Autoconf treats tool variables and flags as shell words. Preserve
+    # the tool's invocation basename (LLVM multicall) and use private
+    # whitespace-free aliases only where the original path needs them.
+    for name in ("AR", "RANLIB", "LD"):
+        if name in env and any(char.isspace() for char in env[name]):
+            tool = pathlib.Path(env[name])
+            directory = bridge / ("alias-" + name.lower())
+            directory.mkdir(parents=True, exist_ok=True)
+            alias = directory / tool.name
+            alias.symlink_to(tool)
+            env[name] = str(alias)
+    if "LD" not in env:
+        return ""
+    if platform.system() == "Darwin":
+        flag = "--ld-path=" + env["LD"]
+    else:
+        bridge.mkdir(parents=True, exist_ok=True)
+        (bridge / "ld").symlink_to(env["LD"])
+        flag = "-B" + str(bridge) + "/"
+    if any(char.isspace() for char in flag):
+        raise RuntimeError(f"GNU sed selected linker flag contains whitespace: {flag}")
+    return flag
+
+
 def sed_bootstrap_environment(source: dict[str, str], cc: str, make: str,
                               seed: str, m4: str, config_shell: str,
                               autopoint: str, gettext_m4: str) -> dict[str, str]:
     env = clean_host_environment(source)
     env.pop("GNULIB_SRCDIR", None)
+    bind_sed_linker(source, env)
+    if source.get("WHP_NATIVE_BINUTILS_EARLY") == "1" or any(
+        key in source for key in ("WHP_ARCHIVE_ROOT_AR", "WHP_ARCHIVE_ROOT_RANLIB",
+                                  "AR_FOR_BUILD", "RANLIB_FOR_BUILD")
+    ):
+        bind_sed_archive_tools(source, env)
     env.update(CC=cc, CC_FOR_BUILD=cc, MAKE=make, MAKE_CMD=make, M4=m4)
     env["WHP_SED_SEED"] = seed
     env["SED"] = str(SED_ADAPTER)
@@ -699,6 +804,8 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     config_shell = select_host_config_shell()
     env = sed_bootstrap_environment(os.environ, cc, make, seed, m4,
                                     config_shell, autopoint, gettext_m4)
+    if "AR" not in env or "RANLIB" not in env:
+        bind_sed_archive_tools(os.environ, env)
     sdkroot, arch, deployment = macos_environment(env)
     bootstrap_cflags = select_bootstrap_cflags("sed", cc)
     bootstrap_ldflags = select_bootstrap_ldflags(
@@ -722,6 +829,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         revision, nested_revision, cc, seed, sdkroot, arch, deployment,
         env["ACLOCAL_PATH"], autopoint, make, m4, config_shell,
     )
+    marker += sed_linker_identity(env)
     if bootstrap_cflags:
         marker += f"BOOTSTRAP_CFLAGS={bootstrap_cflags}\n"
     if bootstrap_ldflags:
@@ -733,92 +841,98 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     ):
         return sed_path
 
-    # The seed admission probe does not validate sed's final configure flags.
-    # Test only on a cache miss, BEFORE deleting any prior installation or
-    # staging directory. An unusable compiler cannot destroy the cached sed.
-    validate_configure_compiler(cc, env, work, arch)
+    with tempfile.TemporaryDirectory(prefix="whp-sed-ld-") as link_dir:
+        linker_flag = selected_linker_flag(env, pathlib.Path(link_dir))
+        if linker_flag:
+            env["LDFLAGS"] = " ".join(
+                part for part in (env.get("LDFLAGS", ""), linker_flag) if part
+            )
+        # The seed admission probe does not validate sed's final configure flags.
+        # Test only on a cache miss, BEFORE deleting any prior installation or
+        # staging directory. An unusable compiler cannot destroy the cached sed.
+        validate_configure_compiler(cc, env, work, arch)
 
-    shutil.rmtree(prefix, ignore_errors=True)
-    shutil.rmtree(work, ignore_errors=True)
-    prefix.parent.mkdir(parents=True, exist_ok=True)
-    work.mkdir(parents=True, exist_ok=True)
-    copy_source(revision, nested_revision, source)
-    objects.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(prefix, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        work.mkdir(parents=True, exist_ok=True)
+        copy_source(revision, nested_revision, source)
+        objects.mkdir(parents=True, exist_ok=True)
 
-    # Bootstrap scripts invoke literal 'sed'. Put only the QEMU seed adapter
-    # at the front of PATH; it delegates to WHP_SED_SEED. This avoids exposing
-    # the seed sed's whole system directory, where host Automake or other tools
-    # could otherwise shadow managed WHP dependencies.
-    seed_bin = work / "seed-bin"
-    seed_bin.mkdir(parents=True, exist_ok=True)
-    seed_link = seed_bin / "sed"
-    try:
-        seed_link.symlink_to(SED_ADAPTER)
-    except OSError:
-        shutil.copy2(SED_ADAPTER, seed_link)
-        seed_link.chmod(seed_link.stat().st_mode | 0o111)
-    m4_link = seed_bin / "m4"
-    try:
-        m4_link.symlink_to(m4)
-    except OSError:
-        shutil.copy2(m4, m4_link)
-        m4_link.chmod(m4_link.stat().st_mode | 0o111)
-    env["PATH"] = str(seed_bin) + os.pathsep + env.get("PATH", "")
+        # Bootstrap scripts invoke literal 'sed'. Put only the QEMU seed adapter
+        # at the front of PATH; it delegates to WHP_SED_SEED. This avoids exposing
+        # the seed sed's whole system directory, where host Automake or other tools
+        # could otherwise shadow managed WHP dependencies.
+        seed_bin = work / "seed-bin"
+        seed_bin.mkdir(parents=True, exist_ok=True)
+        seed_link = seed_bin / "sed"
+        try:
+            seed_link.symlink_to(SED_ADAPTER)
+        except OSError:
+            shutil.copy2(SED_ADAPTER, seed_link)
+            seed_link.chmod(seed_link.stat().st_mode | 0o111)
+        m4_link = seed_bin / "m4"
+        try:
+            m4_link.symlink_to(m4)
+        except OSError:
+            shutil.copy2(m4, m4_link)
+            m4_link.chmod(m4_link.stat().st_mode | 0o111)
+        env["PATH"] = str(seed_bin) + os.pathsep + env.get("PATH", "")
 
-    print(
-        f"WHP GNU sed bootstrap: {revision} -> {prefix} "
-        f"(seed {seed})",
-        file=sys.stderr,
-    )
-    run_logged(
-        [
-            config_shell,
-            str(source / "bootstrap"),
-            "--skip-po",
-            "--no-git",
-            "--copy",
-            f"--gnulib-srcdir={source / NESTED_REL}",
-        ],
-        cwd=source,
-        env=env,
-    )
-    require_staged_gettext_macro(source)
-
-    configure = source / "configure"
-    if not configure.is_file():
-        raise RuntimeError("GNU sed bootstrap did not generate configure")
-
-    try:
+        print(
+            f"WHP GNU sed bootstrap: {revision} -> {prefix} "
+            f"(seed {seed})",
+            file=sys.stderr,
+        )
         run_logged(
             [
                 config_shell,
-                str(configure),
-                f"--prefix={prefix}",
-                *configure_host_args(source, config_shell, arch, env),
-                "--disable-gcc-warnings",
-                "--disable-nls",
+                str(source / "bootstrap"),
+                "--skip-po",
+                "--no-git",
+                "--copy",
+                f"--gnulib-srcdir={source / NESTED_REL}",
             ],
+            cwd=source,
+            env=env,
+        )
+        require_staged_gettext_macro(source)
+
+        configure = source / "configure"
+        if not configure.is_file():
+            raise RuntimeError("GNU sed bootstrap did not generate configure")
+
+        try:
+            run_logged(
+                [
+                    config_shell,
+                    str(configure),
+                    f"--prefix={prefix}",
+                    *configure_host_args(source, config_shell, arch, env),
+                    "--disable-gcc-warnings",
+                    "--disable-nls",
+                ],
+                cwd=objects,
+                env=env,
+            )
+        except RuntimeError:
+            report_configure_failure(objects / "config.log")
+            raise
+        run_logged(
+            [make, "-j", str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1))))],
             cwd=objects,
             env=env,
         )
-    except RuntimeError:
-        report_configure_failure(objects / "config.log")
-        raise
-    run_logged(
-        [make, "-j", str(max(1, int(os.environ.get("JOBS", os.cpu_count() or 1))))],
-        cwd=objects,
-        env=env,
-    )
-    if not managed_sed_usable(objects / "sed/sed", arch):
-        raise RuntimeError(f"GNU sed build did not produce a usable {arch or 'native'} executable")
-    run_logged([make, "install"], cwd=objects, env=env)
+        if not managed_sed_usable(objects / "sed/sed", arch):
+            raise RuntimeError(f"GNU sed build did not produce a usable {arch or 'native'} executable")
+        run_logged([make, "install"], cwd=objects, env=env)
 
-    if not managed_sed_usable(sed_path, arch):
-        raise RuntimeError(
-            f"bootstrapped GNU sed failed semantic/version checks: {sed_path}"
-        )
-    marker_path.write_text(marker, encoding="utf-8")
-    return sed_path
+        if not managed_sed_usable(sed_path, arch):
+            raise RuntimeError(
+                f"bootstrapped GNU sed failed semantic/version checks: {sed_path}"
+            )
+        marker_path.write_text(marker, encoding="utf-8")
+        return sed_path
 
 
 def main(argv: List[str]) -> int:

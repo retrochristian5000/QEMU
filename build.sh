@@ -613,13 +613,10 @@ BOOTSTRAP_NATIVE_BINUTILS=$(whp_require_binary_switch BOOTSTRAP_NATIVE_BINUTILS 
 export BOOTSTRAP_NATIVE_BINUTILS
 if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ]; then
     . "$SOURCE_DIR/scripts/whp-build/native-binutils-handoff.sh"
-    whp_early_llvm=${BOOTSTRAP_NATIVE_LLVM-$(whp_config_python_setting BOOTSTRAP_NATIVE_LLVM || printf 'n\n')}
-    case "$whp_early_llvm" in y) whp_early_llvm=1 ;; n) whp_early_llvm=0 ;; esac
-    if [ "$WHP_HOST_OS" != macos ] || [ "$whp_early_llvm" != 1 ]; then
-        printf '%s\n' 'error: native Binutils archive bootstrap requires macOS and native LLVM' >&2
+    if [ "$WHP_HOST_OS" != macos ]; then
+        printf '%s\n' 'error: native Binutils archive bootstrap requires Apple Silicon macOS' >&2
         exit 1
     fi
-    unset whp_early_llvm
     if [ -n "$HOST_PYTHON" ] && [ "$BOOTSTRAP_PYTHON" = 1 ] &&
        [ "$PYTHON_EXPLICIT" = 0 ] &&
        [ "${WHP_SHELL_PROBE_ONLY:-0}" != 1 ] &&
@@ -737,9 +734,8 @@ fi
 # been merged with explicit environment overrides at this point.
 BOOTSTRAP_NATIVE_LLVM=$(whp_require_binary_switch BOOTSTRAP_NATIVE_LLVM "${BOOTSTRAP_NATIVE_LLVM:-0}") || exit 1
 export BOOTSTRAP_NATIVE_LLVM
-if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] &&
-   { [ "$WHP_HOST_OS" != macos ] || [ "$BOOTSTRAP_NATIVE_LLVM" != 1 ]; }; then
-    printf '%s\n' 'error: native Binutils archive bootstrap requires macOS and native LLVM' >&2
+if [ "$BOOTSTRAP_NATIVE_BINUTILS" = 1 ] && [ "$WHP_HOST_OS" != macos ]; then
+    printf '%s\n' 'error: native Binutils archive bootstrap requires Apple Silicon macOS' >&2
     exit 1
 fi
 # Resolve the C++ seed before optional host libraries and caches consume it.

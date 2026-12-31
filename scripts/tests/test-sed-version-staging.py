@@ -241,6 +241,7 @@ with tempfile.TemporaryDirectory(prefix="whp-sed-cc-reuse-") as td:
         "select_host_config_shell": "/bin/sh",
         "macos_environment": ("", "", ""),
         "marker_text": "locked-producer\n",
+        "sed_linker_identity": "",
         "gnu_sed_usable": True,
     }
     # One hermetic fixture exercises the real bootstrap control flow without
@@ -269,7 +270,8 @@ with tempfile.TemporaryDirectory(prefix="whp-sed-cc-reuse-") as td:
         else:
             raise SystemExit("error: GNU sed accepted a stale cached compiler")
         compile_probe.assert_called_once()
-        deletion.assert_not_called()
+        assert all(pathlib.Path(call.args[0]) not in (prefix, build_root / "bootstrap/sed")
+                   for call in deletion.call_args_list)
 
         # Even with a matching marker, a broken installed sed is a miss.
         marker_path.write_text("locked-producer\n", encoding="utf-8")
@@ -281,6 +283,7 @@ with tempfile.TemporaryDirectory(prefix="whp-sed-cc-reuse-") as td:
         else:
             raise SystemExit("error: GNU sed ignored unusable cached installation")
         assert compile_probe.call_count == 2
-        deletion.assert_not_called()
+        assert all(pathlib.Path(call.args[0]) not in (prefix, build_root / "bootstrap/sed")
+                   for call in deletion.call_args_list)
 
 print("GNU sed version, gettext, compiler and sanitizer policy: verified")

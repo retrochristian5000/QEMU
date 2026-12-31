@@ -1284,8 +1284,8 @@ preference and capability checks. Pass exact paths as ``CMAKE_AR`` and
 admission is not repeated on successful installed-toolchain cache hits.
 
 For an explicitly requested pre-LLVM source-built Mach-O archive pair,
-set ``BOOTSTRAP_NATIVE_BINUTILS=1 BOOTSTRAP_NATIVE_LLVM=1`` on Apple
-Silicon macOS. The default ``WHP_NATIVE_BINUTILS_ARCH=arm64e`` requires
+set ``BOOTSTRAP_NATIVE_BINUTILS=1`` on Apple Silicon macOS. The archive
+producer does not require native LLVM, although LLVM can consume its pair. The default ``WHP_NATIVE_BINUTILS_ARCH=arm64e`` requires
 a native runnable arm64e host compiler and tools. The optional producer
 exports the pinned Binutils-GDB gitlink into a private work tree, uses
 the already admitted independent CC/CXX, ar/ranlib and GNU Make, and
@@ -1296,7 +1296,7 @@ executable with the selected SDK before promotion. The launcher also
 validates the ordinary build-machine archive/link path before other
 consumers receive the pair. Normally Bash uses the independent archive
 pair first. The selected Bash then runs the native Binutils build before
-managed Perl, Autotools, Make, Ninja, CMake and sccacher.
+managed Perl, Autotools, GNU sed, Make, Ninja, CMake and sccacher.
 
 When a validated independent Python exists and the pinned CPython build
 is explicitly requested, an independent Bash seed runs Binutils before
@@ -4029,6 +4029,13 @@ WHP invocation, ``--skip-po`` avoids PO refresh/download work but does not
 remove those prerequisite checks, and the gettext path can still run
 ``autopoint`` because ``configure.ac`` uses GNU gettext macros.
 The selected ``AUTOPOINT`` is pinned in the sed bootstrap marker.
+GNU sed consumes the exact admitted host ar/ranlib pair (managed Binutils
+when requested, independent root otherwise), not a later PATH match.
+The selected native linker is passed through the C compiler driver
+using the same mechanism admitted by the linker seed. The cache includes
+tool contents and archive flags. On a miss, a real indexed archive
+and executable must link and run before replacing the existing sed.
+GNU Mach-O ld is not substituted for Apple ld or a valid Mach-O LLD.
 On Homebrew, its executable need not share a prefix with an installed
 ``share/aclocal/gettext.m4``; that external file is optional.
 The real invariant is that autopoint stages ``m4/gettext.m4`` into

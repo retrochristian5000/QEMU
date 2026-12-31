@@ -27,8 +27,8 @@ deployment=${MACOSX_DEPLOYMENT_TARGET:-$(sw_vers -productVersion | cut -d. -f1,2
 release=$(uname -r)
 host=aarch64-apple-darwin$release
 [[ "$arch" != arm64e ]] || host=arm64e-apple-darwin$release
-# BFD's Mach-O AArch64 reader understands ARM64 objects. Do not advertise
-# authenticated relocation writing, GNU Mach-O GAS or GNU Mach-O ld.
+# BFD handles Mach-O ARM64/ARM64e objects and archives. This producer
+# still does not advertise native GNU Mach-O GAS or final-link GNU ld.
 target=aarch64-apple-darwin
 gitlink=$("$git_cmd" -C "$root" ls-tree HEAD -- toolchains/binutils-gdb)
 re='^160000[[:space:]]commit[[:space:]]([0-9a-f]{40})[[:space:]]toolchains/binutils-gdb$'

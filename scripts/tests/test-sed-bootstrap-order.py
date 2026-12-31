@@ -67,6 +67,10 @@ def main() -> int:
     automake_pos = host_tools.index("BOOTSTRAP_AUTOMAKE=$(whp_normalize_auto_switch")
     autoconf_pos = host_tools.index("BOOTSTRAP_AUTOCONF=$(whp_normalize_auto_switch")
     sed_pos = host_tools.index("BOOTSTRAP_SED=$(whp_normalize_auto_switch")
+    if not host_tools.index('whp_native_binutils_promote "$PYTHON"') < sed_pos:
+        raise SystemExit("native archive producer must precede managed sed")
+    if "native Binutils archive bootstrap requires macOS and native LLVM" in build:
+        raise SystemExit("native archive producer must not require native LLVM")
     make_pos = host_tools.index("scripts/ensure-make.py")
     git_pos = host_tools.index("scripts/ensure-git.py")
     bash_pos = host_tools.index("BOOTSTRAP_BASH=$(whp_normalize_auto_switch")
