@@ -88,6 +88,26 @@ class CMakeBootstrapTests(unittest.TestCase):
             self.assertNotEqual(module.identity(*args, lean),
                                 module.identity(*args, full))
 
+    def test_optional_debugger_policy_and_cache_identity(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            lean = module.bootstrap_features()
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_DEBUGGER": "1"},
+                             clear=True):
+            enabled = module.bootstrap_features()
+        self.assertIn("-DCMake_BUILD_PROFILE=Minimal", lean)
+        self.assertIn("-DCMake_ENABLE_DEBUGGER=OFF", lean)
+        self.assertIn("-DCMake_ENABLE_DEBUGGER=ON", enabled)
+        self.assertEqual(set(lean) - set(enabled),
+                         {"-DCMake_ENABLE_DEBUGGER=OFF"})
+        with mock.patch.dict(os.environ, {"WHP_CMAKE_BUILD_DEBUGGER": "auto"},
+                             clear=True):
+            with self.assertRaisesRegex(RuntimeError, "must be 0 or 1"):
+                module.bootstrap_features()
+        with mock.patch.object(module, "version", return_value="fixture"):
+            args = ("a" * 40, "/cc", "/cxx", "/make", "", "")
+            self.assertNotEqual(module.identity(*args, lean),
+                                module.identity(*args, enabled))
+
     def test_optional_pch_policy_and_cache_identity(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             baseline = module.bootstrap_features()
