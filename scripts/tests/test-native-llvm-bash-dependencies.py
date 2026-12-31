@@ -73,6 +73,21 @@ with tempfile.TemporaryDirectory(prefix="whp-llvm-bash-") as tmp:
         env=env, capture_output=True, text=True
     )
     assert weak.returncode != 0, "version-only shell passed feature check"
+    # A successful no-op and shells missing just one language feature must
+    # fail all three entry points, including an explicit Bash override.
+    for missing in ("", "BASH_REMATCH", "for ((", "process-substitution"):
+        fake.write_text(
+            '#!/bin/sh\ncase "$*" in\n'
+            f'  *"{missing}"*) exit 0 ;;\n'
+            'esac\nexec "$TEST_REAL_BASH" "$@"\n')
+        candidate_env = dict(env, TEST_REAL_BASH=bash, WHP_BUILD_BASH=str(fake))
+        with mock.patch.dict(os.environ, candidate_env, clear=True):
+            assert not helper.bash_usable(fake), missing
+        for command in ([bash, "-c", script, "--", str(hook), str(fake)],
+                        ["/bin/sh", str(ROOT / "seeds/bash.sh"), "--print-bash"]):
+            result = subprocess.run(command, env=candidate_env, capture_output=True,
+                                    timeout=10)
+            assert result.returncode != 0, (command, missing)
     alias = root / "sh"
     alias.symlink_to(bash)
     assert not helper.bash_usable(alias), "sh alias admitted as native Bash"

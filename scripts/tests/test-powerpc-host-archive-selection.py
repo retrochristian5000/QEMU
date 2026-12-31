@@ -169,6 +169,8 @@ class HostArchiveSelection(unittest.TestCase):
         }
         script = (
             "set -euo pipefail\n"
+            # Exercise the managed profile even on a full system Bash.
+            "if type -t compgen >/dev/null; then enable -n compgen; fi\n"
             + source_function("clear_inherited_libtool_environment")
             + "\nclear_inherited_libtool_environment\nenv\n"
         )

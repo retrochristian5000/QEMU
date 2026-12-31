@@ -453,6 +453,9 @@ def main() -> int:
     require(helper, 'env.pop("INSTALL", None)', "INSTALL namespace isolation")
     require(helper, '"--without-bash-malloc"', "system malloc profile")
     require(helper, '"--disable-nls"', "minimal Bash profile")
+    for feature in ("array-variables", "cond-command", "cond-regexp",
+                    "dparen-arithmetic", "arith-for-command", "process-substitution"):
+        require(helper, f'"--enable-{feature}"', f"required Bash feature {feature}")
     for option in (
         "--disable-readline",
         "--disable-history",

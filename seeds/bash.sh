@@ -24,8 +24,11 @@ bash_probe()
            (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
         whp_array=(one two)
         [[ "${#whp_array[@]}" -eq 2 ]] || exit 1
+        whp_re="^ref-([0-9]+)$"
+        [[ ref-42 =~ $whp_re ]] && [[ "${BASH_REMATCH[1]}" == 42 ]] || exit 1
         (( whp_count = 1 + 1 ))
-        [[ "$whp_count" -eq 2 ]] || exit 1
+        for ((whp_i = 0; whp_i < 2; whp_i++)); do ((whp_count++)); done
+        [[ "$whp_count" -eq 4 ]] || exit 1
         IFS= read -r whp_line < <(printf "%s\n" process-substitution)
         [[ "$whp_line" == process-substitution ]] || exit 1
         printf "whp-bash-seed-ok %s.%s.%s\n" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}"

@@ -26,7 +26,7 @@ whp_bash_usable()
     # --noprofile/--norc do NOT suppress BASH_ENV in noninteractive shells.
     # Use one clean startup environment for version and required LLVM/WHP
     # build features; prevent unrelated user hooks from causing false misses.
-    env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
+    whp_bash_result=$(env -u BASH_ENV -u ENV -u POSIXLY_CORRECT -u SHELLOPTS -u BASHOPTS \
         "$1" --noprofile --norc -c '
         test -n "${BASH_VERSION:-}" || exit 1
         # A Bash binary invoked as sh is still in POSIX mode.
@@ -35,11 +35,16 @@ whp_bash_usable()
            (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1
         whp_probe_array=(one two)
         [[ "${#whp_probe_array[@]}" -eq 2 ]] || exit 1
+        whp_re="^ref-([0-9]+)$"
+        [[ ref-42 =~ $whp_re ]] && [[ "${BASH_REMATCH[1]}" == 42 ]] || exit 1
         (( whp_probe_value = 1 + 1 ))
-        [[ "$whp_probe_value" -eq 2 ]] || exit 1
+        for ((whp_i = 0; whp_i < 2; whp_i++)); do ((whp_probe_value++)); done
+        [[ "$whp_probe_value" -eq 4 ]] || exit 1
         IFS= read -r whp_probe_line < <(printf "%s\\n" process-substitution)
         [[ "$whp_probe_line" == process-substitution ]] || exit 1
-    ' >/dev/null 2>&1
+        printf whp-bash-ok
+    ' 2>/dev/null) || return 1
+    [ "$whp_bash_result" = whp-bash-ok ]
 }
 
 # Bash has no Bash bootstrap dependency: ensure-bash.py uses a POSIX

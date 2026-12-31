@@ -28,6 +28,12 @@ SUBMODULE_REL = pathlib.Path("toolchains/bash")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
 BASH_BOOTSTRAP_SCHEMA = "5"
 BASH_CONFIGURE_ARGS = (
+    "--enable-array-variables",
+    "--enable-cond-command",
+    "--enable-cond-regexp",
+    "--enable-dparen-arithmetic",
+    "--enable-arith-for-command",
+    "--enable-process-substitution",
     "--without-bash-malloc",
     "--disable-nls",
     "--disable-readline",
@@ -51,10 +57,14 @@ BASH_REQUIRED_FEATURE_PROBE = (
     'if shopt -oq posix; then exit 1; fi; '
     'whp_probe_array=(one two); '
     '[[ "${#whp_probe_array[@]}" -eq 2 ]] || exit 1; '
+    'whp_re="^ref-([0-9]+)$"; '
+    '[[ ref-42 =~ $whp_re ]] && [[ "${BASH_REMATCH[1]}" == 42 ]] || exit 1; '
     '(( whp_probe_value = 1 + 1 )); '
-    '[[ "$whp_probe_value" -eq 2 ]] || exit 1; '
+    'for ((whp_i = 0; whp_i < 2; whp_i++)); do ((whp_probe_value++)); done; '
+    '[[ "$whp_probe_value" -eq 4 ]] || exit 1; '
     'IFS= read -r whp_probe_line < <(printf "%s\\n" process-substitution); '
-    '[[ "$whp_probe_line" == process-substitution ]] || exit 1'
+    '[[ "$whp_probe_line" == process-substitution ]] || exit 1; '
+    'printf whp-bash-ok'
 )
 
 
@@ -411,12 +421,12 @@ def bash_usable(path: pathlib.Path) -> bool:
         completed = subprocess.run(
             [
                 str(path), "--noprofile", "--norc", "-c",
-                'test -n "$BASH_VERSION" && '
+                'test -n "$BASH_VERSION" || exit 1; '
                 '(( BASH_VERSINFO[0] > 3 || '
-                '(BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) && '
+                '(BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] >= 2) )) || exit 1; '
                 + BASH_REQUIRED_FEATURE_PROBE,
             ],
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=bash_probe_env(),
             check=False,
@@ -426,7 +436,7 @@ def bash_usable(path: pathlib.Path) -> bool:
         # Broken, wrong-ABI or hung cached executables are cache misses,
         # not fatal errors that prevent the pinned shell being rebuilt.
         return False
-    return completed.returncode == 0
+    return completed.returncode == 0 and completed.stdout == b"whp-bash-ok"
 
 
 def bootstrap_job_limit() -> int:

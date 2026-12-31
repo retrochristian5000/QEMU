@@ -4072,11 +4072,11 @@ WHP build modules. It is always invoked with ``--noprofile --norc`` at the
 orchestration boundary, so the bootstrap does not need to reproduce a full
 interactive login shell.
 
-The QEMU profile keeps the Bash language features already used by WHP scripts,
-including indexed arrays, ``[[ ... ]]`` conditionals, arithmetic
-``(( ... ))``, and process substitution. ``scripts/ensure-bash.py``
-executes a runtime contract probe after installation and on cache reuse so a
-future configure change cannot silently remove those required features.
+The QEMU profile explicitly requests indexed arrays, conditional commands,
+regular expressions, arithmetic commands and loops, and process substitution.
+Seed selection, managed builds and cache reuse test these features at runtime.
+Native Binutils and LLVM use ``BASH_REMATCH`` captures to read Git revisions
+and compiler versions. OpenBIOS and macOS compiler checks use arithmetic loops.
 
 The following subsystems are deliberately disabled in the managed profile:
 
@@ -4084,8 +4084,9 @@ The following subsystems are deliberately disabled in the managed profile:
   also removes Bash's normal build dependency on its bundled Readline/history
   archives; the pinned Bash Makefile lists 31 Readline objects and five
   history-library objects behind those dependency variables.
-* Programmable completion, aliases, and the pushd/popd directory stack. The WHP
-  script tree does not use those shell facilities.
+* Programmable completion, aliases, and the pushd/popd directory stack.
+  The GNU firmware builder clears inherited Libtool settings by expanding
+  variable names by prefix, so it works without ``compgen`` or Readline.
 * Coprocesses and ``/dev/tcp``/``/dev/udp`` network redirections. Build
   orchestration uses explicit subprocesses and tools instead of Bash network or
   coprocess primitives.
