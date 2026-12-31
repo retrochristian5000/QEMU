@@ -962,7 +962,8 @@ def _bootstrap_locked(build_root, bridge):
     sed = select_make_sed()
     m4 = select_make_m4()
     git = tool("git")
-    autopoint = tool("autopoint", "AUTOPOINT")
+    autopoint = run_text([sys.executable, str(seed_directory(ROOT) / "maintainer-tool.py"),
+                          "autopoint", "--autopoint-version", "0.19.4", "--print-seed"])
     pkg_config = select_make_pkg_config()
     inherited_aclocal_path = os.environ.get("ACLOCAL_PATH", "")
     pkg_aclocal_dir = pkg_config_aclocal_dir(
@@ -1014,6 +1015,10 @@ def _bootstrap_locked(build_root, bridge):
 
     linker_flag = host_linker_flag(env, bridge, "GNU Make")
 
+    autopoint_launcher = seed_bin / "autopoint"
+    autopoint_launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(autopoint)} "$@"\n', encoding="utf-8")
+    autopoint_launcher.chmod(0o755)
+
     env.update({
         "MAKE": seed_make,
         "MAKE_CMD": seed_make,
@@ -1025,7 +1030,7 @@ def _bootstrap_locked(build_root, bridge):
         "AUTOM4TE": autom4te,
         "AUTOHEADER": autoheader,
         "AUTORECONF": autoreconf,
-        "AUTOPOINT": autopoint,
+        "AUTOPOINT": "autopoint",
         "PKG_CONFIG": pkg_config,
         "SED": sed,
         "M4": m4,
@@ -1046,7 +1051,6 @@ def _bootstrap_locked(build_root, bridge):
         str(seed_bin),
         str(pathlib.Path(automake).parent),
         str(pathlib.Path(autoconf).parent),
-        str(pathlib.Path(autopoint).parent),
         str(pathlib.Path(pkg_config).parent),
         env.get("PATH", ""),
     ])

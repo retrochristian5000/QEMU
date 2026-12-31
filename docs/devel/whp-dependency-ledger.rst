@@ -4028,7 +4028,17 @@ declares gettext, makeinfo, and Perl as build prerequisites. In the current
 WHP invocation, ``--skip-po`` avoids PO refresh/download work but does not
 remove those prerequisite checks, and the gettext path can still run
 ``autopoint`` because ``configure.ac`` uses GNU gettext macros.
-The selected ``AUTOPOINT`` is pinned in the sed bootstrap marker.
+The independent ``seeds/maintainer-tool.py`` selects GNU autopoint and
+gettext >= 0.19.2 and gperf >= 3.1 before sed source generation. It
+checks macro staging, gettext output, and actual gperf generation rather
+than accepting the first executable on PATH. Explicit ``WHP_AUTOPOINT_SEED``,
+``WHP_GETTEXT_SEED`` and ``WHP_GPERF_SEED`` overrides fail closed; automatic
+selection searches later PATH entries and installed Homebrew formulae.
+The selected tools are recorded in the sed bootstrap marker. Isolated
+literal-name launchers preserve their selected identities without exposing
+whole directories ahead of other managed tools. GNU Make shares the
+autopoint selector, requiring its own 0.19.4 macro archive; full managed
+Gettext stays downstream.
 GNU sed consumes the exact admitted host ar/ranlib pair (managed Binutils
 when requested, independent root otherwise), not a later PATH match.
 The selected native linker is passed through the C compiler driver

@@ -210,19 +210,9 @@ def seed_sed() -> str:
     return seed
 
 
-def command_path(
-    name: str,
-    env_name: str | None = None,
-    aliases: tuple[str, ...] = (),
-) -> str:
-    requested = explicit_executable(env_name) if env_name else None
-    if requested:
-        return requested
-    for candidate in (name, *aliases):
-        path = executable(candidate)
-        if path:
-            return path
-    raise RuntimeError(f"{name} is required to bootstrap GNU sed")
+def select_maintainer_seed(role: str) -> str:
+    return run_text([sys.executable, str(seed_directory(ROOT) / "maintainer-tool.py"),
+                     role, "--print-seed"])
 
 
 def select_gnu_make() -> str:
@@ -649,6 +639,7 @@ def marker_text(
     make: str,
     m4: str,
     config_shell: str,
+    maintainer_tools: tuple[tuple[str, str], ...] = (),
 ) -> str:
     return (
         f"SED_BOOTSTRAP_SCHEMA={SED_BOOTSTRAP_SCHEMA}\n"
@@ -667,6 +658,10 @@ def marker_text(
         f"M4={m4}: {run_text([m4, '--version']).splitlines()[0]}\n"
         f"CONFIG_SHELL={config_shell}\n"
         f"AUTOPOINT={autopoint}: {run_text([autopoint, '--version']).splitlines()[0]}\n"
+        + "".join(
+            f"{role.upper()}={path}: {hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()}\n"
+            for role, path in maintainer_tools
+        )
     )
 
 
@@ -741,7 +736,9 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
 
     # The stage owns its process environment; do not reuse another
     # dependency's cached compiler answers, include paths or macro directories.
-    autopoint = command_path("autopoint", "AUTOPOINT")
+    autopoint = select_maintainer_seed("autopoint")
+    gettext = select_maintainer_seed("gettext")
+    gperf = select_maintainer_seed("gperf")
     gettext_m4 = gettext_aclocal_dir(autopoint)
     m4 = select_sed_m4()
     config_shell = select_host_config_shell()
@@ -771,6 +768,7 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
     marker = marker_text(
         revision, nested_revision, cc, seed, sdkroot, arch, deployment,
         env["ACLOCAL_PATH"], autopoint, make, m4, config_shell,
+        maintainer_tools=(("gettext", gettext), ("gperf", gperf)),
     )
     marker += sed_linker_identity(env)
     if bootstrap_cflags:
@@ -820,6 +818,12 @@ def bootstrap(build_root: pathlib.Path) -> pathlib.Path:
         except OSError:
             shutil.copy2(m4, m4_link)
             m4_link.chmod(m4_link.stat().st_mode | 0o111)
+        for name, provider in (("autopoint", autopoint), ("gettext", gettext),
+                               ("gperf", gperf)):
+            launcher = seed_bin / name
+            launcher.write_text(f'#!/bin/sh\nexec {shlex.quote(provider)} "$@"\n', encoding="utf-8")
+            launcher.chmod(0o755)
+            env[name.upper()] = name
         env["PATH"] = str(seed_bin) + os.pathsep + env.get("PATH", "")
 
         print(

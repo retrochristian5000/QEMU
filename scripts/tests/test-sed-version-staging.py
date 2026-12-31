@@ -235,7 +235,7 @@ with tempfile.TemporaryDirectory(prefix="whp-sed-cc-reuse-") as td:
         "seed_sed": "/native/sed",
         "select_cc": "/native/cc",
         "select_gnu_make": "/native/make",
-        "command_path": "/native/autopoint",
+        "select_maintainer_seed": "/native/autopoint",
         "gettext_aclocal_dir": "",
         "select_sed_m4": "/native/m4",
         "select_host_config_shell": "/bin/sh",
