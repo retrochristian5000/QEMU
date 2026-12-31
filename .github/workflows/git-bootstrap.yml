@@ -8,6 +8,9 @@ on:
       - '.gitmodules'
       - 'seeds/git.sh'
       - 'toolchains/git'
+      - 'toolchains/zlib'
+      - 'scripts/ensure-zlib.py'
+      - 'scripts/tests/test-zlib-bootstrap.py'
       - 'build.sh'
       - 'scripts/whp-build/update-source.sh'
       - 'scripts/tests/test-build-source-update.py'
@@ -31,6 +34,9 @@ on:
       - '.gitmodules'
       - 'seeds/git.sh'
       - 'toolchains/git'
+      - 'toolchains/zlib'
+      - 'scripts/ensure-zlib.py'
+      - 'scripts/tests/test-zlib-bootstrap.py'
       - 'build.sh'
       - 'scripts/whp-build/update-source.sh'
       - 'scripts/tests/test-build-source-update.py'
@@ -92,7 +98,9 @@ jobs:
         run: python3 scripts/tests/test-bootstrap-env.py
 
       - name: Verify dependency policy
-        run: python3 scripts/tests/test-git-dependency-policy.py
+        run: |
+          python3 scripts/tests/test-git-dependency-policy.py
+          python3 scripts/tests/test-zlib-bootstrap.py
 
       - name: Build pinned Git with HTTPS transport
         shell: bash
@@ -105,23 +113,28 @@ jobs:
           # Exercise the same isolated zlib provider as the full QEMU bootstrap.
           CC_FOR_BUILD="$(./seeds/cc.sh --print-cc)"
           export CC_FOR_BUILD
+          AR_FOR_BUILD="$(command -v ar)"
+          RANLIB_FOR_BUILD="$(command -v ranlib)"
+          export AR_FOR_BUILD RANLIB_FOR_BUILD
           WHP_GIT_ZLIB_PREFIX="$(WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
               --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
           export WHP_GIT_ZLIB_PREFIX
           test -f "$WHP_GIT_ZLIB_PREFIX/lib/libz.a"
+          grep -Fx "AR=$AR_FOR_BUILD" "$RUNNER_TEMP/whp-git/bootstrap/zlib-git-bootstrap/Makefile"
+          grep -Fx "RANLIB=$RANLIB_FOR_BUILD" "$RUNNER_TEMP/whp-git/bootstrap/zlib-git-bootstrap/Makefile"
           nm -g "$WHP_GIT_ZLIB_PREFIX/lib/libz.a" | grep -E ' [Tt] _?inflateReset$'
 
           # A healthy provider and a deleted installation must both reuse the
           # validated object workspace. This operates only on runner scratch.
           object="$RUNNER_TEMP/whp-git/bootstrap/zlib-git-bootstrap/inflate.o"
           before="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).stat().st_mtime_ns)' "$object")"
-          again="$(WHP_GIT_SEED="$seed" \
+          again="$(LIBTOOL=/unrelated/gnu-libtool WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
               --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
           test "$again" = "$WHP_GIT_ZLIB_PREFIX"
           rm "$WHP_GIT_ZLIB_PREFIX/lib/libz.a"
-          again="$(WHP_GIT_SEED="$seed" \
+          again="$(LIBTOOL=/unrelated/gnu-libtool WHP_GIT_SEED="$seed" \
             python3 scripts/ensure-zlib.py --build-dir "$RUNNER_TEMP/whp-git" \
               --mode force --role bootstrap --cc "$CC_FOR_BUILD")"
           test "$again" = "$WHP_GIT_ZLIB_PREFIX"

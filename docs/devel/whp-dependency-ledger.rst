@@ -3306,7 +3306,12 @@ rather than being misreported as missing gitlinks.
 After that seed boundary, the bootstrap-zlib phase materializes the pinned
 ``toolchains/zlib`` gitlink with the seed Git. When a managed fallback is
 needed, it is built under ``deps/git-zlib`` with the chosen Git compiler and
-published only as ``WHP_GIT_ZLIB_PREFIX``. ``scripts/ensure-git.py`` passes
+published only as ``WHP_GIT_ZLIB_PREFIX``. Its configured static archive
+uses the admitted native ar/ranlib pair; the Darwin source configure must
+not overwrite that pair with libtool or its flags. GNU Libtool is an
+Autotools driver and is not a zlib archive/cache input. Standalone Darwin
+zlib can use an SDK-selected, probed Apple cctools archive tool when no
+explicit archiver was supplied. ``scripts/ensure-git.py`` passes
 that prefix through Git's supported ``ZLIB_PATH`` Make variable and records
 the zlib bootstrap marker hash in Git's cache identity. This breaks the
 apparent ``Git -> zlib -> Git`` cycle without leaking the build-machine zlib

@@ -59,6 +59,27 @@ printf '%s|%s|%s\n' "$WHP_GIT_ZLIB_PREFIX" "$WHP_ZLIB_PREFIX" "$ZLIB_ROOT"
         assert result.stdout == "/build/deps/git-zlib|/build/deps/zlib|/build/deps/zlib\n", result
 
 
+def verify_archive_role_isolation(helper):
+    import shutil
+    ar, ranlib = shutil.which("ar"), shutil.which("ranlib")
+    assert ar and ranlib
+    base = {"PATH": os.defpath, "AR_FOR_BUILD": ar, "RANLIB_FOR_BUILD": ranlib,
+            "WHP_ARCHIVE_ROOT_AR": ar, "WHP_ARCHIVE_ROOT_RANLIB": ranlib,
+            "LIBTOOL": "/wrong/gnu-libtool", "AR": "/wrong/target-ar",
+            "RANLIB": "/wrong/target-ranlib", "ARFLAGS": "-o"}
+    selected = helper.zlib_archive_environment(base, "bootstrap")
+    assert selected["AR"] == ar and selected["RANLIB"] == ranlib
+    assert selected["ARFLAGS"] == "cr" and "LIBTOOL" not in selected
+    assert base["LIBTOOL"] == "/wrong/gnu-libtool"
+    # An unrelated GNU Libtool change must not churn the zlib cache.
+    changed = dict(base, LIBTOOL="/other/gnu-libtool")
+    assert helper.archive_tool_marker(selected) == helper.archive_tool_marker(
+        helper.zlib_archive_environment(changed, "bootstrap"))
+    artifact = helper.zlib_archive_environment(base, "artifact")
+    assert artifact["AR"] == base["AR"] and artifact["RANLIB"] == base["RANLIB"]
+    assert "LIBTOOL" not in artifact
+
+
 def verify_system_probe_search_path(helper):
     with tempfile.TemporaryDirectory(prefix="whp-zlib-search-") as directory:
         root = pathlib.Path(directory)
@@ -242,7 +263,7 @@ def main() -> int:
     require(helper_text, '"libz.a"', "static archive verification")
     require(helper_text, '"zlib.pc"', "pkg-config verification")
 
-    if helper.ZLIB_BOOTSTRAP_SCHEMA != "4":
+    if helper.ZLIB_BOOTSTRAP_SCHEMA != "5":
         raise SystemExit("error: unexpected zlib bootstrap schema")
     if not helper.incremental_build_enabled():
         raise SystemExit("error: zlib incremental build must default on")
@@ -257,6 +278,7 @@ def main() -> int:
         assert helper.select_git("artifact") == "/managed/git"
 
     verify_zlib_provider_routing()
+    verify_archive_role_isolation(helper)
     verify_system_probe_search_path(helper)
     verify_inflate_reset_link_probe(helper)
     verify_source_and_cache_content(helper)

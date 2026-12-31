@@ -22,9 +22,10 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 from bootstrap_env import seed_directory, compiler_target_marker, darwin_target_flags
 from bootstrap_env import reconcile_submodule, select_native_sdk, darwin_bootstrap_arch
+from bootstrap_env import bind_host_archive_tools, clean_host_environment
 SUBMODULE_REL = pathlib.Path("toolchains/zlib")
 SUBMODULE_DIR = ROOT / SUBMODULE_REL
-ZLIB_BOOTSTRAP_SCHEMA = "4"
+ZLIB_BOOTSTRAP_SCHEMA = "5"
 PKG_NAME = "zlib"
 
 
@@ -310,19 +311,45 @@ def find_pkgconfig_file(prefix: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
-def archive_tool_marker() -> str:
+def zlib_archive_environment(source: dict[str, str], role: str) -> dict[str, str]:
+    env = source.copy()
+    # GNU Libtool belongs to Autotools. zlib uses a native archive pair,
+    # including for the private pre-LLVM Git dependency.
+    env.pop("LIBTOOL", None)
+    root_pair = any(source.get(name) for name in
+                    ("WHP_ARCHIVE_ROOT_AR", "WHP_ARCHIVE_ROOT_RANLIB",
+                     "AR_FOR_BUILD", "RANLIB_FOR_BUILD"))
+    if root_pair and (role == "bootstrap" or not (source.get("AR") and source.get("RANLIB"))):
+        selected = clean_host_environment(source)
+        bind_host_archive_tools(source, selected, "zlib")
+        env.update({name: selected[name] for name in ("AR", "RANLIB", "ARFLAGS")})
+    else:
+        for name in ("AR", "RANLIB"):
+            if not env.get(name):
+                selected = shutil.which(name.lower(), path=env.get("PATH"))
+                if not selected:
+                    raise RuntimeError(f"zlib native archive tool missing: {name}")
+                env[name] = selected
+        env.setdefault("ARFLAGS", "rc")
+    # The configure-generated Makefile treats these values as shell words.
+    for name in ("AR", "RANLIB"):
+        if pathlib.Path(env[name]).is_file():
+            env[name] = shlex.quote(os.path.abspath(env[name]))
+    return env
+
+
+def archive_tool_marker(env: dict[str, str]) -> str:
     records = []
-    for name, default in (("AR", "ar"), ("RANLIB", "ranlib"),
-                          ("NM", "nm"), ("LIBTOOL", "libtool")):
-        requested = os.environ.get(name, default)
+    for name, default in (("AR", "ar"), ("RANLIB", "ranlib"), ("NM", "nm")):
+        requested = env.get(name, default)
         argv = shlex.split(requested)
-        path = shutil.which(argv[0]) if argv else None
+        path = shutil.which(argv[0], path=env.get("PATH")) if argv else None
         records.append(f"{name}={requested}\n")
         if path:
             stat = pathlib.Path(path).stat()
             records.append(f"{name}_FILE={path}:{stat.st_size}:{stat.st_mtime_ns}\n")
     for name in ("ARFLAGS", "CPP", "SFLAGS", "LDSHARED"):
-        records.append(f"{name}={os.environ.get(name, '')}\n")
+        records.append(f"{name}={env.get(name, '')}\n")
     return "".join(records)
 
 
@@ -466,7 +493,8 @@ def bootstrap_locked(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Pa
     )
     workspace_marker += compiler_target_marker(
         "CC", [cc], zlib_cflags(sdkroot, arch, deployment))
-    workspace_marker += archive_tool_marker()
+    env = zlib_archive_environment(os.environ, role)
+    workspace_marker += archive_tool_marker(env)
     workspace_marker += (f"SOURCE_DIR={SUBMODULE_DIR.resolve()}\n"
                          f"WORK_DIR={work_dir}\nPREFIX={prefix}\n")
     workspace_marker = marker_text(revision, workspace_marker)
@@ -486,7 +514,6 @@ def bootstrap_locked(build_root: pathlib.Path, cc: str, role: str) -> pathlib.Pa
     work_dir.mkdir(parents=True, exist_ok=True)
     prefix.parent.mkdir(parents=True, exist_ok=True)
 
-    env = os.environ.copy()
     for key in (
         "CFLAGS", "CPPFLAGS", "CXXFLAGS", "OBJCFLAGS", "OBJCXXFLAGS",
         "LDFLAGS", "LIBS", "CHOST", "CROSS_PREFIX", "DESTDIR",
