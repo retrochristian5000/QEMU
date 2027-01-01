@@ -28,7 +28,7 @@ jobs:
   host-policy:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: |
           python3 scripts/tests/test-native-binutils-host.py
           python3 scripts/tests/test-native-binutils-handoff.py
@@ -40,7 +40,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install independent build tools
         run: brew install make bison flex
       - name: Build native GNU archiver and inspect actual ARM64e members

@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Test selective tools contract
         run: python3 scripts/tests/test-selective-tools.py
