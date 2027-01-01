@@ -248,7 +248,7 @@ def remote_refresh(source, path):
     )
 
 
-def refresh(source):
+def refresh(source, *, include_firmware=True):
     mode = os.environ.get("WHP_SOURCE_UPDATE", "auto")
     if mode not in ("auto", "0", "1"):
         raise UpdateError(f"invalid WHP_SOURCE_UPDATE={mode!r}")
@@ -262,6 +262,7 @@ def refresh(source):
     # Inspect the parent first, and do not initialize unused toolchains.
     parent = git(source, "rev-parse", "--verify", "HEAD").stdout.strip()
     pending = []
+    firmware_children = []
     initialized = 0
     ahead = 0
     protected = 0
@@ -278,6 +279,33 @@ def refresh(source):
             file=sys.stderr,
         )
         return True
+    def refresh_firmware_checkout(path, target, pin):
+        # Only SeaBIOS owns the optional nested GRUB and SDCC sources here.
+        # Do not traverse arbitrary third-party dependency graphs, or use
+        # working-tree .gitmodules metadata that differs from the commit.
+        if not include_firmware or path != "roms/seabios":
+            return
+        if not indexed_gitlink(source, path, pin):
+            return
+        if git(target, "cat-file", "-e", "HEAD:.gitmodules",
+               check=False).returncode:
+            return
+        if git(target, "diff", "--quiet", "HEAD", "--", ".gitmodules",
+               check=False).returncode:
+            print("warning: WHP submodules: roms/seabios: local .gitmodules "
+                  "preserved; skipping nested refresh", file=sys.stderr)
+            return
+        print("WHP submodules: reconciling initialized SeaBIOS dependencies",
+              file=sys.stderr)
+        refresh(target, include_firmware=False)
+
+    def refresh_pinned_firmware():
+        for path, target, pin in firmware_children:
+            if (git(source, "rev-parse", "HEAD").stdout.strip() != parent or
+                    git(target, "rev-parse", "HEAD").stdout.strip() != pin):
+                raise UpdateError("SeaBIOS gitlink changed during refresh")
+            refresh_firmware_checkout(path, target, pin)
+
     for path, pin in pinned_gitlinks(source, parent):
         target = source / path
         if not (target / ".git").exists():
@@ -295,6 +323,8 @@ def refresh(source):
             raise UpdateError(f"submodule {path} resolves outside its own checkout")
         initialized += 1
         if current == pin:
+            if include_firmware and path == "roms/seabios":
+                firmware_children.append((path, target, pin))
             continue
 
         # Obtain missing pin history without touching HEAD, the index, or files.
@@ -356,6 +386,12 @@ def refresh(source):
                 "refusing non-fast-forward checkout"
             )
 
+        # An already stale nested firmware gitlink can otherwise look like
+        # a dirty SeaBIOS working tree and permanently block its next update.
+        # Reconcile only its initialized children to its *current* commit;
+        # the normal checks below still protect actual user edits.
+        if include_firmware and path == "roms/seabios":
+            refresh_firmware_checkout(path, target, pin)
         # Preflight every behind-the-pin submodule before moving any checkout.
         modified = git(target, "status", "--porcelain",
                        "--untracked-files=all").stdout
@@ -402,6 +438,7 @@ def refresh(source):
         else:
             print(f"WHP submodules: {initialized} initialized and pinned; "
                   "uninitialized sources remain lazy", file=sys.stderr)
+        refresh_pinned_firmware()
         return
 
     for path, pin, target in pending:
@@ -418,6 +455,9 @@ def refresh(source):
                 f"submodule {path} did not reach pinned revision {pin}"
             )
         print(f"WHP submodules: {path} -> {pin[:12]}", file=sys.stderr)
+        if include_firmware and path == "roms/seabios":
+            firmware_children.append((path, target, pin))
+    refresh_pinned_firmware()
     print(f"WHP submodules: refreshed {len(pending)} of {initialized} initialized "
           f"checkouts; preserved {ahead} ahead of pins and "
           f"{protected} protected checkouts; "

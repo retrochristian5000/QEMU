@@ -748,6 +748,72 @@ def test_initialized_submodules_follow_parent_gitlinks():
         assert git("rev-parse", "HEAD", cwd=clone / "modules/a") == newer
         assert (clone / "modules/a/README").read_text() == "newer local edits\n"
 
+def test_seabios_nested_gitlinks():
+    helper = ROOT / "scripts/whp-build/update-submodules.py"
+    with tempfile.TemporaryDirectory(prefix="whp-seabios-nested-") as tmp:
+        base = Path(tmp)
+        def repo(name):
+            path = base / name
+            git("init", "-q", str(path))
+            git("config", "user.name", "WHP Test", cwd=path)
+            git("config", "user.email", "whp@example.invalid", cwd=path)
+            (path / "README").write_text(name + " original\n")
+            git("add", ".", cwd=path)
+            git("commit", "-qm", "original", cwd=path)
+            return path
+        grub, firmware, qemu = (repo(name) for name in ("grub", "firmware", "qemu"))
+        for path in ("toolchains/grub", "toolchains/sdcc"):
+            git("-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                str(grub), path, cwd=firmware)
+        git("commit", "-qam", "firmware dependencies", cwd=firmware)
+        original_firmware = git("rev-parse", "HEAD", cwd=firmware)
+        git("-c", "protocol.file.allow=always", "submodule", "add", "-q",
+            str(firmware), "roms/seabios", cwd=qemu)
+        git("commit", "-qam", "firmware pin", cwd=qemu)
+        checkout = qemu / "roms/seabios"
+        git("-c", "protocol.file.allow=always", "submodule", "update", "--init",
+            "--", "toolchains/grub", cwd=checkout)
+        nested = checkout / "toolchains/grub"
+        first = git("rev-parse", "HEAD", cwd=nested)
+        (grub / "README").write_text("new GRUB\n")
+        git("commit", "-qam", "new GRUB", cwd=grub)
+        second = git("rev-parse", "HEAD", cwd=grub)
+        git("fetch", str(grub), second, cwd=firmware / "toolchains/grub")
+        git("checkout", "--detach", second, cwd=firmware / "toolchains/grub")
+        git("commit", "-qam", "new GRUB pin", cwd=firmware)
+        new_firmware = git("rev-parse", "HEAD", cwd=firmware)
+        git("fetch", str(firmware), new_firmware, cwd=checkout)
+        # Parent already updated to the new pinned firmware, but its nested
+        # dependency was left behind by a non-recursive checkout.
+        git("checkout", "--detach", new_firmware, cwd=checkout)
+        git("add", "roms/seabios", cwd=qemu)
+        git("commit", "-qm", "updated firmware pin", cwd=qemu)
+        env = dict(os.environ, GIT_ALLOW_PROTOCOL="file",
+                   WHP_SOURCE_UPDATE="auto", GIT="git")
+        env.pop("CI", None)
+        def refresh():
+            return subprocess.run(
+                [sys.executable, str(helper), "--source", str(qemu)],
+                env=env, text=True, capture_output=True, check=True)
+        assert git("rev-parse", "HEAD", cwd=nested) == first
+        refresh()
+        assert git("rev-parse", "HEAD", cwd=nested) == second
+        assert not (checkout / "toolchains/sdcc/.git").exists()
+        git("checkout", "--detach", first, cwd=nested)
+        (nested / "README").write_text("local edits\n")
+        refresh()
+        assert git("rev-parse", "HEAD", cwd=nested) == first
+        assert (nested / "README").read_text() == "local edits\n"
+        # When the parent firmware itself is behind, reconcile both levels
+        # in one pass, while not initializing SDCC.
+        git("restore", "README", cwd=nested)
+        git("checkout", "--detach", original_firmware, cwd=checkout)
+        refresh()
+        assert git("rev-parse", "HEAD", cwd=checkout) == new_firmware
+        assert git("rev-parse", "HEAD", cwd=nested) == second
+        assert not (checkout / "toolchains/sdcc/.git").exists()
+
+
 def test_bootstrap_ancestry_guards():
     # Exercise the real pre-Python POSIX helper and the Python host-tool helper
     # with Git fixtures. Neither may move a newer or divergent checkout.
@@ -1232,6 +1298,11 @@ try:
     test_initialized_submodules_follow_parent_gitlinks()
 except (AssertionError, OSError, subprocess.CalledProcessError) as exc:
     errors.append(f"initialized submodule refresh integration: {exc}")
+
+try:
+    test_seabios_nested_gitlinks()
+except (AssertionError, OSError, subprocess.CalledProcessError) as exc:
+    errors.append(f"SeaBIOS nested gitlinks: {exc}")
 
 try:
     test_bootstrap_ancestry_guards()
