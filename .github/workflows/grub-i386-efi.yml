@@ -38,7 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Initialize the pinned X86-Firmware source
-        run: git submodule update --init roms/seabios
+        run: |
+          set -eu
+          git submodule update --init roms/seabios
+          test "$(git -C roms/seabios ls-tree HEAD toolchains/grub | cut -d ' ' -f 1)" = 160000
+          test "$(git -C roms/seabios rev-parse HEAD:toolchains/grub)" = "$(git rev-parse HEAD:toolchains/grub)"
       - name: Install host test media tools
         run: sudo apt-get update && sudo apt-get install -y xorriso mtools
       - name: Validate synthetic handoff using mocked and real media tools
