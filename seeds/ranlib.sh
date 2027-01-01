@@ -83,6 +83,7 @@ while [ -L "$entry" ]; do
     esac
 done
 root=$(CDPATH= cd -P -- "${entry%/*}/.." && pwd -P) || exit 1
+. "$root/scripts/whp-build/archive-format.sh"
 
 resolve()
 (
@@ -128,6 +129,16 @@ native_probe()
     # On Darwin, the linker can consume some archives without an index, so
     # link success is insufficient to prove that ranlib did anything. The
     # deliberately unindexed archive must actually change after indexing.
+    if whp_archive_first_index "$dir/libprobe.a" >/dev/null; then
+        printf 'error: WHP ranlib native probe failed: stage=already-indexed; ar=%s\n' "$ar" >&2
+        exit 1
+    else
+        status=$?
+        [ "$status" = 1 ] || {
+            printf 'error: WHP ranlib native probe failed: stage=malformed-unindexed-archive; ar=%s\n' "$ar" >&2
+            exit 1
+        }
+    fi
     before_index=$(cksum "$dir/libprobe.a") || exit 1
     whp_ranlib_probe_step index-archive "$ranlib" "$dir/libprobe.a" || exit 1
     after_index=$(cksum "$dir/libprobe.a") || exit 1
@@ -139,6 +150,16 @@ native_probe()
     [ -s "$dir/libprobe.a" ] || {
         printf 'error: WHP ranlib probe produced an empty archive: ar=%s; ranlib=%s\n' \
             "$ar" "$ranlib" >&2
+        exit 1
+    }
+    if ! whp_archive_index_has_symbol "$dir/libprobe.a" whp_ranlib_probe; then
+        printf 'error: WHP ranlib native probe failed: stage=missing-symbol-index; executable=%s; ar=%s\n' "$ranlib" "$ar" >&2
+        exit 1
+    fi
+    "$ar" p "$dir/libprobe.a" probe.o > "$dir/indexed.o" ||
+        exit 1
+    whp_archive_member_matches "$dir/probe.o" "$dir/indexed.o" "$(uname -s)" || {
+        printf 'error: WHP ranlib native probe failed: stage=indexed-member-mismatch; executable=%s; ar=%s\n' "$ranlib" "$ar" >&2
         exit 1
     }
     # A successful native link verifies the indexed archive is consumable.
@@ -188,12 +209,37 @@ select_seed()
     done
     if [ "$(uname -s)" = Darwin ]; then
         . "$root/scripts/whp-build/macos-developer-tools.sh"
-        value=$(whp_apple_find_tool ranlib system) || return 1
-        candidate=$(resolve "$value") || return 1
-        if [ "${probe:-yes}" = yes ]; then native_probe "$candidate" || return 1; fi
-        whp_ranlib_report "$candidate" Apple-xcrun
-        printf '%s\n' "$candidate"
-        return 0
+        apple_candidate=
+        if value=$(whp_apple_find_tool ranlib system) &&
+           apple_candidate=$(resolve "$value") &&
+           { [ "${probe:-yes}" != yes ] || native_probe "$apple_candidate"; }; then
+            whp_ranlib_report "$apple_candidate" Apple-xcrun
+            printf '%s\n' "$apple_candidate"
+            return 0
+        fi
+        # An archive tool may be broken independently of the SDK or
+        # compiler. Never switch developer installations or bypass SDK
+        # validation, but permit another installed native-capable tool.
+        whp_apple_select_sdk >/dev/null || return 1
+        printf '%s\n' 'warning: Apple ranlib unavailable or failed admission; checking installed alternatives' >&2
+        candidates=$(whp_archive_installed_candidates ranlib llvm-ranlib granlib | awk '!seen[$0]++')
+        while IFS= read -r value; do
+            candidate=$(resolve "$value") || continue
+            [ "$candidate" != "$apple_candidate" ] || continue
+            whp_apple_require_macos_platform "$candidate" || continue
+            case "$candidate" in
+                */Contents/Developer/*|/Library/Developer/CommandLineTools/*)
+                    whp_apple_require_under_root "${candidate%/*}" "archive tool" || continue ;;
+            esac
+            if [ "${probe:-yes}" = yes ]; then native_probe "$candidate" || continue; fi
+            whp_ranlib_report "$candidate" Apple-native-fallback
+            printf '%s\n' "$candidate"
+            return 0
+        done <<EOF_CANDIDATES
+$candidates
+EOF_CANDIDATES
+        printf '%s\n' 'error: no installed native ranlib passed the archive probe' >&2
+        return 1
     fi
     for value in ranlib /usr/bin/ranlib; do
         candidate=$(resolve "$value") || continue

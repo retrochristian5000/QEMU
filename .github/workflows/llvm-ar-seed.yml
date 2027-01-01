@@ -14,6 +14,8 @@ on:
       - 'seeds/cc.sh'
       - 'seeds/clang.sh'
       - 'seeds/ranlib.sh'
+      - 'scripts/whp-build/archive-format.sh'
+      - 'scripts/tests/test-native-archive-format.sh'
       - 'scripts/tests/test-ranlib-seed.sh'
       - 'scripts/whp-build/shell-functions.sh'
       - 'scripts/tests/test-archive-tool-policy.bash'
@@ -42,6 +44,8 @@ on:
       - 'seeds/cc.sh'
       - 'seeds/clang.sh'
       - 'seeds/ranlib.sh'
+      - 'scripts/whp-build/archive-format.sh'
+      - 'scripts/tests/test-native-archive-format.sh'
       - 'scripts/tests/test-ranlib-seed.sh'
       - 'scripts/whp-build/shell-functions.sh'
       - 'scripts/tests/test-archive-tool-policy.bash'
@@ -85,11 +89,21 @@ jobs:
             /bin/sh -x scripts/tests/test-ar-seed.sh
             exit 1
           fi
+      - name: Verify Darwin archive metadata and index boundaries
+        run: /bin/sh scripts/tests/test-native-archive-format.sh
       - name: Validate native ranlib really builds archive index
         run: |
           /bin/sh -n seeds/ranlib.sh
           /bin/sh -n scripts/tests/test-ranlib-seed.sh
           /bin/sh scripts/tests/test-ranlib-seed.sh
+      - name: Verify actual selected Apple ar and ranlib
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          apple_ar="$(xcrun --sdk macosx --find ar)"
+          apple_ranlib="$(xcrun --sdk macosx --find ranlib)"
+          WHP_AR_SEED="$apple_ar" /bin/sh seeds/ar.sh --check
+          WHP_AR_SEED="$apple_ar" WHP_RANLIB_SEED="$apple_ranlib" /bin/sh seeds/ranlib.sh --check
       - name: Verify GNU Binutils ar seed without changing the generic archiver
         run: |
           /bin/sh -n seeds/GNUar.sh

@@ -103,6 +103,9 @@ whp_apple_find_tool()
         printf '%s\n' 'error: xcrun is unavailable' >&2
         exit 1
     }
+    # Archive tools may move when Xcode/CLT updates; bypass stale xcrun
+    # paths only for these lookup operations, not every compiler call.
+    case "$name" in ar|ranlib) export xcrun_nocache=1 ;; esac
     tool=$(DEVELOPER_DIR="$developer" "$whp_xcrun_tool" --sdk "$sdk" --find "$name" 2>/dev/null) || {
         printf 'error: selected Apple developer directory has no %s tool: %s\n' "$name" "$developer" >&2
         exit 1

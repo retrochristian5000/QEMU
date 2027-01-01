@@ -73,6 +73,7 @@ while [ -L "$entry" ]; do
     esac
 done
 root=$(CDPATH= cd -P -- "${entry%/*}/.." && pwd -P) || exit 1
+. "$root/scripts/whp-build/archive-format.sh"
 
 resolve()
 (
@@ -93,18 +94,10 @@ resolve()
     printf '%s\n' "$candidate"
 )
 
-# BSD/Darwin ar may show the archive's symbol-table member in its table
-# listing. Treat only the observed Apple index as metadata, not an object.
-# All other members remain unexpected, including on macOS.
+# Darwin may print an exact symbol-table member in the table listing.
 whp_ar_members_valid()
 {
-    whp_listing=$1
-    [ "$whp_listing" = probe.o ] && return 0
-    if [ "$(uname -s 2>/dev/null || true)" = Darwin ] &&
-       [ "$whp_listing" = "$(printf '__.SYMDEF SORTED\nprobe.o')" ]; then
-        return 0
-    fi
-    return 1
+    whp_archive_listing_valid "$1" probe.o "$(uname -s 2>/dev/null || true)"
 }
 
 archive_probe()
@@ -139,14 +132,14 @@ archive_probe()
     [ -s "$tmp/extracted/probe.o" ] || {
         whp_ar_probe_failure "$archiver" extracted-member-empty; exit 1;
     }
-    cmp -s "$tmp/probe.o" "$tmp/extracted/probe.o" || {
+    whp_archive_member_matches "$tmp/probe.o" "$tmp/extracted/probe.o" "$(uname -s)" || {
         whp_ar_probe_failure "$archiver" extracted-member-mismatch; exit 1;
     }
     # Verify the streamed member against the original compiler output.
     "$archiver" p "$tmp/libprobe.a" probe.o > "$tmp/from-archive.o" || {
         whp_ar_probe_failure "$archiver" stream-member; exit 1;
     }
-    cmp -s "$tmp/probe.o" "$tmp/from-archive.o" || {
+    whp_archive_member_matches "$tmp/probe.o" "$tmp/from-archive.o" "$(uname -s)" || {
         whp_ar_probe_failure "$archiver" streamed-member-mismatch; exit 1;
     }
     # A simple create/extract check is not enough for incremental QEMU builds:
@@ -168,7 +161,7 @@ archive_probe()
     "$archiver" p "$tmp/libprobe.a" probe.o > "$tmp/replaced.o" || {
         whp_ar_probe_failure "$archiver" read-replaced-member; exit 1;
     }
-    cmp -s "$tmp/probe.o" "$tmp/replaced.o" || {
+    whp_archive_member_matches "$tmp/probe.o" "$tmp/replaced.o" "$(uname -s)" || {
         whp_ar_probe_failure "$archiver" stale-replaced-member
         exit 1
     }
@@ -214,12 +207,37 @@ select_seed()
 
     if [ "$(uname -s)" = Darwin ]; then
         . "$root/scripts/whp-build/macos-developer-tools.sh"
-        value=$(whp_apple_find_tool ar system) || return 1
-        candidate=$(resolve "$value") || return 1
-        if [ "${probe:-yes}" = yes ]; then archive_probe "$candidate" || return 1; fi
-        whp_ar_report "$candidate" Apple-xcrun
-        printf '%s\n' "$candidate"
-        return 0
+        apple_candidate=
+        if value=$(whp_apple_find_tool ar system) &&
+           apple_candidate=$(resolve "$value") &&
+           { [ "${probe:-yes}" != yes ] || archive_probe "$apple_candidate"; }; then
+            whp_ar_report "$apple_candidate" Apple-xcrun
+            printf '%s\n' "$apple_candidate"
+            return 0
+        fi
+        # An archive tool may be broken independently of the SDK or
+        # compiler. Never switch developer installations or bypass SDK
+        # validation, but permit another installed native-capable tool.
+        whp_apple_select_sdk >/dev/null || return 1
+        printf '%s\n' 'warning: Apple ar unavailable or failed admission; checking installed alternatives' >&2
+        candidates=$(whp_archive_installed_candidates ar llvm-ar gar | awk '!seen[$0]++')
+        while IFS= read -r value; do
+            candidate=$(resolve "$value") || continue
+            [ "$candidate" != "$apple_candidate" ] || continue
+            whp_apple_require_macos_platform "$candidate" || continue
+            case "$candidate" in
+                */Contents/Developer/*|/Library/Developer/CommandLineTools/*)
+                    whp_apple_require_under_root "${candidate%/*}" "archive tool" || continue ;;
+            esac
+            if [ "${probe:-yes}" = yes ]; then archive_probe "$candidate" || continue; fi
+            whp_ar_report "$candidate" Apple-native-fallback
+            printf '%s\n' "$candidate"
+            return 0
+        done <<EOF_CANDIDATES
+$candidates
+EOF_CANDIDATES
+        printf '%s\n' 'error: no installed native ar passed the archive probe' >&2
+        return 1
     fi
     for value in ar /usr/bin/ar; do
         candidate=$(resolve "$value") || continue

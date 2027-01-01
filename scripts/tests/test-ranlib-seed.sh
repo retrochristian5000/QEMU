@@ -6,6 +6,7 @@ set -eu
 root=$(CDPATH= cd -P -- "$(dirname "$0")/../.." && pwd -P) || exit 1
 seed=$root/seeds/ranlib.sh
 tmp=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/whp-ranlib-observability.XXXXXX") || exit 1
+tmp=$(CDPATH= cd -P -- "$tmp" && pwd -P) || exit 1
 trap 'rm -rf -- "$tmp"' 0
 trap 'exit 1' 1 2 3 15
 
@@ -59,6 +60,20 @@ if WHP_RANLIB_SEED="$tmp/noop-ranlib" /bin/sh "$seed" --print-seed \
 fi
 [ ! -s "$tmp/noop.out" ]
 grep -Fq 'stage=index-unchanged' "$tmp/noop.err"
+# Merely changing an archive header must not qualify as real indexing.
+cat > "$tmp/header-only-ranlib" <<'SH'
+#!/bin/sh
+printf 9 | dd of="$1" bs=1 seek=24 conv=notrunc 2>/dev/null
+SH
+chmod +x "$tmp/header-only-ranlib"
+if WHP_RANLIB_SEED="$tmp/header-only-ranlib" /bin/sh "$seed" --print-seed \
+    >"$tmp/header.out" 2>"$tmp/header.err"; then
+    printf '%s\n' 'error: header-only indexer was accepted' >&2
+    exit 1
+fi
+[ ! -s "$tmp/header.out" ]
+grep -Fq 'stage=missing-symbol-index' "$tmp/header.err"
+
 
 # Verify the same index contract when llvm-ar is deliberately supplied as
 # the native ar provider. This must not let llvm-ar's default auto-indexing

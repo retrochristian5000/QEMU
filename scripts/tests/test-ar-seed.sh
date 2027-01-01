@@ -6,6 +6,7 @@ set -eu
 root=$(CDPATH= cd -P -- "$(dirname "$0")/../.." && pwd -P) || exit 1
 seed=$root/seeds/ar.sh
 tmp=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/whp-ar-observability.XXXXXX") || exit 1
+tmp=$(CDPATH= cd -P -- "$tmp" && pwd -P) || exit 1
 trap 'rm -rf -- "$tmp"' 0
 trap 'exit 1' 1 2 3 15
 
@@ -17,9 +18,10 @@ check_native_listing()
     case "$members" in
         member.o) return 0 ;;
     esac
-    if [ "$(uname -s 2>/dev/null || true)" = Darwin ] &&
-       [ "$members" = "$(printf '__.SYMDEF SORTED\nmember.o')" ]; then
-        return 0
+    if [ "$(uname -s 2>/dev/null || true)" = Darwin ]; then
+        for name in '__.SYMDEF' '__.SYMDEF SORTED' '__.SYMDEF_64' '__.SYMDEF_64 SORTED'; do
+            [ "$members" != "$(printf '%s\nmember.o' "$name")" ] || return 0
+        done
     fi
     printf 'error: unexpected ar table members: %s\n' "$members" >&2
     return 1
