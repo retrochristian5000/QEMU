@@ -16,6 +16,8 @@ on:
       - 'scripts/tests/test-llvm-incremental-bootstrap.bash'
       - 'scripts/tests/test-grub-fork-source.bash'
       - 'scripts/tests/test-seabios-hybrid-iso.bash'
+      - 'roms/seabios'
+      - 'roms/config.seabios-grub'
       - 'toolchains/grub'
       - '.gitmodules'
       - '.github/workflows/grub-i386-efi.yml'
@@ -35,6 +37,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Initialize the pinned X86-Firmware source
+        run: git submodule update --init roms/seabios
       - name: Install host test media tools
         run: sudo apt-get update && sudo apt-get install -y xorriso mtools
       - name: Validate synthetic handoff using mocked and real media tools
