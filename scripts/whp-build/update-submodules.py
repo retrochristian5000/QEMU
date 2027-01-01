@@ -386,15 +386,17 @@ def refresh(source, *, include_firmware=True):
                 "refusing non-fast-forward checkout"
             )
 
-        # An already stale nested firmware gitlink can otherwise look like
-        # a dirty SeaBIOS working tree and permanently block its next update.
-        # Reconcile only its initialized children to its *current* commit;
-        # the normal checks below still protect actual user edits.
-        if include_firmware and path == "roms/seabios":
-            refresh_firmware_checkout(path, target, pin)
-        # Preflight every behind-the-pin submodule before moving any checkout.
+        # A nested GRUB checkout may be newer than the current firmware
+        # gitlink. Do not block the parent before it can acquire that pin.
+        # Ignore only nested worktree differences, not staged gitlinks or
+        # tracked/untracked files in the firmware repository itself.
+        firmware_parent = include_firmware and path == "roms/seabios"
+        status_args = ["--ignore-submodules=all"] if firmware_parent else []
         modified = git(target, "status", "--porcelain",
-                       "--untracked-files=all").stdout
+                       "--untracked-files=all", *status_args).stdout
+        if firmware_parent:
+            modified += git(target, "diff", "--cached", "--name-only",
+                            "--ignore-submodules=none", "--").stdout
         if modified.strip():
             if preserve_if_auto(path, "local changes on older checkout"):
                 protected += 1
@@ -448,7 +450,22 @@ def refresh(source, *, include_firmware=True):
         # Avoid unexpected network access or a forced checkout.
         if not indexed_gitlink(source, path, pin):
             raise UpdateError(f"submodule {path} index changed during refresh")
-        git(source, "submodule", "update", "--init", "--no-fetch", "--", path)
+        if include_firmware and path == "roms/seabios":
+            # The nested source is reconciled only after the firmware parent
+            # moves. Do not let a configured recursive checkout reset it.
+            current = git(target, "rev-parse", "HEAD").stdout.strip()
+            if (not is_ancestor(target, current, pin) or
+                    git(target, "status", "--porcelain", "--untracked-files=all",
+                        "--ignore-submodules=all").stdout.strip() or
+                    git(target, "diff", "--cached", "--name-only",
+                        "--ignore-submodules=none", "--").stdout.strip() or
+                    git(target, "symbolic-ref", "-q", "HEAD",
+                        check=False).returncode != 1):
+                raise UpdateError("SeaBIOS checkout changed during refresh")
+            git(target, "-c", "submodule.recurse=false", "checkout",
+                "--detach", "--no-overwrite-ignore", pin)
+        else:
+            git(source, "submodule", "update", "--init", "--no-fetch", "--", path)
         current = git(target, "rev-parse", "--verify", "HEAD").stdout.strip()
         if current != pin:
             raise UpdateError(

@@ -812,6 +812,30 @@ def test_seabios_nested_gitlinks():
         assert git("rev-parse", "HEAD", cwd=checkout) == new_firmware
         assert git("rev-parse", "HEAD", cwd=nested) == second
         assert not (checkout / "toolchains/sdcc/.git").exists()
+        # If GRUB advances first, its already-newer checkout must not block
+        # the verified SeaBIOS fast-forward that makes its pin match.
+        git("checkout", "--detach", original_firmware, cwd=checkout)
+        assert git("rev-parse", "HEAD", cwd=nested) == second
+        result = refresh()
+        assert git("rev-parse", "HEAD", cwd=checkout) == new_firmware, result.stderr
+        assert git("rev-parse", "HEAD", cwd=nested) == second
+        # A staged nested pointer is a real SeaBIOS index edit and still
+        # blocks movement. A dirty child remains untouched across a parent
+        # fast-forward, even with recursive checkout enabled in config.
+        git("checkout", "--detach", original_firmware, cwd=checkout)
+        git("update-index", "--cacheinfo", f"160000,{second},toolchains/grub",
+            cwd=checkout)
+        refresh()
+        assert git("rev-parse", "HEAD", cwd=checkout) == original_firmware
+        assert git("rev-parse", ":toolchains/grub", cwd=checkout) == second
+        git("update-index", "--cacheinfo", f"160000,{first},toolchains/grub",
+            cwd=checkout)
+        (nested / "README").write_text("preserve dirty child\n")
+        git("config", "submodule.recurse", "true", cwd=checkout)
+        refresh()
+        assert git("rev-parse", "HEAD", cwd=checkout) == new_firmware
+        assert git("rev-parse", "HEAD", cwd=nested) == second
+        assert (nested / "README").read_text() == "preserve dirty child\n"
 
 
 def test_bootstrap_ancestry_guards():
