@@ -45,6 +45,7 @@ jobs:
       - name: Run host-only driver research regressions
         run: |
           sh tests/whp-drivers/build test-probe-scope
+          sh tests/whp-drivers/build test-dos-radeon
           sh tests/whp-drivers/build test-usb-pci-hci
           sh tests/whp-drivers/build test-hda-probe
           sh tests/whp-drivers/build test-pci-piix3-ide
@@ -70,7 +71,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            libfdt-dev libglib2.0-dev libpixman-1-dev \
+            libfdt-dev libglib2.0-dev libpixman-1-dev librsvg2-bin \
             ninja-build pkgconf python3-venv zlib1g-dev
 
       - name: Build i386 emulator from this QEMU fork
